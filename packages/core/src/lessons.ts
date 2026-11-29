@@ -368,7 +368,14 @@ export function completeLesson(data: KeyData, settings: KeySettings, before: rea
 function foldAndReport(data: KeyData, settings: KeySettings, state: OwnerState, record: LessonRecord, facts: readonly LetterFact[], localDay: string, xp: number, xpWords: XpWords | null = null): TypingKeysResult {
   const before = currentKeysOf(data, settings, state);
   const prev = state.forecast[state.forecast.length - 1];
+  const { bestWpm, bestAccuracy, charsCorrectTotal } = state;
   foldLesson(state, record, localDay, xp);
+  const highlights = {
+    speedRecord: bestWpm != null && state.bestWpm! > bestWpm,
+    accuracyRecord: bestAccuracy != null && state.bestAccuracy! > bestAccuracy,
+    charsBefore: charsCorrectTotal,
+    charsTotal: state.charsCorrectTotal,
+  };
   const after = currentKeysOf(data, settings, state);
   const openBefore = new Set(before.keys.filter((k) => k.included).map((k) => k.letter));
   const focusKey = after.keys.find((k) => k.letter === record.focused);
@@ -394,6 +401,7 @@ function foldAndReport(data: KeyData, settings: KeySettings, state: OwnerState, 
     nextKey: nextKeyOutlook(after, facts),
     forecast: lr && record.focused ? { letter: record.focused, cpmPerLesson: Math.round(lr.cpmPerLesson * 10) / 10, remainingLessons: lr.remainingLessons, certainty: Math.round(lr.certainty * 100) / 100 } : null,
     lessonsToday: state.today?.[1] ?? 1,
+    highlights,
   };
 }
 

@@ -121,7 +121,7 @@ export function Login({ onNavigate }: { onNavigate: (path: string) => void }) {
   };
 
   return (
-    <section aria-labelledby="login-h" className="settings-page login-page">
+    <section aria-labelledby="login-h" className="settings-page login-page ym-hide-content">
       <h2 id="login-h">{t("common.logIn")}</h2>
       <div className="card settings-card">
         <p className="muted small">{t("login.intro")}</p>
@@ -145,7 +145,7 @@ export function Login({ onNavigate }: { onNavigate: (path: string) => void }) {
           <form onSubmit={(e) => { e.preventDefault(); void sendCode(); }} className="login-form">
             <label>
               {t("login.email")}
-              <input type="email" autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} required data-testid="login-email" />
+              <input className="ym-disable-keys" type="email" autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} required data-testid="login-email" />
             </label>
             {config?.turnstileSiteKey && <TurnstileBox siteKey={config.turnstileSiteKey} onToken={setToken} resetKey={tokenReset} />}
             <p><button type="submit" className="btn" disabled={busy || !config} data-testid="login-send">{waiting ? t("login.checking") : t("login.sendCode")}</button></p>
@@ -156,7 +156,7 @@ export function Login({ onNavigate }: { onNavigate: (path: string) => void }) {
             <p className="small">{import.meta.env.DEV ? <Trans i18nKey="login.devSink" components={{ code: <code /> }} /> : <Trans i18nKey="login.sentTo" values={{ email: cleanEmail }} components={{ b: <b /> }} />}</p>
             <label>
               {t("login.code")}
-              <input ref={codeInput} type="text" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} data-testid="login-code" />
+              <input ref={codeInput} className="ym-disable-keys" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} data-testid="login-code" />
             </label>
             <p>
               <button type="submit" className="btn btn-primary" disabled={busy || code.length !== 6} data-testid="login-verify">{t("common.logIn")}</button>{" "}

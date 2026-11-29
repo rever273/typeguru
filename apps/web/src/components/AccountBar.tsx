@@ -45,7 +45,7 @@ export function AccountBar({ onNavigate }: { onNavigate: (path: string) => void 
       });
   };
   return (
-    <div className="account-bar">
+    <div className="account-bar ym-hide-content">
       <a className="account-name" href="/settings" onClick={go("/settings")} title={t("account.settingsTitle")} data-testid="account-name">
         {me.user.avatarSeed ? <Avatar seed={me.user.avatarSeed} size={24} hasAvatar={me.user.hasAvatar} /> : <i className="pi pi-user" aria-hidden="true" />} {me.user.name}
       </a>

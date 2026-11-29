@@ -1,8 +1,10 @@
 /**
- * Visit statistics (Google Tag Manager with a GA4 tag), loaded only after the visitor allows it and only on the site's own domain, so
- * development, tests and other people's copies send nothing. Nothing typed, no names and no addresses are given to it.
+ * Visit statistics (Google Tag Manager with a GA4 tag, and Yandex Metrica), on unless the visitor turns them off, and only on the site's
+ * own domain, so development, tests and other people's copies send nothing. Metrica also replays visits (Session Replay), so everything with
+ * names, addresses or other people's messages carries `ym-hide-content` and its inputs `ym-disable-keys`.
  */
 export const GTM_ID = "GTM-WCVWLVNF";
+export const METRIKA_ID = 114759146;
 export const ANALYTICS_HOST = "typeguru.org";
 const STORAGE_KEY = "tg_analytics";
 /** the event that opens the question again (the footer link) */
@@ -10,9 +12,12 @@ export const ASK_EVENT = "tg:analytics-ask";
 
 export type Choice = "granted" | "denied";
 
+type Ym = ((...args: unknown[]) => void) & { a?: unknown[]; l?: number };
+
 declare global {
   interface Window {
     dataLayer?: unknown[];
+    ym?: Ym;
   }
 }
 
@@ -30,9 +35,37 @@ export function readChoice(): Choice | null {
 }
 
 let loaded = false;
+/** the address Metrica was last told about */
+let lastPage = "";
+
+function addScript(src: string): void {
+  const script = document.createElement("script");
+  script.async = true;
+  script.src = src;
+  document.head.appendChild(script);
+}
+
+function loadMetrika(): void {
+  // Yandex's own queue: calls made before the script arrives are kept as `arguments` objects
+  const ym: Ym = (window.ym ??= function () {
+    // eslint-disable-next-line prefer-rest-params
+    (ym.a ??= []).push(arguments);
+  } as Ym);
+  ym.l = Date.now();
+  addScript(`https://mc.yandex.ru/metrika/tag.js?id=${METRIKA_ID}`);
+  lastPage = window.location.href;
+  ym(METRIKA_ID, "init", { ssr: true, webvisor: true, clickmap: true, ecommerce: "dataLayer", referrer: document.referrer, url: lastPage, accurateTrackBounce: true, trackLinks: true });
+}
+
+/** moving between pages of the app does not load a document, so Metrica is told (GA4 notices by itself) */
+export function trackPage(): void {
+  if (!loaded || window.location.href === lastPage) return;
+  window.ym?.(METRIKA_ID, "hit", window.location.href, { referer: lastPage });
+  lastPage = window.location.href;
+}
 
 export function loadAnalytics(): void {
-  if (loaded || !analyticsAvailable() || readChoice() !== "granted") return;
+  if (loaded || !analyticsAvailable() || readChoice() === "denied") return;
   loaded = true;
   window.dataLayer ??= [];
   // gtag's own form: it reads the `arguments` object, not an array
@@ -43,16 +76,19 @@ export function loadAnalytics(): void {
   // statistics only: nothing for advertising
   gtag("consent", "default", { analytics_storage: "granted", ad_storage: "denied", ad_user_data: "denied", ad_personalization: "denied" });
   window.dataLayer.push({ "gtm.start": Date.now(), event: "gtm.js" });
-  const script = document.createElement("script");
-  script.async = true;
-  script.src = `https://www.googletagmanager.com/gtm.js?id=${GTM_ID}`;
-  document.head.appendChild(script);
+  addScript(`https://www.googletagmanager.com/gtm.js?id=${GTM_ID}`);
+  loadMetrika();
 }
 
-/** removes the cookies Google Analytics set on this site */
+/** removes what Google Analytics and Metrica stored for this site */
 function forgetCookies(): void {
+  try {
+    for (const key of Object.keys(localStorage)) if (key.startsWith("_ym")) localStorage.removeItem(key);
+  } catch {
+    /* unavailable */
+  }
   for (const name of document.cookie.split(";").map((c) => c.split("=")[0]!.trim())) {
-    if (!/^_g(a|id|at)/.test(name)) continue;
+    if (!/^(_g(a|id|at)|_ym)/.test(name)) continue;
     for (const domain of ["", `; domain=${ANALYTICS_HOST}`, `; domain=.${ANALYTICS_HOST}`]) document.cookie = `${name}=; Max-Age=0; path=/${domain}`;
   }
 }

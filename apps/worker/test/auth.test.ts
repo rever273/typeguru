@@ -184,7 +184,12 @@ describe("Turnstile, the mail sink and Resend", () => {
     expect(mailSink.to("ada@example.test")).toHaveLength(0);
     const call = world.calls.find((c) => c.url === "https://api.resend.com/emails")!;
     expect((call.init!.headers as Record<string, string>).Authorization).toBe("Bearer re_test_key");
-    expect(JSON.parse(String(call.init!.body)).from).toBe("TypeGuru <login@mail.example.test>");
+    const sentMail = JSON.parse(String(call.init!.body));
+    expect(sentMail.from).toBe("TypeGuru <login@mail.example.test>");
+    const code = /\b\d{6}\b/.exec(sentMail.text)![0];
+    const htmlDigits = [...String(sentMail.html).matchAll(/>(\d)<\/span>/g)].map((m) => m[1]).join("");
+    expect(htmlDigits).toBe(code);
+    expect(sentMail.html).not.toMatch(/<script|<img/i);
   });
 
   it("without a Turnstile secret production refuses a send (fail closed)", async () => {

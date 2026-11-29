@@ -52,13 +52,15 @@ export function Privacy() {
         The sign-in and guest cookies, your language and display choices, the last open keys for practice without a connection, and results that
         could not be sent yet. These are needed for the site to work. We use no advertising trackers.
       </p>
-      <h3>Visit statistics, only if you allow them</h3>
+      <h3>Visit statistics</h3>
       <p>
-        If you choose Allow, we load Google Tag Manager and Google Analytics to count visits and see which pages are used. Google then sets
-        cookies and receives technical data such as the pages visited, your browser and device, an approximate location and the site you came
-        from. We do not send it your name, email address or anything you type, and advertising features are switched off. If you say no or
-        do not answer, nothing from Google Analytics is loaded. You can change your choice at any time with "Analytics choice" at the bottom of
-        the page; saying no removes the cookies it set.
+        We load Google Tag Manager with Google Analytics, and Yandex Metrica, to count visits and see how pages are used. They are on unless you
+        turn them off. Google and Yandex set cookies and receive technical data such as the pages visited, your browser and device, your IP address or an
+        approximate location and the site you came from. Yandex Metrica also records clicks, scrolling, mouse movements and what the screen
+        shows (Session Replay and click maps); we mark the account, settings, log-in, chat and leaderboard parts, and their fields, to be left
+        out of those recordings. We do not send either service your name or email address, and Google's advertising features are switched off.
+        You can turn them off at any time with "Analytics choice" at the bottom of the page: neither is then loaded, and the cookies they set on
+        this site are removed. A browser that sends Global Privacy Control has them off.
       </p>
       <h3>Service providers</h3>
       <p>

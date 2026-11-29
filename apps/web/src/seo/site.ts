@@ -52,6 +52,7 @@ export interface AboutTexts {
 }
 export const HOW = ["how1", "how2", "how3"] as const;
 export const FEATURES = ["f1", "f2", "f3", "f4", "f5"] as const;
+export const FEATURE_ICONS: Record<(typeof FEATURES)[number], string> = { f1: "pi-globe", f2: "pi-chart-line", f3: "pi-sliders-h", f4: "pi-trophy", f5: "pi-heart" };
 export const FAQ = [["q1", "a1"], ["q2", "a2"], ["q3", "a3"], ["q4", "a4"], ["q5", "a5"]] as const;
 
 export interface PageTexts {
@@ -62,9 +63,16 @@ export interface PageTexts {
 const escape = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const url = (path: string): string => SITE_ORIGIN + path;
 
+const icon = (name: string): string => `<i class="pi ${name}" aria-hidden="true"></i>`;
+const chevron = icon("pi-chevron-down about-chevron");
+
+/** the markup of components/About.tsx, so nothing jumps when the app takes over */
 function aboutHtml(a: AboutTexts): string {
   const e = escape;
-  return `<main class="shell"><section class="card about"><h1>${e(a.title)}</h1><p>${e(a.intro)}</p><h2>${e(a.howTitle)}</h2><ol>${HOW.map((k) => `<li>${e(a[k])}</li>`).join("")}</ol><h2>${e(a.featuresTitle)}</h2><ul>${FEATURES.map((k) => `<li>${e(a[k])}</li>`).join("")}</ul><h2>${e(a.faqTitle)}</h2>${FAQ.map(([q, x]) => `<h3>${e(a[q])}</h3><p>${e(a[x])}</p>`).join("")}</section></main>`;
+  const how = `<section><h2>${icon("pi-compass")}${e(a.howTitle)}</h2><ol>${HOW.map((k) => `<li>${e(a[k])}</li>`).join("")}</ol></section>`;
+  const features = `<section><h2>${icon("pi-star")}${e(a.featuresTitle)}</h2><ul class="about-features">${FEATURES.map((k) => `<li>${icon(FEATURE_ICONS[k])}<span>${e(a[k])}</span></li>`).join("")}</ul></section>`;
+  const faq = FAQ.map(([q, x]) => `<details class="about-q"><summary><h3>${e(a[q])}</h3>${chevron}</summary><p>${e(a[x])}</p></details>`).join("");
+  return `<main class="shell"><details class="card about"><summary>${icon("pi-info-circle")}<h1>${e(a.title)}</h1>${chevron}</summary><p class="about-intro">${e(a.intro)}</p><div class="about-columns">${how}${features}</div><h2>${icon("pi-question-circle")}${e(a.faqTitle)}</h2>${faq}</details></main>`;
 }
 
 function structuredData(lang: SiteLanguage, texts: PageTexts): string {

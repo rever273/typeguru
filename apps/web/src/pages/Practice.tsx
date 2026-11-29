@@ -8,6 +8,8 @@ import { flushPending } from "../queue/queueRuntime";
 import { makeOfflinePlan } from "../offline/offlinePlan";
 import type { LocalSummary } from "../queue/resultQueue";
 import { KeysGame, KeysResultView, readShowStats, saveShowStats, type KeysReport, type LocalMode } from "./KeyBuilder";
+import { pathLanguage } from "../seo/site";
+import { cheer, lessonCheers } from "../components/cheers";
 
 type Screen =
   | { kind: "overview" }
@@ -17,12 +19,23 @@ type Screen =
 /** the server cannot be reached (or is failing): the honest message offers practice that does not need it */
 const serverDown = (e: unknown): boolean => e instanceof api.ApiRequestError && (e.status === 0 || e.status >= 500);
 
+/** the visit began on the Russian home page (what a Russian search result opens) */
+const arrivedInRussian = typeof window !== "undefined" && pathLanguage(window.location.pathname) === "ru";
+
+/** somebody the server does not know yet starts on the Russian layout there; anybody it knows keeps their own */
+async function offerRussianLayout(): Promise<void> {
+  if (!arrivedInRussian) return;
+  const me = await api.fetchMe();
+  if (me.guest && !me.ownerTag) await api.saveSettings({ typingLanguage: "ru" });
+}
+
 /** a start already on its way: Enter pressed again meanwhile joins it instead of starting (and interrupting) another lesson */
 let starting: Promise<TypingKeysStartResponse> | null = null;
 function startLesson(setScreen: (s: Screen) => void, setError: (e: Note | null) => void, setDown: (d: boolean) => void = () => {}): Promise<boolean> {
   starting ??= (async () => {
     try {
       await flushPending().catch(() => undefined);
+      await offerRussianLayout().catch(() => undefined);
       return await api.startTypingKeys();
     } finally {
       starting = null;
@@ -111,6 +124,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
           onExit={() => { setError(note("practice.saveFailed")); toOverview(); }}
           onResult={(result, tokens, presses) => {
             setLastReport({ result, tokens, presses });
+            cheer(...lessonCheers(result));
             if (result.lessonNumber === 1 && !showStatsRef.current) setHighlightReport(true);
             if (result.remind) setRemind(result.remind);
             setAutoReport(showStatsRef.current);
