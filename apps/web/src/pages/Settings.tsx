@@ -9,6 +9,30 @@ import { checkDisplayName, DEFAULT_DAILY_GOAL_MINUTES, DISPLAY_NAME_MAX, DISPLAY
 import { readShowStats, saveShowStats, ShowStatsToggle } from "./KeyBuilder";
 import { readTypingTextSize, saveTypingTextSize, MIN_TEXT_SIZE, MAX_TEXT_SIZE } from "../components/typingTextSize";
 import { readShowKeyboard, saveShowKeyboard } from "../components/TypingKeyboard";
+import { Avatar, bumpAvatarVersion } from "../components/Avatar";
+import { stripAvatarMetadata } from "../components/avatarImage";
+
+/** Resize locally, discard metadata, and store a small JPEG without an editing step. */
+async function avatarImage(file: File): Promise<string> {
+  if (!file.type.startsWith("image/") || file.size > 1024 * 1024) throw new Error("invalid image");
+  const bitmap = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement("canvas");
+    const scale = Math.min(1, 128 / Math.max(bitmap.width, bitmap.height));
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("image unavailable");
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    for (const quality of [0.8, 0.6, 0.4, 0.2]) {
+      const image = stripAvatarMetadata(canvas.toDataURL("image/jpeg", quality));
+      if (image.length <= 24000) return image;
+    }
+    throw new Error("image too large");
+  } finally { bitmap.close(); }
+}
 
 type Draft = { typingLanguage: TypingLanguage; typingKeysTargetWpm: number; typingKeysGoalWpm: number; typingKeysMinAccuracy: number; typingKeysWords: number; typingKeysCapitals: number; typingKeysPunctuation: number; typingDailyGoalMinutes: number; typingSoundsEnabled: boolean };
 
@@ -156,6 +180,18 @@ function AccountCard({ onNavigate }: { onNavigate: (path: string) => void }) {
       .catch((e) => setNote(errorNote(e)))
       .finally(() => setBusy(false));
   };
+  const updateAvatar = async (file: File | null) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      const image = file ? await avatarImage(file) : null;
+      const result = await api.saveAvatar(image);
+      setMe((m) => m?.user ? { ...m, user: { ...m.user, hasAvatar: result.hasAvatar } } : m);
+      bumpAvatarVersion();
+      api.announceAuth();
+    } catch (e) { setNote(file && !(e instanceof api.ApiRequestError) ? message("settings.avatarError") : errorNote(e)); }
+    finally { setBusy(false); }
+  };
   const toggleCountry = (show: boolean) => {
     setBusy(true);
     api.saveShowCountry(show)
@@ -194,6 +230,12 @@ function AccountCard({ onNavigate }: { onNavigate: (path: string) => void }) {
             <button type="button" className="btn btn-primary" onClick={save} disabled={busy || !changed} data-testid="save-name"><i className="pi pi-check" aria-hidden="true" /> {t("settings.saveName")}</button>
           </div>
           <p className="muted small">{t("settings.nameHelp", { min: DISPLAY_NAME_MIN, max: DISPLAY_NAME_MAX })}</p>
+          <div className="account-avatar-row">
+            {me.user.avatarSeed && <Avatar seed={me.user.avatarSeed} size={48} hasAvatar={me.user.hasAvatar} />}
+            <label className="btn account-avatar-upload" aria-disabled={busy}><i className="pi pi-upload" aria-hidden="true" /> {t("settings.avatarUpload")}<input className="visually-hidden" type="file" accept="image/*" disabled={busy} onChange={(e) => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (file) void updateAvatar(file); }} /></label>
+            {me.user.hasAvatar && <button type="button" className="btn" disabled={busy} onClick={() => void updateAvatar(null)}>{t("settings.avatarRemove")}</button>}
+          </div>
+          <p className="muted small">{t("settings.avatarHelp")}</p>
           {!checked.ok && name.trim() !== "" && <p className="small" role="alert">{t(`displayName.${checked.reason}`, { min: DISPLAY_NAME_MIN, max: DISPLAY_NAME_MAX })}</p>}
           <div className="account-country">
             <label className="check"><input type="checkbox" checked={me.user.showCountry} onChange={(e) => toggleCountry(e.target.checked)} disabled={busy} data-testid="show-country" /> <i className="pi pi-globe" aria-hidden="true" /> {t("settings.country")}</label>

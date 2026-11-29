@@ -16,6 +16,7 @@ export interface Account {
   id: string;
   name: string;
   email: string;
+  image: string | null;
   /** the address was confirmed (Google or a code): needed to write in the chat */
   emailVerified: boolean;
   /** when the session ends, epoch ms */
@@ -43,7 +44,7 @@ async function lookup(c: Context<AppEnv>): Promise<Account | null> {
     for (const cookie of r.headers.getSetCookie()) c.header("Set-Cookie", cookie, { append: true });
     const user = r.response?.user;
     const session = r.response?.session;
-    return user && session ? { id: user.id, name: user.name, email: user.email, emailVerified: user.emailVerified === true, sessionExpiresAt: new Date(session.expiresAt).getTime() } : null;
+    return user && session ? { id: user.id, name: user.name, email: user.email, image: user.image ?? null, emailVerified: user.emailVerified === true, sessionExpiresAt: new Date(session.expiresAt).getTime() } : null;
   } catch {
     // a session cookie is present but the lookup failed: never fall back to the guest (a signed-in write would land in guest data)
     throw new ApiError(503, "AUTH_UNAVAILABLE", "Could not check your sign-in right now. Try again in a moment.");

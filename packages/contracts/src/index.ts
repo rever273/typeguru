@@ -33,7 +33,7 @@ export const MeSchema = z
     guest: z.boolean(),
     xp: XpSchema,
     /** the e-mail is private (shown to its owner, never public); `avatarSeed` is the public seed of the avatar (not the id), `country` the flag source of this account */
-    user: z.object({ name: z.string(), email: z.string(), avatarSeed: z.string().nullable(), country: z.string().nullable(), showCountry: z.boolean() }).strict().optional(),
+    user: z.object({ name: z.string(), email: z.string(), avatarSeed: z.string().nullable(), hasAvatar: z.boolean().optional(), country: z.string().nullable(), showCountry: z.boolean() }).strict().optional(),
     ownerTag: z.string().nullable(),
     mergedTags: z.array(z.string()),
   })
@@ -370,6 +370,7 @@ export const TopRowSchema = z
   .object({
     rank: z.number().int(),
     seed: z.string(),
+    hasAvatar: z.boolean().optional(),
     name: z.string(),
     /** ISO 3166-1 alpha-2, upper case; null = no flag (unknown, or the account hides it) */
     country: z.string().nullable(),

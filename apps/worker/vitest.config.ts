@@ -18,6 +18,7 @@ export default defineConfig(async () => {
         main: "./src/index.ts",
         miniflare: {
           compatibilityDate: "2026-11-01",
+          compatibilityFlags: ["nodejs_als"],
           d1Databases: ["DB"],
           durableObjects: { CHAT: { className: "ChatRoom", useSQLite: true } },
           bindings: {

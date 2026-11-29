@@ -47,7 +47,7 @@ export function AccountBar({ onNavigate }: { onNavigate: (path: string) => void 
   return (
     <div className="account-bar">
       <a className="account-name" href="/settings" onClick={go("/settings")} title={t("account.settingsTitle")} data-testid="account-name">
-        {me.user.avatarSeed ? <Avatar seed={me.user.avatarSeed} size={24} /> : <i className="pi pi-user" aria-hidden="true" />} {me.user.name}
+        {me.user.avatarSeed ? <Avatar seed={me.user.avatarSeed} size={24} hasAvatar={me.user.hasAvatar} /> : <i className="pi pi-user" aria-hidden="true" />} {me.user.name}
       </a>
       <button type="button" className="btn" onClick={logOut} disabled={busy} data-testid="log-out"><i className="pi pi-sign-out" aria-hidden="true" /> {t("common.logOut")}</button>
     </div>

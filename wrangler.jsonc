@@ -4,6 +4,7 @@
   "main": "apps/worker/src/index.ts",
   // must not be later than the date of the installed workerd (check with `npx wrangler --version` after upgrades)
   "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_als"],
   "assets": {
     // the built SPA is served by Workers Static Assets; only /api/* runs the Worker first, so an unknown API path never gets the SPA page
     "not_found_handling": "single-page-application",

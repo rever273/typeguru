@@ -5,6 +5,7 @@ import * as api from "../api";
 import i18n, { currentLocale } from "../i18n";
 import { note, type Note } from "../i18n/errors";
 import { Avatar } from "../components/Avatar";
+import { ChatModeration } from "../components/ChatModeration";
 import { actionForClose, backoffMs, emptyMeter, MAX_TRIES, mergeMessages, meterStep, meterWpm } from "../chat/logic";
 
 type Status = "connecting" | "connected" | "reconnecting" | "offline" | "full" | "elsewhere";
@@ -36,6 +37,8 @@ const NO_MESSAGES_NAME = "(no messages left)";
 /** The global chat: a compact list, one input, a connection indicator. Everything the page shows is plain text; a failure here never touches practice. */
 export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [photos, setPhotos] = useState<Record<string, boolean>>({});
+  const lookedUp = useRef(new Set<string>());
   const [status, setStatus] = useState<Status>("connecting");
   const [you, setYou] = useState<You | null>(null);
   const [sanction, setSanction] = useState<ChatSanction | null>(null);
@@ -61,6 +64,15 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
   const stick = useRef(true);
 
   const add = useCallback((incoming: ChatMessage[]) => setMessages((prev) => mergeMessages(prev, incoming, deleted.current)), []);
+
+  useEffect(() => {
+    const seeds = [...new Set(messages.map((m) => m.seed))].filter((seed) => /^[0-9a-f]{24}$/.test(seed) && !lookedUp.current.has(seed));
+    for (let i = 0; i < seeds.length; i += 50) {
+      const batch = seeds.slice(i, i + 50);
+      batch.forEach((seed) => lookedUp.current.add(seed));
+      void api.lookupAvatars(batch).then(({ seeds: found }) => setPhotos((previous) => ({ ...previous, ...Object.fromEntries(batch.map((seed) => [seed, found.includes(seed)])) }))).catch(() => batch.forEach((seed) => lookedUp.current.delete(seed)));
+    }
+  }, [messages]);
 
   const connect = useCallback(() => {
     if (gone.current) return;
@@ -226,7 +238,7 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
           {messages.map((m) => (
             <li key={m.id} className={`chat-row${m.seed === you?.seed ? " chat-mine" : ""}`}>
               <span className="chat-time">{time(m.at)}</span>
-              <Avatar seed={m.seed} size={20} />
+              <Avatar seed={m.seed} size={20} hasAvatar={photos[m.seed] ?? false} />
               {writable && m.seed !== you?.seed ? (
                 <button type="button" className="chat-name chat-name-button" title={t("chat.mention", { name: m.name })} onClick={() => mention(m.name)}>{m.name}</button>
               ) : (
@@ -263,36 +275,16 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
         <p className="muted small">{t("chat.rules")}</p>
       </div>
       {role && (
-        <div className="card chat-mod" data-testid="chat-mod">
-          <h3>{t("chat.moderation")}</h3>
-          <button type="button" className="btn" onClick={() => send({ t: "reports" })}>{t("chat.showReports")}</button>
-          <button type="button" className="btn" onClick={() => send({ t: "sanctions" })}>{t("chat.showSanctions")}</button>
-          {sanctions && sanctions.length === 0 && <p className="muted small">{t("chat.noSanctions")}</p>}
-          {sanctions && sanctions.length > 0 && (
-            <ul className="chat-reports" data-testid="chat-sanctions">
-              {sanctions.map((s) => (
-                <li key={`${s.seed}-${s.kind}`}>
-                  <strong>{s.name === NO_MESSAGES_NAME ? t("chat.noMessagesLeft") : s.name}</strong>: {s.kind === "ban" ? t("chat.isBanned") : t("chat.mutedUntil", { time: s.until ? time(s.until) : "?" })}{" "}
-                  <button type="button" className="chat-link" onClick={() => { send({ t: "unban", seed: s.seed }); setSanctions((x) => x && x.filter((y) => y.seed !== s.seed)); }}>{t("chat.unban")}</button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {reports && reports.length === 0 && <p className="muted small">{t("chat.noReports")}</p>}
-          {reports && reports.length > 0 && (
-            <ul className="chat-reports">
-              {reports.map((r) => (
-                <li key={r.id}>
-                  <strong>{r.name}</strong> ({t("chat.reportCount", { count: r.reports })}): <span className="chat-text">{r.text}</span>{" "}
-                  <button type="button" className="chat-link" onClick={() => send({ t: "delete", id: r.id })}>{t("chat.delete")}</button>
-                  <button type="button" className="chat-link" onClick={() => { send({ t: "dismiss", id: r.id }); setReports((x) => x && x.filter((y) => y.id !== r.id)); }}>{t("chat.dismiss")}</button>
-                  <button type="button" className="chat-link" onClick={() => send({ t: "mute", seed: r.seed, minutes: 10 })}>{t("chat.mute10")}</button>
-                  <button type="button" className="chat-link" onClick={() => send({ t: "ban", seed: r.seed })}>{t("chat.ban")}</button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        <ChatModeration
+          reports={reports}
+          sanctions={sanctions}
+          photos={photos}
+          send={send}
+          onDismiss={(id) => setReports((x) => x && x.filter((y) => y.id !== id))}
+          onUnban={(seed) => setSanctions((x) => x && x.filter((y) => y.seed !== seed))}
+          nameOf={(name) => (name === NO_MESSAGES_NAME ? t("chat.noMessagesLeft") : name)}
+          timeOf={time}
+        />
       )}
     </section>
   );

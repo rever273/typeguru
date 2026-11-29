@@ -38,11 +38,11 @@ export function Privacy() {
       <h3>Accounts</h3>
       <p>
         If you log in we also store your email address, a display name (which you can change), sign-in sessions (which may include your browser's
-        description; a session ends after 60 days without use and is then deleted) and a country code from the network you last signed in from. We do not store your Google name, picture or access tokens.
+        description; a session ends after 60 days without use and is then deleted), a country code from the network you last signed in from, and an optional avatar. We use your Google profile picture if available or an image you upload; you can remove it in Settings. We do not store your Google name or access tokens. Google-hosted images are requested from Google by visitors who see them, so Google receives their network request.
       </p>
       <h3>What other people can see</h3>
       <p>
-        The leaderboard shows your display name, a generated avatar, your level, results, practised typing layouts and, unless you turn it off, a
+        The leaderboard shows your display name, your chosen or generated avatar, your level, results, practised typing layouts and, unless you turn it off, a
         country flag. Chat shows your display name, avatar, level, message and the typing speed your browser measured while you wrote it. Your email
         address is never shown. Chat messages are normally kept for up to 30 days; the moderation log is kept for up to 90 days,
         and a ban stays on record until it is lifted.
