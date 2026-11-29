@@ -2,7 +2,8 @@ import type { Context, Hono } from "hono";
 import { levelFromTotal } from "@typeguru/core";
 import { PrivacyUpdateSchema, TopBoardSchema, TOP_ROWS, type TopBoard, type TopResponse, type TopRow, type TypingLanguage } from "@typeguru/contracts";
 import { ApiError } from "./errors.js";
-import { accountOf } from "./owner.js";
+import { accountOf, mergedGuard } from "./owner.js";
+import { guestOwner } from "./guest.js";
 import { ownRowStatement, saveShowCountryStatement, topStatement } from "./store.js";
 import type { AppEnv, Deps, TopCache } from "./types.js";
 
@@ -39,7 +40,7 @@ const compare = (board: TopBoard) => (a: Record<string, unknown>, b: Record<stri
 function rowOf(r: Record<string, unknown>, rank: number): TopRow {
   const country = typeof r.country === "string" && r.show_country !== 0 ? r.country : null;
   const xp = Number(r.xp);
-  return { rank, seed: String(r.seed), hasAvatar: r.has_avatar === 1, name: String(r.name), country, level: levelFromTotal(xp).level, xp, wpm: round1(r.wpm == null ? null : Number(r.wpm)), accuracy: round1(r.acc == null ? null : Number(r.acc)), open: r.open == null ? null : Number(r.open), at: String(r.at), langs: String(r.langs ?? "en").split(",") as TypingLanguage[] };
+  return { rank, seed: String(r.seed), hasAvatar: r.has_avatar === 1, name: r.is_guest === 1 ? `Guest-${String(r.seed).slice(1, 11).toUpperCase()}` : String(r.name), guest: r.is_guest === 1, country, level: levelFromTotal(xp).level, xp, wpm: round1(r.wpm == null ? null : Number(r.wpm)), accuracy: round1(r.acc == null ? null : Number(r.acc)), open: r.open == null ? null : Number(r.open), at: String(r.at), langs: String(r.langs ?? "en").split(",") as TypingLanguage[] };
 }
 
 /**
@@ -55,25 +56,30 @@ export function topRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const board = parsed.data;
     const s = c.get("store");
     const account = await accountOf(c);
-    const mySeed = account ? await s.publicSeed(account.id) : null;
+    // a guest has a place on the Level board only; a merged or deleted one is nobody
+    const guestId = !account && board === "level" ? await guestOwner(c) : null;
     // This single D1 row is shared by data centres. Its triggers run in the same transaction as profile changes.
-    const version = (await s.batch([s.prepare("SELECT epoch FROM top_cache_epoch WHERE id = 1")]))[0]!.results[0];
+    // A guest's own check and row ride in the same round trip.
+    const first = await s.batch([s.prepare("SELECT epoch FROM top_cache_epoch WHERE id = 1"), ...(guestId ? [mergedGuard(s, guestId), ownRowStatement(s, board, guestId)] : [])]);
+    const guestRow = guestId && first[1]!.results[0]?.merged_into == null ? first[2]!.results[0] : undefined;
+    const mySeed = account ? await s.publicSeed(account.id) : guestRow ? String(guestRow.seed) : null;
+    const version = first[0]!.results[0];
     if (!version) throw new ApiError(503, "TOP_UNAVAILABLE", "The leaderboard is temporarily unavailable.");
     const cache = deps.topCache ?? cloudflareTopCache;
-    const cacheKey = `https://top.typeguru.invalid/v4/${version.epoch}/${board}`;
+    const cacheKey = `https://top.typeguru.invalid/v5/${version.epoch}/${board}`;
     const cached = await cache.get(cacheKey);
     let rows: TopRow[];
     let own: Record<string, unknown> | undefined;
     if (cached) {
       rows = JSON.parse(cached) as TopRow[];
-      if (account && mySeed && !rows.some((r) => r.seed === mySeed)) own = (await s.batch([ownRowStatement(s, board, account.id)]))[0]!.results[0];
+      if (mySeed && !rows.some((r) => r.seed === mySeed)) own = guestRow ?? (account ? (await s.batch([ownRowStatement(s, board, account.id)]))[0]!.results[0] : undefined);
     } else {
       const statements = [topStatement(s, board, TOP_ROWS)];
       if (account && mySeed) statements.push(ownRowStatement(s, board, account.id));
       const [found, ownFound] = await s.batch(statements);
       rows = found!.results.sort(compare(board)).map((r, i) => rowOf(r, i + 1));
       await cache.put(cacheKey, JSON.stringify(rows), TOP_CACHE_SECONDS);
-      if (ownFound && !rows.some((r) => r.seed === mySeed)) own = ownFound.results[0];
+      if (mySeed && !rows.some((r) => r.seed === mySeed)) own = guestRow ?? ownFound?.results[0];
     }
     let me: TopResponse["me"] = null;
     if (own) {

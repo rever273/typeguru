@@ -41,7 +41,7 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
   const line = (r: TopRow, mine: boolean) => (
     <tr key={`${r.rank}-${r.seed}-${r.langs.join()}`} className={mine ? "top-me" : undefined} data-testid={mine ? "top-row-me" : "top-row"}>
       <td>{r.rank > 0 ? r.rank : "—"}</td>
-      <td className="top-person"><Avatar seed={r.seed} hasAvatar={r.hasAvatar} /> <span>{r.name}</span> {r.country && <Flag code={r.country} />}</td>
+      <td className="top-person"><Avatar seed={r.seed} hasAvatar={r.hasAvatar} /> <span>{r.name}{r.guest && ` (${t("top.temporary")})`}</span> {r.country && <Flag code={r.country} />}</td>
       <td><span className="top-layouts">{r.langs.map((l) => <span key={l} title={TYPING[l].name}><Flag code={TYPING[l].flag} decorative /><span className="visually-hidden">{TYPING[l].name}</span></span>)}</span></td>
       <td>{r.level}</td>
       {board === "level" && <td>{r.xp}</td>}
@@ -59,7 +59,7 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
         ))}
       </div>
       <p className="muted small">{t(current.hint)}</p>
-      {data && !data.mySeed && <p className="small" data-testid="top-guest-hint">{t("top.guestHint")} <a href="/login" onClick={(e) => { e.preventDefault(); onNavigate("/login"); }}>{t("common.logIn")}</a></p>}
+      {data && board !== "level" && !data.mySeed && <p className="small" data-testid="top-guest-hint">{t("top.guestHint")} <a href="/login" onClick={(e) => { e.preventDefault(); onNavigate("/login"); }}>{t("common.logIn")}</a></p>}
       {error && <p role="alert">{error.text()}</p>}
       {!data && !error && <p className="muted">{t("common.loading")}</p>}
       {data && data.rows.length === 0 && <p className="card muted" data-testid="top-empty">{t("top.empty")}</p>}

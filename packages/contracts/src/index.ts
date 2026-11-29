@@ -373,6 +373,7 @@ export const TopRowSchema = z
     rank: z.number().int(),
     seed: z.string(),
     hasAvatar: z.boolean().optional(),
+    guest: z.boolean().optional(),
     name: z.string(),
     /** ISO 3166-1 alpha-2, upper case; null = no flag (unknown, or the account hides it) */
     country: z.string().nullable(),

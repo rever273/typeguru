@@ -47,6 +47,7 @@ import {
   stateStatement,
   Store,
   upsertLeaderboardStatements,
+  upsertGuestLevelStatement,
   xpStatement,
 } from "./store.js";
 
@@ -319,6 +320,7 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
         // an ACCOUNT's row of the Top boards follows its state in the same batch (the statement itself refuses a guest)
         const seed = (await accountOf(c)) ? await s.publicSeed(owner) : null;
         if (seed) statements.push(...upsertLeaderboardStatements(s, owner, seed, lang, resolved.state, now, resolved.state.seq));
+        else statements.push(upsertGuestLevelStatement(s, owner, lang, resolved.state, now));
       }
       // the sign-in reminder (SPEC 6.2): a GUEST reaching its 5th or 10th completed lesson, once; the shown bit is set in the same batch and
       // only the batch that changed it carries "remind" (an account never matches, a rebuild under way counts nothing, a replay returns the stored report)

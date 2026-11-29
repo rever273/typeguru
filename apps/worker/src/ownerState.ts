@@ -1,6 +1,6 @@
 import type { TypingLanguage } from "@typeguru/contracts";
 import { addDaily, dailyDelta, emptyState, foldInterrupted, foldLesson, interruptedDelta, lessonXpV1, type DailyRow, type OwnerState } from "@typeguru/core";
-import { addDailyStatement, rebuildPageStatement, rebuildWriteStatements, recordOf, resetStateStatements, stateOfRow, stateStatement, upsertLeaderboardStatements, type StateParts, type StateRow, type Store } from "./store.js";
+import { addDailyStatement, rebuildPageStatement, rebuildWriteStatements, recordOf, resetStateStatements, stateOfRow, stateStatement, upsertLeaderboardStatements, upsertGuestLevelStatement, type StateParts, type StateRow, type Store } from "./store.js";
 
 /**
  * The per-owner state is derived from the raw lessons and can always be rebuilt from them. A rebuild replays the finished lessons in
@@ -75,7 +75,7 @@ export async function resolveState(s: Store, owner: string, lang: TypingLanguage
     const statements = [...[...days.values()].map((d) => addDailyStatement(s, owner, lang, d, cursor)), ...rebuildWriteStatements(s, owner, lang, state, cursor, next, finished, nowIso)];
     // a finished rebuild of an ACCOUNT also writes its row of the Top boards (guarded: the state must be complete and at exactly this point)
     const seed = finished && state.lessonsDone > 0 ? await s.publicSeed(owner) : null;
-    const boards = seed ? upsertLeaderboardStatements(s, owner, seed, lang, state, nowIso, state.seq) : [];
+    const boards = seed ? [...upsertLeaderboardStatements(s, owner, seed, lang, state, nowIso, state.seq), upsertGuestLevelStatement(s, owner, lang, state, nowIso)] : [];
     statements.push(...boards);
     // an empty page changes nothing but the end of the rebuild
     await s.batch(rows.length === 0 ? statements.slice(statements.length - 1 - boards.length) : statements);

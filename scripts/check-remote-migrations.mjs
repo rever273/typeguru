@@ -3,7 +3,7 @@ import { readdir } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { checkBaselinePresence, checkMigrationHistory, checkOperatorSchema } from "./migration-integrity.mjs";
 const operatorDigest = "856bb6117454e62e63736166eeb6fb2f74b3c20b008762e3d9db758c13b1d07d";
-const schemaDigest = "7e5121428cbeff5a47209aa98fdb9ac3e9e433d4937e430d49cc09bdc1c8259d";
+const schemaDigest = "1304edbc0c2fdc3e5b987c97412a3ef0221b736c7a354e4d4d902980e759c804";
 const expected = (await readdir("migrations")).filter(name => /^[0-9]+.*\.sql$/.test(name)).sort();
 const config = process.env.TYPEGURU_DEPLOY_CONFIG || "apps/web/dist/typeguru/wrangler.json";
 function query(sql) {

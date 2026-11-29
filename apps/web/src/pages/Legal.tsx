@@ -43,7 +43,8 @@ export function Privacy() {
       <h3>What other people can see</h3>
       <p>
         The leaderboard shows your display name, your chosen or generated avatar, your level, results, practised typing layouts and, unless you turn it off, a
-        country flag. Chat shows your display name, avatar, level, message and the typing speed your browser measured while you wrote it. Your email
+        country flag. A guest who has completed a lesson appears on the Level board only, under a random name such as "Guest-1A2B3C4D5E" with
+        level, XP and practised layouts; the row is removed with the guest's data or when the guest logs in. Chat shows your display name, avatar, level, message and the typing speed your browser measured while you wrote it. Your email
         address is never shown. Chat messages are normally kept for up to 30 days; the moderation log is kept for up to 90 days,
         and a ban stays on record until it is lifted.
       </p>

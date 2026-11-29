@@ -75,6 +75,7 @@ const zh = {
     saveFailed: "课程无法保存，请重试。",
   },
   game: {
+    tapToType: "点击开始输入",
     layoutHint_en: "请将键盘切换为英文输入",
     layoutHint_ru: "请将键盘切换为俄文输入",
     currentLesson: "第 {{number}} 课",
@@ -376,6 +377,7 @@ const zh = {
     forecastNote: "基于最近 50 课速度的直线拟合；接近目标时进步通常放缓，请视为下限。目标在设置中指定。",
   },
   top: {
+    temporary: "????",
     board: "榜单",
     speed: "速度",
     hintLevel: "按 XP 排名。相同者以先达到的在前。",

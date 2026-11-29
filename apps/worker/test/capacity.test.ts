@@ -271,7 +271,7 @@ describe("rows of the bulk operations", () => {
 
 /** upper bounds: [rows read, rows written]; the measured value plus a margin, so a change that makes an operation dearer fails here */
 const BOUNDS: Record<string, [number, number]> = {
-  "guest: practice lesson (start + complete)": [20, 14],
+  "guest: practice lesson (start + complete)": [26, 14],
   "account: practice lesson (start + complete)": [40, 22], // two languages: a board row per language and the Level row (TG_010)
   "guest: me": [3, 0],
   "guest: keys/overview": [3, 0],

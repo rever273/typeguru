@@ -76,6 +76,7 @@ const en = {
     saveFailed: "The lesson could not be saved. Please try again.",
   },
   game: {
+    tapToType: "Tap to type",
     layoutHint_en: "Switch your keyboard to English",
     layoutHint_ru: "Switch your keyboard to Russian",
     currentLesson: "Current Lesson {{number}}",
@@ -383,6 +384,7 @@ const en = {
     forecastNote: "A straight line through the speed of the last 50 lessons; progress usually slows near the goal, so treat it as a lower bound. The goal is set in Settings.",
   },
   top: {
+    temporary: "temporary",
     board: "Board",
     speed: "Speed",
     hintLevel: "Ranked by XP. A tie goes to whoever reached the total first.",
