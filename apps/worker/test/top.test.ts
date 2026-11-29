@@ -1,9 +1,10 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { emptyState } from "@typeguru/core";
 import { TopResponseSchema, TYPING_KEYS_XP_VERSION } from "@typeguru/contracts";
 import { sha256Hex } from "../src/guest.js";
 import { TOP_CACHE_SECONDS } from "../src/topRoutes.js";
-import { ownRowSql, topSql } from "../src/store.js";
+import { ownRowSql, topSql, Store, upsertLeaderboardStatements } from "../src/store.js";
 import { publicSeed } from "../src/seed.js";
 import type { TopCache } from "../src/types.js";
 import { Jar, raw, signInByEmail } from "./authHelpers.js";
@@ -108,6 +109,36 @@ describe("XP rule v2 through the API", () => {
 });
 
 describe("the projection of an account", () => {
+  it("shows overall Level speed and accuracy after one lesson without qualifying for Speed", async () => {
+    const clock = start();
+    const app = makeApp(clock, { topCache: memoryCache() });
+    const jar = await signInByEmail(app, clock, "early@example.test");
+    const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+    const result = typed(clock, plan, 200);
+    expect((await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: result })).status).toBe(200);
+    const level = (await raw(app, "GET", "/api/v1/top?board=level", { jar })).body.rows[0];
+    expect(level.wpm).toBeCloseTo(60, 1);
+    expect(level.accuracy).toBe(100);
+    expect((await raw(app, "GET", "/api/v1/top?board=speed", { jar })).body.rows).toHaveLength(0);
+  });
+
+  it("does not recreate Level when the owner is deleting or the rebuild sequence is stale", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const jar = await signInByEmail(app, clock, "guard@example.test");
+    const user = await userIdOf("guard@example.test");
+    const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+    await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: typed(clock, plan, 200) });
+    const store = new Store(env.DB);
+    const write = (seq: number) => upsertLeaderboardStatements(store, user, "seed", "en", emptyState(), new Date(clock.ms).toISOString(), seq)[1]!;
+    await env.DB.prepare("DELETE FROM leaderboard WHERE user_id = ?1").bind(user).run();
+    await store.batch([write(999999)]);
+    expect(await count("leaderboard")).toBe(0);
+    await env.DB.prepare("UPDATE owners SET deleting_at = '2026-03-02' WHERE id = ?1").bind(user).run();
+    await store.batch([write(1)]);
+    expect(await count("leaderboard")).toBe(0);
+  });
+
   it("a guest gets a Level row; an account gets one that equals a rebuild from its facts", async () => {
     const clock = start();
     const app = makeApp(clock, BIG);
@@ -117,7 +148,7 @@ describe("the projection of an account", () => {
     expect((await raw(app, "POST", `/api/v1/keys/${gplan.lessonId}/complete`, { jar: gjar, body: typed(clock, gplan, 200) })).status).toBe(200);
     expect(await count("leaderboard")).toBe(1);
     const guestTop = await raw(app, "GET", "/api/v1/top?board=level", { jar: gjar });
-    expect(guestTop.body.rows[0]).toMatchObject({ guest: true, name: expect.stringMatching(/^Guest-[A-F0-9]{10}$/) });
+    expect(guestTop.body.rows[0]).toMatchObject({ guest: true, name: expect.stringMatching(/^Guest-[A-F0-9]{10}$/), wpm: expect.any(Number), accuracy: 100 });
     expect(guestTop.body.mySeed).toBe(guestTop.body.rows[0].seed);
     expect((await raw(app, "GET", "/api/v1/top?board=speed")).body.rows).toHaveLength(0);
     expect((await raw(app, "GET", "/api/v1/top?board=accuracy")).body.rows).toHaveLength(0);
@@ -233,6 +264,34 @@ async function account(n: number, row: Partial<Record<string, unknown>> = {}, o:
 }
 
 describe("GET /api/v1/top", () => {
+  it("filters guests before the top 100 and keeps both cached variants separate", async () => {
+    const app = makeApp(start(), { topCache: memoryCache() });
+    const accountId = await account(1, { xp_total: 10 });
+    const rows: D1PreparedStatement[] = [];
+    for (let i = 0; i < 101; i++) {
+      const id = `visitor-${i}`;
+      const seed = `g${i.toString(16).padStart(24, "0")}`;
+      rows.push(env.DB.prepare("INSERT INTO owners(id,kind,created_at,last_seen_at) VALUES (?1,'guest','t','t')").bind(id));
+      rows.push(env.DB.prepare("INSERT INTO leaderboard(user_id,seed,xp_total,xp_reached_at,updated_at) VALUES (?1,?2,100,'t','t')").bind(id, seed));
+    }
+    await env.DB.batch(rows);
+    await env.DB.prepare("DROP INDEX leaderboard_level_registered").run();
+    const create = await env.DB.prepare("CREATE INDEX leaderboard_level_registered ON leaderboard(xp_total DESC, xp_reached_at ASC, seed ASC) WHERE hidden = 0 AND xp_total > 0 AND substr(seed, 1, 1) <> 'g'").run();
+    console.log("registered Top index build:", JSON.stringify({ rowsRead: create.meta.rows_read, rowsWritten: create.meta.rows_written }));
+    const all = await raw(app, "GET", "/api/v1/top?board=level");
+    expect(all.body.rows).toHaveLength(100);
+    expect(all.body.rows.every((row: { guest: boolean }) => row.guest)).toBe(true);
+    for (let i = 0; i < 2; i++) {
+      const registered = await raw(app, "GET", "/api/v1/top?board=level&hideGuests=1");
+      expect(registered.body.rows).toHaveLength(1);
+      expect(registered.body.rows[0]).toMatchObject({ seed: await publicSeed(env as never, accountId), rank: 1, guest: false });
+    }
+    expect((await raw(app, "GET", "/api/v1/top?board=level")).body.rows).toHaveLength(100);
+    expect((await raw(app, "GET", "/api/v1/top?hideGuests=yes")).status).toBe(400);
+    const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${topSql("level", true)}`).bind(100).all<{ detail: string }>();
+    expect(plan.results.some((row) => row.detail.includes("leaderboard_level_registered"))).toBe(true);
+  });
+
   it("orders the Level board by XP, then the earlier time the total was reached, then the seed; hidden rows are not shown", async () => {
     const clock = start();
     const app = makeApp(clock, { topCache: memoryCache() });

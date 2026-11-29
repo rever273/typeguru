@@ -11,6 +11,7 @@ import { KeysGame, KeysResultView, readShowStats, saveShowStats, type KeysReport
 import { pathLanguage } from "../seo/site";
 import { cheer, lessonCheers } from "../components/cheers";
 import { TouchInput } from "../components/touchTyping";
+import { readLastReport, saveLastReport } from "../components/lastReport";
 
 type Screen =
   | { kind: "overview" }
@@ -67,7 +68,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
   }, []);
   const [showStats, setShowStats] = useState(readShowStats);
   const showStatsRef = useRef(showStats);
-  const [lastReport, setLastReport] = useState<KeysReport | null>(null);
+  const [lastReport, setLastReport] = useState<KeysReport | null>(() => readLastReport());
   const [highlightReport, setHighlightReport] = useState(false);
   const [autoReport, setAutoReport] = useState(false);
   const [failedReport, setFailedReport] = useState(false);
@@ -126,6 +127,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
           onExit={() => { setError(note("practice.saveFailed")); toOverview(); }}
           onResult={(result, tokens, presses) => {
             setLastReport({ result, tokens, presses });
+            saveLastReport({ result, tokens, presses });
             cheer(...lessonCheers(result));
             if (result.lessonNumber === 1 && !showStatsRef.current) setHighlightReport(true);
             if (result.remind) setRemind(result.remind);

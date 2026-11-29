@@ -409,3 +409,5 @@ details summary {
 .xp-words {
     margin: 0.4rem 0;
 }
+
+.top-filter { display: flex; align-items: center; justify-content: flex-end; gap: 0.4rem; margin: 0.6rem 0; }

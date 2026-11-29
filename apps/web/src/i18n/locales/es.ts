@@ -389,10 +389,12 @@ const es = {
     forecastNote: "Una recta sobre la velocidad de las últimas 50 lecciones; el progreso suele frenarse cerca de la meta, así que tómalo como un mínimo. La meta se fija en Ajustes.",
   },
   top: {
+    emptyRegistered: "Aún no hay usuarios registrados en la clasificación.",
+    hideGuests: "Ocultar usuarios no registrados",
     temporary: "temporal",
     board: "Tabla",
     speed: "Velocidad",
-    hintLevel: "Ordenado por XP. En empate gana quien alcanzó antes el total.",
+    hintLevel: "Clasificación por XP. WPM y precisión son promedios de las lecciones completadas. En caso de empate, gana quien llegó antes.",
     hintSpeed: "Tu mejor media en 10 lecciones seguidas con al menos 13 teclas abiertas. Se ordena por velocidad y luego precisión.",
     hintAccuracy: "Las mismas lecciones y ventana, solo ventanas con media de al menos 30 WPM. Se ordena por precisión y luego velocidad.",
     empty: "Aún no hay resultados: Velocidad y Precisión requieren 10 lecciones con al menos 13 teclas abiertas.",

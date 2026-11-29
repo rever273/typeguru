@@ -367,7 +367,7 @@ export type TopBoard = z.infer<typeof TopBoardSchema>;
 /** rows of a board; the caller outside them gets only its own row and the value of the last row (TG_006b, D93: no rank is counted) */
 export const TOP_ROWS = 100;
 
-/** one row; `seed` is the public avatar seed (an HMAC of the user id), the only key a row has. `wpm`, `accuracy` and `open` belong to the Speed or Accuracy window (the Level board shows the Speed window when the account has one) */
+/** one row; `seed` is the public avatar seed (an HMAC of the user id), the only key a row has. `wpm`, `accuracy` and `open` belong to the Speed or Accuracy window (the Level board shows overall speed and accuracy across completed lessons) */
 export const TopRowSchema = z
   .object({
     rank: z.number().int(),
