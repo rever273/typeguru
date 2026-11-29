@@ -1,14 +1,51 @@
 # TypeGuru
 
-A free touch-typing trainer for English and Russian layouts. The interface is available in English, Russian, Chinese and Spanish.
-You learn the keyboard one letter at a time with **Key Builder**: short lessons of real words and
-invented letter sequences, made only of the keys you have opened. A new letter opens when every open key is fast and accurate
-enough. You do not need an account to practise; your progress, XP and statistics are kept for you on the server.
+**Learn to type without looking at the keyboard, one letter at a time.** TypeGuru is a free, open-source touch-typing trainer for the
+English and Russian layouts. No sign-up, no ads, no paid features.
 
-TypeGuru runs on Cloudflare Workers (Free plan), D1 and Workers Static Assets. The lesson method, the letter model and the
-guided-lesson algorithm come from [keybr.com](https://www.keybr.com) (AGPL-3.0); see [Licence](#licence).
+![Practice: a lesson with the on-screen keyboard and hands](docs/screenshots/practice.png)
 
-Status: pre-release, not deployed yet.
+## Why
+
+Most people type with a few fingers and look down. Learning the whole keyboard at once is tiring and easy to give up. TypeGuru starts you
+with six common letters. When you type each of them fast and accurately enough, the next letter opens, and so on until you have the whole
+alphabet. The lessons follow your weak spots, so you spend your time where it helps. The method comes from [keybr.com](https://www.keybr.com).
+
+## What you get
+
+- **Short adaptive lessons** made only of the letters you have opened: real words and invented ones that train letter combinations.
+- **A keyboard with hands** that shows which finger presses the next key.
+- **English and Russian layouts**, each with its own progress. XP and level are shared.
+- **Clear statistics**: speed and accuracy over time, a learning curve for every key, slow and mistyped letter pairs, and a forecast to
+  your goal.
+- **Your own pace**: target and goal speed, accuracy, longer lessons, capital letters, punctuation, a daily goal, text size and sounds.
+- **XP, levels and leaderboards** for speed, accuracy and level, and a chat with other learners.
+- **Interface** in English, Russian, Chinese and Spanish.
+- **Optional account** (Google or a code by email) to keep your progress on any device. Without it, progress stays in your browser.
+
+## How to practise
+
+1. Open the page and type the line shown. A wrong key is not accepted, so just press the right one.
+2. Rest your fingers on the home row (**A S D F** and **J K L ;**, or **Ф Ы В А** and **О Л Д Ж**) and do not look down.
+3. Aim for accuracy first; speed follows. Ten to fifteen minutes a day works better than a long session once a week.
+
+## Screenshots
+
+### Statistics
+
+![Statistics: totals and charts of speed and open keys](docs/screenshots/statistics.png)
+
+![Statistics: every key, its learning curve and progress by lesson](docs/screenshots/statistics-keys.png)
+
+### Settings
+
+![Settings: layout, speeds, lesson text, display and sound](docs/screenshots/settings.png)
+
+*The screenshots show made-up practice data.*
+
+## For developers
+
+Status: pre-release, not deployed yet. TypeGuru runs on Cloudflare Workers (Free plan), D1, Durable Objects and Workers Static Assets.
 
 ## Run it locally
 
@@ -68,7 +105,7 @@ outside the lesson text it gave you, and it stores no audio.
 
 ## Contact
 
-rever273, ivan.sendmessage27@gmail.com
+rever273: ivan.sendmessage27@gmail.com or [Telegram](https://t.me/IvarCrazy)
 
 ## Licence
 
