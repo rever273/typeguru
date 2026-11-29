@@ -147,6 +147,16 @@ export class ChatRoom extends DurableObject<Env> {
       if (seed) this.closeSeed(seed, CHAT_CLOSE.signedOut, "Signed out");
       return Response.json({ ok: true });
     }
+    // a moderator removed a picture (the Worker did, after checking the role): it goes into the log, and open chats stop showing it
+    if (url.pathname === "/avatar-removed" && request.method === "POST") {
+      const { by, seed } = (await request.json()) as { by?: string; seed?: string };
+      if (by && seed) {
+        this.sql("INSERT INTO mod_log(action, mod_seed, target_seed, message_id, created_at) VALUES ('remove avatar', ?1, ?2, NULL, ?3)", by, seed, this.now());
+        this.broadcast({ t: "avatarRemoved", seed });
+        await this.ensureAlarm(this.now());
+      }
+      return Response.json({ ok: true });
+    }
     // the account is gone: its messages, reports and sanctions go with it
     if (url.pathname === "/purge" && request.method === "POST") {
       const { seed } = (await request.json()) as { seed?: string };

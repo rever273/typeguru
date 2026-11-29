@@ -5,6 +5,7 @@ import { CHAT_CLOSE, CHAT_MAX_CHARS, type ChatServerEvent } from "@typeguru/cont
 import { signIdentity } from "../src/chat.js";
 import { makeApp, type Clock } from "./helpers.js";
 import { Jar, raw, signInByEmail } from "./authHelpers.js";
+import { JPEG } from "./avatarFixture.js";
 import { asRole, ident, inRoom, open, resetRoom, roomStub, Tab } from "./chatHelpers.js";
 
 type Msg = Extract<ChatServerEvent, { t: "msg" }>;
@@ -380,6 +381,45 @@ describe("the Worker in front of the room", () => {
     const old = new Jar();
     old.set("tg.session_token", "x");
     expect((await (await connect(old)).next("hello")).you.canSend).toBe(false);
+  });
+
+  it("a moderator removes a picture: role from the database, staff protected, logged, open chats told", async () => {
+    const jarT = await signInByEmail(app, clock, "pictured@example.test");
+    const jarM = await signInByEmail(app, clock, "remover@example.test");
+    const seedOf = async (jar: Jar) => (await raw(app, "GET", "/api/v1/me", { jar })).body.user.avatarSeed as string;
+    const [target, mod] = [await seedOf(jarT), await seedOf(jarM)];
+    const idOf = async (email: string) => (await env.DB.prepare('SELECT id FROM "user" WHERE email = ?1').bind(email).first<{ id: string }>())!.id;
+    const [targetId, modId] = [await idOf("pictured@example.test"), await idOf("remover@example.test")];
+    expect((await raw(app, "PUT", "/api/v1/profile/avatar", { jar: jarT, body: { image: JPEG } })).status).toBe(200);
+    expect((await raw(app, "PUT", "/api/v1/profile/avatar", { jar: jarM, body: { image: JPEG } })).status).toBe(200);
+    const remove = (jar: Jar | undefined, seed: string) => raw(app, "POST", "/api/v1/moderation/avatar/remove", { jar, body: { seed } });
+    const has = async (id: string) => (await env.DB.prepare('SELECT image FROM "user" WHERE id = ?1').bind(id).first<{ image: string | null }>())!.image !== null;
+
+    expect((await remove(undefined, target)).status).toBe(401);
+    expect((await remove(jarM, target)).status).toBe(403);
+    expect((await remove(jarT, mod)).status).toBe(403);
+    expect(await has(targetId)).toBe(true);
+
+    await env.DB.prepare("INSERT INTO user_roles(user_id, role) VALUES (?1, 'moderator')").bind(modId).run();
+    const watcher = await track(ident(null));
+    expect((await remove(jarM, "0".repeat(24))).status).toBe(404);
+    expect((await remove(jarM, mod)).status).toBe(403);
+    expect((await remove(jarM, target)).body).toEqual({ removed: true });
+    expect((await watcher.next("avatarRemoved")).seed).toBe(target);
+    expect(await has(targetId)).toBe(false);
+    expect(await has(modId)).toBe(true);
+    expect((await raw(app, "GET", `/api/v1/avatars/${target}`)).status).toBe(404);
+    expect((await env.DB.prepare("SELECT avatar_mode FROM user_profile WHERE user_id = ?1").bind(targetId).first<{ avatar_mode: string }>())!.avatar_mode).toBe("default");
+    expect((await remove(jarM, target)).body).toEqual({ removed: false });
+    const log = await inRoom((_r, sql) => sql.exec("SELECT action, mod_seed, target_seed FROM mod_log").toArray());
+    expect(log).toEqual([{ action: "remove avatar", mod_seed: mod, target_seed: target }]);
+
+    // nobody without a picture loses the right to their Google one, and an account being deleted is left alone
+    await env.DB.prepare("UPDATE user_profile SET avatar_mode = 'google' WHERE user_id = ?1").bind(targetId).run();
+    expect((await remove(jarM, target)).body).toEqual({ removed: false });
+    expect((await env.DB.prepare("SELECT avatar_mode FROM user_profile WHERE user_id = ?1").bind(targetId).first<{ avatar_mode: string }>())!.avatar_mode).toBe("google");
+    await env.DB.prepare("UPDATE owners SET deleting_at = '2026-11-28' WHERE id = ?1").bind(targetId).run();
+    expect((await remove(jarM, target)).status).toBe(404);
   });
 
   it("an unverified address cannot write, and a role comes from the database only", async () => {

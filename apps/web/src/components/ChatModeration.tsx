@@ -21,11 +21,13 @@ function Empty({ text }: { text: string }) {
  * The moderators' panel under the chat: the open reports or the mutes and bans in force, one at a time. The room decides who may do what;
  * this only sends the requests. `onRemoved` takes an entry off the list at once, before the room's answer.
  */
-export function ChatModeration({ reports, sanctions, photos, send, onUnban, onDismiss, nameOf, timeOf }: {
+export function ChatModeration({ reports, sanctions, photos, ownSeed, onRemoveAvatar, send, onUnban, onDismiss, nameOf, timeOf }: {
   reports: ChatReport[] | null;
   sanctions: ChatSanctionRow[] | null;
   /** which of the seeds the chat has looked up have a photo */
   photos: Record<string, boolean>;
+  ownSeed: string | null;
+  onRemoveAvatar: (seed: string, name: string) => void;
   send: (event: ChatClientEvent) => void;
   onUnban: (seed: string) => void;
   onDismiss: (id: number) => void;
@@ -36,6 +38,8 @@ export function ChatModeration({ reports, sanctions, photos, send, onUnban, onDi
   const [view, setView] = useState<View | null>(null);
   // a list is asked for again every time its tab is pressed
   const show = (next: View) => { setView(next); send({ t: next }); };
+  const removeAvatar = (seed: string, name: string) =>
+    photos[seed] && seed !== ownSeed ? <Action icon="pi-image" label={t("chat.removeAvatar")} danger onClick={() => onRemoveAvatar(seed, name)} /> : null;
   const tab = (id: View, icon: string, label: string, count: number | undefined) => (
     <button type="button" role="tab" aria-selected={view === id} className={view === id ? "on" : ""} onClick={() => show(id)} data-testid={`mod-tab-${id}`}>
       <i className={`pi ${icon}`} aria-hidden="true" /> {label}
@@ -66,6 +70,7 @@ export function ChatModeration({ reports, sanctions, photos, send, onUnban, onDi
                   <Action icon="pi-times" label={t("chat.dismiss")} onClick={() => { send({ t: "dismiss", id: r.id }); onDismiss(r.id); }} />
                   <Action icon="pi-volume-off" label={t("chat.mute10")} onClick={() => send({ t: "mute", seed: r.seed, minutes: 10 })} />
                   <Action icon="pi-ban" label={t("chat.ban")} danger onClick={() => send({ t: "ban", seed: r.seed })} />
+                  {removeAvatar(r.seed, r.name)}
                 </div>
               </div>
             </li>
@@ -81,6 +86,7 @@ export function ChatModeration({ reports, sanctions, photos, send, onUnban, onDi
               <div className="mod-body">
                 <p className="mod-who"><strong>{nameOf(s.name)}</strong> <span className={`mod-badge${s.kind === "ban" ? " mod-badge-danger" : ""}`}>{s.kind === "ban" ? t("chat.isBanned") : t("chat.mutedUntil", { time: s.until ? timeOf(s.until) : "?" })}</span></p>
               </div>
+              {removeAvatar(s.seed, nameOf(s.name))}
               <Action icon="pi-unlock" label={t("chat.unban")} onClick={() => { send({ t: "unban", seed: s.seed }); onUnban(s.seed); }} />
             </li>
           ))}

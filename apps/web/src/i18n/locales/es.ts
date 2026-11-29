@@ -400,6 +400,9 @@ const es = {
     reportCount_many: "{{count}} denuncias",
     reportCount_other: "{{count}} denuncias",
     dismiss: "Desestimar",
+    removeAvatar: "Quitar avatar",
+    removeAvatarConfirm: "¿Quitar la foto de {{name}}? No se podrá recuperar.",
+    removeAvatarFailed: "No se pudo quitar la foto.",
     noMessagesLeft: "(sin mensajes)",
   },
   chatErrors: {
