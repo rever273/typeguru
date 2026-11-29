@@ -1,0 +1,32 @@
+/* ---------- chat (TG_007): the existing look with a light web-chat feel ---------- */
+.chat-status { display: flex; align-items: center; gap: 0.4rem; margin: 0.25rem 0 0; }
+.chat-dot { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--muted); }
+.chat-dot-on { background: var(--ok); }
+.chat-dot-wait { background: var(--warn); }
+.chat-dot-off { background: var(--err); }
+.chat-reconnect { margin-left: 0.5rem; padding: 0.1rem 0.6rem; }
+.chat-card { gap: 0.5rem; }
+.chat-list { list-style: none; margin: 0; padding: 0.25rem 0; height: 22rem; max-height: 60vh; overflow-y: auto; font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 0.9rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.4rem; }
+.chat-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.35rem; padding: 0.15rem 0.6rem; }
+.chat-row:hover { background: rgba(127, 127, 127, 0.1); }
+.chat-row .avatar { align-self: center; }
+.chat-time { color: var(--muted); font-size: 0.8rem; }
+.chat-name { font-weight: 700; color: var(--accent); }
+.chat-name-button { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; cursor: pointer; }
+.chat-name-button:hover { text-decoration: underline; }
+.chat-mine .chat-name { color: var(--ok-fg); }
+.chat-level { color: var(--muted); font-size: 0.75rem; border: 1px solid var(--border); border-radius: 0.5rem; padding: 0 0.3rem; }
+.chat-text { overflow-wrap: anywhere; white-space: pre-wrap; }
+.chat-tools { margin-left: auto; display: none; gap: 0.5rem; }
+.chat-row:hover .chat-tools, .chat-row:focus-within .chat-tools { display: inline-flex; }
+.chat-link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; font-size: 0.75rem; text-decoration: underline; }
+.chat-empty { padding: 0.5rem 0.6rem; }
+.chat-form { display: flex; align-items: center; gap: 0.5rem; }
+.chat-form input { flex: 1; min-width: 0; }
+.chat-count { white-space: nowrap; }
+.chat-notice { margin: 0; color: var(--warn-fg); }
+.chat-older { align-self: center; }
+.chat-reports { padding-left: 1.2rem; }
+@media (max-width: 40rem) {
+    .chat-tools { display: inline-flex; width: 100%; flex-wrap: wrap; }
+}

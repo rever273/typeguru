@@ -1,0 +1,28 @@
+import { env } from "cloudflare:workers";
+import { createApp } from "./app.js";
+import { getAuth } from "./auth.js";
+import { runCleanup } from "./cleanup.js";
+import type { Env } from "./env.js";
+import { outsideFetch } from "./mail.js";
+
+// The Worker: /api/* is served here (the static assets and the SPA fallback are served by Workers Static Assets, see wrangler.jsonc)
+const app = createApp();
+
+// Build the auth instance while the isolate starts (CPU only, no I/O) instead of inside the first sign-in request: that CPU then counts
+// against the start-up limit, not the 10 ms of a Free request. Best effort: a failure here only means it is built on first use.
+try {
+  const e = env as unknown as Env;
+  if (e.BETTER_AUTH_SECRET && e.APP_URL) void getAuth(e, outsideFetch).$context.catch(() => undefined);
+} catch {
+  // built lazily on the first auth request
+}
+
+export default {
+  fetch: app.fetch,
+  // the daily Cron Trigger (wrangler.jsonc triggers.crons): the guest clean-up and the sweep of expired rows (cleanup.ts)
+  async scheduled(_controller: ScheduledController, e: Env): Promise<void> {
+    await runCleanup(e, new Date());
+  },
+} satisfies ExportedHandler<Env>;
+// the Durable Object class of the chat room (wrangler.jsonc: durable_objects and migrations)
+export { ChatRoom } from "./chat.js";

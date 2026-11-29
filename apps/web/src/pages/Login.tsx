@@ -1,0 +1,158 @@
+import { useEffect, useRef, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
+import * as api from "../api";
+import { errorNote, note, type Note } from "../i18n/errors";
+import type { AuthConfig } from "../api";
+import { TurnstileBox } from "../components/TurnstileBox";
+import { flushPending, unsavedCount } from "../queue/queueRuntime";
+
+const RESEND_SECONDS = 60;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Log in: Google, or an email address and a six-digit code (no password, no separate sign-up). Practice never needs it. */
+export function Login({ onNavigate }: { onNavigate: (path: string) => void }) {
+  const [config, setConfig] = useState<AuthConfig | null>(null);
+  const [email, setEmail] = useState("");
+  const [step, setStep] = useState<"email" | "code">("email");
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<Note | null>(() => (new URLSearchParams(window.location.search).get("error") ? note("login.googleFailed") : null));
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const [wait, setWait] = useState(0);
+  const [token, setToken] = useState<string | null>(null);
+  const [tokenReset, setTokenReset] = useState(0);
+  const codeInput = useRef<HTMLInputElement>(null);
+  // results the server has not taken yet are lost when a guest logs in (signing in closes the active lesson): say so before it happens
+  const [lost, setLost] = useState<{ count: number; go: () => Promise<void> } | null>(null);
+  const guarded = async (go: () => Promise<void>, anyway = false) => {
+    if (!anyway) {
+      setBusy(true);
+      setError(null);
+      await flushPending().catch(() => undefined);
+      if (unsavedCount() > 0) {
+        setBusy(false);
+        setLost({ count: unsavedCount(), go });
+        return;
+      }
+    }
+    setLost(null);
+    await go();
+  };
+
+  useEffect(() => {
+    api.fetchAuthConfig().then(setConfig).catch(() => setError(note("login.unavailable")));
+  }, []);
+  // the resend timer
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = window.setTimeout(() => setWait((w) => w - 1), 1000);
+    return () => window.clearTimeout(t);
+  }, [wait]);
+  useEffect(() => {
+    if (step === "code") codeInput.current?.focus();
+  }, [step]);
+
+  const needsCheck = Boolean(config?.turnstileSiteKey);
+  const cleanEmail = email.trim();
+
+  const sendCode = async () => {
+    if (!EMAIL_PATTERN.test(cleanEmail)) { setError(note("login.invalidEmail")); return; }
+    if (needsCheck && !token) { setError(note("login.waitCheck")); return; }
+    setBusy(true);
+    setError(null);
+    try {
+      await api.sendSignInCode(cleanEmail, token ?? undefined);
+      setStep("code");
+      setCode("");
+      setWait(RESEND_SECONDS);
+    } catch (e) {
+      setError(errorNote(e));
+    } finally {
+      setBusy(false);
+      setToken(null);
+      setTokenReset((n) => n + 1);
+    }
+  };
+
+  const verify = () => {
+    if (!/^\d{6}$/.test(code)) { setError(note("login.sixDigits")); return Promise.resolve(); }
+    return guarded(doVerify);
+  };
+  const doVerify = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.signInWithCode(cleanEmail, code);
+      api.announceAuth();
+      onNavigate("/");
+    } catch (e) {
+      setError(errorNote(e));
+      setBusy(false);
+    }
+  };
+
+  const google = () => guarded(doGoogle);
+  const doGoogle = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.startGoogleSignIn();
+      window.location.assign(r.url);
+    } catch (e) {
+      setError(errorNote(e));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section aria-labelledby="login-h" className="settings-page login-page">
+      <h2 id="login-h">{t("common.logIn")}</h2>
+      <div className="card settings-card">
+        <p className="muted small">{t("login.intro")}</p>
+        {error && <p role="alert" className="notice notice-warning small" data-testid="login-error">{error.text()}</p>}
+        {lost && (
+          <p role="alert" className="notice notice-warning small" data-testid="login-unsaved">
+            <b>{t("login.lost", { count: lost.count })}</b> {t("login.notTaken", { count: lost.count })}{" "}
+            <button type="button" className="btn" onClick={() => void guarded(lost.go)} disabled={busy}>{t("login.retry")}</button>{" "}
+            <button type="button" className="btn" onClick={() => void guarded(lost.go, true)} disabled={busy} data-testid="login-anyway">{t("login.anyway")}</button>
+          </p>
+        )}
+        {config?.google && (
+          <p>
+            <button type="button" className="btn btn-primary login-google" onClick={() => void google()} disabled={busy} data-testid="login-google">
+              <i className="pi pi-google" aria-hidden="true" /> {t("login.google")}
+            </button>
+          </p>
+        )}
+        {config?.google && <p className="muted small login-or">{t("login.or")}</p>}
+        {step === "email" ? (
+          <form onSubmit={(e) => { e.preventDefault(); void sendCode(); }} className="login-form">
+            <label>
+              {t("login.email")}
+              <input type="email" autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} required data-testid="login-email" />
+            </label>
+            {config?.turnstileSiteKey && <TurnstileBox siteKey={config.turnstileSiteKey} onToken={setToken} resetKey={tokenReset} />}
+            <p><button type="submit" className="btn" disabled={busy || !config} data-testid="login-send">{t("login.sendCode")}</button></p>
+            <p className="muted small">{t("login.codeNote")}</p>
+          </form>
+        ) : (
+          <form onSubmit={(e) => { e.preventDefault(); void verify(); }} className="login-form">
+            <p className="small">{import.meta.env.DEV ? <Trans i18nKey="login.devSink" components={{ code: <code /> }} /> : <Trans i18nKey="login.sentTo" values={{ email: cleanEmail }} components={{ b: <b /> }} />}</p>
+            <label>
+              {t("login.code")}
+              <input ref={codeInput} type="text" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} data-testid="login-code" />
+            </label>
+            <p>
+              <button type="submit" className="btn btn-primary" disabled={busy || code.length !== 6} data-testid="login-verify">{t("common.logIn")}</button>{" "}
+              <button type="button" className="btn" onClick={() => void sendCode()} disabled={busy || wait > 0 || (needsCheck && !token)} data-testid="login-resend">
+                {wait > 0 ? t("login.sendAgainIn", { seconds: wait }) : t("login.sendNew")}
+              </button>
+            </p>
+            {config?.turnstileSiteKey && <TurnstileBox siteKey={config.turnstileSiteKey} onToken={setToken} resetKey={tokenReset} />}
+            <p><button type="button" className="link small" onClick={() => { setStep("email"); setError(null); }}>{t("login.differentEmail")}</button></p>
+          </form>
+        )}
+      </div>
+    </section>
+  );
+}

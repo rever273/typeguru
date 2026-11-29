@@ -1,0 +1,44 @@
+{
+  "name": "typeguru",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "TypeGuru - a free touch-typing trainer (Key Builder, keybr.com method) on Cloudflare Workers and D1",
+  "license": "AGPL-3.0-or-later",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @typeguru/web",
+    "build": "npm run build -w @typeguru/web && node scripts/check-dist.mjs",
+    "typecheck": "tsc -p packages/core && tsc -p packages/contracts && tsc -p apps/worker && tsc -p apps/web",
+    "test": "npm run test:unit && npm run test:worker",
+    "test:unit": "vitest run --config vitest.unit.config.ts",
+    "test:worker": "vitest run --config apps/worker/vitest.config.ts",
+    "db:migrate:local": "wrangler d1 migrations apply typeguru --local",
+    "measure:core": "tsx scripts/measure-core.ts",
+    "measure:top": "tsx scripts/measure-top.ts",
+    "brand": "node scripts/brand.mjs",
+    "dev:vars": "node scripts/dev-vars.mjs",
+    "dev:mail": "node scripts/dev-mail.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "1.70.2",
+    "@cloudflare/vitest-plugin": "1.10.0",
+    "@cloudflare/workers-types": "5.20261127.1",
+    "@resvg/resvg-js": "2.6.2",
+    "@types/node": "22.20.7",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vite": "8.4.0",
+    "vitest": "5.1.2",
+    "wrangler": "4.169.0"
+  }
+}

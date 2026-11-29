@@ -1,0 +1,158 @@
+import { TYPING_LANGUAGES } from "@typeguru/contracts";
+import { emptyState } from "@typeguru/core";
+import { isDevEnv, type Env } from "./env.js";
+import { hmacHex } from "./guest.js";
+import { loadState, type RebuildOptions } from "./ownerState.js";
+import { resetStateStatements, type Store } from "./store.js";
+
+/**
+ * Guest -> account merge (TG_005, migration 0005, D56-D66). The raw facts of the guest owner G (finished lessons and their XP rows) are MOVED to
+ * the account owner U in pages; then U's state is rebuilt from all of U's raw facts in ended_at order (the existing resumable rebuild). Never
+ * copied, never two states added together. The row in `merges` is the lock; every step is a guarded, idempotent batch, so a merge that is cut
+ * short (a failure, a second callback, two parallel requests) is simply continued by the next request of U.
+ */
+
+export interface MergeTuning {
+  /** lessons moved per page (one atomic batch) */
+  pageSize: number;
+  /** pages a single request may move (D1 Free: 50 queries per invocation) */
+  pages: number;
+  /** test hook: called after page n (1-based) was committed; throwing simulates a failure between pages */
+  afterPage?: (page: number) => void | Promise<void>;
+}
+
+export const defaultMerge: MergeTuning = { pageSize: 200, pages: 4 };
+
+/** a per-isolate random key for development and tests that run without a secret (never used in production) */
+let devKey: string | null = null;
+
+/**
+ * The opaque tag the browser keeps next to an unsaved result: not the owner id, and not derivable from it without the server secret.
+ * Without a secret only development and test get a tag (from a random per-isolate key); production gets null, so no queue key is ever guessable.
+ */
+export async function ownerTag(env: Env, ownerId: string): Promise<string | null> {
+  let key = env.BETTER_AUTH_SECRET;
+  if (!key) {
+    if (!isDevEnv(env)) return null;
+    devKey ??= Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
+    key = devKey;
+  }
+  return (await hmacHex(key, `owner-tag|${ownerId}`)).slice(0, 24);
+}
+
+/**
+ * Takes the lock for the merge of guest `guestId` into account `userId` (idempotent). True when the guest is bound to a merge (this one, an
+ * earlier call of it, or another account's): its cookie is then of no further use. A guest without data, a guest that is not a guest, or an
+ * account that does not exist / is being deleted creates no row. The active lesson of the guest is interrupted in the same batch.
+ */
+export async function beginMerge(s: Store, guestId: string, userId: string, nowIso: string): Promise<boolean> {
+  if (guestId === userId) return false;
+  const results = await s.batch([
+    s.prepare(
+      `INSERT INTO merges(guest_id, user_id, status, cursor, created_at)
+       SELECT ?1, ?2, 'moving', '', ?3
+       WHERE EXISTS (SELECT 1 FROM owners g WHERE g.id = ?1 AND g.kind = 'guest' AND g.merged_into IS NULL AND g.deleting_at IS NULL)
+         AND EXISTS (SELECT 1 FROM owners u WHERE u.id = ?2 AND u.kind = 'user' AND u.deleting_at IS NULL)
+         AND (EXISTS (SELECT 1 FROM key_lessons WHERE owner_id = ?1) OR EXISTS (SELECT 1 FROM owner_settings WHERE owner_id = ?1))
+       ON CONFLICT(guest_id) DO NOTHING`,
+      guestId,
+      userId,
+      nowIso,
+    ),
+    s.prepare("UPDATE owners SET merged_into = ?2 WHERE id = ?1 AND merged_into IS NULL AND EXISTS (SELECT 1 FROM merges WHERE guest_id = ?1 AND user_id = ?2)", guestId, userId),
+    // the guest's active lesson ends through the normal interrupt path (nothing new can start for it: key_lessons_no_merged_insert)
+    s.prepare(
+      "UPDATE key_lessons SET status = 'interrupted', ended_at = ?3, local_day = substr(?3, 1, 10), text_json = '[]' WHERE owner_id = ?1 AND status = 'active' AND EXISTS (SELECT 1 FROM merges WHERE guest_id = ?1 AND user_id = ?2 AND status = 'moving')",
+      guestId,
+      userId,
+      nowIso,
+    ),
+    s.prepare("SELECT user_id FROM merges WHERE guest_id = ?1", guestId),
+  ]);
+  return results[3]!.results.length > 0;
+}
+
+/** one page: the XP rows first, then the lessons they belong to, both chosen by the same subquery (so they always match) */
+const MOVE_XP_SQL = "UPDATE xp_events SET owner_id = ?2 WHERE owner_id = ?1 AND lesson_id IN (SELECT id FROM key_lessons WHERE owner_id = ?1 AND status <> 'active' ORDER BY lang DESC, ended_at, id LIMIT ?3)";
+const MOVE_LESSONS_SQL = "UPDATE key_lessons SET owner_id = ?2 WHERE id IN (SELECT id FROM key_lessons WHERE owner_id = ?1 AND status <> 'active' ORDER BY lang DESC, ended_at, id LIMIT ?3)";
+const MOVE_COUNT_SQL = "UPDATE merges SET cursor = CAST(COALESCE(NULLIF(cursor, ''), 0) + changes() AS TEXT) WHERE guest_id = ?1 AND status = 'moving'";
+
+/** true while the merge of guest ?G is 'moving' and the guest has no finished lesson left to move */
+const STILL_MOVING = "EXISTS (SELECT 1 FROM merges WHERE guest_id = ?G AND status = 'moving' AND NOT EXISTS (SELECT 1 FROM key_lessons WHERE owner_id = ?G AND status <> 'active'))";
+
+export interface MergeProgress {
+  /** a merge of this account is not finished: its statistics are still being put together */
+  busy: boolean;
+}
+
+/**
+ * Advances every unfinished merge of the account within this request's budget: moves pages, then starts and continues the rebuild of the
+ * account's state, then finishes in one batch. Safe to call at any time from any number of requests: each step is guarded by the merge row.
+ */
+export async function advanceMerges(s: Store, userId: string, nowIso: string, tuning: MergeTuning, rebuild: RebuildOptions): Promise<MergeProgress> {
+  const open = (await s.batch([s.prepare("SELECT m.guest_id AS guest_id, m.status AS status, o.deleting_at AS deleting_at FROM merges m LEFT JOIN owners o ON o.id = m.user_id WHERE m.user_id = ?1 AND m.status <> 'done' ORDER BY m.created_at, m.guest_id LIMIT 5", userId)]))[0]!.results;
+  let busy = false;
+  let pages = tuning.pages;
+  for (const row of open) {
+    // an account that is being deleted takes no more rows (the deletion cancels its merge)
+    if (row.deleting_at != null) continue;
+    const guestId = String(row.guest_id);
+    let status = String(row.status);
+    if (status === "moving") {
+      let finishedMoving = false;
+      while (pages > 0) {
+        const page = tuning.pages - pages + 1;
+        pages--;
+        const res = await s.batch([s.prepare(MOVE_XP_SQL, guestId, userId, tuning.pageSize), s.prepare(MOVE_LESSONS_SQL, guestId, userId, tuning.pageSize), s.prepare(MOVE_COUNT_SQL, guestId)]);
+        const moved = res[1]!.meta.changes ?? 0;
+        await tuning.afterPage?.(page);
+        if (moved < tuning.pageSize) {
+          finishedMoving = true;
+          break;
+        }
+      }
+      if (!finishedMoving) {
+        busy = true;
+        continue;
+      }
+      // everything is the account's: its settings (the guest's only when it has none), and a state rebuild from the cursor at the start
+      // every statement is guarded by the merge still being 'moving' with nothing left to move, and the status flips last: a stale or parallel
+      // request that arrives after the transition (or after 'done') changes nothing, so it can never reset a finished account state (D59)
+      const guard = { sql: STILL_MOVING, param: guestId };
+      await s.batch([
+        s.prepare(`INSERT OR IGNORE INTO owner_settings(owner_id, json, updated_at) SELECT ?2, json, updated_at FROM owner_settings WHERE owner_id = ?1 AND ${STILL_MOVING.replaceAll("?G", "?1")}`, guestId, userId),
+        ...TYPING_LANGUAGES.flatMap((lang) => resetStateStatements(s, userId, lang, emptyState(), nowIso, guard)),
+        s.prepare("UPDATE merges SET status = 'rebuilding' WHERE guest_id = ?1 AND status = 'moving' AND NOT EXISTS (SELECT 1 FROM key_lessons WHERE owner_id = ?1 AND status <> 'active')", guestId),
+      ]);
+      status = "rebuilding";
+    }
+    if (status === "rebuilding") {
+      if (pages <= 0) {
+        busy = true;
+        continue;
+      }
+      pages--;
+      // one language after the other; the merge is done only when both are complete
+      let rebuilding = false;
+      for (const lang of TYPING_LANGUAGES) {
+        rebuilding = (await loadState(s, userId, lang, { rings: true, pairs: true }, nowIso, rebuild)).rebuilding;
+        // a long history takes this request's page budget; the next language waits for the next request (the CPU limit)
+        if (rebuilding) break;
+      }
+      if (rebuilding) {
+        busy = true;
+        continue;
+      }
+      // the final batch: the merge is done only when the account's state is complete; the guest's derived rows go, its owner row stays as the tombstone
+      const done = "EXISTS (SELECT 1 FROM merges WHERE guest_id = ?1 AND status = 'done')";
+      await s.batch([
+        s.prepare("UPDATE merges SET status = 'done', finished_at = ?3 WHERE guest_id = ?1 AND user_id = ?2 AND status = 'rebuilding' AND NOT EXISTS (SELECT 1 FROM owner_state WHERE owner_id = ?2 AND rebuild_cursor IS NOT NULL)", guestId, userId, nowIso),
+        s.prepare(`DELETE FROM owner_state WHERE owner_id = ?1 AND ${done}`, guestId),
+        s.prepare(`DELETE FROM owner_daily WHERE owner_id = ?1 AND ${done}`, guestId),
+        s.prepare(`DELETE FROM owner_settings WHERE owner_id = ?1 AND ${done}`, guestId),
+        s.prepare(`UPDATE owners SET merged_at = ?2 WHERE id = ?1 AND merged_at IS NULL AND ${done}`, guestId, nowIso),
+      ]);
+    }
+  }
+  return { busy };
+}

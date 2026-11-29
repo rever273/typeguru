@@ -1,0 +1,101 @@
+import { env } from "cloudflare:workers";
+import { StatsSchema, TopResponseSchema, TypingKeysStartResponseSchema, type TypingKeysStartResponse } from "@typeguru/contracts";
+import { beforeEach, describe, expect, it } from "vitest";
+import { call, count, makeApp, resetDb, typed, type App, type Clock } from "./helpers.js";
+import { Jar, raw, signInByEmail } from "./authHelpers.js";
+
+const start = (): Clock => ({ ms: Date.parse("2026-03-02T12:00:00Z") });
+// the data-centre cache outlives a reset of the database, so these boards are read live
+const live = { topCache: { get: async () => null, put: async () => undefined } };
+beforeEach(resetDb);
+
+const userIdOf = async (email: string) => (await env.DB.prepare('SELECT id FROM "user" WHERE email = ?1').bind(email).first<{ id: string }>())!.id;
+
+/** one lesson typed cleanly in the layout the settings say */
+async function lesson(app: App, clock: Clock, jar: Jar, layout: "en" | "ru") {
+  expect((await raw(app, "PUT", "/api/v1/settings", { jar, body: { typingLanguage: layout } })).status).toBe(200);
+  const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body as TypingKeysStartResponse;
+  TypingKeysStartResponseSchema.parse(plan);
+  clock.ms += 60_000;
+  const done = await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: typed(clock, plan, 250) });
+  expect(done.status).toBe(200);
+  return { plan, result: done.body };
+}
+
+describe("Russian typing", () => {
+  it("makes a lesson of Russian letters with its own keys and figures, and pays into the one XP total", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const jar = new Jar();
+    const en = await lesson(app, clock, jar, "en");
+    const ru = await lesson(app, clock, jar, "ru");
+    expect(ru.plan.lang).toBe("ru");
+    expect(ru.plan.lessonNumber).toBe(1);
+    expect(ru.plan.keys).toHaveLength(32);
+    expect(ru.plan.tokens.map((t) => t.text).join(" ")).toMatch(/^[а-я ]+$/);
+    expect(ru.result.keys).toHaveLength(32);
+    expect((await raw(app, "GET", "/api/v1/me", { jar })).body.xp.total).toBe(en.result.xpAwarded + ru.result.xpAwarded);
+
+    // the statistics: English by default, Russian when asked, each with its own lesson only
+    const byDefault = (await raw(app, "GET", "/api/v1/stats?timezone=UTC", { jar })).body;
+    StatsSchema.parse(byDefault);
+    expect(byDefault).toMatchObject({ language: "en", languages: ["en", "ru"], summary: { completed: 1 } });
+    expect(byDefault.summary.keyBuilder.keys).toHaveLength(26);
+    const russian = (await raw(app, "GET", "/api/v1/stats?timezone=UTC&lang=ru", { jar })).body;
+    expect(russian).toMatchObject({ language: "ru", summary: { completed: 1 } });
+    expect(russian.summary.keyBuilder.keys).toHaveLength(32);
+    expect(await count("owner_state")).toBe(2);
+    expect(await count("owner_daily")).toBe(2);
+  });
+
+  it("shows the Russian figures by default to someone who practises only Russian", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const jar = new Jar();
+    await lesson(app, clock, jar, "ru");
+    expect((await raw(app, "GET", "/api/v1/stats?timezone=UTC", { jar })).body).toMatchObject({ language: "ru", languages: ["ru"] });
+  });
+
+  it("refuses Latin key facts for a Russian lesson", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const saved = await call(app, "PUT", "/api/v1/settings", { body: { typingLanguage: "ru" } });
+    const plan = (await call<TypingKeysStartResponse>(app, "POST", "/api/v1/keys/start", { cookie: saved.cookie, body: {} })).body;
+    const body = typed(clock, plan, 250);
+    const bad = { ...body, keys: [...body.keys, { letter: "e", hits: 1, misses: 0, meanMs: 200 }] };
+    expect((await call(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { cookie: saved.cookie, body: bad })).status).toBe(400);
+    expect((await call(app, "PUT", "/api/v1/settings", { cookie: saved.cookie, body: { typingLanguage: "es" } })).status).toBe(400);
+  });
+
+  it("gives an account that was merged with one layout only its Level row", async () => {
+    const clock = start();
+    const app = makeApp(clock, live);
+    const jar = new Jar();
+    const en = await lesson(app, clock, jar, "en");
+    await signInByEmail(app, clock, "bo@example.test", jar);
+    for (let i = 0; i < 6; i++) await raw(app, "GET", "/api/v1/me", { jar });
+    expect((await raw(app, "GET", "/api/v1/top?board=level")).body.rows).toMatchObject([{ langs: ["en"], xp: en.result.xpAwarded }]);
+  });
+
+  it("keeps both layouts through a guest merge, ranks an account once on Level with its layouts, and deletes everything", async () => {
+    const clock = start();
+    const app = makeApp(clock, live);
+    const jar = new Jar();
+    const en = await lesson(app, clock, jar, "en");
+    const ru = await lesson(app, clock, jar, "ru");
+    await signInByEmail(app, clock, "ada@example.test", jar);
+    // the merge moves the lessons and rebuilds both states over the next requests
+    for (let i = 0; i < 6; i++) await raw(app, "GET", "/api/v1/me", { jar });
+    const u = await userIdOf("ada@example.test");
+    expect((await env.DB.prepare("SELECT status FROM merges WHERE user_id = ?1").bind(u).first())).toEqual({ status: "done" });
+    expect((await raw(app, "GET", "/api/v1/me", { jar })).body.xp.total).toBe(en.result.xpAwarded + ru.result.xpAwarded);
+    for (const lang of ["en", "ru"]) expect((await raw(app, "GET", `/api/v1/stats?timezone=UTC&lang=${lang}`, { jar })).body.summary.completed).toBe(1);
+    const level = (await raw(app, "GET", "/api/v1/top?board=level")).body;
+    TopResponseSchema.parse(level);
+    expect(level.rows).toHaveLength(1);
+    expect(level.rows[0]).toMatchObject({ langs: ["en", "ru"], xp: en.result.xpAwarded + ru.result.xpAwarded });
+    expect(await count("leaderboard_lang", `user_id = '${u}'`)).toBe(2);
+    expect((await raw(app, "POST", "/api/v1/account/delete", { jar, body: { confirm: "DELETE" } })).body.done).toBe(true);
+    for (const table of ["key_lessons", "owner_state", "owner_daily", "leaderboard", "leaderboard_lang"]) expect(await count(table), table).toBe(0);
+  });
+});

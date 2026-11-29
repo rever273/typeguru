@@ -1,0 +1,55 @@
+import i18n from "i18next";
+import { initReactI18next } from "react-i18next";
+import en from "./locales/en";
+import es from "./locales/es";
+import ru from "./locales/ru";
+import zh from "./locales/zh";
+
+/**
+ * The interface language. English is the default (the browser's language is not guessed); the choice is kept in this browser. The text to
+ * type is not translated. `locale` is used for dates and numbers, `flag` is a flag-icons country code.
+ */
+export const LANGUAGES = [
+  { code: "en", name: "English", flag: "GB", locale: "en-AU" },
+  { code: "ru", name: "Русский", flag: "RU", locale: "ru-RU" },
+  { code: "zh", name: "中文", flag: "CN", locale: "zh-CN" },
+  { code: "es", name: "Español", flag: "ES", locale: "es-ES" },
+] as const;
+export type Language = (typeof LANGUAGES)[number]["code"];
+
+export const resources = { en: { translation: en }, ru: { translation: ru }, zh: { translation: zh }, es: { translation: es } };
+
+const STORAGE_KEY = "tg_lang";
+const readLanguage = (): Language => {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    return LANGUAGES.find((l) => l.code === saved)?.code ?? "en";
+  } catch {
+    return "en";
+  }
+};
+
+/** the page itself follows the language: `lang` (it also picks the right CJK glyphs), the tab title and the description */
+const applyToDocument = (language: string) => {
+  if (typeof document === "undefined") return;
+  document.documentElement.lang = language === "zh" ? "zh-CN" : language;
+  document.title = i18n.t("meta.title");
+  document.querySelector('meta[name="description"]')?.setAttribute("content", i18n.t("meta.description"));
+};
+i18n.on("languageChanged", applyToDocument);
+
+// the resources are bundled, so the first render already has its texts
+void i18n.use(initReactI18next).init({ resources, lng: readLanguage(), fallbackLng: "en", initAsync: false, interpolation: { escapeValue: false } });
+
+export function setLanguage(code: Language): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, code);
+  } catch {
+    /* unavailable */
+  }
+  void i18n.changeLanguage(code);
+}
+
+export const currentLocale = (): string => LANGUAGES.find((l) => l.code === i18n.language)?.locale ?? "en-AU";
+
+export default i18n;

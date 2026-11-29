@@ -1,0 +1,45 @@
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+
+# Cloudflare local state and secrets
+.wrangler/
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.env
+.env.*
+!.env.example
+
+# databases, backups, logs, evidence
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+backups/
+*.log
+evidence/
+
+# local-only agent instructions and internal docs (owner decision)
+AGENTS.md
+CLAUDE.md
+.claude/
+docs/internal/
+.vscode/
+
+# local helpers that need the source app next to this repo (golden fixtures are generated from it once and committed)
+packages/core/test/legacy/
+scripts/legacy-import.mjs
+
+# download cache of scripts/build-wordlist.mjs
+var/
+
+# build output of the Cloudflare Vite plugin
+apps/web/dist/
+# Local release-operator helpers and fixture generator requiring private source files
+scripts/search-console.mjs
+packages/core/test/baseline.gen.ts
+
+# editor settings of the owner's machine
+.prettierrc

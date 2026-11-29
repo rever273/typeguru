@@ -1,0 +1,101 @@
+import { rememberKeys } from "./offline/lastKeys";
+import type { ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, KeysOverview, TopBoard, TopResponse, TypingLanguage } from "@typeguru/contracts";
+
+/** The API client: same-origin JSON calls; the guest cookie is sent by the browser and never touched here. */
+
+export class ApiRequestError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "ApiRequestError";
+  }
+}
+
+const REQUEST_TIMEOUT_MS = 20_000;
+
+async function send<T>(method: string, path: string, body?: unknown, extraHeaders: Record<string, string> = {}): Promise<T> {
+  let res: Response;
+  // a call that never answers is a failure like any other (status 0): the unsaved-results queue retries it
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    res = await fetch(path, { method, signal: timeout.signal, headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...extraHeaders }, body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch {
+    throw new ApiRequestError("NETWORK", "Could not reach the server. Check your connection and try again.", 0);
+  } finally {
+    clearTimeout(timer);
+  }
+  // our routes answer { error: { code, message } }; the sign-in library answers { code, message }
+  const json = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string }; code?: string; message?: string } | null;
+  if (!res.ok) throw new ApiRequestError(json?.error?.code ?? json?.code ?? `HTTP_${res.status}`, json?.error?.message ?? json?.message ?? `The server answered ${res.status}.`, res.status);
+  return json as T;
+}
+
+export const browserTimeZone = (): string => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+};
+
+let meListener: ((me: Me) => void) | null = null;
+/** the unsaved-results queue binds itself to the identity of every `/me` answer */
+export const onMe = (listener: (me: Me) => void): void => {
+  meListener = listener;
+};
+export const fetchMe = () =>
+  send<Me>("GET", "/api/v1/me").then((me) => {
+    meListener?.(me);
+    return me;
+  });
+export const fetchSettings = () => send<SettingsView>("GET", "/api/v1/settings");
+export const saveSettings = (values: TypingSettings) => send<SettingsView>("PUT", "/api/v1/settings", values);
+
+export const fetchKeysOverview = () => send<KeysOverview>("GET", "/api/v1/keys/overview");
+export const startTypingKeys = () =>
+  send<TypingKeysStartResponse>("POST", "/api/v1/keys/start", {}).then((plan) => {
+    rememberKeys(plan);
+    return plan;
+  });
+/** the complete request exactly as it will be sent again from the queue (the time zone is in the body) */
+export const sendComplete = (lessonId: string, body: TypingKeysCompleteRequest) => send<TypingKeysResult>("POST", `/api/v1/keys/${encodeURIComponent(lessonId)}/complete`, body);
+export const completeTypingKeys = (lessonId: string, body: Omit<TypingKeysCompleteRequest, "timezone">) => send<TypingKeysResult>("POST", `/api/v1/keys/${encodeURIComponent(lessonId)}/complete`, { ...body, timezone: browserTimeZone() });
+export const abortTypingKeys = (lessonId: string, body: { activeMs?: number; charsTyped?: number; errors?: number }) => send<{ status: "interrupted" }>("POST", `/api/v1/keys/${encodeURIComponent(lessonId)}/abort`, body);
+
+// ---------- accounts ----------
+
+export const fetchAuthConfig = () => send<AuthConfig>("GET", "/api/v1/auth/config");
+/** asks for a sign-in code; the Turnstile token (when the page has the widget) goes in a header the server verifies */
+export const sendSignInCode = (email: string, turnstileToken?: string) =>
+  send<{ success: boolean }>("POST", "/api/auth/email-otp/send-verification-otp", { email, type: "sign-in" }, turnstileToken ? { "X-Turnstile-Token": turnstileToken } : {});
+export const signInWithCode = (email: string, otp: string) => send<{ token: string }>("POST", "/api/auth/sign-in/email-otp", { email, otp });
+/** the address Google sends the browser to; the page then leaves for it */
+export const startGoogleSignIn = () => send<{ url: string }>("POST", "/api/auth/sign-in/social", { provider: "google", callbackURL: "/", errorCallbackURL: "/login?error=google" });
+export const signOut = () => send<{ success: boolean }>("POST", "/api/auth/sign-out", {});
+export const saveDisplayName = (name: string) => send<{ name: string }>("PUT", "/api/v1/profile", { name });
+/** one step of the deletion; repeat until done is true */
+export const deleteAccountStep = () => send<{ done: boolean }>("POST", "/api/v1/account/delete", { confirm: "DELETE" });
+
+/** the header and the pages listen for this after a sign-in, sign-out or rename */
+export const announceAuth = (): void => {
+  window.dispatchEvent(new Event("tg:auth"));
+  window.dispatchEvent(new Event("tg:xp"));
+};
+
+export const fetchTop = (board: TopBoard) => send<TopResponse>("GET", `/api/v1/top?board=${board}`);
+export const saveShowCountry = (showCountry: boolean) => send<{ showCountry: boolean }>("PUT", "/api/v1/profile/privacy", { showCountry });
+
+export const fetchChatHistory = (before?: number) => send<ChatHistory>("GET", `/api/v1/chat/history${before ? `?before=${before}` : ""}`);
+
+export const fetchStats = (days: StatsDays, lang?: TypingLanguage) => send<Stats>("GET", `/api/v1/stats?days=${days}&timezone=${encodeURIComponent(browserTimeZone())}${lang ? `&lang=${lang}` : ""}`);
+
+/** the header listens for this to reload the XP after a lesson */
+export const announceXp = (): void => {
+  window.dispatchEvent(new Event("tg:xp"));
+};
+
+export type { AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysResult, TypingKeysStartResponse, TypingKeyState, TypingKeyToken, TypingSettings, KeysOverview, TypingKeyboardAnalytics, TopBoard, TopResponse, TopRow } from "@typeguru/contracts";

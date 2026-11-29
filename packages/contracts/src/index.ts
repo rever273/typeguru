@@ -1,0 +1,475 @@
+import { z } from "zod";
+
+/**
+ * The API of TypeGuru (Zod schemas and their types). Shapes follow the Key Builder part of the source app, without translations.
+ * The server validates every request with these; the browser only uses the types.
+ */
+
+/** Key Builder (keybr.com guided lessons): letters open one by one as the open ones reach the target speed */
+export const TYPING_KEYS_RULES_VERSION = "keys-guided-v5";
+/** Compatible aggregate format and reducers are unchanged from v4; do not rebuild history for the v5 opening gate. */
+export const TYPING_KEYS_STATE_RULES_VERSION = "keys-guided-v4";
+/** typing-keys-xp-v2 (TG_006): per word of the text +3 without a wrong key, +1 with one, -1 with two or more; a lesson never pays less than 0. v1 rows stay in the ledger */
+export const TYPING_KEYS_XP_VERSION = "typing-keys-xp-v2";
+export const TYPING_KEYS_XP_VERSION_V1 = "typing-keys-xp-v1";
+/** version of the compact per-lesson facts stored in the database (see migrations/0001_init.sql); 2 = the string encodings of apps/worker/src/factsCodec.ts (D99) */
+export const KEY_FACTS_VERSION = 2;
+
+export const ErrorEnvelopeSchema = z.object({ error: z.object({ code: z.string(), message: z.string(), details: z.unknown().optional() }).strict() }).strict();
+export type ErrorEnvelope = z.infer<typeof ErrorEnvelopeSchema>;
+
+// ---------- identity and XP ----------
+
+export const XpSchema = z.object({ total: z.number().int(), level: z.number().int(), withinLevel: z.number().int(), threshold: z.number().int() }).strict();
+export type Xp = z.infer<typeof XpSchema>;
+
+/**
+ * `user` is present for a signed-in account only; the email is private (shown to its owner, never public).
+ * `ownerTag` is an opaque per-owner tag (not the owner id; null = no guest yet) that the browser keeps next to results it could not save;
+ * `mergedTags` are the tags of the guests this account has absorbed, whose unsaved results are now the account's.
+ */
+export const MeSchema = z
+  .object({
+    guest: z.boolean(),
+    xp: XpSchema,
+    /** the e-mail is private (shown to its owner, never public); `avatarSeed` is the public seed of the avatar (not the id), `country` the flag source of this account */
+    user: z.object({ name: z.string(), email: z.string(), avatarSeed: z.string().nullable(), country: z.string().nullable(), showCountry: z.boolean() }).strict().optional(),
+    ownerTag: z.string().nullable(),
+    mergedTags: z.array(z.string()),
+  })
+  .strict();
+export type Me = z.infer<typeof MeSchema>;
+
+export const PrivacyUpdateSchema = z.object({ showCountry: z.boolean() }).strict();
+export type PrivacyUpdate = z.infer<typeof PrivacyUpdateSchema>;
+
+// ---------- settings (typing only) ----------
+
+export const DEFAULT_DAILY_GOAL_MINUTES = 15;
+
+/** the typing layouts: what is typed, independent of the interface language */
+export const TYPING_LANGUAGES = ["en", "ru"] as const;
+export const TypingLanguageSchema = z.enum(TYPING_LANGUAGES);
+export type TypingLanguage = z.infer<typeof TypingLanguageSchema>;
+
+export const TypingSettingsSchema = z
+  .object({
+    /** Key Builder (keybr "Target speed"): every open key must reach this speed, WPM, before the next letter opens. Missing means 40 */
+    typingKeysTargetWpm: z.number().int().min(15).max(150).optional(),
+    /** Key Builder: the speed you are working towards, WPM; only the long-range forecast uses it. Missing means 55 */
+    typingKeysGoalWpm: z.number().int().min(20).max(150).optional(),
+    /** Key Builder: a key counts as reached only with at least this accuracy, percent; missing means 95 */
+    typingKeysMinAccuracy: z.number().int().min(80).max(100).optional(),
+    /** key and completion sounds; missing means enabled */
+    typingSoundsEnabled: z.boolean().optional(),
+    /** the share of words (percent) with a capital letter / a punctuation character; missing means 0 */
+    typingKeysCapitals: z.number().int().min(0).max(100).optional(),
+    typingKeysPunctuation: z.number().int().min(0).max(100).optional(),
+    /** longer lessons, percent added to the base length (keybr "Add words to lessons"); missing means 0 */
+    typingKeysWords: z.number().int().min(0).max(100).optional(),
+    /** the practice goal of a day in minutes, 0 = none; missing means DEFAULT_DAILY_GOAL_MINUTES */
+    typingDailyGoalMinutes: z.number().int().min(0).max(60).optional(),
+    /** missing means "en" */
+    typingLanguage: TypingLanguageSchema.optional(),
+  })
+  .strict();
+export type TypingSettings = z.infer<typeof TypingSettingsSchema>;
+
+export const SettingsViewSchema = z.object({ values: TypingSettingsSchema }).strict();
+export type SettingsView = z.infer<typeof SettingsViewSchema>;
+
+// ---------- Key Builder ----------
+
+const Counters = { activeMs: z.number().int().min(0).max(3_600_000), charsTyped: z.number().int().min(0).max(100_000), errors: z.number().int().min(0).max(100_000) };
+
+/** letter-pair facts of a lesson: "th" typed correctly `count` times in `totalMs` of key intervals, `errors` wrong keys when the second letter was expected */
+export const KeyStatSchema = z.object({ pair: z.string().regex(/^[a-zа-я-]{2}$/), count: z.number().int().min(0).max(100000), totalMs: z.number().int().min(0).max(100_000_000), errors: z.number().int().min(0).max(100000) }).strict();
+export type KeyStatPayload = z.infer<typeof KeyStatSchema>;
+const KeyStats = z.array(KeyStatSchema).max(1200).optional();
+
+export const TypingAbortRequestSchema = z.object({ activeMs: Counters.activeMs.optional(), charsTyped: Counters.charsTyped.optional(), errors: Counters.errors.optional() }).strict();
+export type TypingAbortRequest = z.infer<typeof TypingAbortRequestSchema>;
+
+export const TypingKeyStateSchema = z
+  .object({
+    letter: z.string(),
+    included: z.boolean(),
+    focused: z.boolean(),
+    /** target time / smoothed time per press; 1 = at the target speed */
+    confidence: z.number().nullable(),
+    bestConfidence: z.number().nullable(),
+    /** smoothed speed of this key, characters per minute */
+    cpm: z.number().nullable(),
+    lessons: z.number().int(),
+    /** smoothed share of wrong presses of this key */
+    errorRate: z.number().nullable(),
+    /** speed and accuracy together: 1 or more = the key has reached the target */
+    readiness: z.number(),
+    /** Same goal-speed and accuracy readiness as the analytics heatmap; absent in older cached plans. */
+    goalReadiness: z.number().optional(),
+  })
+  .strict();
+export type TypingKeyState = z.infer<typeof TypingKeyStateSchema>;
+
+/** `word` = a real English word, `pseudo` = an invented letter sequence that trains the open keys */
+export const TypingKeyTokenSchema = z.object({ text: z.string(), kind: z.enum(["word", "pseudo"]) }).strict();
+export type TypingKeyToken = z.infer<typeof TypingKeyTokenSchema>;
+
+export const TypingKeysStartResponseSchema = z
+  .object({
+    lessonId: z.string(),
+    lessonNumber: z.number().int().positive(),
+    /** the target of the current stage, characters per minute */
+    targetCpm: z.number().int(),
+    goalCpm: z.number().int(),
+    keys: z.array(TypingKeyStateSchema),
+    tokens: z.array(TypingKeyTokenSchema),
+    /** the typing layout of the lesson; absent in plans cached before there were two */
+    lang: TypingLanguageSchema.optional(),
+    /** the opaque tag of the owner this lesson belongs to (see Me.ownerTag) */
+    ownerTag: z.string().optional(),
+  })
+  .strict();
+export type TypingKeysStartResponse = z.infer<typeof TypingKeysStartResponseSchema>;
+
+const KeyFact = z.object({ letter: z.string().regex(/^[a-zа-я]$/), hits: z.number().int().min(0).max(10000), misses: z.number().int().min(0).max(10000), meanMs: z.number().int().min(0).max(60000) }).strict();
+/** at most 64 KB; `timezone` (an IANA name) only decides which calendar day "lessons today" counts; it is never stored */
+export const TypingKeysCompleteRequestSchema = z
+  .object({ ...Counters, keys: z.array(KeyFact).max(32), keyStats: KeyStats, wordErrors: z.array(z.number().int().min(0).max(100_000)).max(400), bestCharStreak: z.number().int().min(0).max(100000).optional(), timezone: z.string().min(1).max(64).optional() })
+  .strict();
+export type TypingKeysCompleteRequest = z.infer<typeof TypingKeysCompleteRequestSchema>;
+
+export const TypingKeysGoalForecastSchema = z.object({ cpmPerLesson: z.number(), lessonsToGoal: z.number().int().nullable(), hoursToGoal: z.number().nullable() }).strict();
+
+export const TypingKeysResultSchema = z
+  .object({
+    lessonId: z.string(),
+    lessonNumber: z.number().int(),
+    targetCpm: z.number().int(),
+    goalCpm: z.number().int(),
+    /** median speed of the recent lessons */
+    currentCpm: z.number().int(),
+    goalForecast: TypingKeysGoalForecastSchema.nullable(),
+    cpm: z.number(),
+    wpm: z.number(),
+    accuracy: z.number(),
+    activeMs: z.number().int(),
+    errors: z.number().int(),
+    /** speed of the previous completed lesson, for comparison */
+    previousCpm: z.number().nullable(),
+    xpAwarded: z.number().int(),
+    /** the words of the lesson by wrong keys (XP rule v2): without one, with one, with two or more; absent on a lesson paid by v1 */
+    xpWords: z.object({ clean: z.number().int(), one: z.number().int(), many: z.number().int() }).strict().optional(),
+    keys: z.array(TypingKeyStateSchema),
+    /** letters this lesson opened */
+    newKeys: z.array(z.string()),
+    /** what the next letter waits for: every open key against the stage target, with this lesson's numbers and a rough outlook */
+    nextKey: z
+      .object({
+        /** the letter that opens next; null when the whole alphabet is open */
+        letter: z.string().nullable(),
+        targetCpm: z.number().int(),
+        minAccuracy: z.number(),
+        /** 0..1: how close every open key is to the target (mean of each key's weaker part, speed or accuracy); 1 opens the next letter */
+        progress: z.number(),
+        /** all open keys together: this is what is judged for accuracy (a single key is not) */
+        accuracy: z.object({ errorRate: z.number().nullable(), errorBound: z.number().nullable(), reached: z.boolean(), progress: z.number() }).strict(),
+        keys: z.array(
+          z
+            .object({
+              letter: z.string(),
+              /** lessons this key has facts from */
+              lessons: z.number().int(),
+              /** lessons with the key still needed before it can count as reached at the current stage; 0 = enough */
+              lessonsNeeded: z.number().int(),
+              /** 0..1: best speed against the target */
+              speedProgress: z.number(),
+              /** 0..1: how far the key is from the accuracy limit (1 = within it) */
+              accuracyProgress: z.number(),
+              /** the key's smoothed (average) speed now */
+              cpm: z.number().nullable(),
+              /** the best that smoothed speed ever reached: this is what is judged */
+              bestCpm: z.number().nullable(),
+              /** smoothed share of wrong presses, weighted by presses */
+              errorRate: z.number().nullable(),
+              /** its lower bound allowing for chance: what is judged against the limit */
+              errorBound: z.number().nullable(),
+              /** raw share of wrong presses over the key's last 10 lessons */
+              recentErrorRate: z.number().nullable(),
+              speedReached: z.boolean(),
+              accuracyReached: z.boolean(),
+              /** lessons until reached at the recent pace and accuracy; 0 = reached; null = no honest estimate */
+              lessonsLeft: z.number().int().nullable(),
+              /** the fewest lessons for the accuracy part: every one without a mistake on this key */
+              cleanLessonsLeft: z.number().int().nullable(),
+              /** this lesson only */
+              lesson: z.object({ cpm: z.number().nullable(), hits: z.number().int(), misses: z.number().int() }).strict().nullable(),
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
+    /** speed forecast of the focused key (keybr learning rate); null while the data is too thin */
+    forecast: z.object({ letter: z.string(), cpmPerLesson: z.number(), remainingLessons: z.number().int().nullable(), certainty: z.number() }).strict().nullable(),
+    lessonsToday: z.number().int(),
+    /** a guest after the 5th or 10th completed lesson: show the sign-in notice once (never set for accounts or on a repeated request) */
+    remind: z.union([z.literal(5), z.literal(10)]).optional(),
+  })
+  .strict();
+export type TypingKeysResult = z.infer<typeof TypingKeysResultSchema>;
+
+export const KeysOverviewSchema = z.object({ nextLesson: z.number().int(), openKeys: z.number().int(), focused: z.string().nullable() }).strict();
+export type KeysOverview = z.infer<typeof KeysOverviewSchema>;
+
+// ---------- statistics ----------
+
+const Point = z.object({ at: z.string(), value: z.number(), status: z.string() }).strict();
+
+/** keybr.com's per-key view (derived from the raw key and letter-pair facts) */
+export const TypingKeyboardAnalyticsSchema = z
+  .object({
+    goalCpm: z.number().int(),
+    /** the accuracy a key must keep (0..1); the share of wrong presses it may have is 1 minus this */
+    minAccuracy: z.number(),
+    keys: z.array(
+      z
+        .object({
+          letter: z.string(),
+          lessons: z.number().int(),
+          /** smoothed speed now and the best smoothed speed ever, characters per minute */
+          cpm: z.number().nullable(),
+          bestCpm: z.number().nullable(),
+          /** against the goal: 1 = at the goal speed */
+          confidence: z.number().nullable(),
+          bestConfidence: z.number().nullable(),
+          hits: z.number().int(),
+          misses: z.number().int(),
+          errorRate: z.number().nullable(),
+          readiness: z.number(),
+          /** the key's learning curve: raw and smoothed speed per lesson, oldest first */
+          curve: z.array(z.object({ at: z.string(), cpm: z.number(), smoothed: z.number() }).strict()),
+        })
+        .strict(),
+    ),
+    /** straight line through the speed of the last 50 lessons, to the goal */
+    forecast: TypingKeysGoalForecastSchema.nullable(),
+    /** keybr's progress heatmap: the last lessons (oldest first), and for each the keys that were pressed in it */
+    grid: z.array(z.object({ at: z.string(), keys: z.array(z.object({ letter: z.string(), hits: z.number().int(), misses: z.number().int(), cpm: z.number().nullable() }).strict()) }).strict()),
+  })
+  .strict();
+export type TypingKeyboardAnalytics = z.infer<typeof TypingKeyboardAnalyticsSchema>;
+
+export const StatsDaysSchema = z.enum(["7", "30", "90", "all"]);
+export type StatsDays = z.infer<typeof StatsDaysSchema>;
+
+export const StatsSchema = z
+  .object({
+    /** the typing layout these figures are of, and every layout the owner has practised */
+    language: TypingLanguageSchema.optional(),
+    languages: z.array(TypingLanguageSchema).optional(),
+    window: z.object({ days: z.number().nullable(), timezone: z.string() }).strict(),
+    /**
+     * what one point of the progress charts (speed, accuracy, open keys, duration, streak) stands for: a lesson, or - when the window
+     * holds more lessons than are read per request - one active day (the learner's own calendar day)
+     */
+    granularity: z.enum(["lesson", "day"]),
+    /** the owner's derived figures are being rebuilt from the raw lessons (after a rules change): what is shown is what has been counted so far */
+    rebuilding: z.boolean(),
+    summary: z
+      .object({
+        totalActiveMs: z.number(),
+        attempts: z.number().int(),
+        completed: z.number().int(),
+        interrupted: z.number().int(),
+        avgWpm: z.number().nullable(),
+        maxWpm: z.number().nullable(),
+        avgAccuracy: z.number().nullable(),
+        /** characters typed in all finished lessons, wrong keys included */
+        totalChars: z.number().int(),
+        bestCharStreak: z.number().int().nullable(),
+        /** the alphabet now and the speeds it is judged by */
+        keyBuilder: z.object({ openKeys: z.number().int(), focused: z.string().nullable(), targetCpm: z.number().int(), goalCpm: z.number().int(), currentCpm: z.number().int(), keys: z.array(TypingKeyStateSchema) }).strict(),
+      })
+      .strict(),
+    /** letter pairs that are slow or often mistyped */
+    keyInsights: z
+      .object({
+        slowPairs: z.array(z.object({ pair: z.string(), meanMs: z.number(), count: z.number().int() }).strict()),
+        errorPairs: z.array(z.object({ pair: z.string(), errorRate: z.number(), count: z.number().int() }).strict()),
+        typicalMs: z.number().nullable(),
+      })
+      .strict(),
+    series: z
+      .object({
+        /** every day of the window, zero when nothing happened */
+        daily: z.array(z.object({ date: z.string(), attempts: z.number().int(), activeSeconds: z.number().int(), chars: z.number().int(), cumulativeChars: z.number().int() }).strict()),
+        duration: z.array(Point),
+        charStreak: z.array(z.object({ at: z.string(), value: z.number().int().nullable(), status: z.string() }).strict()),
+        /** open keys and the target speed when each lesson was made */
+        keyProgress: z.array(
+          z
+            .object({
+              at: z.string(),
+              open: z.number().int(),
+              targetCpm: z.number().int(),
+              /** the lesson's own speed and accuracy (percent) */
+              wpm: z.number(),
+              accuracy: z.number().nullable(),
+              /** the accuracy limit a key must keep to count as reached, percent */
+              accuracyLimit: z.number(),
+              /** letters that opened since the previous finished lesson */
+              newKeys: z.array(z.string()),
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
+    keyboard: TypingKeyboardAnalyticsSchema,
+  })
+  .strict();
+export type Stats = z.infer<typeof StatsSchema>;
+
+// ---------- accounts ----------
+
+/** what the sign-in page may offer; the Turnstile site key is public by design */
+export const AuthConfigSchema = z.object({ google: z.boolean(), email: z.boolean(), turnstileSiteKey: z.string().nullable() }).strict();
+export type AuthConfig = z.infer<typeof AuthConfigSchema>;
+
+/** The display name: Unicode letters, digits, spaces and basic punctuation, 2-24 characters after trim and NFC. Not unique. */
+export const DISPLAY_NAME_MIN = 2;
+export const DISPLAY_NAME_MAX = 24;
+const RESERVED_NAMES = new Set(["admin", "administrator", "moderator", "mod", "typeguru", "system", "support", "staff", "root", "owner", "official", "guest", "anonymous", "deleted"]);
+const NAME_PATTERN = /^[\p{L}\p{N}](?:[\p{L}\p{N} ._'’-]*[\p{L}\p{N}.])?$/u;
+
+/** the cleaned name, or the reason it was refused (the same function runs in the browser for the hint and on the server for the truth) */
+export function checkDisplayName(raw: string): { ok: true; name: string } | { ok: false; reason: "control" | "length" | "chars" | "reserved"; message: string } {
+  // zero-width and other invisible format characters (Cf) and control characters are removed from the check by refusing them
+  if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(raw)) return { ok: false, reason: "control", message: "The name contains invisible or control characters." };
+  const name = raw.normalize("NFC").trim().replace(/ {2,}/g, " ");
+  const length = [...name].length;
+  if (length < DISPLAY_NAME_MIN || length > DISPLAY_NAME_MAX) return { ok: false, reason: "length", message: `The name must be ${DISPLAY_NAME_MIN} to ${DISPLAY_NAME_MAX} characters.` };
+  if (!NAME_PATTERN.test(name)) return { ok: false, reason: "chars", message: "Use letters, digits, spaces and . _ ' - only." };
+  if (RESERVED_NAMES.has(name.toLowerCase().replace(/[ ._'’-]/g, ""))) return { ok: false, reason: "reserved", message: "This name is reserved." };
+  return { ok: true, name };
+}
+
+export const ProfileUpdateSchema = z.object({ name: z.string().max(200) }).strict();
+export type ProfileUpdate = z.infer<typeof ProfileUpdateSchema>;
+export const DeleteAccountRequestSchema = z.object({ confirm: z.literal("DELETE") }).strict();
+export const DeleteAccountResponseSchema = z.object({ done: z.boolean() }).strict();
+
+// ---------- Top (TG_006) ----------
+
+export const TopBoardSchema = z.enum(["level", "speed", "accuracy"]);
+export type TopBoard = z.infer<typeof TopBoardSchema>;
+/** rows of a board; the caller outside them gets only its own row and the value of the last row (TG_006b, D93: no rank is counted) */
+export const TOP_ROWS = 100;
+
+/** one row; `seed` is the public avatar seed (an HMAC of the user id), the only key a row has. `wpm`, `accuracy` and `open` belong to the Speed or Accuracy window (the Level board shows the Speed window when the account has one) */
+export const TopRowSchema = z
+  .object({
+    rank: z.number().int(),
+    seed: z.string(),
+    name: z.string(),
+    /** ISO 3166-1 alpha-2, upper case; null = no flag (unknown, or the account hides it) */
+    country: z.string().nullable(),
+    level: z.number().int(),
+    xp: z.number().int(),
+    wpm: z.number().nullable(),
+    accuracy: z.number().nullable(),
+    open: z.number().int().nullable(),
+    /** ISO time of the result: the end of the window's last lesson (Level board: when the XP total was reached) */
+    at: z.string(),
+    /** the typing layout of a Speed / Accuracy row; on the Level board every layout the account has practised */
+    langs: z.array(TypingLanguageSchema),
+  })
+  .strict();
+export type TopRow = z.infer<typeof TopRowSchema>;
+
+export const TopResponseSchema = z
+  .object({
+    board: TopBoardSchema,
+    rows: z.array(TopRowSchema),
+    /**
+     * the signed-in caller's row when it is not among `rows` (its `rank` is 0: no rank is counted); `entryRequirement` is the figure of the last row
+     * of the board (XP on Level, WPM on Speed, accuracy % on Accuracy), null while the board has fewer than TOP_ROWS rows
+     */
+    me: z.object({ row: TopRowSchema, entryRequirement: z.number().nullable() }).strict().nullable(),
+    /** the seed of the signed-in caller (to highlight the own row), null for a guest */
+    mySeed: z.string().nullable(),
+  })
+  .strict();
+export type TopResponse = z.infer<typeof TopResponseSchema>;
+
+// ---------- chat (TG_007) ----------
+
+/** the limits of the one global chat room; the server enforces them, the page only shows them */
+export const CHAT_MAX_CHARS = 300;
+export const CHAT_PAGE = 50;
+
+/** a message as everybody sees it: the public avatar seed and the name and level of the moment it was sent; never an id, e-mail or address */
+export const ChatMessageSchema = z.object({ id: z.number().int(), seed: z.string(), name: z.string(), level: z.number().int(), text: z.string(), at: z.number(), /** the speed the writer's browser measured while this message was typed; absent when it could not be measured */ wpm: z.number().int().optional() }).strict();
+export type ChatMessage = z.infer<typeof ChatMessageSchema>;
+
+export const ChatRoleSchema = z.enum(["moderator", "admin"]);
+export type ChatRole = z.infer<typeof ChatRoleSchema>;
+
+/** a faster "typing speed" of a message is not believed */
+export const CHAT_MAX_WPM = 300;
+/** shorter messages have no meaningful speed */
+export const CHAT_WPM_MIN_CHARS = 10;
+
+/** what the browser may send over the socket (the server validates every field again) */
+export const ChatClientEventSchema = z.discriminatedUnion("t", [
+  z.object({ t: z.literal("send"), text: z.string().max(2000), wpm: z.number().int().min(1).max(CHAT_MAX_WPM).optional() }).strict(),
+  z.object({ t: z.literal("report"), id: z.number().int() }).strict(),
+  z.object({ t: z.literal("delete"), id: z.number().int() }).strict(),
+  z.object({ t: z.literal("mute"), seed: z.string().max(64), minutes: z.union([z.literal(10), z.literal(1440)]) }).strict(),
+  z.object({ t: z.literal("ban"), seed: z.string().max(64) }).strict(),
+  z.object({ t: z.literal("unban"), seed: z.string().max(64) }).strict(),
+  z.object({ t: z.literal("reports") }).strict(),
+  z.object({ t: z.literal("sanctions") }).strict(),
+  z.object({ t: z.literal("dismiss"), id: z.number().int() }).strict(),
+]);
+export type ChatClientEvent = z.infer<typeof ChatClientEventSchema>;
+
+export interface ChatSanction {
+  kind: "mute" | "ban" | "cooldown";
+  /** epoch ms; null = until a moderator lifts it */
+  until: number | null;
+}
+export interface ChatReport {
+  id: number;
+  seed: string;
+  name: string;
+  text: string;
+  at: number;
+  reports: number;
+}
+/** a mute or ban in force, as a moderator sees it (the name is the latest one the person wrote under, if any message is left) */
+export interface ChatSanctionRow {
+  seed: string;
+  name: string;
+  kind: "mute" | "ban";
+  until: number | null;
+}
+/** what the server sends over the socket */
+export type ChatServerEvent =
+  | { t: "hello"; /** canSend is the permission of the identity (signed in, confirmed address); a mute or ban in force is `sanction`, which the page combines with it */
+  you: { seed: string | null; name: string; level: number; role: ChatRole | null; canSend: boolean; sanction: ChatSanction | null }; messages: ChatMessage[]; more: boolean }
+  | { t: "msg"; m: ChatMessage }
+  | { t: "del"; id: number }
+  | { t: "error"; code: string; message: string; retryAfterSec?: number }
+  | { t: "sanction"; sanction: ChatSanction | null }
+  | { t: "reported"; id: number }
+  | { t: "reports"; items: ChatReport[] }
+  | { t: "sanctions"; items: ChatSanctionRow[] }
+  | { t: "ok"; action: string };
+
+export interface ChatHistory {
+  messages: ChatMessage[];
+  more: boolean;
+}
+
+/** close codes of the socket (4000-4999 are ours) */
+export const CHAT_CLOSE = { full: 4001, reauth: 4002, signedOut: 4003, replaced: 4004, badMessage: 1009 } as const;

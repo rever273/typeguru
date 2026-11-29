@@ -1,0 +1,406 @@
+import { Hono, type Context } from "hono";
+import { checkDisplayName, DeleteAccountRequestSchema, ProfileUpdateSchema, StatsDaysSchema, TypingAbortRequestSchema, TypingKeysCompleteRequestSchema, TypingSettingsSchema, TYPING_KEYS_STATE_RULES_VERSION, TYPING_KEYS_XP_VERSION, type TypingKeysResult, type TypingLanguage, TypingLanguageSchema } from "@typeguru/contracts";
+import { abortCounters, completeLessonFrom, dailyDelta, emptyState, isValidTimeZone, keysOverviewFrom, LessonRuleError, levelFromTotal, planLessonFrom, STATE_FORMAT_VERSION, statsFrom, STATS_LESSONS, windowStart } from "@typeguru/core";
+import type { ZodType } from "zod";
+import { ApiError } from "./errors.js";
+import { getAuth } from "./auth.js";
+import { authRoutes } from "./authRoutes.js";
+import { topRoutes } from "./topRoutes.js";
+import { chatRoutes, CHAT_WS_PATH } from "./chatRoutes.js";
+import { deleteAccount } from "./accountDelete.js";
+import { hit, LIMITS } from "./limits.js";
+import { advanceMerges, defaultMerge, ownerTag } from "./merge.js";
+import { guestOwner, issueGuest } from "./guest.js";
+import { accountOf, liveGuest, mergedGuard, readBatch, readOwner, writeOwner as resolveWriteOwner, type Owner } from "./owner.js";
+import { isDevEnv } from "./env.js";
+import { mailSink, outsideFetch } from "./mail.js";
+import type { AppEnv, Deps } from "./types.js";
+import { keyData } from "./keyData.js";
+import { packReport, unpackReport } from "./packReport.js";
+import { defaultRebuild, loadState, resolveState, type RebuildOptions } from "./ownerState.js";
+import {
+  abortLessonStatement,
+  activeOf,
+  addDailyStatement,
+  completeLessonStatement,
+  dailyOf,
+  dailyWindowStatement,
+  ensureOwnerStatement,
+  insertLessonStatement,
+  insertXpStatement,
+  interruptActiveStatement,
+  latestCompletedStatement,
+  latestFinishedStatement,
+  practisedStatement,
+  lessonStatement,
+  newStateStatement,
+  rebuildingReportStatement,
+  parseSettings,
+  reminderStatement,
+  recordOf,
+  saveSettingsStatement,
+  profileStatement,
+  saveStateStatement,
+  settingsStatement,
+  stateStatement,
+  Store,
+  upsertLeaderboardStatements,
+  xpStatement,
+} from "./store.js";
+
+export type { Deps } from "./types.js";
+
+/** 64 random bits as 16 hex characters (a UUID is 36): the id sits in two tables and four indexes, so every character is paid several times per lesson (D99) */
+const compactId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
+
+const defaultDeps: Deps = { now: () => new Date(), newId: () => compactId(), random: Math.random, rebuild: defaultRebuild, fetch: outsideFetch };
+/** the largest request body the API reads */
+const MAX_BODY_BYTES = 64 * 1024;
+
+type AppContext = Context<AppEnv>;
+
+const notFound = (): ApiError => new ApiError(404, "LESSON_NOT_FOUND", "Unknown Key Builder lesson");
+
+async function bodyOf<T>(c: AppContext, schema: ZodType<T>, optional = false): Promise<T> {
+  // a declared size is refused before anything is read; the check after reading covers chunked bodies
+  if (Number(c.req.header("Content-Length") ?? 0) > MAX_BODY_BYTES) throw new ApiError(413, "PAYLOAD_TOO_LARGE", "The request is too large");
+  const text = await c.req.text();
+  if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) throw new ApiError(413, "PAYLOAD_TOO_LARGE", "The request is too large");
+  let json: unknown = {};
+  if (text.trim() !== "" || !optional) {
+    try {
+      json = JSON.parse(text);
+    } catch {
+      throw new ApiError(400, "VALIDATION_ERROR", "The request body is not valid JSON");
+    }
+  }
+  const r = schema.safeParse(json);
+  if (!r.success) throw new ApiError(400, "VALIDATION_ERROR", "Request body is invalid", r.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })));
+  return r.data;
+}
+
+function zone(name: string | undefined): string {
+  const tz = name ?? "UTC";
+  if (!isValidTimeZone(tz)) throw new ApiError(422, "TIMEZONE_INVALID", `Unknown time zone ${tz}`);
+  return tz;
+}
+
+function rules<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (e) {
+    if (e instanceof LessonRuleError) throw new ApiError(400, e.code, e.message);
+    throw e;
+  }
+}
+
+export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
+  const deps: Deps = { ...defaultDeps, ...overrides };
+  const app = new Hono<AppEnv>();
+
+  // a write: the signed-in account, else the guest of the cookie. A request that would create a NEW guest row is limited per IP (D24):
+  // the limiter counts only requests without a valid guest cookie, so a returning guest or an account is never affected.
+  const writeOwner = async (c: AppContext): Promise<Owner> => {
+    if (!(await accountOf(c)) && !(await liveGuest(c))) {
+      const ip = c.req.header("CF-Connecting-IP");
+      if (ip && !(await hit(c.get("store"), LIMITS.newGuestPerIp, ip, deps.now().getTime(), c.env.BETTER_AUTH_SECRET))) throw new ApiError(429, "RATE_LIMITED", "Too many new visitors from this network. Try again later.");
+    }
+    return resolveWriteOwner(c);
+  };
+
+  // a write whose first batch is a read of the route: the owner checks ride in that batch (an account that is being deleted takes no writes, a guest
+  // merged away is replaced), so a known owner costs no extra round trip (TG_006b, D94). Only the READ is in the batch; nothing is written before the guards pass.
+  const writeBatch = async (c: AppContext, build: (owner: string) => D1PreparedStatement[]): Promise<{ owner: Owner; results: Array<D1Result<Record<string, unknown>>> }> => {
+    const s = c.get("store");
+    const account = await accountOf(c);
+    if (account) {
+      const [guard, ...results] = await s.batch([s.prepare("SELECT deleting_at FROM owners WHERE id = ?1", account.id), ...build(account.id)]);
+      if (guard!.results[0]?.deleting_at) throw new ApiError(409, "ACCOUNT_DELETING", "This account is being deleted");
+      return { owner: { id: account.id, kind: "user" }, results };
+    }
+    const id = await guestOwner(c);
+    if (id) {
+      const [guard, ...results] = await s.batch([mergedGuard(s, id), ...build(id)]);
+      if (guard!.results[0]?.merged_into == null) {
+        await issueGuest(c);
+        return { owner: { id, kind: "guest" }, results };
+      }
+    }
+    // no cookie, a malformed one or a merged guest: a new guest (limited per IP) with its own read
+    const owner = await writeOwner(c);
+    return { owner, results: await s.batch(build(owner.id)) };
+  };
+
+  app.use("/api/*", async (c, next) => {
+    c.set("store", new Store(c.env.DB, c.env));
+    c.set("deps", deps);
+    c.set("auth", () => getAuth(c.env, deps.fetch));
+    // a write must come from this site: a cross-site page cannot make the browser send one that passes (the cookie is SameSite=Lax too)
+    if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+      const origin = c.req.header("Origin");
+      if (origin && origin !== new URL(c.req.url).origin) throw new ApiError(403, "FORBIDDEN_ORIGIN", "Cross-site requests are not allowed");
+    }
+    // the WebSocket upgrade answer must reach the browser untouched (a copy of it would lose the socket)
+    if (new URL(c.req.url).pathname === CHAT_WS_PATH) return next();
+    const started = Date.now();
+    await next();
+    c.header("Cache-Control", "no-store");
+    const s = c.get("store");
+    if (c.env.LOG_DB_META === "1") {
+      c.header("X-Db-Rows", `read=${s.rowsRead};written=${s.rowsWritten};queries=${s.queries}`);
+      console.log(JSON.stringify({ route: `${c.req.method} ${new URL(c.req.url).pathname}`, status: c.res.status, rowsRead: s.rowsRead, rowsWritten: s.rowsWritten, queries: s.queries, ms: Date.now() - started }));
+    }
+  });
+
+  // an account with an unfinished guest merge continues it here, a few pages per request (D59); a failure never stops the request itself
+  app.use("/api/v1/*", async (c, next) => {
+    const path = new URL(c.req.url).pathname;
+    // not on the lesson's own writes (they are correct meanwhile), not on the deletion (which cancels the merge), not for anonymous config, not on the public Top read
+    if (path !== "/api/v1/auth/config" && path !== "/api/v1/account/delete" && path !== "/api/v1/top" && !(path.startsWith("/api/v1/keys/") && (path.endsWith("/complete") || path.endsWith("/abort")))) {
+      const account = await accountOf(c);
+      if (account) {
+        try {
+          const r = await advanceMerges(c.get("store"), account.id, deps.now().toISOString(), deps.merge ?? defaultMerge, deps.rebuild);
+          c.set("mergeBusy", r.busy);
+        } catch {
+          console.error(JSON.stringify({ merge: "failed" }));
+        }
+      }
+    }
+    await next();
+  });
+
+  app.onError((err, c) => {
+    if (err instanceof ApiError) return c.json({ error: { code: err.code, message: err.message, details: err.details ?? null } }, err.status);
+    console.error(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+    return c.json({ error: { code: "INTERNAL", message: "Internal server error", details: null } }, 500);
+  });
+
+  // an unknown API path is a JSON 404, never the page of the app
+  app.notFound((c) => c.json({ error: { code: "NOT_FOUND", message: "Unknown API route", details: null } }, 404));
+
+  // ---------- identity ----------
+
+  app.get("/api/v1/me", async (c) => {
+    const s = c.get("store");
+    const account = await accountOf(c);
+    // one round trip: the XP total and, for an account, the guests it has absorbed and its profile
+    const { owner, results } = await readBatch(c, (o) => (account ? [xpStatement(s, o), s.prepare("SELECT guest_id FROM merges WHERE user_id = ?1 LIMIT 20", o), profileStatement(s, o)] : [xpStatement(s, o)]));
+    let total = 0;
+    if (owner) {
+      const rows = results[0]!.results;
+      // the XP of all languages together. No state at all: only English can have lessons (a language gets its row with its first lesson)
+      // at most one rebuild step per request, whatever the number of languages (the CPU limit)
+      let rebuilt = false;
+      for (const lang of rows.length ? rows.map((r) => r.lang as TypingLanguage) : (["en"] as const)) {
+        const row = rows.find((r) => r.lang === lang);
+        if (row && Number(row.state_version) === STATE_FORMAT_VERSION && row.rules_version === TYPING_KEYS_STATE_RULES_VERSION && row.rebuild_cursor == null) total += Number(row.xp_total);
+        // an old state or a rebuild under way: fold the next lessons first (an owner without any lesson stays at 0)
+        else if (rebuilt) total += Number(row?.xp_total ?? 0);
+        else {
+          rebuilt = true;
+          total += (await loadState(s, owner, lang, { rings: false, pairs: false }, deps.now().toISOString(), deps.rebuild)).state.xpTotal;
+        }
+      }
+    }
+    const xp = { total, ...levelFromTotal(total) };
+    const tag = owner ? await ownerTag(c.env, owner) : null;
+    // the guests this account has absorbed: their unsaved results now belong to it
+    const mergedTags = account ? (await Promise.all(results[1]!.results.map((r) => ownerTag(c.env, String(r.guest_id))))).filter((x): x is string => x !== null) : [];
+    if (!account) return c.json({ guest: true, xp, ownerTag: tag, mergedTags });
+    // the public seed of the avatar and the country setting of this account (its own, so the page can show its flag and the switch)
+    const profile = results[2]!.results[0];
+    const showCountry = profile?.show_country !== 0;
+    const country = typeof profile?.country === "string" ? profile.country : null;
+    return c.json({ guest: false, xp, user: { name: account.name, email: account.email, avatarSeed: await s.publicSeed(account.id), country, showCountry }, ownerTag: tag, mergedTags });
+  });
+
+  // ---------- settings ----------
+
+  app.get("/api/v1/settings", async (c) => {
+    const s = c.get("store");
+    const { owner, results } = await readBatch(c, (o) => [settingsStatement(s, o)]);
+    return c.json({ values: owner ? parseSettings(results[0]!.results) : {} });
+  });
+
+  app.put("/api/v1/settings", async (c) => {
+    const s = c.get("store");
+    const values = await bodyOf(c, TypingSettingsSchema);
+    const owner = await writeOwner(c);
+    const now = deps.now().toISOString();
+    await s.batch([ensureOwnerStatement(s, owner.id, now, owner.kind), saveSettingsStatement(s, owner.id, values, now)]);
+    return c.json({ values });
+  });
+
+  // ---------- Key Builder ----------
+
+  app.get("/api/v1/keys/overview", async (c) => {
+    const s = c.get("store");
+    const parts = { rings: false, pairs: false };
+    const { owner, results } = await readBatch(c, (o) => [settingsStatement(s, o), stateStatement(s, o, { pick: "settings" }, parts)]);
+    if (!owner) return c.json(keysOverviewFrom(keyData(), {}, emptyState()));
+    const [settings, stateRows] = results;
+    const values = parseSettings(settings!.results);
+    const lang = (stateRows!.results[0]?.lang as TypingLanguage | undefined) ?? values.typingLanguage ?? "en";
+    const { state } = await resolveState(s, owner, lang, stateRows!.results[0], parts, deps.now().toISOString(), deps.rebuild);
+    return c.json(keysOverviewFrom(keyData(lang), values, state));
+  });
+
+  app.post("/api/v1/keys/start", async (c) => {
+    const s = c.get("store");
+    const parts = { rings: false, pairs: false };
+    const now = deps.now().toISOString();
+    const { owner: { id: owner, kind }, results: [settings, stateRows, latest] } = await writeBatch(c, (o) => [settingsStatement(s, o), stateStatement(s, o, { pick: "settings" }, parts), latestCompletedStatement(s, o, { pick: "settings" })]);
+    const values = parseSettings(settings!.results);
+    const lang = (stateRows!.results[0]?.lang as TypingLanguage | undefined) ?? values.typingLanguage ?? "en";
+    const { state } = await resolveState(s, owner, lang, stateRows!.results[0], parts, now, deps.rebuild, latest!.results[0] ? String(latest!.results[0].id) : null);
+    const plan = planLessonFrom(keyData(lang), values, state, deps.random);
+    const id = deps.newId();
+    // a new owner gets its (empty) state with the owner row; an existing one is left alone
+    await s.batch([ensureOwnerStatement(s, owner, now, kind), newStateStatement(s, owner, lang, emptyState(), now), interruptActiveStatement(s, owner, now), insertLessonStatement(s, owner, { id, lang, targetCpm: plan.targetCpm, open: plan.open, focused: plan.focused, tokens: plan.tokens, startedAt: now })]);
+    return c.json({ lessonId: id, ...plan.start, lang, ownerTag: (await ownerTag(c.env, owner)) ?? undefined }, 201);
+  });
+
+  app.post("/api/v1/keys/:id/abort", async (c) => {
+    const s = c.get("store");
+    const body = await bodyOf(c, TypingAbortRequestSchema, true);
+    const { owner, results: [found] } = await readBatch(c, (o) => [lessonStatement(s, o, c.req.param("id"))]);
+    if (!owner) throw notFound();
+    const row = found!.results[0];
+    if (!row) throw notFound();
+    if (row.status !== "active") throw new ApiError(409, "LESSON_NOT_ACTIVE", "The lesson is already finished");
+    const now = deps.now();
+    const counters = rules(() => abortCounters(activeOf(row), body, now.getTime()));
+    // the interruption is counted in the owner's state and day by a trigger, in the same transaction
+    const [res] = await s.batch([abortLessonStatement(s, owner, c.req.param("id"), now.toISOString(), counters)]);
+    if (res!.meta.changes === 0) throw new ApiError(409, "LESSON_NOT_ACTIVE", "The lesson is already finished");
+    return c.json({ status: "interrupted" });
+  });
+
+  app.post("/api/v1/keys/:id/complete", async (c) => {
+    const s = c.get("store");
+    const id = c.req.param("id");
+    const req = await bodyOf(c, TypingKeysCompleteRequestSchema);
+    const timeZone = zone(req.timezone);
+    const parts = { rings: true, pairs: true, report: true };
+    // a lesson that is already completed returns its report again: the report of the owner's latest lesson is stored with the state
+    const replay = async (state: Record<string, unknown> | undefined): Promise<TypingKeysResult> => {
+      // the lesson is the caller's own and completed, but it is not the latest one: its report is no longer stored, which is not an error for a retry
+      if (state?.last_report_lesson !== id || !state.last_report_json) throw new ApiError(409, "LESSON_ALREADY_COMPLETED", "This lesson was already saved");
+      return unpackReport<TypingKeysResult>(String(state.last_report_json));
+    };
+    // a second attempt only when the first was refused because the rebuild of the state finished meanwhile (the lesson is still active)
+    for (let attempt = 0; ; attempt++) {
+      // one round trip: the lesson (of this owner only), the settings, the owner's state and the latest completed lesson (consistency check)
+      const { owner, results: [found, settingsRows, stateRows, latest] } = await readBatch(c, (o) => [lessonStatement(s, o, id), settingsStatement(s, o), stateStatement(s, o, { pick: "lesson", id }, parts), latestCompletedStatement(s, o, { pick: "lesson", id })]);
+      if (!owner) throw notFound();
+      const row = found!.results[0];
+      if (!row) throw notFound();
+      if (row.status === "completed") return c.json(await replay(stateRows!.results[0]));
+      if (row.status !== "active") throw new ApiError(409, "LESSON_NOT_ACTIVE", "The lesson is already finished");
+      const nowDate = deps.now();
+      const now = nowDate.toISOString();
+      // the lesson's own language, whatever the settings say by now
+      const lang = row.lang as TypingLanguage;
+      const resolved = await resolveState(s, owner, lang, stateRows!.results[0], parts, now, deps.rebuild, latest!.results[0] ? String(latest!.results[0].id) : null);
+      const done = rules(() => completeLessonFrom(keyData(lang), parseSettings(settingsRows!.results), resolved.state, activeOf(row), req, nowDate.getTime(), timeZone));
+      const statements = [completeLessonStatement(s, owner, done.record, done.localDay), insertXpStatement(s, owner, deps.newId(), id, done.xp, done.record.endedAt, TYPING_KEYS_XP_VERSION)];
+      const report = await packReport(JSON.stringify(done.result));
+      // while the state is being rebuilt it is not written (the rebuild folds this lesson later, it ended after the cursor and the rebuild
+      // cannot finish while the lesson is active); only its report is kept, and a trigger refuses the batch if the rebuild finished first
+      if (resolved.rebuilding) statements.push(rebuildingReportStatement(s, owner, lang, id, report));
+      else {
+        statements.push(addDailyStatement(s, owner, lang, dailyDelta(done.record, done.localDay), null), saveStateStatement(s, owner, lang, resolved.state, report, now));
+        // an ACCOUNT's row of the Top boards follows its state in the same batch (the statement itself refuses a guest)
+        const seed = (await accountOf(c)) ? await s.publicSeed(owner) : null;
+        if (seed) statements.push(...upsertLeaderboardStatements(s, owner, seed, lang, resolved.state, now, resolved.state.seq));
+      }
+      // the sign-in reminder (SPEC 6.2): a GUEST reaching its 5th or 10th completed lesson, once; the shown bit is set in the same batch and
+      // only the batch that changed it carries "remind" (an account never matches, a rebuild under way counts nothing, a replay returns the stored report)
+      const bit = resolved.rebuilding ? null : resolved.state.lessonsDone === 5 ? 1 : resolved.state.lessonsDone === 10 ? 2 : null;
+      if (bit) statements.push(reminderStatement(s, owner, bit));
+      let results: Awaited<ReturnType<Store["batch"]>>;
+      try {
+        results = await s.batch(statements);
+      } catch (e) {
+        // a concurrent completion of the same lesson won (UNIQUE xp_events.lesson_id rolled this batch back): return its report; anything
+        // else that stopped it (the lesson was aborted or replaced meanwhile, the state moved) is a conflict; the database message is never shown
+        const [again, st] = await s.batch([lessonStatement(s, owner, id), stateStatement(s, owner, { pick: "lesson", id }, { rings: false, pairs: false, report: true })]);
+        const status = again!.results[0]?.status;
+        if (status === "active" && attempt === 0 && resolved.rebuilding) continue;
+        if (status !== "completed") throw new ApiError(409, "LESSON_NOT_ACTIVE", "The lesson is already finished");
+        return c.json(await replay(st!.results[0]));
+      }
+      const remind = bit && results[results.length - 1]!.meta.changes === 1 ? (bit === 1 ? 5 : 10) : undefined;
+      return c.json(remind ? { ...done.result, remind } : done.result);
+    }
+  });
+
+  // ---------- accounts ----------
+
+  authRoutes(app, deps);
+  topRoutes(app, deps);
+  chatRoutes(app, deps);
+
+  // the display name of the signed-in account (the library's own update route is disabled): validated and cleaned by the shared rules
+  app.put("/api/v1/profile", async (c) => {
+    const body = await bodyOf(c, ProfileUpdateSchema);
+    const account = await accountOf(c);
+    if (!account) throw new ApiError(401, "UNAUTHENTICATED", "Log in to set a display name");
+    const checked = checkDisplayName(body.name);
+    if (!checked.ok) throw new ApiError(422, "NAME_INVALID", checked.message);
+    const s = c.get("store");
+    await s.batch([s.prepare("UPDATE \"user\" SET name = ?2, updatedAt = ?3 WHERE id = ?1", account.id, checked.name, deps.now().toISOString())]);
+    return c.json({ name: checked.name });
+  });
+
+  // delete the account and all its data: the confirmation word is checked here, the owner is the session's (never from the body)
+  app.post("/api/v1/account/delete", async (c) => {
+    await bodyOf(c, DeleteAccountRequestSchema);
+    const account = await accountOf(c);
+    if (!account) throw new ApiError(401, "UNAUTHENTICATED", "Log in to delete your account");
+    const done = await deleteAccount(c, account, deps.now().toISOString(), deps.deletion);
+    return c.json({ done });
+  });
+
+  // the development mail sink: a 404 unless APP_ENV is "development" or "test" (never in production)
+  app.get("/api/dev/mail", (c) => {
+    if (!isDevEnv(c.env)) return c.notFound();
+    return c.json({ mails: mailSink.to(c.req.query("to") ?? "") });
+  });
+
+  // ---------- statistics ----------
+
+  app.get("/api/v1/stats", async (c) => {
+    const s = c.get("store");
+    const q = statsQuery(c);
+    const now = deps.now();
+    const input = { days: q.days, timezone: q.timezone, now };
+    const parts = { rings: true, pairs: true };
+    const from = windowStart(q.days, q.timezone, now);
+    const asked = TypingLanguageSchema.safeParse(c.req.query("lang"));
+    const wanted = asked.success ? asked.data : null;
+    const ref = { pick: "practised", wanted } as const;
+    const { owner, results: [settings, stateRows, latest, dailyRows, used] } = await readBatch(c, (o) => [settingsStatement(s, o), stateStatement(s, o, ref, parts), latestFinishedStatement(s, o, ref), dailyWindowStatement(s, o, ref, from), practisedStatement(s, o)]);
+    if (!owner) return c.json({ ...statsFrom(keyData(wanted ?? "en"), {}, { state: emptyState(), recent: [], daily: null, rebuilding: false }, input), language: wanted ?? "en", languages: [] });
+    const languages = used!.results.map((r) => r.lang as TypingLanguage);
+    // the same choice as the queries made: what was asked, else what is practised (English first), else English
+    const language: TypingLanguage = wanted ?? languages[0] ?? "en";
+    const resolved = await resolveState(s, owner, language, stateRows!.results[0], parts, now.toISOString(), deps.rebuild);
+    const { state } = resolved;
+    let daily: Array<Record<string, unknown>> | null = state.lessonsDone + state.interrupted > STATS_LESSONS ? dailyRows!.results : null;
+    // the state was rebuilt a step further just now: the daily rows read before are not in step with it
+    if (resolved.changed && daily) daily = (await s.batch([dailyWindowStatement(s, owner, language, from)]))[0]!.results;
+    const recent = latest!.results.map(recordOf).reverse();
+    return c.json({ ...statsFrom(keyData(language), parseSettings(settings!.results), { state, recent, daily: daily ? daily.map(dailyOf) : null, rebuilding: resolved.rebuilding || c.get("mergeBusy") === true }, input), language, languages });
+  });
+
+  return app;
+}
+
+function statsQuery(c: AppContext): { days: number | null; timezone: string } {
+  const raw = c.req.query("days");
+  const parsed = raw === undefined ? ({ success: true, data: "all" } as const) : StatsDaysSchema.safeParse(raw);
+  if (!parsed.success) throw new ApiError(400, "VALIDATION_ERROR", "Query is invalid");
+  return { days: parsed.data === "all" ? null : Number(parsed.data), timezone: zone(c.req.query("timezone")) };
+}

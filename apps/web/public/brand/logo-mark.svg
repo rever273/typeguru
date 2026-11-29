@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="TypeGuru">
+  <defs>
+    <linearGradient id="cap" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#1ea7ff"/>
+      <stop offset="1" stop-color="#6a2cf0"/>
+    </linearGradient>
+  </defs>
+  <!-- graduation cap: board, crown and amber tassel -->
+  <path d="M20 22v8c0 3 6 5 12 5s12-2 12-5v-8z" fill="#1b2a5e" stroke="#c7d2ff" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M32 5 59 16.5 32 28 5 16.5z" fill="#1b2a5e" stroke="#c7d2ff" stroke-width="1.1" stroke-linejoin="round"/>
+  <path d="M11 17.5v11" fill="none" stroke="#ffb020" stroke-width="2.2" stroke-linecap="round"/>
+  <circle cx="11" cy="31" r="2.6" fill="#ffb020"/>
+  <!-- keycap -->
+  <path d="M10 38a6 6 0 0 1 6-5h32a6 6 0 0 1 6 5l3 14a5 5 0 0 1-5 6H12a5 5 0 0 1-5-6z" fill="url(#cap)" stroke="#0f1b3d" stroke-width="2.4" stroke-linejoin="round"/>
+  <rect x="13" y="35.5" width="38" height="14.5" rx="4.5" fill="#f4f7ff"/>
+  <text x="32" y="47.4" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" font-weight="800" font-style="italic"><tspan fill="#1f6bff">T</tspan><tspan fill="#6a2cf0">G</tspan></text>
+</svg>

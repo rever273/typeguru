@@ -1,0 +1,520 @@
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
+import { TopResponseSchema, TYPING_KEYS_XP_VERSION } from "@typeguru/contracts";
+import { sha256Hex } from "../src/guest.js";
+import { TOP_CACHE_SECONDS } from "../src/topRoutes.js";
+import { ownRowSql, topSql } from "../src/store.js";
+import { publicSeed } from "../src/seed.js";
+import type { TopCache } from "../src/types.js";
+import { Jar, raw, signInByEmail } from "./authHelpers.js";
+import { count, makeApp, typed, type Clock } from "./helpers.js";
+import { seedLessons } from "./seed.js";
+
+const start = (): Clock => ({ ms: Date.parse("2026-03-02T12:00:00Z") });
+const BIG = { rebuild: { pageSize: 200, pagesPerRequest: 100 } };
+const userIdOf = async (email: string): Promise<string> => (await env.DB.prepare('SELECT id FROM "user" WHERE email = ?1').bind(email).first<{ id: string }>())!.id;
+// the account's Level row with its English Speed / Accuracy figures
+const lbRow = (id: string) => env.DB.prepare("SELECT l.*, g.speed_wpm, g.speed_acc, g.speed_open, g.speed_at, g.acc_acc, g.acc_wpm, g.acc_open, g.acc_at FROM leaderboard l LEFT JOIN leaderboard_lang g ON g.user_id = l.user_id AND g.lang = 'en' WHERE l.user_id = ?1").bind(id).first<Record<string, any>>();
+const memoryCache = (): TopCache & { store: Map<string, string>; puts: number } => {
+  const c = { store: new Map<string, string>(), puts: 0, get: async (k: string) => c.store.get(k) ?? null, put: async (k: string, v: string) => { c.puts++; c.store.set(k, v); } };
+  return c;
+};
+
+/** a typed lesson with the wrong keys placed per word (a space belongs to the word after it) */
+function withErrors(clock: Clock, plan: any, wordErrors: number[]) {
+  const t = typed(clock, plan, 200);
+  const errors = wordErrors.reduce((a, b) => a + b, 0);
+  return { ...t, charsTyped: t.charsTyped + errors, errors, wordErrors };
+}
+
+describe("XP rule v2 through the API", () => {
+  it("pays per word from the word errors, records the rule version and never reads a client total", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const jar = new Jar();
+    const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+    const words = plan.tokens.length;
+    const wordErrors = plan.tokens.map((_: unknown, i: number) => (i === 0 ? 1 : i === 1 ? 3 : 0));
+    const body = { ...withErrors(clock, plan, wordErrors), xp: 99999 };
+    const done = await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body });
+    // a request with an unknown field (the old client total) is refused outright
+    expect(done.status).toBe(400);
+    const { xp: _x, ...clean } = body;
+    const ok = await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: clean });
+    expect(ok.status).toBe(200);
+    const expected = 1 - 1 + 3 * (words - 2);
+    expect(ok.body.xpAwarded).toBe(Math.max(0, expected));
+    expect(ok.body.xpWords).toEqual({ clean: words - 2, one: 1, many: 1 });
+    const row = await env.DB.prepare("SELECT amount, rule_version FROM xp_events").first<{ amount: number; rule_version: string }>();
+    expect(row).toEqual({ amount: Math.max(0, expected), rule_version: TYPING_KEYS_XP_VERSION });
+    // a replay is the same answer and pays nothing more
+    const again = await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: clean });
+    expect(again.status).toBe(200);
+    expect(again.body.xpAwarded).toBe(ok.body.xpAwarded);
+    expect(await count("xp_events")).toBe(1);
+  });
+
+  it("refuses a request without word errors, and wrong keys crammed where the missed letters are not", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const jar = new Jar();
+    const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+    const good = typed(clock, plan, 200);
+    const { wordErrors: _w, ...without } = good;
+    expect((await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: without })).status).toBe(400);
+    // a letter that is not in the first word is reported as missed, but all wrong keys are put on the first word
+    const first = plan.tokens[0].text;
+    const other = good.keys.find((k: { letter: string }) => !first.includes(k.letter))!;
+    const cheat = { ...good, charsTyped: good.charsTyped + 2, errors: 2, keys: good.keys.map((k: { letter: string; misses: number }) => (k === other ? { ...k, misses: 1 } : k)), wordErrors: plan.tokens.map((_: unknown, i: number) => (i === 0 ? 2 : 0)) };
+    expect((await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: cheat })).status).toBe(400);
+    expect(await count("xp_events")).toBe(0);
+  });
+
+  it("refuses word errors that do not match the issued text", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const jar = new Jar();
+    const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+    const good = withErrors(clock, plan, plan.tokens.map(() => 0));
+    for (const wordErrors of [good.wordErrors.slice(1), [1, ...good.wordErrors.slice(1)], good.wordErrors.map(() => -1)]) {
+      const r = await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: { ...good, wordErrors } });
+      expect(r.status).toBe(400);
+    }
+    expect(await count("xp_events")).toBe(0);
+    const ok = await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: good });
+    expect(ok.status).toBe(200);
+    expect(ok.body.xpAwarded).toBe(3 * plan.tokens.length);
+  });
+
+  it("stores a lesson that pays 0 XP (the ledger row exists) and keeps old v1 rows as they were", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const jar = new Jar();
+    await seedLessons(3, "c".repeat(64), { start: clock.ms - 10_000_000 });
+    const cookie = "c".repeat(64);
+    const before = await env.DB.prepare("SELECT id, amount, rule_version FROM xp_events ORDER BY id").all();
+    jar.set("tg_guest", cookie);
+    const p2 = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+    // every word with two or more wrong keys: the lesson total would be negative and is floored at 0
+    const all = p2.tokens.map(() => 2);
+    const r = await raw(app, "POST", `/api/v1/keys/${p2.lessonId}/complete`, { jar, body: withErrors(clock, p2, all) });
+    expect(r.status).toBe(200);
+    expect(r.body.xpAwarded).toBe(0);
+    const rows = (await env.DB.prepare("SELECT id, amount, rule_version FROM xp_events ORDER BY id").all()).results as Array<{ id: string; amount: number; rule_version: string }>;
+    expect(rows).toHaveLength(4);
+    for (const b of before.results as Array<{ id: string; amount: number; rule_version: string }>) expect(rows.find((x) => x.id === b.id)).toEqual(b);
+    expect(rows.filter((x) => x.rule_version === TYPING_KEYS_XP_VERSION)).toEqual([expect.objectContaining({ amount: 0 })]);
+  });
+});
+
+describe("the projection of an account", () => {
+  it("a guest never gets a row; an account gets one that equals a rebuild from its facts", async () => {
+    const clock = start();
+    const app = makeApp(clock, BIG);
+    // a guest completes a lesson: no row
+    const gjar = new Jar();
+    const gplan = (await raw(app, "POST", "/api/v1/keys/start", { jar: gjar, body: {} })).body;
+    expect((await raw(app, "POST", `/api/v1/keys/${gplan.lessonId}/complete`, { jar: gjar, body: typed(clock, gplan, 200) })).status).toBe(200);
+    expect(await count("leaderboard")).toBe(0);
+
+    const jar = await signInByEmail(app, clock, "ada@example.test");
+    const u = await userIdOf("ada@example.test");
+    await seedLessons(14, "d".repeat(64), { owner: u, kind: "user", openStart: 14, every: 100, start: clock.ms - 20_000_000 });
+    // the first read rebuilds the state from the raw lessons, which writes the account's row
+    await raw(app, "GET", "/api/v1/me", { jar });
+    const afterRebuild = await lbRow(u);
+    expect(afterRebuild).toBeTruthy();
+    expect(afterRebuild!.speed_wpm).toBeGreaterThan(0);
+    expect(afterRebuild!.speed_open).toBeGreaterThanOrEqual(13);
+    expect(afterRebuild!.acc_acc).toBeGreaterThan(0);
+    expect(afterRebuild!.seed).toBe(await publicSeed(env as never, u));
+    expect(afterRebuild!.seed).not.toContain(u);
+    expect(afterRebuild!.hidden).toBe(0);
+
+    // a normal lesson updates it in the same batch
+    const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+    clock.ms += 600_000;
+    const done = await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: typed(clock, plan, 150) });
+    expect(done.status).toBe(200);
+    const incremental = await lbRow(u);
+    expect(incremental!.xp_total).toBe(afterRebuild!.xp_total + done.body.xpAwarded);
+    // the best windows never get worse
+    expect(incremental!.speed_wpm).toBeGreaterThanOrEqual(afterRebuild!.speed_wpm);
+    expect(incremental!.acc_acc).toBeGreaterThanOrEqual(afterRebuild!.acc_acc);
+
+    // throw the derived state away: the rebuild from the raw facts writes the very same row
+    await env.DB.batch([env.DB.prepare("DELETE FROM owner_daily WHERE owner_id = ?1").bind(u), env.DB.prepare("DELETE FROM owner_state WHERE owner_id = ?1").bind(u), env.DB.prepare("DELETE FROM leaderboard WHERE user_id = ?1").bind(u), env.DB.prepare("DELETE FROM leaderboard_lang WHERE user_id = ?1").bind(u)]);
+    await raw(app, "GET", "/api/v1/me", { jar });
+    const rebuilt = await lbRow(u);
+    const { updated_at: _a, ...a } = incremental!;
+    const { updated_at: _b, ...b } = rebuilt!;
+    expect(b).toEqual(a);
+  });
+
+  it("changes the speed and accuracy columns only on an improvement", async () => {
+    const clock = start();
+    const app = makeApp(clock, BIG);
+    const jar = await signInByEmail(app, clock, "ada@example.test");
+    const u = await userIdOf("ada@example.test");
+    // a window of fast lessons, then a slow lesson: the best stays
+    await seedLessons(12, "d".repeat(64), { owner: u, kind: "user", openStart: 14, every: 100, start: clock.ms - 20_000_000, activeMs: 30_000 });
+    await raw(app, "GET", "/api/v1/me", { jar });
+    const first = await lbRow(u);
+    const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+    clock.ms += 600_000;
+    await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: typed(clock, plan, 900) });
+    const second = await lbRow(u);
+    expect(second!.speed_wpm).toBe(first!.speed_wpm);
+    expect(second!.speed_at).toBe(first!.speed_at);
+    expect(second!.acc_at).toBe(first!.acc_at);
+    expect(second!.xp_total).toBeGreaterThan(first!.xp_total);
+  });
+
+  it("a guest that signs in and is merged gets the row from the rebuilt state", async () => {
+    const clock = start();
+    const app = makeApp(clock, { ...BIG, merge: { pageSize: 50, pages: 4 } });
+    const jar = new Jar();
+    for (let i = 0; i < 3; i++) {
+      const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+      await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: typed(clock, plan, 200) });
+      clock.ms += 60_000;
+    }
+    await signInByEmail(app, clock, "ada@example.test", jar);
+    await raw(app, "GET", "/api/v1/me", { jar });
+    const u = await userIdOf("ada@example.test");
+    const ledger = (await env.DB.prepare("SELECT COALESCE(SUM(amount), 0) AS n FROM xp_events WHERE owner_id = ?1").bind(u).first<{ n: number }>())!.n;
+    expect(ledger).toBeGreaterThan(0);
+    expect((await lbRow(u))!.xp_total).toBe(ledger);
+    expect(await count("leaderboard")).toBe(1);
+  });
+
+  it("is removed with the account, and the profile with it", async () => {
+    const clock = start();
+    const app = makeApp(clock, BIG);
+    const jar = await signInByEmail(app, clock, "ada@example.test", new Jar(), { cf: { country: "DE" } });
+    const u = await userIdOf("ada@example.test");
+    await seedLessons(2, "d".repeat(64), { owner: u, kind: "user", openStart: 14, start: clock.ms - 20_000_000 });
+    await raw(app, "GET", "/api/v1/me", { jar });
+    expect(await count("leaderboard")).toBe(1);
+    expect(await count("user_profile")).toBe(1);
+    const del = await raw(app, "POST", "/api/v1/account/delete", { jar, body: { confirm: "DELETE" } });
+    expect(del.body.done).toBe(true);
+    expect(await count("leaderboard")).toBe(0);
+    expect(await count("user_profile")).toBe(0);
+  });
+});
+
+/** an account with a ready row, written straight into the tables */
+async function account(n: number, row: Partial<Record<string, unknown>> = {}, o: { name?: string; country?: string | null; show?: number } = {}): Promise<string> {
+  const id = `user-${String(n).padStart(4, "0")}`;
+  const seed = (await publicSeed(env as never, id))!;
+  const base = { xp_total: 1000, xp_reached_at: "2026-02-01T00:00:00.000Z", speed_wpm: null, speed_acc: null, speed_open: null, speed_at: null, acc_acc: null, acc_wpm: null, acc_open: null, acc_at: null, hidden: 0, ...row };
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO "user"(id, name, email, emailVerified, createdAt, updatedAt) VALUES (?1, ?2, ?3, 1, ?4, ?4)').bind(id, o.name ?? `Typist ${n}`, `${id}@secret.example`, "2026-01-01T00:00:00.000Z"),
+    env.DB.prepare("INSERT INTO owners(id, kind, created_at, last_seen_at) VALUES (?1, 'user', ?2, ?2)").bind(id, "2026-01-01T00:00:00.000Z"),
+    env.DB.prepare(
+      "INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at, speed_wpm, speed_acc, speed_open) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+    ).bind(id, seed, base.xp_total, base.xp_reached_at, base.hidden, "2026-02-01T00:00:00.000Z", base.speed_wpm, base.speed_acc, base.speed_open),
+    env.DB.prepare(
+      "INSERT INTO leaderboard_lang(user_id, lang, seed, speed_wpm, speed_acc, speed_open, speed_at, acc_acc, acc_wpm, acc_open, acc_at, hidden, updated_at) VALUES (?1,'en',?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+    ).bind(id, seed, base.speed_wpm, base.speed_acc, base.speed_open, base.speed_at, base.acc_acc, base.acc_wpm, base.acc_open, base.acc_at, base.hidden, "2026-02-01T00:00:00.000Z"),
+    env.DB.prepare("INSERT INTO user_profile(user_id, country, show_country, updated_at) VALUES (?1, ?2, ?3, ?4)").bind(id, o.country ?? null, o.show ?? 1, "2026-01-01T00:00:00.000Z"),
+  ]);
+  return id;
+}
+
+describe("GET /api/v1/top", () => {
+  it("orders the Level board by XP, then the earlier time the total was reached, then the seed; hidden rows are not shown", async () => {
+    const clock = start();
+    const app = makeApp(clock, { topCache: memoryCache() });
+    const a = await account(1, { xp_total: 5000 });
+    const b = await account(2, { xp_total: 3000, xp_reached_at: "2026-02-03T00:00:00.000Z" });
+    const c = await account(3, { xp_total: 3000, xp_reached_at: "2026-02-02T00:00:00.000Z" });
+    await account(4, { xp_total: 9999, hidden: 1 });
+    await account(5, { xp_total: 0 });
+    const d = await account(6, { xp_total: 3000, xp_reached_at: "2026-02-02T00:00:00.000Z" });
+    const r = await raw(app, "GET", "/api/v1/top?board=level");
+    expect(r.status).toBe(200);
+    TopResponseSchema.parse(r.body);
+    const seeds = r.body.rows.map((x: { seed: string }) => x.seed);
+    const sa = (await publicSeed(env as never, a))!, sb = (await publicSeed(env as never, b))!, sc = (await publicSeed(env as never, c))!, sd = (await publicSeed(env as never, d))!;
+    const tied = [sc, sd].sort();
+    expect(seeds).toEqual([sa, ...tied, sb]);
+    expect(r.body.rows.map((x: { rank: number }) => x.rank)).toEqual([1, 2, 3, 4]);
+    expect(r.body.mySeed).toBeNull();
+    expect(r.body.me).toBeNull();
+    // the default board is Level; an unknown board is a validation error
+    expect((await raw(app, "GET", "/api/v1/top")).body.board).toBe("level");
+    expect((await raw(app, "GET", "/api/v1/top?board=nope")).status).toBe(400);
+  });
+
+  it("orders Speed by speed then accuracy and Accuracy by accuracy then speed, and shows the open keys", async () => {
+    const clock = start();
+    const app = makeApp(clock, { topCache: memoryCache() });
+    const w = (wpm: number, acc: number, open = 15) => ({ speed_wpm: wpm, speed_acc: acc, speed_open: open, speed_at: "2026-02-10T00:00:00.000Z", acc_acc: acc, acc_wpm: wpm, acc_open: open, acc_at: "2026-02-10T00:00:00.000Z" });
+    await account(1, w(60, 90));
+    await account(2, w(60, 97));
+    await account(3, w(45, 99, 17));
+    await account(4, w(80, 80, 20));
+    const speed = (await raw(app, "GET", "/api/v1/top?board=speed")).body.rows;
+    expect(speed.map((x: { wpm: number; accuracy: number }) => [x.wpm, x.accuracy])).toEqual([[80, 80], [60, 97], [60, 90], [45, 99]]);
+    expect(speed[0].open).toBe(20);
+    const acc = (await raw(app, "GET", "/api/v1/top?board=accuracy")).body.rows;
+    expect(acc.map((x: { wpm: number; accuracy: number }) => [x.wpm, x.accuracy])).toEqual([[45, 99], [60, 97], [60, 90], [80, 80]]);
+  });
+
+  it("leaks no e-mail and no id, honours the country opt-out and shows no flag for an unknown country", async () => {
+    const clock = start();
+    const app = makeApp(clock, { topCache: memoryCache() });
+    const ids = [await account(1, { xp_total: 400 }, { country: "DE" }), await account(2, { xp_total: 300 }, { country: "FR", show: 0 }), await account(3, { xp_total: 200 }, { country: null })];
+    const r = await raw(app, "GET", "/api/v1/top?board=level");
+    const text = JSON.stringify(r.body);
+    expect(text).not.toContain("@secret.example");
+    for (const id of ids) expect(text).not.toContain(id);
+    expect(r.body.rows.map((x: { country: string | null }) => x.country)).toEqual(["DE", null, null]);
+    expect(Object.keys(r.body.rows[0]).sort()).toEqual(["accuracy", "at", "country", "langs", "level", "name", "open", "rank", "seed", "wpm", "xp"]);
+  });
+
+  it("reflects a country opt-out immediately for other visitors on all three boards", async () => {
+    const clock = start();
+    const app = makeApp(clock, { topCache: memoryCache() });
+    const otherRegion = makeApp(clock, { topCache: memoryCache() });
+    const jar = await signInByEmail(app, clock, "privacy@example.test", new Jar(), { cf: { country: "AU" } });
+    const id = await userIdOf("privacy@example.test");
+    const seed = (await publicSeed(env as never, id))!;
+    await env.DB.prepare("INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at) VALUES (?1, ?2, 500, '2026-02-01', 0, 't')").bind(id, seed).run();
+    await env.DB.prepare("INSERT INTO leaderboard_lang(user_id, lang, seed, speed_wpm, speed_acc, speed_open, speed_at, acc_wpm, acc_acc, acc_open, acc_at, hidden, updated_at) VALUES (?1, 'en', ?2, 60, 98, 15, '2026-02-01', 60, 98, 15, '2026-02-01', 0, 't')").bind(id, seed).run();
+    for (const board of ["level", "speed", "accuracy"]) {
+      const response = await raw(app, "GET", `/api/v1/top?board=${board}`);
+      expect(response.body.rows[0].country).toBe("AU");
+      expect(response.res.headers.get("Cache-Control")).toBe("no-store");
+      expect((await raw(otherRegion, "GET", `/api/v1/top?board=${board}`)).body.rows[0].country).toBe("AU");
+    }
+    expect((await raw(app, "PUT", "/api/v1/profile/privacy", { jar, body: { showCountry: false } })).status).toBe(200);
+    for (const board of ["level", "speed", "accuracy"]) {
+      expect((await raw(app, "GET", `/api/v1/top?board=${board}`)).body.rows[0].country).toBeNull();
+      expect((await raw(app, "GET", `/api/v1/top?board=${board}`, { jar })).body.rows[0].country).toBeNull();
+      expect((await raw(otherRegion, "GET", `/api/v1/top?board=${board}`)).body.rows[0].country).toBeNull();
+    }
+    expect((await raw(app, "PUT", "/api/v1/profile/privacy", { jar, body: { showCountry: true } })).status).toBe(200);
+    expect((await raw(app, "GET", "/api/v1/top?board=level")).body.rows[0].country).toBe("AU");
+  });
+
+  it("shows a renamed account immediately to other visitors", async () => {
+    const clock = start();
+    const cacheA = memoryCache();
+    const cacheB = memoryCache();
+    const app = makeApp(clock, { topCache: cacheA });
+    const otherRegion = makeApp(clock, { topCache: cacheB });
+    const jar = await signInByEmail(app, clock, "rename@example.test");
+    const id = await userIdOf("rename@example.test");
+    const seed = (await publicSeed(env as never, id))!;
+    await env.DB.prepare("INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at) VALUES (?1, ?2, 500, '2026-02-01T00:00:00.000Z', 0, 't')").bind(id, seed).run();
+    const before = await raw(app, "GET", "/api/v1/top?board=level");
+    expect(before.body.rows[0].name).not.toBe("New Name");
+    await raw(otherRegion, "GET", "/api/v1/top?board=level");
+    await raw(app, "GET", "/api/v1/top?board=level");
+    expect(cacheA.puts).toBe(1);
+    expect(cacheB.puts).toBe(1);
+    expect((await raw(app, "PUT", "/api/v1/profile", { jar, body: { name: "New Name" } })).status).toBe(200);
+    expect((await raw(app, "GET", "/api/v1/top?board=level")).body.rows[0].name).toBe("New Name");
+    expect((await raw(otherRegion, "GET", "/api/v1/top?board=level")).body.rows[0].name).toBe("New Name");
+    expect(cacheA.puts).toBe(2);
+    expect(cacheB.puts).toBe(2);
+  });
+
+  it("expires cached rankings after 60 seconds while privacy changes use the epoch", async () => {
+    const clock = start();
+    const entries = new Map<string, { value: string; until: number }>();
+    const cache: TopCache = {
+      async get(key) { const entry = entries.get(key); return entry && entry.until > clock.ms ? entry.value : null; },
+      async put(key, value, seconds) { entries.set(key, { value, until: clock.ms + seconds * 1000 }); },
+    };
+    const app = makeApp(clock, { topCache: cache });
+    const id = await account(1, { xp_total: 400 });
+    expect((await raw(app, "GET", "/api/v1/top?board=level")).body.rows[0].xp).toBe(400);
+    await env.DB.prepare("UPDATE leaderboard SET xp_total = 700 WHERE user_id = ?1").bind(id).run();
+    clock.ms += (TOP_CACHE_SECONDS - 1) * 1000;
+    expect((await raw(app, "GET", "/api/v1/top?board=level")).body.rows[0].xp).toBe(400);
+    clock.ms += 1000;
+    expect((await raw(app, "GET", "/api/v1/top?board=level")).body.rows[0].xp).toBe(700);
+  });
+
+  it("invalidates across caches for country changes and account deletion, but not unchanged profiles", async () => {
+    const clock = start();
+    const cacheA = memoryCache();
+    const cacheB = memoryCache();
+    const appA = makeApp(clock, { topCache: cacheA });
+    const appB = makeApp(clock, { topCache: cacheB });
+    const id = await account(1, { xp_total: 400 }, { country: "AU" });
+    await raw(appA, "GET", "/api/v1/top?board=level");
+    await raw(appB, "GET", "/api/v1/top?board=level");
+    await env.DB.prepare("UPDATE user_profile SET country = 'AU' WHERE user_id = ?1").bind(id).run();
+    await raw(appA, "GET", "/api/v1/top?board=level");
+    expect(cacheA.puts).toBe(1);
+    await env.DB.prepare("UPDATE user_profile SET country = 'FR' WHERE user_id = ?1").bind(id).run();
+    expect((await raw(appA, "GET", "/api/v1/top?board=level")).body.rows[0].country).toBe("FR");
+    expect((await raw(appB, "GET", "/api/v1/top?board=level")).body.rows[0].country).toBe("FR");
+    await env.DB.prepare('DELETE FROM "user" WHERE id = ?1').bind(id).run();
+    expect((await raw(appA, "GET", "/api/v1/top?board=level")).body.rows).toHaveLength(0);
+    expect((await raw(appB, "GET", "/api/v1/top?board=level")).body.rows).toHaveLength(0);
+  });
+
+  it("does not invalidate cached boards for a profile without a leaderboard row", async () => {
+    const app = makeApp(start(), { topCache: memoryCache() });
+    await account(1, { xp_total: 400 });
+    await raw(app, "GET", "/api/v1/top?board=level");
+    const epoch = async () => (await env.DB.prepare("SELECT epoch FROM top_cache_epoch WHERE id = 1").first<{ epoch: number }>())!.epoch;
+    const before = await epoch();
+    await env.DB.prepare('INSERT INTO "user"(id, name, email, emailVerified, createdAt, updatedAt) VALUES (?1, ?2, ?3, 1, ?4, ?4)').bind("new-user", "New User", "new-user@example.test", "2026-01-01").run();
+    await env.DB.prepare("INSERT INTO user_profile(user_id, country, show_country, updated_at) VALUES ('new-user', 'AU', 1, 't')").run();
+    await env.DB.prepare("UPDATE user_profile SET show_country = 0 WHERE user_id = 'new-user'").run();
+    await env.DB.prepare('UPDATE "user" SET name = ?2 WHERE id = ?1').bind("new-user", "Changed Name").run();
+    expect(await epoch()).toBe(before);
+  });
+
+  it("invalidates the cached board when a leaderboard row is deleted before its profile", async () => {
+    const app = makeApp(start(), { topCache: memoryCache() });
+    const id = await account(1, { xp_total: 400 }, { country: "AU" });
+    expect((await raw(app, "GET", "/api/v1/top?board=level")).body.rows).toHaveLength(1);
+    await env.DB.prepare("DELETE FROM leaderboard WHERE user_id = ?1").bind(id).run();
+    expect((await raw(app, "GET", "/api/v1/top?board=level")).body.rows).toHaveLength(0);
+  });
+
+  it("rolls back the cache epoch when a profile transaction fails", async () => {
+    const id = await account(1, { xp_total: 400 }, { country: "AU" });
+    const epoch = async () => (await env.DB.prepare("SELECT epoch FROM top_cache_epoch WHERE id = 1").first<{ epoch: number }>())!.epoch;
+    const before = await epoch();
+    await expect(env.DB.batch([
+      env.DB.prepare("UPDATE user_profile SET show_country = 0 WHERE user_id = ?1").bind(id),
+      env.DB.prepare("INSERT INTO top_cache_epoch(id, epoch) VALUES (2, 0)"),
+    ])).rejects.toThrow();
+    expect(await epoch()).toBe(before);
+    expect((await env.DB.prepare("SELECT show_country FROM user_profile WHERE user_id = ?1").bind(id).first<{ show_country: number }>())!.show_country).toBe(1);
+  });
+
+  it("gives a signed-in caller outside the top its own row and the entry requirement (no rank), and highlights it by seed when inside", async () => {
+    const clock = start();
+    const app = makeApp(clock, { topCache: memoryCache(), ...BIG });
+    const jar = await signInByEmail(app, clock, "ada@example.test");
+    const me = await userIdOf("ada@example.test");
+    const rows: D1PreparedStatement[] = [];
+    for (let i = 0; i < 105; i++) {
+      const id = `bulk-${String(i).padStart(4, "0")}`;
+      const seed = (await publicSeed(env as never, id))!;
+      rows.push(env.DB.prepare('INSERT INTO "user"(id, name, email, emailVerified, createdAt, updatedAt) VALUES (?1, ?2, ?3, 1, ?4, ?4)').bind(id, `Bulk ${i}`, `${id}@secret.example`, "2026-01-01T00:00:00.000Z"));
+      rows.push(env.DB.prepare("INSERT INTO owners(id, kind, created_at, last_seen_at) VALUES (?1, 'user', ?2, ?2)").bind(id, "2026-01-01T00:00:00.000Z"));
+      rows.push(env.DB.prepare("INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at) VALUES (?1, ?2, ?3, '2026-02-01T00:00:00.000Z', 0, 't')").bind(id, seed, 100000 - i));
+    }
+    await env.DB.batch(rows);
+    await env.DB.prepare("INSERT INTO owners(id, kind, created_at, last_seen_at) VALUES (?1, 'user', 't', 't') ON CONFLICT(id) DO NOTHING").bind(me).run();
+    await env.DB.prepare("INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at) VALUES (?1, ?2, 5, '2026-02-01T00:00:00.000Z', 0, 't')").bind(me, (await publicSeed(env as never, me))!).run();
+    const r = await raw(app, "GET", "/api/v1/top?board=level", { jar });
+    expect(r.body.rows).toHaveLength(100);
+    expect(r.body.me.row.rank).toBe(0);
+    expect(r.body.me.row.xp).toBe(5);
+    // the figure of the 100th row (XP 100000 - 99)
+    expect(r.body.me.entryRequirement).toBe(99901);
+    expect(r.body.me).not.toHaveProperty("rankCapped");
+    TopResponseSchema.parse(r.body);
+    expect(r.body.mySeed).toBe(await publicSeed(env as never, me));
+    // inside the top: no extra row, the seed finds it
+    await env.DB.prepare("UPDATE leaderboard SET xp_total = 999999 WHERE user_id = ?1").bind(me).run();
+    const cacheless = makeApp(clock, { topCache: memoryCache() });
+    const r2 = await raw(cacheless, "GET", "/api/v1/top?board=level", { jar });
+    expect(r2.body.me).toBeNull();
+    expect(r2.body.rows[0].seed).toBe(r2.body.mySeed);
+    // hidden rows have no own row either
+    await env.DB.prepare("UPDATE leaderboard SET xp_total = 1, hidden = 1 WHERE user_id = ?1").bind(me).run();
+    const r3 = await raw(makeApp(clock, { topCache: memoryCache() }), "GET", "/api/v1/top?board=level", { jar });
+    expect(r3.body.me).toBeNull();
+  });
+
+  it("reads the shared epoch and caches the board for a caller outside the top", async () => {
+    const clock = start();
+    const cache = memoryCache();
+    const app = makeApp(clock, { topCache: cache, ...BIG });
+    const jar = await signInByEmail(app, clock, "ada@example.test");
+    const me = await userIdOf("ada@example.test");
+    for (let i = 0; i < 110; i++) await account(i, { xp_total: 1000 + i });
+    await env.DB.prepare("INSERT INTO owners(id, kind, created_at, last_seen_at) VALUES (?1, 'user', 't', 't') ON CONFLICT(id) DO NOTHING").bind(me).run();
+    await env.DB.prepare("INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at) VALUES (?1, ?2, 5, '2026-02-01T00:00:00.000Z', 0, 't')").bind(me, (await publicSeed(env as never, me))!).run();
+    const vars = { LOG_DB_META: "1" };
+    const cold = await raw(app, "GET", "/api/v1/top?board=level", { jar, vars });
+    expect(cold.body.me.row.xp).toBe(5);
+    const coldRows = /read=(\d+);written=(\d+);queries=(\d+)/.exec(cold.res.headers.get("X-Db-Rows") ?? "")!;
+    // one batch; D1 counts the index entry, the leaderboard row and the user row of each of the 100 rows (+ the profile row), and the caller's own row
+    expect(Number(coldRows[3])).toBe(2);
+    expect(Number(coldRows[1])).toBeLessThanOrEqual(3 * 100 + 10);
+    const warm = await raw(app, "GET", "/api/v1/top?board=level", { jar, vars });
+    const warmRows = /read=(\d+);written=(\d+);queries=(\d+)/.exec(warm.res.headers.get("X-Db-Rows") ?? "")!;
+    expect(Number(warmRows[3])).toBe(2);
+    expect(Number(warmRows[1])).toBeLessThanOrEqual(5);
+    expect(warm.body.me.entryRequirement).toBe(cold.body.me.entryRequirement);
+  });
+});
+
+describe("Top and country settings", () => {
+  it("records the country of every sign-in from Cloudflare and ignores XX and T1", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const jar = await signInByEmail(app, clock, "ada@example.test", new Jar(), { cf: { country: "DE" } });
+    const u = await userIdOf("ada@example.test");
+    const country = async () => (await env.DB.prepare("SELECT country FROM user_profile WHERE user_id = ?1").bind(u).first<{ country: string | null }>())?.country;
+    expect(await country()).toBe("DE");
+    expect((await raw(app, "GET", "/api/v1/me", { jar })).body.user).toMatchObject({ country: "DE", showCountry: true });
+    const jar2 = await signInByEmail(app, clock, "ada@example.test", new Jar(), { cf: { country: "T1" } });
+    expect(await country()).toBeNull();
+    await signInByEmail(app, clock, "ada@example.test", jar2, { cf: { country: "fr" } });
+    expect(await country()).toBeNull();
+    await signInByEmail(app, clock, "ada@example.test", new Jar(), { cf: { country: "AU" } });
+    expect(await country()).toBe("AU");
+  });
+
+  it("lets an account hide its flag; a guest cannot change it", async () => {
+    const clock = start();
+    const app = makeApp(clock, { topCache: memoryCache() });
+    expect((await raw(app, "PUT", "/api/v1/profile/privacy", { body: { showCountry: false } })).status).toBe(401);
+    const jar = await signInByEmail(app, clock, "ada@example.test", new Jar(), { cf: { country: "DE" } });
+    const u = await userIdOf("ada@example.test");
+    const off = await raw(app, "PUT", "/api/v1/profile/privacy", { jar, body: { showCountry: false } });
+    expect(off.body).toEqual({ showCountry: false });
+    expect((await raw(app, "GET", "/api/v1/me", { jar })).body.user.showCountry).toBe(false);
+    expect((await raw(app, "PUT", "/api/v1/profile/privacy", { jar, body: { showCountry: "no" } })).status).toBe(400);
+    await env.DB.prepare("INSERT INTO owners(id, kind, created_at, last_seen_at) VALUES (?1, 'user', 't', 't') ON CONFLICT(id) DO NOTHING").bind(u).run();
+    await env.DB.prepare("INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at) VALUES (?1, ?2, 50, 't', 0, 't')").bind(u, (await publicSeed(env as never, u))!).run();
+    expect((await raw(app, "GET", "/api/v1/top?board=level")).body.rows[0].country).toBeNull();
+    // the same hide survives the next sign-in (only the country is replaced)
+    await signInByEmail(app, clock, "ada@example.test", new Jar(), { cf: { country: "FR" } });
+    expect((await raw(app, "GET", "/api/v1/me", { jar })).body.user).toMatchObject({ country: "FR", showCountry: false });
+  });
+
+  it("publishes a seed that is neither the id nor derived from it without the secret", async () => {
+    const id = "abc";
+    const seed = (await publicSeed(env as never, id))!;
+    expect(seed).toMatch(/^[0-9a-f]{24}$/);
+    expect(seed).not.toBe((await sha256Hex(id)).slice(0, 24));
+    expect(await publicSeed({ BETTER_AUTH_SECRET: "another-secret-another-secret-0123456789" } as never, id)).not.toBe(seed);
+    expect(await publicSeed({ APP_ENV: "production" } as never, id)).toBeNull();
+  });
+});
+
+describe("query plans of the boards", () => {
+  const plan = async (sql: string, ...params: unknown[]): Promise<string[]> => (await env.DB.prepare(`EXPLAIN QUERY PLAN ${sql}`).bind(...params).all<{ detail: string }>()).results.map((x) => x.detail);
+  const boards = [
+    ["level", "leaderboard_level"],
+    ["speed", "leaderboard_lang_speed"],
+    ["accuracy", "leaderboard_lang_accuracy"],
+  ] as const;
+
+  it("walk the index of their board with no temp b-tree and no table scan", async () => {
+    for (const [board, index] of boards) {
+      const lines = await plan(topSql(board), 100);
+      expect(lines.join("\n"), `${board} top`).toContain(`USING INDEX ${index}`);
+      expect(lines.filter((l) => /TEMP B-TREE/.test(l) || /^SCAN leaderboard\b(?! USING)/.test(l)), `${board} top`).toEqual([]);
+      const own = await plan(ownRowSql(board), "u");
+      expect(own.filter((l) => /TEMP B-TREE/.test(l)), `${board} own`).toEqual([]);
+      expect(own.filter((l) => /^SCAN leaderboard(?! USING)/.test(l)), `${board} own`).toEqual([]);
+    }
+  });
+});

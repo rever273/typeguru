@@ -1,0 +1,118 @@
+/* brand, menu links and footer */
+.brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    color: var(--text);
+    text-decoration: none;
+}
+.brand-mark {
+    display: block;
+}
+.brand-name {
+    font-size: 1.5rem;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    color: var(--text);
+}
+.brand-name span {
+    color: #8f6bff;
+}
+a.tab {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
+}
+.site-footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.4rem 1.2rem;
+    padding: 1.5rem 1rem 2rem;
+    border-top: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+.site-footer a {
+    color: var(--muted);
+}
+.site-footer a:hover {
+    color: var(--text);
+}
+.licenses h3 {
+    margin: 1rem 0 0.25rem;
+}
+.licenses p {
+    margin: 0.25rem 0;
+}
+a.btn {
+    display: inline-block;
+    text-decoration: none;
+}
+.keyboard-note {
+    display: none;
+}
+@media (max-width: 640px) {
+    .brand-name {
+        font-size: 1.25rem;
+    }
+    .topbar nav {
+        margin-top: 0.5rem;
+    }
+    .tab-group {
+        width: 100%;
+        justify-content: space-between;
+    }
+    .tab {
+        padding: 0.4rem 0.45rem;
+        font-size: 0.9rem;
+    }
+    .keyboard-note {
+        display: block;
+    }
+}
+
+/* a share of 0-100% */
+.settings-range { display: flex; align-items: center; gap: 0.75rem; }
+.settings-card .settings-range input[type='range'] { flex: 1; min-width: 0; max-width: 22rem; accent-color: var(--accent); cursor: pointer; }
+.settings-range output { min-width: 4.5rem; font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.settings-page .settings-fields { grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); align-items: start; }
+/* the title of a block of settings, with its icon */
+.settings-card h4.settings-title { display: flex; align-items: center; gap: 0.5rem; margin: 0; font-size: 1.05rem; color: var(--text); }
+.settings-title .pi { color: var(--accent); font-size: 1.1rem; }
+.settings-label { display: flex; align-items: center; gap: 0.45rem; }
+.settings-card label.account-label { flex-direction: row; }
+.account-label .pi { color: var(--accent); }
+
+/* the typing layout: flag and name; the Top column of layouts */
+.typing-switch { align-self: flex-start; }
+.settings-card .typing-switch label { flex-direction: row; align-items: center; gap: 0.4rem; }
+.typing-switch label { display: inline-flex; align-items: center; gap: 0.4rem; }
+.top-layouts { display: inline-flex; gap: 0.3rem; justify-content: center; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* the language flags next to the main menu */
+.lang-switch { align-items: center; }
+.lang-btn { display: inline-flex; align-items: center; justify-content: center; padding-inline: 0.45rem; }
+.lang-btn .flag { display: block; }
+@media (max-width: 640px) { .lang-switch { width: auto; justify-content: flex-start; } }
+
+/* Shared alignment, sticky navigation and a footer at the viewport edge. */
+.app { min-height: 100vh; display: flex; flex-direction: column; }
+.shell { width: 100%; flex: 1 0 auto; }
+.topbar { position: sticky; top: 0; z-index: 30; }
+.topbar-row, .topbar nav { max-width: 80rem; }
+.brand-mark { width: 3rem; height: 3rem; object-fit: contain; }
+.brand-wordmark { width: 9.5rem; height: auto; object-fit: contain; }
+.xp-track { --tier: #df9d66; }
+.xp-name { white-space: normal; line-height: 1.15; }
+.xp-badge .pi { position: static; background: none; border: 0; color: #18212e; font-size: 1rem; }
+.xp-level { display: none; }
+.tk-text { font-family: system-ui, 'Segoe UI', sans-serif; }
+.login-page { width: 100%; max-width: 32rem; margin: 0 auto; }
+.login-form { display: flex; flex-direction: column; gap: 0.75rem; }
+.login-form label { display: flex; flex-direction: column; gap: 0.35rem; }
+.login-form input { width: 100%; }
+.login-form p { margin: 0; }
+.keys-explanation { margin-top: 1rem; }
+@media (max-width: 640px) { .brand-mark { width: 2.25rem; height: 2.25rem; } .brand-wordmark { width: 7rem; } .topbar { max-height: 45vh; overflow-y: auto; } }
