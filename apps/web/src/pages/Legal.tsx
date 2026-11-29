@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { CONTACT_EMAIL, LEGAL_UPDATED, OPERATOR_NAME, SITE_NAME } from "../config";
+import { CONTACT_EMAIL, CONTACT_TELEGRAM, LEGAL_UPDATED, OPERATOR_NAME, SITE_NAME } from "../config";
 
 /**
  * Privacy policy, terms and chat rules. They are written in English only (one authoritative text); they must say what the code does, so a
@@ -8,7 +8,13 @@ import { CONTACT_EMAIL, LEGAL_UPDATED, OPERATOR_NAME, SITE_NAME } from "../confi
 const operator = OPERATOR_NAME || `the operator of this ${SITE_NAME} site`;
 
 function Contact() {
-  return CONTACT_EMAIL ? <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> : <>the contact published in the project repository</>;
+  if (!CONTACT_EMAIL) return <>the contact published in the project repository</>;
+  return (
+    <>
+      <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+      {CONTACT_TELEGRAM && <> or <a href={CONTACT_TELEGRAM} target="_blank" rel="noreferrer noopener">Telegram</a></>}
+    </>
+  );
 }
 
 function EnglishOnly() {

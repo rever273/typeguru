@@ -8,4 +8,5 @@ export const SITE_NAME = "TypeGuru";
 /** who runs this site and how to reach them, for the privacy policy and terms; a production deployment refuses to start while empty */
 export const OPERATOR_NAME = "rever273";
 export const CONTACT_EMAIL = "ivan.sendmessage27@gmail.com";
+export const CONTACT_TELEGRAM = "https://t.me/IvarCrazy";
 export const LEGAL_UPDATED = "29 November 2026";
