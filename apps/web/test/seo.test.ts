@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { resources } from "../src/i18n";
-import { HOME_PATHS, homePage, isHomePath, pathLanguage, PLAIN_PAGES, plainPage, type SiteLanguage } from "../src/seo/site";
+import { canonicalAddress, HOME_PATHS, homePage, isHomePath, pathLanguage, PLAIN_PAGES, plainPage, type SiteLanguage } from "../src/seo/site";
 
 const web = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const template = readFileSync(path.join(web, "index.html"), "utf8");
@@ -14,6 +14,13 @@ describe("search pages", () => {
     expect(["/ru", "/ru/", "/es/", "/zh/"].map(pathLanguage)).toEqual(["ru", "ru", "es", "zh"]);
     expect(["/", "/en/", "/ru/stats", "/stats"].map(pathLanguage)).toEqual([null, null, null, null]);
     expect(["/", "/zh/", "/top"].map(isHomePath)).toEqual([true, true, false]);
+  });
+
+  it("sends www and plain HTTP to the site's address, and nothing else", () => {
+    const at = (href: string) => canonicalAddress(new URL(href));
+    expect(at("https://www.typeguru.org/ru/?a=1")).toBe("https://typeguru.org/ru/?a=1");
+    expect(at("http://typeguru.org/top")).toBe("https://typeguru.org/top");
+    expect(["https://typeguru.org/", "http://127.0.0.1:5173/", "https://example.test/"].map(at)).toEqual([null, null, null]);
   });
 
   it.each(languages)("builds the %s home page with its own head, alternates and text", (lang) => {

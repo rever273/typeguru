@@ -8,6 +8,13 @@ export const SITE_ORIGIN = "https://typeguru.org";
 export const HOME_PATHS = { en: "/", ru: "/ru/", es: "/es/", zh: "/zh/" } as const;
 export type SiteLanguage = keyof typeof HOME_PATHS;
 
+/** where a visit on www or over plain HTTP belongs; null when the address is already right (or this is not the public site) */
+export function canonicalAddress(at: { protocol: string; hostname: string; pathname: string; search: string; hash: string }): string | null {
+  const host = new URL(SITE_ORIGIN).hostname;
+  const wrong = at.hostname === `www.${host}` || (at.hostname === host && at.protocol === "http:");
+  return wrong ? SITE_ORIGIN + at.pathname + at.search + at.hash : null;
+}
+
 const HTML_LANG: Record<SiteLanguage, string> = { en: "en", ru: "ru", es: "es", zh: "zh-CN" };
 
 /** the language an address names ("/ru", "/ru/"); null for every other address, where the saved choice applies */
