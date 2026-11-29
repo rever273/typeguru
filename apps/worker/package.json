@@ -5,10 +5,12 @@
   "type": "module",
   "license": "AGPL-3.0-or-later",
   "dependencies": {
+    "@better-auth/core": "1.7.28",
     "@typeguru/contracts": "0.1.0",
     "@typeguru/core": "0.1.0",
     "better-auth": "1.7.28",
     "hono": "4.13.23",
+    "jpeg-js": "0.4.4",
     "kysely": "0.29.9",
     "zod": "4.6.7"
   }

@@ -60,7 +60,7 @@ export function chatRoutes(app: Hono<AppEnv>, deps: Deps): void {
     let identity: ChatIdentity = { seed: null, name: "Guest", level: 0, role: null, canSend: false, exp: null, iat: now };
     if (account) {
       const s = c.get("store");
-      const row = (await s.batch([s.prepare("SELECT (SELECT xp_total FROM owner_state WHERE owner_id = ?1) AS xp, (SELECT role FROM user_roles WHERE user_id = ?1) AS role, (SELECT deleting_at FROM owners WHERE id = ?1) AS deleting", account.id)]))[0]!.results[0];
+      const row = (await s.batch([s.prepare("SELECT (SELECT SUM(xp_total) FROM owner_state WHERE owner_id = ?1) AS xp, (SELECT role FROM user_roles WHERE user_id = ?1) AS role, (SELECT deleting_at FROM owners WHERE id = ?1) AS deleting", account.id)]))[0]!.results[0];
       const role = ChatRoleSchema.safeParse(row?.role);
       identity = {
         seed: await s.publicSeed(account.id),

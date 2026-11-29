@@ -272,7 +272,7 @@ describe("GET /api/v1/top", () => {
     expect(text).not.toContain("@secret.example");
     for (const id of ids) expect(text).not.toContain(id);
     expect(r.body.rows.map((x: { country: string | null }) => x.country)).toEqual(["DE", null, null]);
-    expect(Object.keys(r.body.rows[0]).sort()).toEqual(["accuracy", "at", "country", "langs", "level", "name", "open", "rank", "seed", "wpm", "xp"]);
+    expect(Object.keys(r.body.rows[0]).sort()).toEqual(["accuracy", "at", "country", "hasAvatar", "langs", "level", "name", "open", "rank", "seed", "wpm", "xp"]);
   });
 
   it("reflects a country opt-out immediately for other visitors on all three boards", async () => {

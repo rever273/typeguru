@@ -7,6 +7,8 @@ import { TurnstileBox } from "../components/TurnstileBox";
 import { flushPending, unsavedCount } from "../queue/queueRuntime";
 
 const RESEND_SECONDS = 60;
+/** how long a pressed "send" waits for the security check (it may ask the person to tick a box) before giving up */
+const CHECK_WAIT_MS = 30_000;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Log in: Google, or an email address and a six-digit code (no password, no separate sign-up). Practice never needs it. */
@@ -21,6 +23,8 @@ export function Login({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [wait, setWait] = useState(0);
   const [token, setToken] = useState<string | null>(null);
   const [tokenReset, setTokenReset] = useState(0);
+  // "send" was pressed before the security check had finished: the code is asked for as soon as it has
+  const [waiting, setWaiting] = useState(false);
   const codeInput = useRef<HTMLInputElement>(null);
   // results the server has not taken yet are lost when a guest logs in (signing in closes the active lesson): say so before it happens
   const [lost, setLost] = useState<{ count: number; go: () => Promise<void> } | null>(null);
@@ -57,9 +61,10 @@ export function Login({ onNavigate }: { onNavigate: (path: string) => void }) {
 
   const sendCode = async () => {
     if (!EMAIL_PATTERN.test(cleanEmail)) { setError(note("login.invalidEmail")); return; }
-    if (needsCheck && !token) { setError(note("login.waitCheck")); return; }
     setBusy(true);
     setError(null);
+    if (needsCheck && !token) { setWaiting(true); return; }
+    setWaiting(false);
     try {
       await api.sendSignInCode(cleanEmail, token ?? undefined);
       setStep("code");
@@ -73,6 +78,17 @@ export function Login({ onNavigate }: { onNavigate: (path: string) => void }) {
       setTokenReset((n) => n + 1);
     }
   };
+
+  useEffect(() => {
+    if (waiting && token) void sendCode();
+    // sendCode is the one of this render, which holds the token that just arrived
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting, token]);
+  useEffect(() => {
+    if (!waiting) return;
+    const t = window.setTimeout(() => { setWaiting(false); setBusy(false); setError(note("login.waitCheck")); }, CHECK_WAIT_MS);
+    return () => window.clearTimeout(t);
+  }, [waiting]);
 
   const verify = () => {
     if (!/^\d{6}$/.test(code)) { setError(note("login.sixDigits")); return Promise.resolve(); }
@@ -132,7 +148,7 @@ export function Login({ onNavigate }: { onNavigate: (path: string) => void }) {
               <input type="email" autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} required data-testid="login-email" />
             </label>
             {config?.turnstileSiteKey && <TurnstileBox siteKey={config.turnstileSiteKey} onToken={setToken} resetKey={tokenReset} />}
-            <p><button type="submit" className="btn" disabled={busy || !config} data-testid="login-send">{t("login.sendCode")}</button></p>
+            <p><button type="submit" className="btn" disabled={busy || !config} data-testid="login-send">{waiting ? t("login.checking") : t("login.sendCode")}</button></p>
             <p className="muted small">{t("login.codeNote")}</p>
           </form>
         ) : (

@@ -17,8 +17,22 @@ function load(): Promise<Make> {
   return loader;
 }
 
-export function Avatar({ seed, size = 28 }: { seed: string; size?: number }) {
+const VERSION_KEY = "tg-avatar-version";
+
+/** The browser keeps avatar images for some minutes; after changing their own, the person gets new addresses at once. */
+export function bumpAvatarVersion(): void {
+  try { localStorage.setItem(VERSION_KEY, String(Date.now())); } catch { /* the old picture stays until it expires */ }
+}
+function avatarVersion(): string {
+  try { return localStorage.getItem(VERSION_KEY) ?? "0"; } catch { return "0"; }
+}
+
+export function Avatar({ seed, size = 28, hasAvatar }: { seed: string; size?: number; hasAvatar?: boolean }) {
   const [src, setSrc] = useState<string | null>(cache.get(seed) ?? null);
+  const [failed, setFailed] = useState(false);
+  const [, setRevision] = useState(0);
+  useEffect(() => { const refresh = () => { setFailed(false); setRevision((v) => v + 1); }; window.addEventListener("tg:auth", refresh); return () => window.removeEventListener("tg:auth", refresh); }, []);
+  useEffect(() => { setFailed(false); }, [seed, hasAvatar]);
   useEffect(() => {
     let off = false;
     if (cache.has(seed)) {
@@ -36,5 +50,6 @@ export function Avatar({ seed, size = 28 }: { seed: string; size?: number }) {
       off = true;
     };
   }, [seed]);
-  return src ? <img className="avatar" src={src} width={size} height={size} alt="" /> : <span className="avatar avatar-empty" style={{ width: size, height: size }} aria-hidden="true" />;
+  const photo = hasAvatar !== false && !failed ? `/api/v1/avatars/${encodeURIComponent(seed)}?v=${avatarVersion()}` : null;
+  return photo || src ? <img className="avatar" src={photo ?? src!} onError={() => setFailed(true)} width={size} height={size} alt="" /> : <span className="avatar avatar-empty" style={{ width: size, height: size }} aria-hidden="true" />;
 }

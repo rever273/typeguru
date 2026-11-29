@@ -283,7 +283,7 @@ const BOUNDS: Record<string, [number, number]> = {
   "account: Top (cached public part, own row)": [10, 0],
   "guest: first start of a new guest (owner row, state, per-IP limit)": [12, 12],
   "account: sign-in by e-mail code, new person (total)": [36, 30],
-  "account: sign-in with Google, new person (total)": [30, 27],
+  "account: sign-in with Google, new person (total)": [40, 28], // keeping the Google picture adds a session read, a link check and two writes (D112)
   "account: guest merge on sign-in, 2000 lessons (all requests)": [50_000, 6_500],
   "account: rebuild of the state after a rules bump, 2000 lessons (all requests)": [10_000, 60],
   "account: deletion, 2000 lessons (all requests)": [30_000, 4_300],

@@ -344,6 +344,14 @@ describe("the Worker in front of the room", () => {
     expect(plain.status).toBe(426);
   });
 
+  it("shows the level of the XP of both typing layouts together", async () => {
+    const jar = await signInByEmail(app, clock, "two@example.test");
+    const id = (await env.DB.prepare('SELECT id FROM "user" WHERE email = ?1').bind("two@example.test").first<{ id: string }>())!.id;
+    await env.DB.batch(["en", "ru"].map((lang) => env.DB.prepare("INSERT INTO owner_state(owner_id, lang, state_version, rules_version, seq, xp_total, state_json, rings_json, pairs_json, updated_at) VALUES (?1, ?2, 2, 'x', 0, 130, '{}', '{}', '{}', 't')").bind(id, lang)));
+    // 130 XP in one layout is level 2; 260 together is level 3
+    expect((await (await connect(jar)).next("hello")).you.level).toBe(3);
+  });
+
   it("a guest reads; a signed-in person writes with the name and level of the account; logout closes the socket", async () => {
     const guest = await connect(null);
     expect((await guest.next("hello")).you).toMatchObject({ seed: null, canSend: false });

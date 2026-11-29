@@ -23,6 +23,7 @@ export const LIMITS = {
   signInPerIp: { scope: "signin-ip", max: 30, windowSeconds: 600 },
   /** wrong guesses at one address's code, beyond the five per code the library enforces */
   verifyPerEmail: { scope: "verify-email", max: 20, windowSeconds: 3600 },
+  avatarPerAccount: { scope: "avatar-account", max: 20, windowSeconds: 3600 },
   /** anonymous POST /keys/start creates an owner row: new guests per IP */
   newGuestPerIp: { scope: "guest-ip", max: 60, windowSeconds: 3600 },
   /** chat (TG_007): socket attempts and history pages per IP (a school shares one) */

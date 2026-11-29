@@ -551,7 +551,7 @@ const BOARDS: Record<TopBoard, { from: string; select: string; where: string; or
 };
 
 const PROFILE_JOIN = `JOIN "user" u ON u.id = t.user_id LEFT JOIN user_profile p ON p.user_id = t.user_id`;
-const PUBLIC_COLUMNS = "t.seed AS seed, t.xp AS xp, t.at AS at, t.wpm AS wpm, t.acc AS acc, t.open AS open, t.langs AS langs, u.name AS name, p.country AS country, p.show_country AS show_country";
+const PUBLIC_COLUMNS = "t.seed AS seed, t.xp AS xp, t.at AS at, t.wpm AS wpm, t.acc AS acc, t.open AS open, t.langs AS langs, u.name AS name, u.image IS NOT NULL AS has_avatar, p.country AS country, p.show_country AS show_country";
 
 /** the rows of `inner` (a board in its order, limited) with the names */
 const joined = (inner: string): string => `SELECT ${PUBLIC_COLUMNS} FROM (${inner}) t ${PROFILE_JOIN}`;

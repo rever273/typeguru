@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mailSink } from "../src/mail.js";
 import { Jar, raw, signInByEmail } from "./authHelpers.js";
 import { count, makeApp, typed, type App, type Clock } from "./helpers.js";
+import { JPEG } from "./avatarFixture.js";
 
 const start = (): Clock => ({ ms: Date.parse("2026-03-02T12:00:00Z") });
 
@@ -48,6 +49,49 @@ describe("schema", () => {
 });
 
 describe("Google sign-in (stubbed)", () => {
+  it("keeps overlapping Google callbacks and their pictures isolated", async () => {
+    const app = makeApp(start());
+    const one = new Jar(), two = new Jar();
+    const begin = async (jar: Jar) => new URL((await raw(app, "POST", "/api/auth/sign-in/social", { jar, body: { provider: "google", callbackURL: "/" } })).body.url).searchParams.get("state");
+    const [state1, state2] = await Promise.all([begin(one), begin(two)]);
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (!url.startsWith("https://oauth2.googleapis.com/token")) return realFetch(input, init);
+      const code = new URLSearchParams(String(init?.body)).get("code");
+      await new Promise((resolve) => setTimeout(resolve, code === "one" ? 10 : 1));
+      const profile = { sub: `subject-${code}`, email: `${code}@example.test`, email_verified: true, name: "Google", picture: `https://lh3.googleusercontent.com/${code}`, aud: "test-google-client-id", iss: "https://accounts.google.com", exp: 4102444800 };
+      return Response.json({ access_token: "test", id_token: `${b64({ alg: "none" })}.${b64(profile)}.sig`, expires_in: 3600, token_type: "Bearer" });
+    }) as typeof fetch;
+    await Promise.all([
+      raw(app, "GET", `/api/auth/callback/google?code=one&state=${state1}`, { jar: one }),
+      raw(app, "GET", `/api/auth/callback/google?code=two&state=${state2}`, { jar: two }),
+    ]);
+    for (const [jar, code] of [[one, "one"], [two, "two"]] as const) {
+      const me = (await raw(app, "GET", "/api/v1/me", { jar })).body;
+      expect(me.user.email).toBe(`${code}@example.test`);
+      expect((await raw(app, "GET", `/api/v1/avatars/${me.user.avatarSeed}`)).res.headers.get("location")).toBe(`https://lh3.googleusercontent.com/${code}`);
+    }
+  });
+  it("uses a Google picture and keeps the user's own choice on later sign-ins", async () => {
+    const app = makeApp(start());
+    stubGoogle({ sub: "g-avatar", email: "avatar@example.test", email_verified: true, name: "Google Name", picture: "https://lh3.googleusercontent.com/photo" });
+    const jar = new Jar();
+    await googleSignIn(app, jar);
+    let me = (await raw(app, "GET", "/api/v1/me", { jar })).body;
+    expect(me.user.hasAvatar).toBe(true);
+    expect((await raw(app, "GET", `/api/v1/avatars/${me.user.avatarSeed}`)).res.headers.get("location")).toBe("https://lh3.googleusercontent.com/photo");
+    const name = me.user.name;
+    expect((await raw(app, "PUT", "/api/v1/profile/avatar", { jar, body: { image: JPEG } })).status).toBe(200);
+    stubGoogle({ sub: "g-avatar", email: "new-address@example.test", email_verified: true, name: "Changed Name", picture: "https://lh3.googleusercontent.com/new-photo" });
+    await googleSignIn(app, new Jar());
+    expect((await env.DB.prepare('SELECT name, image FROM "user"').first<{ name: string; image: string }>())).toEqual({ name, image: JPEG });
+    expect((await raw(app, "PUT", "/api/v1/profile/avatar", { jar, body: { image: null } })).status).toBe(200);
+    const again = new Jar();
+    await googleSignIn(app, again);
+    me = (await raw(app, "GET", "/api/v1/me", { jar: again })).body;
+    expect(me.user.hasAvatar).toBe(false);
+    expect(me.user.name).toBe(name);
+  });
   it("asks only for openid, email and profile with state and PKCE, and the callback is the library's route", async () => {
     const app = makeApp(start());
     const begin = await raw(app, "POST", "/api/auth/sign-in/social", { jar: new Jar(), body: { provider: "google", callbackURL: "/" } });
@@ -95,23 +139,25 @@ describe("Google sign-in (stubbed)", () => {
     const clock = start();
     const app = makeApp(clock);
     await signInByEmail(app, clock, "grace@example.test");
-    stubGoogle({ sub: "g-2", email: "grace@example.test", email_verified: false, name: "Mallory" });
+    stubGoogle({ sub: "g-2", email: "grace@example.test", email_verified: false, name: "Mallory", picture: "https://lh3.googleusercontent.com/untrusted" });
     const jar = new Jar();
     await googleSignIn(app, jar);
     expect(jar.has("tg.session_token")).toBe(false);
     expect(await count("account", "providerId = 'google'")).toBe(0);
+    expect((await env.DB.prepare('SELECT image FROM "user"').first<{ image: string | null }>())!.image).toBeNull();
   });
 
   it("a verified Google e-mail of an existing e-mail account is the same person (one account, no duplicate)", async () => {
     const clock = start();
     const app = makeApp(clock);
     await signInByEmail(app, clock, "grace@example.test");
-    stubGoogle({ sub: "g-3", email: "grace@example.test", email_verified: true, name: "Grace" });
+    stubGoogle({ sub: "g-3", email: "grace@example.test", email_verified: true, name: "Grace", picture: "https://lh3.googleusercontent.com/photo" });
     const jar = new Jar();
     await googleSignIn(app, jar);
     expect(jar.has("tg.session_token")).toBe(true);
     expect(await count('"user"')).toBe(1);
     expect(await count("owners", "kind = 'user'")).toBe(1);
+    expect((await raw(app, "GET", "/api/v1/me", { jar })).body.user.hasAvatar).toBe(true);
   });
 
   it("sign-in starts are limited per IP", async () => {

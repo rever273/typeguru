@@ -26,7 +26,30 @@
 .chat-count { white-space: nowrap; }
 .chat-notice { margin: 0; color: var(--warn-fg); }
 .chat-older { align-self: center; }
-.chat-reports { padding-left: 1.2rem; }
+/* the moderators' panel */
+.chat-mod { display: flex; flex-direction: column; gap: 0.9rem; }
+.mod-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.mod-head h3 { display: flex; align-items: center; gap: 0.5rem; margin: 0; font-size: 1.05rem; }
+.mod-head h3 .pi { color: var(--accent); }
+.mod-tabs button { display: inline-flex; align-items: center; gap: 0.45rem; border: 0; background: none; color: var(--muted); font: inherit; padding: 0.4rem 0.8rem; cursor: pointer; }
+.mod-tabs button + button { border-left: 1px solid var(--border); }
+.mod-tabs button.on { background: var(--info-bg); color: var(--info-fg); font-weight: 600; }
+.mod-count { min-width: 1.25rem; padding: 0 0.35rem; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 0.75rem; font-weight: 700; text-align: center; }
+.mod-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; max-height: 28rem; overflow-y: auto; }
+.mod-item { display: flex; align-items: flex-start; gap: 0.75rem; padding: 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.6rem; }
+.mod-item-row { align-items: center; }
+.mod-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.45rem; }
+.mod-who { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0; }
+.mod-badge { padding: 0.05rem 0.55rem; border-radius: 999px; background: var(--warn-bg); color: var(--warn-fg); font-size: 0.75rem; }
+.mod-badge-danger { background: var(--err-bg); color: var(--err-fg); }
+.mod-text { margin: 0; padding: 0.4rem 0.7rem; border-left: 3px solid var(--border); color: var(--text); overflow-wrap: anywhere; white-space: pre-wrap; }
+.mod-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.mod-action { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.3rem 0.65rem; border: 1px solid var(--border); border-radius: 0.5rem; background: var(--surface); color: var(--text); font: inherit; font-size: 0.8rem; cursor: pointer; }
+.mod-action:hover { border-color: var(--accent); }
+.mod-danger { color: var(--err-fg); }
+.mod-danger:hover { border-color: var(--err); background: var(--err-bg); }
+.mod-empty { display: flex; align-items: center; gap: 0.5rem; margin: 0; padding: 1rem; border: 1px dashed var(--border); border-radius: 0.6rem; color: var(--muted); }
+.mod-empty .pi { color: var(--ok); }
 @media (max-width: 40rem) {
     .chat-tools { display: inline-flex; width: 100%; flex-wrap: wrap; }
 }

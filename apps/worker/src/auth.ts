@@ -2,6 +2,9 @@ import { betterAuth } from "better-auth";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import type { Env } from "./env.js";
 import { MailBusyError, otpMail, sendMail } from "./mail.js";
+import { googleAvatar } from "./avatar.js";
+import { publicSeed } from "./seed.js";
+import { rememberGooglePicture } from "./oauthPictures.js";
 
 /**
  * Better Auth (D1 through its Kysely adapter), mounted at /api/auth/* on the same origin: Google sign-in and e-mail one-time codes.
@@ -60,7 +63,10 @@ export function defaultDisplayName(): string {
 export function createAuth(env: Env, fetchFn: typeof fetch) {
   const baseURL = env.APP_URL ?? "";
   // the library asks Google for openid, email and profile by default and nothing else (a test pins this); no refresh token (no offline access)
-  const google = env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? { google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } } : {};
+  const google = env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? { google: {
+    clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET,
+    mapProfileToUser: rememberGooglePicture,
+  } } : {};
   return betterAuth({
     appName: "TypeGuru",
     baseURL,
@@ -92,12 +98,13 @@ export function createAuth(env: Env, fetchFn: typeof fetch) {
     databaseHooks: {
       user: {
         create: {
-          // the display name is ours, never the Google or e-mail name; no avatar URL is kept
-          before: async (user) => ({ data: { ...user, name: defaultDisplayName(), image: null } }),
+          // The display name remains ours; only a verified Google image host is accepted.
+          before: async (user) => ({ data: { ...user, name: defaultDisplayName(), image: googleAvatar(user.image) } }),
           // the owner of the account's practice data has the id of the user
           after: async (user) => {
             const now = new Date().toISOString();
             await env.DB.prepare("INSERT INTO owners(id, kind, created_at, last_seen_at) VALUES (?1, 'user', ?2, ?2) ON CONFLICT(id) DO NOTHING").bind(user.id, now).run();
+            if (user.image) await env.DB.prepare("INSERT INTO user_profile(user_id, updated_at, avatar_seed) VALUES (?1, ?2, ?3) ON CONFLICT(user_id) DO UPDATE SET avatar_seed = excluded.avatar_seed").bind(user.id, now, await publicSeed(env, user.id)).run();
           },
         },
       },

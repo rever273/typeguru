@@ -10,6 +10,8 @@ import { advanceMerges, beginMerge, defaultMerge } from "./merge.js";
 import { saveCountryStatement } from "./store.js";
 import { countryOf } from "./topRoutes.js";
 import { verifyTurnstile } from "./turnstile.js";
+import { takeGooglePicture } from "./oauthPictures.js";
+import { publicSeed } from "./seed.js";
 import type { AppEnv, Deps } from "./types.js";
 
 const EMAIL_LIMIT = 254;
@@ -92,7 +94,22 @@ export function authRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const callback = c.req.method === "GET" && path.startsWith("/api/auth/callback/");
     if (callback || (c.req.method === "POST" && path === "/api/auth/sign-in/email-otp")) {
       const session = sessionCookieOf(res);
+      const googlePicture = callback && path === "/api/auth/callback/google" ? takeGooglePicture(c.req.raw) : undefined;
       if (session) {
+        if (googlePicture) {
+          try {
+          const signedIn = await c.var.auth().api.getSession({ headers: new Headers({ cookie: session }) });
+          const id = signedIn?.user?.id;
+          if (id) {
+            const s = c.get("store");
+            const linked = await s.prepare("SELECT 1 AS yes FROM account WHERE userId = ?1 AND providerId = 'google' AND accountId = ?2", id, googlePicture.sub).first();
+            if (linked) await s.batch([
+              s.prepare("INSERT INTO user_profile(user_id, updated_at, avatar_seed) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM owners WHERE id = ?1 AND deleting_at IS NULL) ON CONFLICT(user_id) DO UPDATE SET avatar_seed = excluded.avatar_seed WHERE EXISTS (SELECT 1 FROM owners WHERE id = ?1 AND deleting_at IS NULL)", id, deps.now().toISOString(), await publicSeed(c.env, id)),
+              s.prepare(`UPDATE "user" SET image = ?2 WHERE id = ?1 AND EXISTS (SELECT 1 FROM owners WHERE id = ?1 AND deleting_at IS NULL) AND EXISTS (SELECT 1 FROM user_profile WHERE user_id = ?1 AND avatar_mode = 'google')`, id, googlePicture.image),
+            ]);
+          }
+          } catch { console.error(JSON.stringify({ avatar: "google-sync-failed" })); }
+        }
         await recordCountry(c, deps, session);
         await mergeGuestOnSignIn(c, deps, session, callback, out);
       }

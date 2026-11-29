@@ -71,8 +71,8 @@ Local D1 metadata, summed over the routes and the sign-in library. Writes includ
 | Top, cold (before the added epoch read) | 200 / 0 | 205 / 0 |
 | Top, versioned cache (local test bounds) | ≤2 / 0 | ≤10 / 0 (own row) |
 | Sign-in by e-mail code, new person (2 requests) | | 30 / 25 |
-| Sign-in with Google, new person | | 24 / 22 |
-| Sign-in, returning person (code / Google) | | 29 / 20 and 23 / 14 |
+| Sign-in with Google, new person | | 35 / 26 (with the Google picture) |
+| Sign-in, returning person (code / Google) | | 31 / 21 and 35 / 18 |
 | Guest merge on sign-in, 200 lessons (2 requests) | | 4,670 / 631 |
 | Guest merge, 2,000 lessons (8 requests) | | 46,736 / 6,070 |
 | Rebuild of the state after a rules bump, 2,000 lessons (11 requests, one page each) | | 7,556 / 41 |

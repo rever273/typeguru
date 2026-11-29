@@ -41,7 +41,7 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
   const line = (r: TopRow, mine: boolean) => (
     <tr key={`${r.rank}-${r.seed}-${r.langs.join()}`} className={mine ? "top-me" : undefined} data-testid={mine ? "top-row-me" : "top-row"}>
       <td>{r.rank > 0 ? r.rank : "—"}</td>
-      <td className="top-person"><Avatar seed={r.seed} /> <span>{r.name}</span> {r.country && <Flag code={r.country} />}</td>
+      <td className="top-person"><Avatar seed={r.seed} hasAvatar={r.hasAvatar} /> <span>{r.name}</span> {r.country && <Flag code={r.country} />}</td>
       <td><span className="top-layouts">{r.langs.map((l) => <span key={l} title={TYPING[l].name}><Flag code={TYPING[l].flag} decorative /><span className="visually-hidden">{TYPING[l].name}</span></span>)}</span></td>
       <td>{r.level}</td>
       {board === "level" && <td>{r.xp}</td>}
