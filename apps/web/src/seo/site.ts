@@ -1,0 +1,108 @@
+/**
+ * What search engines need and the app agrees with: the address of the home page in each interface language, and the HTML written into the
+ * built pages (head tags, structured data, and the same text the About section shows). Pure functions: used by the app and by the build.
+ */
+export const SITE_ORIGIN = "https://typeguru.org";
+
+/** the home page of every interface language; English is the root and the default for everybody else */
+export const HOME_PATHS = { en: "/", ru: "/ru/", es: "/es/", zh: "/zh/" } as const;
+export type SiteLanguage = keyof typeof HOME_PATHS;
+
+const HTML_LANG: Record<SiteLanguage, string> = { en: "en", ru: "ru", es: "es", zh: "zh-CN" };
+
+/** the language an address names ("/ru", "/ru/"); null for every other address, where the saved choice applies */
+export function pathLanguage(pathname: string): SiteLanguage | null {
+  const match = /^\/(ru|es|zh)\/?$/.exec(pathname);
+  return match ? (match[1] as SiteLanguage) : null;
+}
+
+export const isHomePath = (pathname: string): boolean => pathname === "/" || pathLanguage(pathname) !== null;
+
+export interface AboutTexts {
+  title: string;
+  intro: string;
+  howTitle: string;
+  how1: string;
+  how2: string;
+  how3: string;
+  featuresTitle: string;
+  f1: string;
+  f2: string;
+  f3: string;
+  f4: string;
+  f5: string;
+  faqTitle: string;
+  q1: string;
+  a1: string;
+  q2: string;
+  a2: string;
+  q3: string;
+  a3: string;
+  q4: string;
+  a4: string;
+  q5: string;
+  a5: string;
+}
+export const HOW = ["how1", "how2", "how3"] as const;
+export const FEATURES = ["f1", "f2", "f3", "f4", "f5"] as const;
+export const FAQ = [["q1", "a1"], ["q2", "a2"], ["q3", "a3"], ["q4", "a4"], ["q5", "a5"]] as const;
+
+export interface PageTexts {
+  meta: { title: string; description: string };
+  about: AboutTexts;
+}
+
+const escape = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+const url = (path: string): string => SITE_ORIGIN + path;
+
+function aboutHtml(a: AboutTexts): string {
+  const e = escape;
+  return `<main class="shell"><section class="card about"><h1>${e(a.title)}</h1><p>${e(a.intro)}</p><h2>${e(a.howTitle)}</h2><ol>${HOW.map((k) => `<li>${e(a[k])}</li>`).join("")}</ol><h2>${e(a.featuresTitle)}</h2><ul>${FEATURES.map((k) => `<li>${e(a[k])}</li>`).join("")}</ul><h2>${e(a.faqTitle)}</h2>${FAQ.map(([q, x]) => `<h3>${e(a[q])}</h3><p>${e(a[x])}</p>`).join("")}</section></main>`;
+}
+
+function structuredData(lang: SiteLanguage, texts: PageTexts): string {
+  const data = {
+    "@context": "https://schema.org",
+    "@graph": [
+      { "@type": "WebSite", name: "TypeGuru", url: url("/") },
+      { "@type": "WebApplication", name: "TypeGuru", url: url(HOME_PATHS[lang]), description: texts.meta.description, applicationCategory: "EducationalApplication", operatingSystem: "Any", inLanguage: HTML_LANG[lang], isAccessibleForFree: true, offers: { "@type": "Offer", price: "0", priceCurrency: "USD" } },
+      { "@type": "FAQPage", inLanguage: HTML_LANG[lang], mainEntity: FAQ.map(([q, a]) => ({ "@type": "Question", name: texts.about[q], acceptedAnswer: { "@type": "Answer", text: texts.about[a] } })) },
+    ],
+  };
+  // "<" is written as an escape, so a text can never close the script element
+  return `<script type="application/ld+json">${JSON.stringify(data).replaceAll("<", "\\u003c")}</script>`;
+}
+
+/** replaces one thing of the template; a template that lost it must fail the build, not publish a page without it */
+function put(html: string, pattern: RegExp, value: string): string {
+  if (!pattern.test(html)) throw new Error(`index.html has no ${pattern}`);
+  return html.replace(pattern, () => value);
+}
+
+function head(template: string, title: string, description: string, path: string): string {
+  let html = put(template, /<title>[^<]*<\/title>/, `<title>${escape(title)}</title>`);
+  for (const [attribute, value] of [['name="description"', description], ['property="og:description"', description], ['name="twitter:description"', description], ['property="og:title"', title], ['name="twitter:title"', title], ['property="og:url"', url(path)]] as const) {
+    html = put(html, new RegExp(`<meta ${attribute} content="[^"]*" />`), `<meta ${attribute} content="${escape(value)}" />`);
+  }
+  return put(html, /<link rel="canonical" href="[^"]*" \/>/, `<link rel="canonical" href="${url(path)}" />`);
+}
+
+/** the home page of one language, from the built index.html */
+export function homePage(template: string, lang: SiteLanguage, texts: PageTexts): string {
+  const alternates = [...(Object.keys(HOME_PATHS) as SiteLanguage[]).map((l) => `<link rel="alternate" hreflang="${l === "zh" ? "zh" : l}" href="${url(HOME_PATHS[l])}" />`), `<link rel="alternate" hreflang="x-default" href="${url("/")}" />`].join("");
+  let html = head(template, texts.meta.title, texts.meta.description, HOME_PATHS[lang]);
+  html = put(html, /<html lang="[^"]*">/, `<html lang="${HTML_LANG[lang]}">`);
+  html = put(html, /<\/head>/, `${alternates}${structuredData(lang, texts)}</head>`);
+  return put(html, /<div id="root"><\/div>/, `<div id="root">${aboutHtml(texts.about)}</div>`);
+}
+
+/** a page with its own title and address but no prerendered text (privacy, terms, licences) */
+export function plainPage(template: string, path: string, title: string, description: string): string {
+  return head(template, title, description, path);
+}
+
+export const PLAIN_PAGES = [
+  { path: "/privacy", title: "Privacy Policy — TypeGuru", description: "What TypeGuru stores about learners and visitors, and your choices." },
+  { path: "/terms", title: "Terms of use and chat rules — TypeGuru", description: "The terms of using the TypeGuru typing trainer and the rules of its chat." },
+  { path: "/licenses", title: "Licences and source code — TypeGuru", description: "TypeGuru is free software under AGPL-3.0: its source code, data and the licences of what it uses." },
+] as const;

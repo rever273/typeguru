@@ -4,9 +4,11 @@ import en from "./locales/en";
 import es from "./locales/es";
 import ru from "./locales/ru";
 import zh from "./locales/zh";
+import { pathLanguage } from "../seo/site";
 
 /**
- * The interface language. English is the default (the browser's language is not guessed); the choice is kept in this browser. The text to
+ * The interface language. English is the default (the browser's language is not guessed); the choice is kept in this browser, and the
+ * addresses /ru/, /es/ and /zh/ name their language (they are what a search engine shows). The text to
  * type is not translated. `locale` is used for dates and numbers, `flag` is a flag-icons country code.
  */
 export const LANGUAGES = [
@@ -21,6 +23,8 @@ export const resources = { en: { translation: en }, ru: { translation: ru }, zh:
 
 const STORAGE_KEY = "tg_lang";
 const readLanguage = (): Language => {
+  const named = typeof window === "undefined" ? null : pathLanguage(window.location.pathname);
+  if (named) return named;
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     return LANGUAGES.find((l) => l.code === saved)?.code ?? "en";
@@ -40,6 +44,7 @@ i18n.on("languageChanged", applyToDocument);
 
 // the resources are bundled, so the first render already has its texts
 void i18n.use(initReactI18next).init({ resources, lng: readLanguage(), fallbackLng: "en", initAsync: false, interpolation: { escapeValue: false } });
+applyToDocument(i18n.language);
 
 export function setLanguage(code: Language): void {
   try {

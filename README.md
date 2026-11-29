@@ -3,6 +3,8 @@
 **Learn to type without looking at the keyboard, one letter at a time.** TypeGuru is a free, open-source touch-typing trainer for the
 English and Russian layouts. No sign-up, no ads, no paid features.
 
+**Try it: [typeguru.org](https://typeguru.org)** · [по-русски](https://typeguru.org/ru/) · [en español](https://typeguru.org/es/) · [中文](https://typeguru.org/zh/)
+
 ![Practice: a lesson with the on-screen keyboard and hands](docs/screenshots/practice.png)
 
 ## Why
@@ -99,7 +101,8 @@ See [docs/architecture.md](docs/architecture.md). In short: `packages/core` hold
 
 ## Privacy
 
-No advertising or analytics trackers. Sign-in uses Cloudflare Turnstile, and Google sign-in and Resend email are optional authentication services. The server stores, for a guest, a hash of the random cookie id, the
+No advertising trackers. On typeguru.org, Google Analytics (through Google Tag Manager) is loaded only if the visitor allows it; a copy
+run elsewhere loads none. Sign-in uses Cloudflare Turnstile, and Google sign-in and Resend email are optional authentication services. The server stores, for a guest, a hash of the random cookie id, the
 typing settings and the facts of each finished lesson (speed and mistakes per letter and letter pair). It never stores what you type
 outside the lesson text it gave you, and it stores no audio.
 
