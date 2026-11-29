@@ -462,6 +462,8 @@ export type ChatServerEvent =
   | { t: "del"; id: number }
   | { t: "error"; code: string; message: string; retryAfterSec?: number }
   | { t: "sanction"; sanction: ChatSanction | null }
+  /** a moderator removed this person's picture */
+  | { t: "avatarRemoved"; seed: string }
   | { t: "reported"; id: number }
   | { t: "reports"; items: ChatReport[] }
   | { t: "sanctions"; items: ChatSanctionRow[] }

@@ -411,6 +411,9 @@ const ru = {
     reportCount_many: "{{count}} жалоб",
     reportCount_other: "{{count}} жалобы",
     dismiss: "Отклонить",
+    removeAvatar: "Удалить аватар",
+    removeAvatarConfirm: "Удалить картинку пользователя {{name}}? Вернуть её будет нельзя.",
+    removeAvatarFailed: "Не удалось удалить картинку.",
     noMessagesLeft: "(сообщений не осталось)",
   },
   chatErrors: {

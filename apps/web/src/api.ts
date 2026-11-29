@@ -78,6 +78,7 @@ export const startGoogleSignIn = () => send<{ url: string }>("POST", "/api/auth/
 export const signOut = () => send<{ success: boolean }>("POST", "/api/auth/sign-out", {});
 export const saveDisplayName = (name: string) => send<{ name: string }>("PUT", "/api/v1/profile", { name });
 export const saveAvatar = (image: string | null) => send<{ hasAvatar: boolean }>("PUT", "/api/v1/profile/avatar", { image });
+export const removeAvatarOf = (seed: string) => send<{ removed: boolean }>("POST", "/api/v1/moderation/avatar/remove", { seed });
 export const lookupAvatars = (seeds: string[]) => send<{ seeds: string[] }>("POST", "/api/v1/avatars/lookup", { seeds });
 /** one step of the deletion; repeat until done is true */
 export const deleteAccountStep = () => send<{ done: boolean }>("POST", "/api/v1/account/delete", { confirm: "DELETE" });

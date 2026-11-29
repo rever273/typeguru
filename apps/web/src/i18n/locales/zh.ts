@@ -386,6 +386,9 @@ const zh = {
     noReports: "没有待处理的举报。",
     reportCount_other: "{{count}} 次举报",
     dismiss: "忽略",
+    removeAvatar: "删除头像",
+    removeAvatarConfirm: "删除 {{name}} 的头像？删除后无法恢复。",
+    removeAvatarFailed: "无法删除头像。",
     noMessagesLeft: "（已无消息）",
   },
   chatErrors: {

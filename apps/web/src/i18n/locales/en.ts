@@ -394,6 +394,9 @@ const en = {
     reportCount_one: "{{count}} report",
     reportCount_other: "{{count}} reports",
     dismiss: "Dismiss",
+    removeAvatar: "Remove avatar",
+    removeAvatarConfirm: "Remove the picture of {{name}}? It cannot be brought back.",
+    removeAvatarFailed: "Could not remove the picture.",
     noMessagesLeft: "(no messages left)",
   },
   chatErrors: {

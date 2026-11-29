@@ -4,7 +4,7 @@ import { CHAT_MAX_CHARS, type ChatMessage, type ChatReport, type ChatSanction, t
 import * as api from "../api";
 import i18n, { currentLocale } from "../i18n";
 import { note, type Note } from "../i18n/errors";
-import { Avatar } from "../components/Avatar";
+import { Avatar, bumpAvatarVersion } from "../components/Avatar";
 import { ChatModeration } from "../components/ChatModeration";
 import { actionForClose, backoffMs, emptyMeter, MAX_TRIES, mergeMessages, meterStep, meterWpm } from "../chat/logic";
 
@@ -39,6 +39,8 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [photos, setPhotos] = useState<Record<string, boolean>>({});
   const lookedUp = useRef(new Set<string>());
+  const [reports, setReports] = useState<ChatReport[] | null>(null);
+  const [sanctions, setSanctions] = useState<ChatSanctionRow[] | null>(null);
   const [status, setStatus] = useState<Status>("connecting");
   const [you, setYou] = useState<You | null>(null);
   const [sanction, setSanction] = useState<ChatSanction | null>(null);
@@ -46,8 +48,6 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { t } = useTranslation();
   const [more, setMore] = useState(false);
   const [text, setText] = useState("");
-  const [reports, setReports] = useState<ChatReport[] | null>(null);
-  const [sanctions, setSanctions] = useState<ChatSanctionRow[] | null>(null);
   // re-evaluates "is the mute over" when its time comes (the server refuses a send in force anyway)
   const [clock, setClock] = useState(() => Date.now());
   const [reported, setReported] = useState<ReadonlySet<number>>(new Set());
@@ -66,13 +66,14 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
   const add = useCallback((incoming: ChatMessage[]) => setMessages((prev) => mergeMessages(prev, incoming, deleted.current)), []);
 
   useEffect(() => {
-    const seeds = [...new Set(messages.map((m) => m.seed))].filter((seed) => /^[0-9a-f]{24}$/.test(seed) && !lookedUp.current.has(seed));
+    // authors of the messages and, for a moderator, the people in the reports and the sanctions
+    const seeds = [...new Set([...messages, ...(reports ?? []), ...(sanctions ?? [])].map((m) => m.seed))].filter((seed) => /^[0-9a-f]{24}$/.test(seed) && !lookedUp.current.has(seed));
     for (let i = 0; i < seeds.length; i += 50) {
       const batch = seeds.slice(i, i + 50);
       batch.forEach((seed) => lookedUp.current.add(seed));
       void api.lookupAvatars(batch).then(({ seeds: found }) => setPhotos((previous) => ({ ...previous, ...Object.fromEntries(batch.map((seed) => [seed, found.includes(seed)])) }))).catch(() => batch.forEach((seed) => lookedUp.current.delete(seed)));
     }
-  }, [messages]);
+  }, [messages, reports, sanctions]);
 
   const connect = useCallback(() => {
     if (gone.current) return;
@@ -115,7 +116,8 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
         deleted.current.add(ev.id);
         setMessages((prev) => prev.filter((m) => m.id !== ev.id));
         setReports((r) => r && r.filter((x) => x.id !== ev.id));
-      } else if (ev.t === "error") setNotice(chatError(ev));
+      } else if (ev.t === "avatarRemoved") setPhotos((p) => ({ ...p, [ev.seed]: false }));
+      else if (ev.t === "error") setNotice(chatError(ev));
       else if (ev.t === "sanction") {
         // only the sanction changes; whether the identity may write at all (signed in, confirmed address) stays what the server said in hello
         setSanction(ev.sanction);
@@ -203,6 +205,12 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
     // after React has put the text in, so the caret lands behind the name
     window.requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(next.length, next.length); });
   };
+  const removeAvatar = (seed: string, name: string) => {
+    if (!window.confirm(t("chat.removeAvatarConfirm", { name }))) return;
+    api.removeAvatarOf(seed)
+      .then(() => { bumpAvatarVersion(); setPhotos((p) => ({ ...p, [seed]: false })); })
+      .catch(() => setNotice(note("chat.removeAvatarFailed")));
+  };
   const older = () => {
     const first = messages[0];
     if (!first) return;
@@ -255,6 +263,7 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
                     <button type="button" className="chat-link" onClick={() => send({ t: "mute", seed: m.seed, minutes: 10 })}>{t("chat.mute10")}</button>
                     <button type="button" className="chat-link" onClick={() => send({ t: "mute", seed: m.seed, minutes: 1440 })}>{t("chat.mute24")}</button>
                     <button type="button" className="chat-link" onClick={() => send({ t: "ban", seed: m.seed })}>{t("chat.ban")}</button>
+                    {photos[m.seed] && <button type="button" className="chat-link" onClick={() => removeAvatar(m.seed, m.name)}>{t("chat.removeAvatar")}</button>}
                   </>
                 )}
               </span>
@@ -279,6 +288,8 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
           reports={reports}
           sanctions={sanctions}
           photos={photos}
+          ownSeed={you?.seed ?? null}
+          onRemoveAvatar={removeAvatar}
           send={send}
           onDismiss={(id) => setReports((x) => x && x.filter((y) => y.id !== id))}
           onUnban={(seed) => setSanctions((x) => x && x.filter((y) => y.seed !== seed))}
