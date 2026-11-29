@@ -21,7 +21,8 @@ if (!config.durable_objects?.bindings?.some(x => x.name === "CHAT" && x.class_na
 config.d1_databases[0].database_id = id;
 config.vars = { ...config.vars, APP_URL: "https://typeguru.org" };
 // the site lives on its own domain only: a workers.dev copy would be duplicate content, and sign-in and chat accept APP_URL alone
-config.routes = [{ pattern: "typeguru.org", custom_domain: true }];
+// www only so that it answers: the page sends the visitor on to the apex (a Redirect Rule in the dashboard does it better)
+config.routes = [{ pattern: "typeguru.org", custom_domain: true }, { pattern: "www.typeguru.org", custom_domain: true }];
 config.workers_dev = false;
 config.preview_urls = false;
 config.d1_databases[0].migrations_dir = "../../../../migrations";
