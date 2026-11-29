@@ -39,6 +39,58 @@ a.tab {
 .site-footer a:hover {
     color: var(--text);
 }
+.footer-button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+.footer-button:hover {
+    color: var(--text);
+}
+/* what the trainer is, under the practice */
+.about {
+    margin-top: 2rem;
+    line-height: 1.55;
+}
+.about h1 {
+    margin-top: 0;
+    font-size: 1.35rem;
+}
+.about h2 {
+    margin: 1.4rem 0 0.4rem;
+    font-size: 1.1rem;
+}
+.about h3 {
+    margin: 0.9rem 0 0.2rem;
+    font-size: 0.95rem;
+}
+.about p {
+    margin: 0.3rem 0;
+}
+/* the question about visit statistics */
+.consent {
+    position: fixed;
+    z-index: 20;
+    right: 1rem;
+    bottom: 1rem;
+    left: 1rem;
+    max-width: 34rem;
+    margin: 0 auto;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+    font-size: 0.9rem;
+}
+.consent p {
+    margin: 0 0 0.6rem;
+}
+.consent-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
 .licenses h3 {
     margin: 1rem 0 0.25rem;
 }

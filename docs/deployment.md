@@ -1,12 +1,16 @@
 # Deployment notes
 
-Nothing is deployed yet. The first push, the first deployment and the domain binding each need the owner's approval, and so do remote migrations.
+The site runs at https://typeguru.org (a Worker custom domain; the workers.dev address is switched off). Deployments and remote migrations
+need the owner's approval.
+
+After a release that changes public pages, run `node scripts/indexnow.mjs`. In the Cloudflare dashboard keep "Always Use HTTPS" on for the zone
+and redirect `www` to the apex with a Redirect Rule.
 
 ## CI and production configuration
 
 GitHub Actions runs installation, typechecking, unit tests, Worker tests and build on pull requests and pushes to `main`. Pull requests do not receive deployment secrets. Deployment is disabled unless the repository variable `TYPEGURU_DEPLOY_ENABLED` is explicitly set to `true`; only a successful `main` push can deploy. The deploy job checks that the remote migration history exactly matches the commit and refuses to deploy if it differs; migrations remain a separate, reviewed operation. The token therefore also needs D1 read access. After the first deployment and domain are approved, configure the `production` environment secret `CLOUDFLARE_API_TOKEN` with only the necessary Worker deployment rights and repository variables `CLOUDFLARE_ACCOUNT_ID` and `TYPEGURU_D1_DATABASE_ID`. Protect that environment as appropriate. Never put production keys in the repository. The deployment build records the commit SHA in the source link.
 
-The release script injects the D1 ID and `APP_URL=https://typeguru.org` into the ignored generated Worker configuration; it leaves `APP_ENV` unset. The checked-in configuration retains a placeholder D1 ID for local work. Before any deployment, explicitly apply and verify **all** migrations in order, 0001 to 0014, against the intended database; do not run remote migrations during local development. A schema change may require a coordinated application rollback. `wrangler secret put` deploys a Worker version, so first setting secrets is part of the first-deployment approval, not a harmless preliminary step.
+The release script injects the D1 ID and `APP_URL=https://typeguru.org` into the ignored generated Worker configuration; it leaves `APP_ENV` unset. The checked-in configuration retains a placeholder D1 ID for local work. Before any deployment, explicitly apply and verify **all** migrations in order, 0001 to 0014, against the intended database (the check script compares all of them); do not run remote migrations during local development. A schema change may require a coordinated application rollback. `wrangler secret put` deploys a Worker version, so first setting secrets is part of the first-deployment approval, not a harmless preliminary step.
 
 ## Mail
 

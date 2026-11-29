@@ -1,9 +1,14 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import en from "./src/i18n/locales/en";
+import es from "./src/i18n/locales/es";
+import ru from "./src/i18n/locales/ru";
+import zh from "./src/i18n/locales/zh";
+import { HOME_PATHS, homePage, PLAIN_PAGES, plainPage, type SiteLanguage } from "./src/seo/site";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -28,11 +33,30 @@ const devLicences = (): Plugin => ({
   },
 });
 
+/** writes the pages a search engine reads: a home page per language and the legal pages with their own titles (see src/seo/site.ts) */
+const searchPages = (): Plugin => ({
+  name: "typeguru-search-pages",
+  apply: "build",
+  writeBundle(options) {
+    if (this.environment.name !== "client") return;
+    const out = options.dir!;
+    const template = readFileSync(path.join(out, "index.html"), "utf8");
+    const texts = { en, ru, es, zh };
+    for (const lang of Object.keys(HOME_PATHS) as SiteLanguage[]) {
+      const dir = path.join(out, HOME_PATHS[lang]);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(path.join(dir, "index.html"), homePage(template, lang, texts[lang]));
+    }
+    // privacy.html is served at /privacy
+    for (const page of PLAIN_PAGES) writeFileSync(path.join(out, `${page.path.slice(1)}.html`), plainPage(template, page.path, page.title, page.description));
+  },
+});
+
 export default defineConfig({
   root: here,
   // keybr's model file is bundled into the Worker as a data URL (apps/worker/src/keyData.ts)
   assetsInclude: ["**/*.data"],
-  plugins: [devLicences(), react(), cloudflare({ configPath: path.join(root, "wrangler.jsonc"), persistState: { path: path.join(root, ".wrangler", "state") } })],
+  plugins: [searchPages(), devLicences(), react(), cloudflare({ configPath: path.join(root, "wrangler.jsonc"), persistState: { path: path.join(root, ".wrangler", "state") } })],
   server: { host: "127.0.0.1", port: 5173 },
   // the licence texts of the bundled libraries are published with the page, as their licences ask
   build: { sourcemap: false, license: { fileName: "third-party-licenses.txt" } },

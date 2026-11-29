@@ -4,6 +4,10 @@ import { LanguageSwitcher } from "./components/LanguageSwitcher";
 import "./i18n";
 import { AccountBar } from "./components/AccountBar";
 import { XpBadge } from "./components/XpBadge";
+import { About } from "./components/About";
+import { Consent } from "./components/Consent";
+import { analyticsAvailable, ASK_EVENT } from "./analytics";
+import { HOME_PATHS, isHomePath, PLAIN_PAGES, type SiteLanguage } from "./seo/site";
 import { SITE_NAME, SOURCE_URL } from "./config";
 import "./queue/queueRuntime";
 import { Chat } from "./pages/Chat";
@@ -28,10 +32,11 @@ const NAV: Array<{ id: Page; label: string; icon: string; path: string }> = [
 const PAGE_PATHS: Array<{ id: Page; path: string }> = [...NAV, { id: "login", path: "/login" }, { id: "licenses", path: "/licenses" }, { id: "privacy", path: "/privacy" }, { id: "terms", path: "/terms" }];
 
 /** every page has its own address, so a reload or a bookmark opens the same page; an unknown address says so */
-const pageAtPath = (pathname: string): Page => PAGE_PATHS.find((p) => p.path === pathname.replace(/(.)\/+$/, "$1"))?.id ?? "notfound";
+const pageAtPath = (pathname: string): Page => isHomePath(pathname) ? "practice" : PAGE_PATHS.find((p) => p.path === pathname.replace(/(.)\/+$/, "$1"))?.id ?? "notfound";
 
 export function App() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const home = HOME_PATHS[i18n.language as SiteLanguage] ?? "/";
   const [page, setPage] = useState<Page>(() => pageAtPath(window.location.pathname));
   const go = (path: string) => {
     setPage(pageAtPath(path));
@@ -44,6 +49,16 @@ export function App() {
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
+  // an unknown address is answered with the app (status 200): tell search engines not to keep it
+  useEffect(() => {
+    if (page !== "notfound") return;
+    const meta = document.head.appendChild(Object.assign(document.createElement("meta"), { name: "robots", content: "noindex" }));
+    return () => meta.remove();
+  }, [page]);
+  // the legal pages keep their own titles (the ones written into their built files)
+  useEffect(() => {
+    document.title = PLAIN_PAGES.find((p) => p.path === `/${page}`)?.title ?? t("meta.title");
+  }, [page, t, i18n.language]);
   const link = (path: string) => (e: React.MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
     e.preventDefault();
@@ -53,7 +68,7 @@ export function App() {
     <div className="app">
       <header className="topbar">
         <div className="topbar-row">
-          <a className="brand" href="/" onClick={link("/")} aria-label={t("nav.home", { site: SITE_NAME })}>
+          <a className="brand" href={home} onClick={link(home)} aria-label={t("nav.home", { site: SITE_NAME })}>
             <img className="brand-mark" src="/brand/logo.webp" alt="" />
             <img className="brand-wordmark" src="/brand/logo-text.webp" alt="TypeGuru" />
           </a>
@@ -64,7 +79,7 @@ export function App() {
         </div>
         <nav aria-label={t("nav.main")}>
           <div className="tab-group">
-            {NAV.map((p) => (
+            {NAV.map((p) => ({ ...p, path: p.id === "practice" ? home : p.path })).map((p) => (
               <a key={p.id} href={p.path} className={`tab${page === p.id ? " tab-on" : ""}`} aria-current={page === p.id ? "page" : undefined} onClick={link(p.path)}>
                 <i className={`pi ${p.icon}`} aria-hidden="true" />
                 {t(p.label)}
@@ -76,7 +91,10 @@ export function App() {
       </header>
       <main className="shell">
         {page === "practice" ? (
-          <Practice onNavigate={go} />
+          <>
+            <Practice onNavigate={go} />
+            <About />
+          </>
         ) : page === "stats" ? (
           <Statistics onNavigate={go} />
         ) : page === "top" ? (
@@ -97,7 +115,7 @@ export function App() {
           <section className="card" data-testid="not-found">
             <h2>{t("notFound.title")}</h2>
             <p className="muted">{t("notFound.text")}</p>
-            <p><a className="btn btn-primary" href="/" onClick={link("/")}>{t("notFound.back")}</a></p>
+            <p><a className="btn btn-primary" href={home} onClick={link(home)}>{t("notFound.back")}</a></p>
           </section>
         )}
       </main>
@@ -107,7 +125,9 @@ export function App() {
         <a href="/licenses" onClick={link("/licenses")}>{t("footer.licences")}</a>
         <a href="/privacy" onClick={link("/privacy")}>{t("footer.privacy")}</a>
         <a href="/terms" onClick={link("/terms")}>{t("footer.terms")}</a>
+        {analyticsAvailable() && <button type="button" className="footer-button" onClick={() => window.dispatchEvent(new Event(ASK_EVENT))}>{t("footer.analytics")}</button>}
       </footer>
+      <Consent onNavigate={go} />
     </div>
   );
 }

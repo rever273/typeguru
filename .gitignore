@@ -39,6 +39,7 @@ var/
 apps/web/dist/
 # Local release-operator helpers and fixture generator requiring private source files
 scripts/search-console.mjs
+scripts/ga4-report.mjs
 packages/core/test/baseline.gen.ts
 
 # editor settings of the owner's machine

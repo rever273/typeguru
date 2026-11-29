@@ -1,0 +1,40 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { resources } from "../src/i18n";
+import { HOME_PATHS, homePage, isHomePath, pathLanguage, PLAIN_PAGES, plainPage, type SiteLanguage } from "../src/seo/site";
+
+const web = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const template = readFileSync(path.join(web, "index.html"), "utf8");
+const languages = Object.keys(HOME_PATHS) as SiteLanguage[];
+
+describe("search pages", () => {
+  it("reads the language from the home addresses only", () => {
+    expect(["/ru", "/ru/", "/es/", "/zh/"].map(pathLanguage)).toEqual(["ru", "ru", "es", "zh"]);
+    expect(["/", "/en/", "/ru/stats", "/stats"].map(pathLanguage)).toEqual([null, null, null, null]);
+    expect(["/", "/zh/", "/top"].map(isHomePath)).toEqual([true, true, false]);
+  });
+
+  it.each(languages)("builds the %s home page with its own head, alternates and text", (lang) => {
+    const texts = resources[lang].translation;
+    const html = homePage(template, lang, texts);
+    expect(html).toContain(`<link rel="canonical" href="https://typeguru.org${HOME_PATHS[lang]}" />`);
+    expect(html.match(/hreflang=/g)).toHaveLength(languages.length + 1);
+    expect(html).toContain(`<h1>${texts.about.title}</h1>`);
+    const data = JSON.parse(/<script type="application\/ld\+json">(.*?)<\/script>/s.exec(html)![1]!) as { "@graph": Array<{ "@type": string; mainEntity?: unknown[] }> };
+    expect(data["@graph"].find((x) => x["@type"] === "FAQPage")!.mainEntity).toHaveLength(5);
+    // what a search result can show whole
+    expect([...texts.meta.title].length).toBeLessThanOrEqual(65);
+    expect([...texts.meta.description].length).toBeLessThanOrEqual(165);
+  });
+
+  it("builds the plain pages and lists every address in the sitemap", () => {
+    const sitemap = readFileSync(path.join(web, "public", "sitemap.xml"), "utf8");
+    for (const p of PLAIN_PAGES) {
+      expect(plainPage(template, p.path, p.title, p.description)).toContain(`href="https://typeguru.org${p.path}"`);
+      expect(sitemap).toContain(`<loc>https://typeguru.org${p.path}</loc>`);
+    }
+    for (const lang of languages) expect(sitemap).toContain(`<loc>https://typeguru.org${HOME_PATHS[lang]}</loc>`);
+  });
+});

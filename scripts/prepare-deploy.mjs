@@ -1,5 +1,5 @@
 // This only modifies the ignored build output, never the local development config.
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 const path = "apps/web/dist/typeguru/wrangler.json";
 const legal = await readFile("apps/web/src/config.ts", "utf8");
 for (const name of ["OPERATOR_NAME", "CONTACT_EMAIL"]) {
@@ -20,5 +20,12 @@ if (!config.durable_objects?.bindings?.some(x => x.name === "CHAT" && x.class_na
 }
 config.d1_databases[0].database_id = id;
 config.vars = { ...config.vars, APP_URL: "https://typeguru.org" };
+// the site lives on its own domain only: a workers.dev copy would be duplicate content, and sign-in and chat accept APP_URL alone
+config.routes = [{ pattern: "typeguru.org", custom_domain: true }];
+config.workers_dev = false;
+config.preview_urls = false;
+config.d1_databases[0].migrations_dir = "../../../../migrations";
+// local development secrets have no place next to a production build
+await rm("apps/web/dist/typeguru/.dev.vars", { force: true });
 await writeFile(path, JSON.stringify(config, null, 2) + "\n");
 console.log("Production build configuration prepared.");
