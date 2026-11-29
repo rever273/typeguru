@@ -1,4 +1,4 @@
-// One-off: renders the PNG icons and the social image from apps/web/public/brand/logo-mark.svg (run `npm run brand`, commit the outputs).
+// One-off: renders the PNG icons from apps/web/public/brand/logo-mark.svg (run `npm run brand`, commit the outputs).
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,12 +23,5 @@ writeFileSync(path.join(dir, "apple-touch-icon.png"), render(padded(180, 0.78), 
 writeFileSync(path.join(dir, "icon-192.png"), render(padded(192, 0.72), 192));
 writeFileSync(path.join(dir, "icon-512.png"), render(padded(512, 0.72), 512));
 
-const og = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
-<rect width="1200" height="630" fill="${BG}"/>
-<svg x="110" y="165" width="300" height="300" viewBox="0 0 64 64">${inner}</svg>
-<text x="450" y="330" font-family="Arial, Helvetica, sans-serif" font-size="128" font-weight="800" fill="#e6e9ef">Type<tspan fill="#8f6bff">Guru</tspan></text>
-<text x="454" y="410" font-family="Arial, Helvetica, sans-serif" font-size="40" fill="#98a2b3">Learn touch typing, key by key.</text>
-<text x="454" y="465" font-family="Arial, Helvetica, sans-serif" font-size="30" fill="#6ea8fe">Free, no sign-up needed.</text>
-</svg>`;
-writeFileSync(path.join(dir, "og-image.png"), render(og, 1200));
+// og-image.png (the share picture) is made from the current logo by scripts/share-image.mjs
 console.log("brand images written to", path.relative(process.cwd(), dir));

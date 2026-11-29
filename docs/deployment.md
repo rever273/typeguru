@@ -71,3 +71,7 @@ The clean-up job reports the database size every day and warns in the logs at 70
 
 `wrangler.jsonc` has one Cron Trigger (`17 3 * * *`) for the clean-up. A Free account may have 5. Logs are enabled for the lines the code writes only
 (`observability.logs.invocation_logs` is off, so ordinary requests do not use the free log events).
+
+Before applying migration 0017, count active guest owners (`kind = 'guest'`, `merged_into IS NULL`, `deleting_at IS NULL`). Its one-off backfill is limited to 1,000 active guests; the migration fails closed above that limit. For a larger installation, prepare and verify a resumable paged backfill before deploying this migration. Guest lesson completion also updates one indexed Level projection; account and guest request costs should be remeasured against the Free limits for the actual traffic before deployment.
+
+Since 0017 guest rows of the Level board have no `user` row. Any orphan clean-up of `leaderboard` (such as the one described in the header of 0006) must keep them: add `AND substr(seed, 1, 1) <> 'g'` to its condition.

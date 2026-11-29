@@ -539,6 +539,20 @@ export function upsertLeaderboardStatements(s: Store, userId: string, seed: stri
   ];
 }
 
+/** A guest has a random public seed and only a Level projection. */
+export function upsertGuestLevelStatement(s: Store, owner: string, lang: TypingLanguage, state: OwnerState, nowIso: string): D1PreparedStatement {
+  return s.prepare(`INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at, langs, speed_wpm, speed_acc, speed_open)
+    SELECT ?1, 'g' || lower(hex(randomblob(12))), COALESCE(SUM(xp_total), 0), MAX(json_extract(state_json, '$.l.xpReachedAt')),
+      COALESCE(MAX(json_extract(state_json, '$.l.flagged')), 0), ?4, group_concat(lang), NULL, NULL, NULL
+    FROM owner_state WHERE owner_id = ?1 AND lessons_done > 0
+      AND EXISTS (SELECT 1 FROM owners WHERE id = ?1 AND kind = 'guest' AND merged_into IS NULL AND deleting_at IS NULL)
+      AND EXISTS (SELECT 1 FROM owner_state WHERE owner_id = ?1 AND lang = ?2 AND rebuild_cursor IS NULL AND seq = ?3)
+      AND ${NO_PARTIAL_STATE}
+    HAVING COUNT(*) > 0
+    ON CONFLICT(user_id) DO UPDATE SET xp_total = excluded.xp_total, xp_reached_at = excluded.xp_reached_at,
+      hidden = excluded.hidden, updated_at = excluded.updated_at, langs = excluded.langs`, owner, lang, state.seq, nowIso);
+}
+
 /**
  * Per board: the table it walks, the columns (renamed to one shape), the condition that is exactly the partial index of the board, and the
  * order of that index. The Level board has one row per account; its `wpm`/`acc`/`open` are the account's best Speed window in any language
@@ -554,12 +568,14 @@ const PROFILE_JOIN = `JOIN "user" u ON u.id = t.user_id LEFT JOIN user_profile p
 const PUBLIC_COLUMNS = "t.seed AS seed, t.xp AS xp, t.at AS at, t.wpm AS wpm, t.acc AS acc, t.open AS open, t.langs AS langs, u.name AS name, u.image IS NOT NULL AS has_avatar, p.country AS country, p.show_country AS show_country";
 
 /** the rows of `inner` (a board in its order, limited) with the names */
-const joined = (inner: string): string => `SELECT ${PUBLIC_COLUMNS} FROM (${inner}) t ${PROFILE_JOIN}`;
+const joined = (inner: string, board: TopBoard): string => board === "level"
+  ? `SELECT ${PUBLIC_COLUMNS}, substr(t.seed, 1, 1) = 'g' AS is_guest FROM (${inner}) t LEFT JOIN "user" u ON u.id = t.user_id LEFT JOIN user_profile p ON p.user_id = t.user_id WHERE u.id IS NOT NULL OR substr(t.seed, 1, 1) = 'g'`
+  : `SELECT ${PUBLIC_COLUMNS}, 0 AS is_guest FROM (${inner}) t ${PROFILE_JOIN}`;
 
 /** the best `limit` rows of a board in the board's order (an index walk with a LIMIT; the name and country of those rows are joined afterwards) */
 export function topSql(board: TopBoard): string {
   const b = BOARDS[board];
-  return joined(`SELECT user_id, seed, ${b.select} FROM ${b.from} WHERE ${b.where} ORDER BY ${b.order} LIMIT ?1`);
+  return joined(`SELECT user_id, seed, ${b.select} FROM ${b.from} WHERE ${b.where} ORDER BY ${b.order} LIMIT ?1`, board);
 }
 export const topStatement = (s: Store, board: TopBoard, limit: number): D1PreparedStatement => s.prepare(topSql(board), limit);
 
@@ -568,7 +584,7 @@ export function ownRowSql(board: TopBoard): string {
   const b = BOARDS[board];
   // the best of the (at most two) rows of an account: SQLite takes the other columns from the row of the MAX, with no sort
   const best = board === "level" ? "" : `, MAX(${board === "speed" ? "speed_wpm" : "acc_acc"}) AS best`;
-  return joined(`SELECT user_id, seed, ${b.select}${best} FROM ${b.from} WHERE user_id = ?1 AND ${b.where}`);
+  return joined(`SELECT user_id, seed, ${b.select}${best} FROM ${b.from} WHERE user_id = ?1 AND ${b.where}`, board);
 }
 export const ownRowStatement = (s: Store, board: TopBoard, userId: string): D1PreparedStatement => s.prepare(ownRowSql(board), userId);
 

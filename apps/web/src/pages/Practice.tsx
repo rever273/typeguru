@@ -10,6 +10,7 @@ import type { LocalSummary } from "../queue/resultQueue";
 import { KeysGame, KeysResultView, readShowStats, saveShowStats, type KeysReport, type LocalMode } from "./KeyBuilder";
 import { pathLanguage } from "../seo/site";
 import { cheer, lessonCheers } from "../components/cheers";
+import { TouchInput } from "../components/touchTyping";
 
 type Screen =
   | { kind: "overview" }
@@ -97,6 +98,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
 
   return (
     <section className="typing-page" aria-label={t("nav.practice")}>
+      <TouchInput label={t("game.textLabel")} />
       {screen.kind === "overview" && (
         <>
           {reminder}

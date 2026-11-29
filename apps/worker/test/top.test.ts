@@ -108,13 +108,22 @@ describe("XP rule v2 through the API", () => {
 });
 
 describe("the projection of an account", () => {
-  it("a guest never gets a row; an account gets one that equals a rebuild from its facts", async () => {
+  it("a guest gets a Level row; an account gets one that equals a rebuild from its facts", async () => {
     const clock = start();
     const app = makeApp(clock, BIG);
-    // a guest completes a lesson: no row
+    // a guest completes a lesson: a public pseudonym on Level only
     const gjar = new Jar();
     const gplan = (await raw(app, "POST", "/api/v1/keys/start", { jar: gjar, body: {} })).body;
     expect((await raw(app, "POST", `/api/v1/keys/${gplan.lessonId}/complete`, { jar: gjar, body: typed(clock, gplan, 200) })).status).toBe(200);
+    expect(await count("leaderboard")).toBe(1);
+    const guestTop = await raw(app, "GET", "/api/v1/top?board=level", { jar: gjar });
+    expect(guestTop.body.rows[0]).toMatchObject({ guest: true, name: expect.stringMatching(/^Guest-[A-F0-9]{10}$/) });
+    expect(guestTop.body.mySeed).toBe(guestTop.body.rows[0].seed);
+    expect((await raw(app, "GET", "/api/v1/top?board=speed")).body.rows).toHaveLength(0);
+    expect((await raw(app, "GET", "/api/v1/top?board=accuracy")).body.rows).toHaveLength(0);
+    const guestId = (await sha256Hex(gjar.get("tg_guest")!)).slice(0, 32);
+    expect(JSON.stringify(guestTop.body)).not.toContain(guestId);
+    await env.DB.prepare("UPDATE owners SET deleting_at = '2026-03-02' WHERE id = ?1").bind(guestId).run();
     expect(await count("leaderboard")).toBe(0);
 
     const jar = await signInByEmail(app, clock, "ada@example.test");
@@ -272,7 +281,7 @@ describe("GET /api/v1/top", () => {
     expect(text).not.toContain("@secret.example");
     for (const id of ids) expect(text).not.toContain(id);
     expect(r.body.rows.map((x: { country: string | null }) => x.country)).toEqual(["DE", null, null]);
-    expect(Object.keys(r.body.rows[0]).sort()).toEqual(["accuracy", "at", "country", "hasAvatar", "langs", "level", "name", "open", "rank", "seed", "wpm", "xp"]);
+    expect(Object.keys(r.body.rows[0]).sort()).toEqual(["accuracy", "at", "country", "guest", "hasAvatar", "langs", "level", "name", "open", "rank", "seed", "wpm", "xp"]);
   });
 
   it("reflects a country opt-out immediately for other visitors on all three boards", async () => {

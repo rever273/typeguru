@@ -75,6 +75,7 @@ const es = {
     saveFailed: "No se pudo guardar la lección. Inténtalo de nuevo.",
   },
   game: {
+    tapToType: "Toca para escribir",
     layoutHint_en: "Cambia tu teclado a inglés",
     layoutHint_ru: "Cambia tu teclado a ruso",
     currentLesson: "Lección {{number}}",
@@ -388,6 +389,7 @@ const es = {
     forecastNote: "Una recta sobre la velocidad de las últimas 50 lecciones; el progreso suele frenarse cerca de la meta, así que tómalo como un mínimo. La meta se fija en Ajustes.",
   },
   top: {
+    temporary: "temporal",
     board: "Tabla",
     speed: "Velocidad",
     hintLevel: "Ordenado por XP. En empate gana quien alcanzó antes el total.",

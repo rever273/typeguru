@@ -58,12 +58,14 @@ about 50 bytes), Workers Paid (the owner's decision; check the D1 pricing page).
 
 ## Rows per operation
 
+Guest Level participation adds an indexed leaderboard projection on completed lessons. The practice row below was remeasured locally; the older scenario estimates elsewhere in this document predate this change and must be recalculated for current traffic.
+
 Local D1 metadata, summed over the routes and the sign-in library. Writes include index entries. Reads through an index are counted by D1 with the index entry too
 (the local runtime does not), so treat reads as "up to twice" in production. History length does not matter for the hot routes (tested at 100,000 lessons).
 
 | Operation | Guest rows read / written | Account rows read / written |
 | --- | --- | --- |
-| Practice lesson (start + complete, 2 requests) | 17 / 12 | 24 / 16 |
+| Practice lesson (start + complete, 2 requests) | 24 / 14 | 40 / 20 |
 | First start of a new guest (extra, with the per-IP limit) | +3 / +5 | |
 | Open the app (me, settings, overview: 3 requests) | about 6 / 0 | about 13 / 0 |
 | Statistics, 7 / 30 days / all time, 100 lessons | 104 / 0 | 104 / 0 |

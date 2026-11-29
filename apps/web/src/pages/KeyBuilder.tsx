@@ -109,6 +109,7 @@ export function KeyChips({ keys, targetCpm, goalCpm, numbered = true, unit = "cp
 }
 
 import { cheer, dailyGoalCheer } from "../components/cheers";
+import { focusTouchInput, isTouchDevice, keepCursorVisible, setTouchHandler } from "../components/touchTyping";
 
 export interface KeysReport { result: TypingKeysResult; tokens: TypingKeyToken[]; presses: KeyPresses }
 
@@ -278,19 +279,28 @@ export function KeysGame({ plan, offline = false, onResult, onLocal, onExit, sho
       if (ev.key.length !== 1) return;
       ev.preventDefault();
       ev.stopPropagation();
-      if (ev.repeat || finishing.current) return;
-      if (isForeignLetter(ev.key, lang)) { showLayoutNotice(); return; }
-      if (pausedRef.current) return;
-      press(ev.key, ev.timeStamp);
+      if (ev.repeat) return;
+      type(ev.key, ev.timeStamp);
     };
+    // one typed character, from a key or from the on-screen keyboard of a phone
+    const type = (char: string, at: number) => {
+      if (reportOpenRef.current || finishing.current) return;
+      if (isForeignLetter(char, lang)) { showLayoutNotice(); return; }
+      if (pausedRef.current) return;
+      press(char, at);
+    };
+    setTouchHandler(type);
     // before the first key of the lesson no time runs, so leaving the window does not need a pause
     const onBlur = () => { engine.current.lastKeyAt = null; if (engine.current.charsTyped === 0) return; pausedRef.current = true; setPaused(true); };
     const onHide = () => { if (document.visibilityState === "hidden") onBlur(); };
     window.addEventListener("keydown", onKey, { capture: true });
     window.addEventListener("blur", onBlur);
     document.addEventListener("visibilitychange", onHide);
-    return () => { window.removeEventListener("keydown", onKey, { capture: true }); window.removeEventListener("blur", onBlur); document.removeEventListener("visibilitychange", onHide); };
+    return () => { setTouchHandler(null); window.removeEventListener("keydown", onKey, { capture: true }); window.removeEventListener("blur", onBlur); document.removeEventListener("visibilitychange", onHide); };
   }, [press, togglePause, showLayoutNotice, closeReport, lang]);
+
+  const [touch] = useState(isTouchDevice);
+  useEffect(keepCursorVisible, [engine.current.pos]);
 
   const currentIndex = tokenAt[Math.min(engine.current.pos, text.length - 1)] ?? 0;
 
@@ -320,7 +330,7 @@ export function KeysGame({ plan, offline = false, onResult, onLocal, onExit, sho
       </div>
       <KeyChips keys={plan.keys} targetCpm={plan.targetCpm} goalCpm={plan.goalCpm} />
       <div className="typing-stage">
-        <div className={`keys-text${wrongFlash ? " wrong" : ""}`} style={{ "--typing-font-scale": textSize / 100 } as CSSProperties} aria-label={t("game.textLabel")}>
+        <div className={`keys-text${wrongFlash ? " wrong" : ""}`} style={{ "--typing-font-scale": textSize / 100 } as CSSProperties} aria-label={t("game.textLabel")} onClick={focusTouchInput}>
           {plan.tokens.map((tok, i) => {
             const start = offset;
             offset = start + tok.text.length + 1;
@@ -340,6 +350,7 @@ export function KeysGame({ plan, offline = false, onResult, onLocal, onExit, sho
           })}
         </div>
         <LessonProgress position={e.pos} total={text.length} />
+        {touch && <button type="button" className="btn btn-primary keys-tap" onClick={focusTouchInput} data-testid="keys-tap">{t("game.tapToType")}</button>}
         {paused && <div className="typing-paused" role="status">{t("game.paused")}</div>}
         {layoutNotice && <div className="typing-toast" role="status">{t(`game.layoutHint_${lang}`)}</div>}
       </div>
