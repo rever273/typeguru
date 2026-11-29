@@ -101,7 +101,7 @@ See [docs/architecture.md](docs/architecture.md). In short: `packages/core` hold
 
 ## Privacy
 
-No advertising trackers. On typeguru.org, Google Analytics (through Google Tag Manager) is loaded only if the visitor allows it; a copy
+No advertising trackers. On typeguru.org, Google Analytics (through Google Tag Manager) and Yandex Metrica count visits unless the visitor turns them off; a copy
 run elsewhere loads none. Sign-in uses Cloudflare Turnstile, and Google sign-in and Resend email are optional authentication services. The server stores, for a guest, a hash of the random cookie id, the
 typing settings and the facts of each finished lesson (speed and mistakes per letter and letter pair). It never stores what you type
 outside the lesson text it gave you, and it stores no audio.

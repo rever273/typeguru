@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { fetchMe, type Me } from "../api";
 import i18n from "../i18n";
+import { cheer, levelCheer } from "./cheers";
 
 // A new title for each of the first 200 levels. Titles are presentation only; XP remains server-owned.
 // 10 stages × 20 names; the words are in the locales (xp.stages, xp.names)
@@ -18,7 +19,7 @@ const rankOf = (level: number) => {
 
 /**
  * The XP and level of the player in the header, from the server's ledger. A finished lesson shows a small "+XP" and the bar fills
- * smoothly; a new level makes the badge glow once. No pop-ups, no confetti.
+ * smoothly; a new level makes the badge glow once, and every fifth level is also said in a toast.
  */
 export function XpBadge() {
   const { t } = useTranslation();
@@ -35,6 +36,8 @@ export function XpBadge() {
           if (off) return;
           const before = prev.current;
           if (before && r.xp.total > before.xp.total) {
+            // not when logging in joined a guest's progress to an account: that level was not just earned
+            if (before.guest === r.guest) cheer(levelCheer(before.xp.level, r.xp.level));
             setFx({ gained: r.xp.total - before.xp.total, levelUp: r.xp.level > before.xp.level });
             window.clearTimeout(clear);
             clear = window.setTimeout(() => setFx(null), 2200);

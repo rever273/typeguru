@@ -7,6 +7,7 @@ export interface Mail {
   to: string;
   subject: string;
   text: string;
+  html?: string;
 }
 
 /** Resend refused for quota or rate: the sign-in page tells the user to use Google or try later; practice is unaffected */
@@ -49,7 +50,7 @@ export async function sendMail(env: Env, fetchFn: typeof fetch, mail: Mail): Pro
     res = await fetchFn("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: env.EMAIL_FROM, to: [mail.to], subject: mail.subject, text: mail.text }),
+      body: JSON.stringify({ from: env.EMAIL_FROM, to: [mail.to], subject: mail.subject, text: mail.text, ...(mail.html ? { html: mail.html } : {}) }),
     });
   } catch {
     throw new MailBusyError();
@@ -61,8 +62,13 @@ export async function sendMail(env: Env, fetchFn: typeof fetch, mail: Mail): Pro
   }
 }
 
-export const otpMail = (to: string, code: string): Mail => ({
+export const otpMail = (to: string, code: string): Mail => {
+  if (!/^\d{6}$/.test(code)) throw new Error("Invalid sign-in code");
+  const digits = [...code].map((digit) => `<span style="display:inline-block;width:38px;line-height:48px;text-align:center;border:1px solid #c8b8e6;border-radius:6px;background:#f5f0fc;color:#24193b;font-size:26px;font-weight:bold;font-family:Arial,sans-serif">${digit}</span>`).join("");
+  return {
   to,
   subject: `${code} is your TypeGuru sign-in code`,
   text: `Your TypeGuru sign-in code is ${code}.\n\nIt works once and expires in 10 minutes. If you did not ask for it, you can ignore this message.\n`,
-});
+  html: `<!doctype html><html lang="en"><body style="margin:0;padding:24px;background:#f4f2f7;font-family:Arial,sans-serif;color:#24193b"><div style="max-width:480px;margin:0 auto;padding:24px;background:#ffffff;border-radius:10px"><h1 style="font-size:22px;margin:0 0 16px">Your TypeGuru sign-in code</h1><p style="margin:0 0 16px">Select and copy this code to sign in:</p><div style="white-space:nowrap">${digits}</div><p style="line-height:1.5;margin:20px 0 0">It works once and expires in 10 minutes. If you did not ask for it, you can ignore this message.</p></div></body></html>`,
+  };
+};

@@ -108,6 +108,8 @@ export function KeyChips({ keys, targetCpm, goalCpm, numbered = true, unit = "cp
   );
 }
 
+import { cheer, dailyGoalCheer } from "../components/cheers";
+
 export interface KeysReport { result: TypingKeysResult; tokens: TypingKeyToken[]; presses: KeyPresses }
 
 /** a finished lesson the server did not take (`unsaved`, kept for a retry) or one practised offline (never saved, no XP) */
@@ -187,6 +189,7 @@ export function KeysGame({ plan, offline = false, onResult, onLocal, onExit, sho
     if (offline) { onLocal(localSummary(body), "offline", plan.tokens); return; }
     api.sendComplete(plan.lessonId, body).then((result) => {
       api.announceXp();
+      cheer(dailyGoalCheer(dailySeconds, body.activeMs, dailyGoal));
       onResult(result, plan.tokens, Object.fromEntries(e.presses));
     }).catch(async (err) => {
       // the server could not take it now (network, timeout, 5xx, quota): keep it and say plainly that it is not saved
@@ -194,7 +197,7 @@ export function KeysGame({ plan, offline = false, onResult, onLocal, onExit, sho
       const kept = await keepUnsaved(plan.lessonId, plan.ownerTag, body);
       onLocal(kept.summary, "unsaved", plan.tokens);
     });
-  }, [plan.lessonId, plan.ownerTag, plan.tokens, offline, onResult, onLocal, onExit]);
+  }, [plan.lessonId, plan.ownerTag, plan.tokens, offline, onResult, onLocal, onExit, dailySeconds, dailyGoal]);
 
   const press = useCallback((key: string, at?: number) => {
     const e = engine.current;

@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { analyticsAvailable, ASK_EVENT, choose, loadAnalytics, readChoice, type Choice } from "../analytics";
+import { ASK_EVENT, choose, loadAnalytics, readChoice, type Choice } from "../analytics";
 
-/** the question about visit statistics: asked once, changed any time from the footer; saying nothing means no */
+/** loads the visit statistics; the footer button opens the switch that turns them off or on again */
 export function Consent({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(() => analyticsAvailable() && readChoice() === null);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     loadAnalytics();
     const ask = () => setOpen(true);
@@ -20,7 +20,7 @@ export function Consent({ onNavigate }: { onNavigate: (path: string) => void }) 
   return (
     <div className="consent card" role="region" aria-label={t("footer.analytics")} data-testid="consent">
       <p>
-        {t("consent.text")}{" "}
+        {t("consent.text")} <strong data-testid="consent-state">{t(readChoice() === "denied" ? "consent.off" : "consent.on")}</strong>{" "}
         <a href="/privacy" onClick={(e) => { e.preventDefault(); onNavigate("/privacy"); }}>{t("consent.more")}</a>
       </p>
       <div className="consent-actions">

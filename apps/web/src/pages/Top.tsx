@@ -52,7 +52,7 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
   );
 
   return (
-    <section aria-label={t("nav.top")} className="top-page">
+    <section aria-label={t("nav.top")} className="top-page ym-hide-content">
       <div className="tab-group" role="tablist" aria-label={t("top.board")}>
         {BOARDS.map((b) => (
           <button key={b.id} type="button" role="tab" aria-selected={board === b.id} className={`tab${board === b.id ? " tab-on" : ""}`} onClick={() => setBoard(b.id)} data-testid={`top-tab-${b.id}`}><i className={`pi ${b.icon}`} aria-hidden="true" /> {t(b.label)}</button>

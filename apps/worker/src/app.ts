@@ -308,6 +308,8 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
       const resolved = await resolveState(s, owner, lang, stateRows!.results[0], parts, now, deps.rebuild, latest!.results[0] ? String(latest!.results[0].id) : null);
       const done = rules(() => completeLessonFrom(keyData(lang), parseSettings(settingsRows!.results), resolved.state, activeOf(row), req, nowDate.getTime(), timeZone));
       const statements = [completeLessonStatement(s, owner, done.record, done.localDay), insertXpStatement(s, owner, deps.newId(), id, done.xp, done.record.endedAt, TYPING_KEYS_XP_VERSION)];
+      // totals of a state still being rebuilt are partial: no records or milestones from them
+      if (resolved.rebuilding) delete done.result.highlights;
       const report = await packReport(JSON.stringify(done.result));
       // while the state is being rebuilt it is not written (the rebuild folds this lesson later, it ended after the cursor and the rebuild
       // cannot finish while the lesson is active); only its report is kept, and a trigger refuses the batch if the rebuild finished first

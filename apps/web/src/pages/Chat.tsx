@@ -232,7 +232,7 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
   const hint = !you || needsLogin ? null : blocking ? sanctionText(blocking) : !you.canSend ? t("chat.confirmEmail") : null;
 
   return (
-    <section aria-label={t("nav.chat")} className="chat-page">
+    <section aria-label={t("nav.chat")} className="chat-page ym-hide-content">
       <p className="chat-status" data-testid="chat-status" aria-live="polite">
         <span className={`chat-dot ${statusClass}`} aria-hidden="true" /> {t(`chat.status.${status}`)}
         {(status === "offline" || status === "elsewhere" || status === "full") && (
@@ -277,7 +277,7 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
           <p className="small muted">{hint}</p>
         ) : null}
         <form className="chat-form" onSubmit={submit}>
-          <input ref={input} type="text" value={text} maxLength={CHAT_MAX_CHARS} onChange={(e) => { meter.current = meterStep(meter.current, text, e.target.value, performance.now()); setText(e.target.value); }} placeholder={writable ? t("chat.placeholder") : t("chat.readOnly")} disabled={!writable || status !== "connected"} aria-label={t("chat.message")} autoComplete="off" data-testid="chat-input" />
+          <input ref={input} className="ym-disable-keys" type="text" value={text} maxLength={CHAT_MAX_CHARS} onChange={(e) => { meter.current = meterStep(meter.current, text, e.target.value, performance.now()); setText(e.target.value); }} placeholder={writable ? t("chat.placeholder") : t("chat.readOnly")} disabled={!writable || status !== "connected"} aria-label={t("chat.message")} autoComplete="off" data-testid="chat-input" />
           <button type="submit" className="btn btn-primary" disabled={!writable || status !== "connected" || text.trim() === ""}>{t("chat.send")}</button>
           <span className="muted small chat-count">{text.length}/{CHAT_MAX_CHARS}</span>
         </form>

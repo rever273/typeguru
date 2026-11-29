@@ -212,6 +212,8 @@ export const TypingKeysResultSchema = z
     /** speed forecast of the focused key (keybr learning rate); null while the data is too thin */
     forecast: z.object({ letter: z.string(), cpmPerLesson: z.number(), remainingLessons: z.number().int().nullable(), certainty: z.number() }).strict().nullable(),
     lessonsToday: z.number().int(),
+    /** what this lesson changed in the totals of its layout, for the encouragement after it; absent on older reports and during a rebuild */
+    highlights: z.object({ speedRecord: z.boolean(), accuracyRecord: z.boolean(), charsBefore: z.number().int(), charsTotal: z.number().int() }).strict().optional(),
     /** a guest after the 5th or 10th completed lesson: show the sign-in notice once (never set for accounts or on a repeated request) */
     remind: z.union([z.literal(5), z.literal(10)]).optional(),
   })

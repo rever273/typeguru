@@ -4,11 +4,11 @@ import { fileURLToPath } from "node:url";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
-import en from "./src/i18n/locales/en";
-import es from "./src/i18n/locales/es";
-import ru from "./src/i18n/locales/ru";
-import zh from "./src/i18n/locales/zh";
-import { HOME_PATHS, homePage, PLAIN_PAGES, plainPage, type SiteLanguage } from "./src/seo/site";
+import en from "./src/i18n/locales/en.ts";
+import es from "./src/i18n/locales/es.ts";
+import ru from "./src/i18n/locales/ru.ts";
+import zh from "./src/i18n/locales/zh.ts";
+import { HOME_PATHS, homePage, PLAIN_PAGES, plainPage, type SiteLanguage } from "./src/seo/site.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");

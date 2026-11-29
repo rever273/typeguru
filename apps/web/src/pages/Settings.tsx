@@ -109,7 +109,7 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
   const percent = (value: number) => `${value}%`;
 
   return (
-    <section aria-label={t("nav.settings")} className="settings-page">
+    <section aria-label={t("nav.settings")} className="settings-page ym-hide-content">
       <div className="card settings-card">
         <Title icon="pi-language" text={t("settings.layout")} />
         <TypingSwitch value={draft.typingLanguage} onChange={(typingLanguage) => set({ typingLanguage })} label={t("settings.layout")} group="set-layout" />
@@ -226,7 +226,7 @@ function AccountCard({ onNavigate }: { onNavigate: (path: string) => void }) {
         <div className="account-profile">
           <label htmlFor="account-display-name" className="settings-label account-label"><i className="pi pi-id-card" aria-hidden="true" /> {t("settings.displayName")}</label>
           <div className="account-name-row">
-            <input id="account-display-name" type="text" value={name} onChange={(e) => { setName(e.target.value); setNote(null); }} maxLength={64} data-testid="display-name" />
+            <input id="account-display-name" className="ym-disable-keys" type="text" value={name} onChange={(e) => { setName(e.target.value); setNote(null); }} maxLength={64} data-testid="display-name" />
             <button type="button" className="btn btn-primary" onClick={save} disabled={busy || !changed} data-testid="save-name"><i className="pi pi-check" aria-hidden="true" /> {t("settings.saveName")}</button>
           </div>
           <p className="muted small">{t("settings.nameHelp", { min: DISPLAY_NAME_MIN, max: DISPLAY_NAME_MAX })}</p>
@@ -256,7 +256,7 @@ function AccountCard({ onNavigate }: { onNavigate: (path: string) => void }) {
           <>
             <label className="account-delete-label">
               {t("settings.deleteType")}
-              <input type="text" value={word} onChange={(e) => setWord(e.target.value)} autoComplete="off" data-testid="delete-word" />
+              <input className="ym-disable-keys" type="text" value={word} onChange={(e) => setWord(e.target.value)} autoComplete="off" data-testid="delete-word" />
             </label>
             <p>
               <button type="button" className="btn btn-primary" onClick={() => void remove()} disabled={busy || word !== "DELETE"} data-testid="delete-confirm"><i className="pi pi-trash" aria-hidden="true" /> {t("settings.deleteConfirm")}</button>{" "}

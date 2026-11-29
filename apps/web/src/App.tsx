@@ -6,7 +6,8 @@ import { AccountBar } from "./components/AccountBar";
 import { XpBadge } from "./components/XpBadge";
 import { About } from "./components/About";
 import { Consent } from "./components/Consent";
-import { analyticsAvailable, ASK_EVENT } from "./analytics";
+import { Toasts } from "./components/Toasts";
+import { analyticsAvailable, ASK_EVENT, trackPage } from "./analytics";
 import { HOME_PATHS, isHomePath, PLAIN_PAGES, type SiteLanguage } from "./seo/site";
 import { SITE_NAME, SOURCE_URL } from "./config";
 import "./queue/queueRuntime";
@@ -49,6 +50,7 @@ export function App() {
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
+  useEffect(() => trackPage(), [page]);
   // an unknown address is answered with the app (status 200): tell search engines not to keep it
   useEffect(() => {
     if (page !== "notfound") return;
@@ -128,6 +130,7 @@ export function App() {
         {analyticsAvailable() && <button type="button" className="footer-button" onClick={() => window.dispatchEvent(new Event(ASK_EVENT))}>{t("footer.analytics")}</button>}
       </footer>
       <Consent onNavigate={go} />
+      <Toasts />
     </div>
   );
 }

@@ -75,7 +75,8 @@ function replay(name: string) {
     // and the XP fields are put back to v1 before comparing, so the golden reports still prove everything else
     const done = completeLesson(data, sc.settings, records, active, { ...step.request, wordErrors: honestWordErrors(active.tokens, step.request) }, Date.parse(step.at), "Etc/GMT-9");
     const v1 = lessonXpV1(lessonText(active.tokens).length);
-    const golden = { ...done.result, xpAwarded: v1, xpWords: undefined };
+    // `highlights` is ours (D118): what the lesson changed in the totals, for the encouragement after it
+    const golden = { ...done.result, xpAwarded: v1, xpWords: undefined, highlights: undefined };
     expect(hash(withoutId(golden))).toBe(step.resultHash);
     if (step.full) {
       expect(withoutId(golden)).toEqual(step.full.result);
