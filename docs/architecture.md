@@ -1,0 +1,179 @@
+# Architecture
+
+TypeGuru is one Cloudflare Worker that serves the API under `/api/*`, and Workers Static Assets that serve the single-page app.
+Everything is on one origin, so the browser needs no CORS and the guest cookie is first-party.
+
+```
+browser (React, Vite)  --/api/v1/*-->  Worker (Hono)  -->  D1 (SQLite)
+        |                                   |
+   keystrokes stay here             packages/core (pure lesson algorithms)
+```
+
+## Layout
+
+| Folder | What it is |
+| --- | --- |
+| `packages/core` | Pure TypeScript: the keybr letter model and phonetic word generator, guided lessons (which keys are open, which is focused), speed and accuracy statistics, regression forecast, XP and levels. No `node:*`, no database, no HTTP; chance and time are passed in, so results are reproducible. |
+| `packages/contracts` | Zod schemas and types of every request and response. The Worker validates with them; the web app only uses the types. |
+| `apps/worker` | The Worker: Hono routes, the guest cookie, D1 queries (`src/store.ts`), the bundled lesson data. |
+| `apps/web` | React 19 + Vite: Practice (Key Builder), Statistics, Settings. Plain CSS and one SVG chart component. |
+| `migrations` | D1 migrations (`0001` to `0011`). |
+| `content/typing` | The keybr model and blacklist, and the word list. |
+
+## Request flow of a lesson
+
+1. `POST /api/v1/keys/start`: the Worker reads the owner's settings and state in one D1 batch, `core` picks the open keys
+   and builds the text, and one atomic batch stores the new active lesson (any older active one becomes `interrupted`).
+2. The browser shows the text and measures every key press locally. **No request is made per keystroke.**
+3. `POST /api/v1/keys/:id/complete`: one request with the counters, the per-letter facts and the letter-pair facts of the lesson. The
+   Worker checks it against the text it issued (the whole text typed, every letter reported exactly once with the right number of
+   presses, plausible time, pairs that exist in the text), folds the lesson into the owner's state, and in one atomic batch marks the
+   lesson completed, appends the XP row, adds the day's figures and writes the new state. `UNIQUE(xp_events.lesson_id)` makes a second
+   completion of the same lesson a replay: the stored report of the owner's latest lesson, no second XP.
+4. The report (new keys, next-key progress, forecast) comes from the state; the statistics from the state plus the latest lessons.
+
+## Opening letters
+
+The guided progression rule `keys-guided-v5` requires each open key to have a valid timed sample from at least one lesson when 6–8 keys are open, two lessons when 9–10 are open, and three lessons from 11 open keys onward. Every open key must also meet the speed target and the combined accuracy requirement must pass. Previously opened keys remain open. The v5 rule changes only how current aggregates are interpreted: compatible v4 state is reused without rebuilding or clearing saved reports. Existing lesson records and XP ledger entries retain their versions and values.
+
+## Data model
+
+Every private row has an `owner_id`: for a guest the SHA-256 of the random id in the `tg_guest` cookie. The owner always comes from the
+cookie, never from a URL or a body, so one guest cannot read or complete another's lessons.
+
+| Table | Content |
+| --- | --- |
+| `owners` | id (hash), kind (`guest`/`user`), created and last seen (created on the first write) |
+| `owner_settings` | one JSON row of typing settings per owner |
+| `key_lessons` | one row per lesson: status, target speed, open keys, counters and per-letter and letter-pair facts; v1 JSON arrays and v2 JSON strings are readable. Issued text is retained while active and cleared when finished. |
+| `xp_events` | append-only XP ledger, one row per completed lesson |
+| `owner_state` | **derived**, one row per owner: what the keybr reducers have folded from the finished lessons (per-key smoothed speed and error sums, the latest samples, forecast ring, letter-pair totals, counters, XP total, bests) and the report of the latest lesson |
+| `owner_daily` | **derived**, one row per owner and day: lessons, active time, characters, speed and accuracy sums, most open keys |
+
+Finished lessons never change and are never deleted (triggers); they and the XP ledger are the source of truth.
+
+## Derived state, aggregates and rebuild
+
+Replaying the whole history on every request would cost rows and CPU that grow with every lesson, and D1 bills rows scanned. So the
+keybr figures are a **running state** per owner (`packages/core/src/state.ts`): one pure reducer, `foldLesson`, updated when a lesson
+is completed. Reading the history from rows (tests, tools) is the same reducer folded over the rows, so there is one implementation.
+
+- **Hot routes** (`/me`, `/keys/overview`, `/keys/start`, `/keys/:id/complete`, `/keys/:id/abort`) read the owner's state row and nothing
+  that grows with the history: 1 to 3 rows each, 9 rows for `complete`. `/stats` reads the latest 300 finished lessons and, for a window
+  with more lessons than that, one row per active day; its response says `granularity: "day"` then.
+- **Consistency.** The state row carries `seq` = completed lessons folded in; the writer of a lesson sets `seq + 1` and a database trigger
+  aborts the whole batch if somebody else changed it first. An interrupted lesson is counted by a trigger in the same transaction.
+- **Rebuild.** The state has a format version and a rules version. If the row is missing or either differs, the Worker replays the raw
+  lessons through the same reducer in pages of 200 (one page per request, the position is kept in the row). Practice keeps working from
+  what has been folded so far, and the statistics say `rebuilding: true`. Changing a rule therefore costs one replay per active owner,
+  never a request that scans a history. Merging guests into accounts will use the same rebuild on the merged lessons.
+- **Indexes.** Finished lessons of an owner in time order are one partial index; the XP total lives in the state (the ledger keeps its
+  `UNIQUE(lesson_id)`), so a lesson writes few index entries.
+
+
+
+## Accounts
+
+Sign-in is [Better Auth](https://www.better-auth.com/) mounted at `/api/auth/*` (same origin), on D1 through the library's own D1 support:
+**Google** (scopes `openid email profile`, state and PKCE) and **e-mail one-time codes** (6 digits, 10 minutes, five tries per code, stored
+hashed). Sessions are rows of the `session` table behind an HttpOnly, SameSite=Lax cookie (`tg.session_token`, `__Secure-` on https).
+Tables come from `migrations/0003_auth.sql`.
+
+- **Owner resolution** (`apps/worker/src/owner.ts`): a request with a valid session is the account whose owner id is the user id
+  (`owners.kind = user`); otherwise the guest of the `tg_guest` cookie. Every private route calls the same two helpers; no id from
+  the URL or the body is ever an owner. A guest cookie whose guest was merged into an account is nobody. Logging out ends the session and
+  expires the guest cookie too.
+- **Display name** is independent of Google or the e-mail name (default `Typist-XXXX`), 2-24 characters, validated by one shared function
+  (`checkDisplayName`). The e-mail address is never shown publicly.
+- **Anti-abuse**: Turnstile is verified on the server for every code request; fixed-window counters in D1 (`rate_limits`, keys are hashes)
+  limit codes per address and per IP, guesses, sign-in starts and new guests per IP.
+- **Deleting an account** sets `owners.deleting_at`, the only thing that lets the append-only triggers of lessons and XP allow a delete,
+  then removes the data in bounded chunks (resumable, idempotent) and finally the user, sessions and owner row.
+- **Mail**: Resend over HTTPS in production; with `APP_ENV=development` or `test` mails go to an in-memory sink read through
+  `GET /api/dev/mail` (404 in every other environment, including an unset one).
+
+## Guest merge and the unsaved-results queue
+
+- **Merge** (`apps/worker/src/merge.ts`, migration 0005, D56-D60, D65). On a successful sign-in from a browser that has a guest cookie (for
+  Google also a signed short-lived `tg_merge` cookie) one row in `merges` (PK = guest) locks the merge and `owners.merged_into` marks the
+  guest. The guest's active lesson is interrupted; finished lessons and their XP rows are MOVED to the account in pages of 200 (triggers allow
+  an owner change only guest -> that account while the merge is `moving`); then the account's state is rebuilt from all its facts in time
+  order by the ordinary resumable rebuild; a final batch drops the guest's derived rows and keeps its owner row as a tombstone. Every
+  step is guarded and idempotent: a failure, a second callback or parallel requests just continue the merge, which the account's next
+  requests do (`/stats` says `rebuilding` meanwhile). A guest is merged at most once; the old guest cookie is nobody afterwards.
+  A 2000-lesson merge reads about 44,000 and writes about 6,000 rows (tg005-report.md).
+- **Unsaved results** (`apps/web/src/queue`, D61-D64). A `complete` that fails retryably (network, timeout, 5xx, 503 quota, 408, 429) is kept
+  in IndexedDB with an opaque per-owner tag from `/me` and shown as "Not saved yet — will retry"; retries after 5 s, 30 s, 2 min, 10 min,
+  then at page loads, 10 tries at most. The server's idempotent replay makes retries safe. Items are shown and sent only for the current
+  identity (its tag or the tags of guests it absorbed). If `start` fails the page offers "Practise offline": a lesson made in the browser
+  from the last open keys, never saved, no XP, never queued.
+
+## Top boards, XP v2, country and avatar (TG_006)
+
+- **XP.** `typing-keys-xp-v2` is paid per word of the issued text: +3 without a wrong key, +1 with one, -1 with two or more, never below 0 for a lesson.
+  The browser sends `wordErrors` (one number per word; a space belongs to the word after it) and the server validates them against the issued
+  text and the lesson's wrong keys and computes the XP itself. The ledger keeps the rule of every row (`rule_version`), old rows are never rewritten.
+  Levels use `curve-v3`: the step from level n to n + 1 costs 100 + 10 n^2 XP (110, 140, 190 ... 1100 at level 10; about 57 typical lessons to level 10), derived from the total, nothing stored; see decisions D92-D93 (D67-D69 are the superseded v2).
+- **Projection.** The owner state also holds the Top figures (a ring of the last 10 qualifying lessons, the best Speed and Accuracy windows,
+  when the XP total was reached, the anomaly flag; `packages/core/src/leaderboard.ts`). For an ACCOUNT the Worker writes one row of
+  `leaderboard` in the same batch as the state of every completed lesson and when a rebuild or a merge finishes. Guests never have a row.
+  Each board has a partial index in its own order, so a board is an index walk with `LIMIT 100`.
+- **Reading and privacy.** `GET /api/v1/top?board=level|speed|accuracy` reads one shared D1 cache epoch before using its data centre's 60-second cached board. Migrations 0010–0011 change the epoch atomically when a ranked account’s name, country visibility or country changes, or when a ranked account/profile or leaderboard row is removed, invalidating every data centre's cached board on its next request. A cached guest request reads one D1 row; a signed-in account outside the top also reads its own row. Results and ranking changes may remain cached for up to 60 seconds. Public rows contain an avatar seed, never an id or e-mail; external responses are `no-store`. On rollback, deploy a Worker that does not use the epoch first, then roll back migrations 0011 and 0010 and wait at least 60 seconds before reapplying it, so old versioned cache entries expire.
+- **Profile.** `user_profile` holds the country of the latest sign-in (Cloudflare's `request.cf.country`) and the "Show my country in Top" switch.
+  The browser draws the avatar (DiceBear Clay, CC0) and loads flags (flag-icons, MIT) lazily, on the pages that show them.
+- **Deploy.** Migration `0006_top.sql` recreates `xp_events` (CHECK amount >= 0) and adds `leaderboard` and `user_profile`; the state format becomes 2,
+  so every stored state is rebuilt once, lazily, and the account's row appears when its rebuild finishes.
+
+## Global chat (TG_007)
+
+- **One room**: `ChatRoom`, a SQLite-backed Durable Object (`wrangler.jsonc`: binding `CHAT`, migration tag `v1`), WebSocket Hibernation API.
+  `GET /api/v1/chat/ws` (Worker): origin = APP_URL, per-IP limit, owner from the session cookie, then the room gets a signed identity (public seed,
+  name, level, role, `canSend`, `exp`; never an id, e-mail or address). Guests read; writing needs a signed-in account with a confirmed e-mail.
+  A permission lasts at most 30 minutes (then the socket is closed with 4002 and the page reconnects, which looks the session up again);
+  logout and account deletion close the sockets at once.
+- **Storage** is the room's own SQLite: messages (30 days, 5000 rows, cleaned by an hourly alarm), reports, sanctions, moderation log. Heartbeats
+  (`ping`/`pong`) are answered by the runtime. `GET /api/v1/chat/history?before=` pages 50 over HTTP (it also works when the room is full).
+- **Limits** (constants in `apps/worker/src/chat.ts`): 5 messages / 30 s then a 60 s cooldown, no identical text within 60 s, 3 sockets per person
+  (the oldest is closed), 300 sockets per room, 300 characters of plain text. Moderators (D1 `user_roles`, set by SQL by hand, see migration 0007)
+  delete, mute (10 min / 24 h) and ban; everything is checked in the room.
+- **Page**: `/chat` (`apps/web/src/pages/Chat.tsx`, pure logic in `src/chat/logic.ts`). Quotas, measurements and the scaling note: `docs/internal/tg007-report.md`.
+- **Deploy**: the Durable Object migration (tag v1) is applied by the first deploy that contains the class; never rename or remove the class afterwards.
+
+## Why these choices
+
+- **Hono** is small, runs on Workers without a Node layer and has no cold-start cost worth measuring. Fastify (used by the original
+  app) relies on Node internals.
+- **D1** is the database that fits the Cloudflare Free plan and gives asynchronous SQLite with batched atomic writes.
+- **`@cloudflare/vite-plugin`** runs Vite and the Worker (Miniflare with local D1) together, so development has the same single origin as
+  production and the same Worker code.
+- **Derived state next to raw facts** instead of recomputing from the history: constant rows and CPU per request, and the raw lessons
+  stay the only source of truth, so the state can be thrown away and rebuilt.
+- **Facts in the lesson row** instead of a row per key: a lesson has up to 26 letters and about a hundred letter pairs, so a row per
+  fact would multiply D1 reads and writes by tens (Free plan limits count rows).
+- **Server-generated text**: the server knows what was issued, so it can refuse a completion that does not match it.
+
+## Interface languages
+
+The page is translated with react-i18next: `apps/web/src/i18n/locales/{en,ru,zh,es}.ts`, bundled, English by default, the choice kept in the browser. `apps/web/test/i18n.test.ts` checks that every locale has the same keys, values and plural forms. The Worker answers in English; the page translates errors by their code (`i18n/errors.ts`). The text to type is always English.
+
+## What was left out on purpose
+
+Words/Meteor Rain, Finger Drills, Books, Dictation, translations, speech, daily goals and everything not about touch typing.
+Direct messages, other rooms, files, images and reactions in the chat.
+
+## Deploy notes (state and rules versions)
+
+- Apply `0002_owner_state.sql` and switch the Worker to the version that uses it in one step, without a period where an old Worker still
+  writes lessons: the old code does not fold lessons into `owner_state`. If it happens anyway, the next `start` or `complete` notices that
+  the state does not end at the owner's latest completed lesson (one indexed row) and rebuilds it.
+- A state is valid only for its `state_version` and `rules_version`. While two Worker versions with different rules run side by side
+  (a rolling deploy), each one rebuilds the state to its own version when it meets the other's, so the state can flip back and forth; this
+  costs extra rebuild pages only, never wrong figures. Finish the rollout quickly.
+- A rebuild never finishes while the owner has an active lesson; it completes at the next request after that lesson ends.
+
+## D1 round trips (TG_006b)
+A route reads in ONE `db.batch` and writes in ONE batch. The owner checks ride in the first read batch (`readBatch` in `owner.ts`, `writeBatch` in `app.ts`): a guest merged away or an account being deleted is detected from the guard row of that batch, before anything is written. An account additionally pays the auth library's session lookup (2 trips) and the merge check (1; not on `/top` or the lesson writes). Measured per route in `apps/worker/test/roundtrips.test.ts` (a counting D1 wrapper, `d1count.ts`) and recorded in `docs/internal/tg006b-report.md`.
+
+## Typing layouts
+
+English and Russian. `key_lessons`, `owner_state`, `owner_daily` and `leaderboard_lang` are keyed by language (migration 0012); the XP ledger and the Level board (`leaderboard`) are one per owner, `/me` sums the XP of the state rows. The language of a new lesson comes from the settings, of a result from its lesson row. The Worker bundle carries both word lists (about 910 kB gzipped).

@@ -1,0 +1,24 @@
+// This only modifies the ignored build output, never the local development config.
+import { readFile, writeFile } from "node:fs/promises";
+const path = "apps/web/dist/typeguru/wrangler.json";
+const legal = await readFile("apps/web/src/config.ts", "utf8");
+for (const name of ["OPERATOR_NAME", "CONTACT_EMAIL"]) {
+  if (!new RegExp(`export const ${name} = "[^"]+";`).test(legal)) throw new Error(`${name} in apps/web/src/config.ts is empty: the privacy policy and terms are not complete`);
+}
+const id = process.env.TYPEGURU_D1_DATABASE_ID ?? "";
+if (!/^[0-9a-f]{40}$/i.test(process.env.VITE_SOURCE_REVISION ?? "")) throw new Error("VITE_SOURCE_REVISION must be the deployed commit SHA");
+if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) || /^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(id)) {
+  throw new Error("TYPEGURU_D1_DATABASE_ID must identify the production database");
+}
+const config = JSON.parse(await readFile(path, "utf8"));
+if (config.name !== "typeguru" || config.d1_databases?.length !== 1 || config.d1_databases[0].binding !== "DB" || config.d1_databases[0].database_name !== "typeguru") {
+  throw new Error("Unexpected Worker or D1 binding");
+}
+if (Object.hasOwn(config.vars ?? {}, "APP_ENV")) throw new Error("APP_ENV must not be set");
+if (!config.durable_objects?.bindings?.some(x => x.name === "CHAT" && x.class_name === "ChatRoom") || !config.triggers?.crons?.includes("17 3 * * *")) {
+  throw new Error("Missing chat binding or cleanup schedule");
+}
+config.d1_databases[0].database_id = id;
+config.vars = { ...config.vars, APP_URL: "https://typeguru.org" };
+await writeFile(path, JSON.stringify(config, null, 2) + "\n");
+console.log("Production build configuration prepared.");

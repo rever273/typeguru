@@ -1,0 +1,23 @@
+# Local development settings. Do NOT copy real keys into this file: it is tracked. Run `npm run dev:vars` instead: it writes the
+# git-ignored .dev.vars from your git-ignored .env without printing any value. While .dev.vars exists, Wrangler and the Vite plugin
+# ignore .env.
+#
+# "development" (or "test") turns on the mail sink: sign-in codes are not mailed, read them with `npm run dev:mail -- <email>`.
+# Anything else, including unset, is production: real mail through Resend, no sink route.
+# APP_ENV=development
+# The public origin of the app: base of the sign-in callbacks and the only trusted origin (local dev origin; production is set at deploy).
+# APP_URL=http://127.0.0.1:5173
+# Signs the session cookies: 32+ random bytes (the script generates it).
+# BETTER_AUTH_SECRET=
+# Google OAuth client (Google Cloud Console). Redirect URI: {APP_URL}/api/auth/callback/google
+# GOOGLE_CLIENT_ID=
+# GOOGLE_CLIENT_SECRET=
+# Resend (production e-mail): API key and the From header, e.g. TypeGuru <login@mail.example.org>
+# RESEND_API_KEY=
+# EMAIL_FROM=
+# Cloudflare Turnstile. Locally the script uses Cloudflare's always-pass test keys (1x00000000000000000000AA and
+# 1x0000000000000000000000000000000AA), which work on any host.
+# TURNSTILE_SITE_KEY=
+# TURNSTILE_SECRET_KEY=
+# Set to 1 to log the D1 rows read and written by every API route (and add an X-Db-Rows header).
+# LOG_DB_META=1

@@ -1,0 +1,803 @@
+
+
+.typing-mode-card.disabled {
+    opacity: 0.65;
+}
+.typing-level {
+    font-weight: 600;
+}
+.typing-game {
+    position: relative;
+}
+.typing-game-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.5rem;
+}
+/* each item keeps its words together, so a longer language wraps whole items, never a phrase in the middle */
+@media (min-width: 641px) {
+    .typing-game-bar > * { white-space: nowrap; }
+}
+.typing-daily-goal {
+    display: inline-flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    margin-top: 0.2rem;
+}
+.typing-daily-goal-track {
+    height: 2px;
+    background: var(--border);
+}
+.typing-daily-goal-track > span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+}
+.typing-stage {
+    position: relative;
+}
+.typing-paused {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 0.8rem 1.2rem;
+    border-radius: 0.5rem;
+    z-index: 2;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+    text-align: center;
+}
+.typing-result .stat-grid {
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    overflow: visible;
+}
+.typing-stat {
+    position: relative;
+    cursor: help;
+}
+.typing-stat[data-tip]:hover::after,
+.typing-stat[data-tip]:focus-visible::after {
+    content: attr(data-tip);
+    position: absolute;
+    z-index: 5;
+    left: 50%;
+    bottom: calc(100% + 0.5rem);
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: min(20rem, 80vw);
+    white-space: pre-line;
+    text-align: left;
+    font-size: 0.8rem;
+    font-weight: 400;
+    line-height: 1.4;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    padding: 0.55rem 0.7rem;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+    pointer-events: none;
+}
+.charts-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr));
+    gap: 0.75rem;
+}
+kbd {
+    font:
+        600 0.78rem ui-monospace,
+        'Cascadia Mono',
+        Consolas,
+        monospace;
+    padding: 0.05rem 0.4rem;
+    border-radius: 0.35rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-bottom-width: 2px;
+    color: var(--text);
+}
+
+/* CEFR level: six blocks under the word, filled up to the level (A1 one block ... C2 all six), green to red */
+
+/* the result chip in the "need another look" table: small, not a headline */
+
+/* every practice of the day done: a warmer gold-and-rose card with a gentle pop */
+
+/* the server is down: this page waits and reloads itself */
+
+/* folded list with autoload */
+
+.block {
+    font: inherit;
+    padding: 0.35rem 0.8rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    cursor: pointer;
+}
+.block:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+.block:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* shared chart (components/Chart.tsx) */
+.chart2 {
+    position: relative;
+}
+.chart2-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+}
+.chart2-grid {
+    stroke: var(--border);
+    stroke-width: 1;
+    stroke-dasharray: 3 4;
+    opacity: 0.8;
+}
+.chart2-label {
+    fill: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+.chart2-hover {
+    fill: var(--text);
+    opacity: 0.07;
+}
+.chart2-hit {
+    fill: transparent;
+    outline: none;
+    cursor: crosshair;
+}
+.chart2-tip {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+    display: grid;
+    gap: 0.1rem;
+    padding: 0.45rem 0.65rem;
+    font-size: 0.8rem;
+    line-height: 1.35;
+    white-space: nowrap;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
+    pointer-events: none;
+    z-index: 3;
+}
+.chart2-tip span {
+    color: var(--muted);
+}
+.chart-title {
+    margin: 0.4rem 0 0;
+    font-size: 0.95rem;
+}
+
+.typing-toast {
+    position: absolute;
+    top: 0.6rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 2;
+    padding: 0.35rem 0.8rem;
+    border-radius: 999px;
+    font-size: 0.85rem;
+    background: rgba(20, 24, 40, 0.85);
+    border: 1px solid var(--border);
+    color: var(--text);
+    pointer-events: none;
+    animation: typing-toast-in 0.2s ease-out;
+}
+@keyframes typing-toast-in {
+    from {
+        opacity: 0;
+        transform: translate(-50%, -6px);
+    }
+}
+.typing-compare.faster {
+    color: var(--ok, #4ade80);
+    font-weight: 600;
+}
+.typing-compare.slower {
+    color: var(--err, #f87171);
+    font-weight: 600;
+}
+
+.typing-keyboard {
+    margin: 0.6rem auto 0.2rem;
+    max-width: 800px;
+}
+.tk-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+}
+.tk-key {
+    fill: rgba(255, 255, 255, 0.06);
+    stroke: rgba(255, 255, 255, 0.18);
+    stroke-width: 1;
+    transition: fill 0.12s;
+}
+.tk-text {
+    fill: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+}
+.tk-text.on {
+    fill: #0b1020;
+}
+.tk-bump {
+    fill: var(--muted);
+    opacity: 0.7;
+}
+.tk-finger {
+    stroke: none;
+}
+.tk-hand-outline {
+    fill: none;
+    stroke: #a1adba;
+    stroke-width: 0.9;
+    stroke-linejoin: round;
+}
+.tk-hand-nail {
+    fill: rgba(225, 232, 239, 0.2);
+    stroke: rgba(235, 242, 249, 0.3);
+    stroke-width: 0.45;
+}
+.tk-hand-crease {
+    fill: none;
+    stroke: rgba(24, 31, 40, 0.42);
+    stroke-width: 0.6;
+    stroke-linecap: round;
+}
+.tk-hand-detail {
+    fill: none;
+    stroke: #a8b1bf;
+    stroke-width: 0.8;
+    stroke-linecap: round;
+    opacity: 0.32;
+}
+
+.typing-live {
+    font-variant-numeric: tabular-nums;
+}
+.key-insights-cols {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    gap: 1rem;
+}
+.key-insights-sub {
+    margin: 0.3rem 0 0.2rem;
+    font-size: 0.85rem;
+}
+/* five rows are visible, the rest (up to 20) scrolls; the header stays */
+.pairs-scroll {
+    max-height: 11.5rem;
+    overflow-y: auto;
+}
+.pairs-scroll thead th {
+    position: sticky;
+    top: 0;
+    background: var(--surface);
+}
+.key-insights ul {
+    margin: 0.2rem 0;
+    padding-left: 1.1rem;
+}
+
+.typing-mode-card {
+    display: flex;
+    flex-direction: column;
+}
+.typing-mode-card .typing-card-action {
+    margin-top: auto;
+}
+
+/* few lives left: a warning over the game field */
+
+/* Sentence playback is separate from choosing an answer. */
+
+/* the whole option box is clickable, padding included: the label's invisible layer covers it; the speaker button stays above it */
+
+/* ---- Key Builder (keybr.com guided lessons) ---- */
+.keys-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    margin: 0.5rem 0 0.8rem;
+}
+/* a key fills from the bottom as its best speed nears the target; the hue goes from red to green (set inline) */
+.keys-chip {
+    --fill: 0%;
+    --hue: 0;
+    min-width: 1.9rem;
+    padding: 0.15rem 0.35rem;
+    border-radius: 0.35rem;
+    border: 1px solid var(--border);
+    text-align: center;
+    font-family: ui-monospace, Consolas, monospace;
+    font-weight: 600;
+    text-transform: uppercase;
+    color: var(--text);
+    background: linear-gradient(to top, hsl(var(--hue) 70% 42% / 0.85) var(--fill), var(--empty, var(--surface-2)) var(--fill));
+}
+.keys-chip.off {
+    color: var(--muted);
+    background: transparent;
+    opacity: 0.45;
+}
+.keys-chip.focused {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+.keys-focus-letter {
+    font-family: ui-monospace, Consolas, monospace;
+    text-transform: uppercase;
+    color: var(--accent);
+}
+
+.keys-text {
+    display: flex;
+    flex-wrap: wrap;
+    row-gap: 0.4rem;
+    padding: 1rem 1.2rem;
+    border: 1px solid var(--border);
+    border-radius: 0.6rem;
+    background: var(--surface);
+    transition: border-color 0.15s;
+}
+.lesson-progress {
+    height: 0.55rem;
+    margin: 0.7rem 0.15rem 0;
+    border-radius: 999px;
+    background: #272e3a;
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 35%);
+}
+.lesson-progress-fill {
+    position: relative;
+    width: var(--remaining);
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #478dff 0%, #8d72ff 58%, #c888ed 100%);
+    box-shadow: 0 2px 10px rgb(116 113 255 / 38%);
+    transition: width 180ms ease-out;
+}
+.lesson-progress-spark {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    width: 0.6rem;
+    height: 0.6rem;
+    border-radius: 50%;
+    background: #e0d5ff;
+    pointer-events: none;
+    animation: lesson-progress-spark 650ms ease-out forwards;
+}
+@keyframes lesson-progress-spark {
+    from { transform: translate(50%, -50%) scale(0.6); opacity: 0.9; box-shadow: 0 0 0 0 rgb(192 169 255 / 55%); }
+    to { transform: translate(50%, -50%) scale(1.5); opacity: 0; box-shadow: 0 0 0 0.65rem rgb(192 169 255 / 0%); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .lesson-progress-fill { transition: none; }
+    .lesson-progress-spark { display: none; }
+}
+.keys-text.wrong {
+    border-color: var(--err);
+}
+.keys-token {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+}
+.keys-word {
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: calc(1.6rem * var(--typing-font-scale, 1));
+    line-height: 1.32;
+    white-space: pre;
+}
+
+.keys-token {
+    padding-bottom: 0.25rem;
+}
+.keys-letters {
+    position: relative;
+    display: inline-block;
+}
+.keys-token.pseudo .keys-word {
+    color: var(--accent);
+    font-style: italic;
+}
+.keys-token.real .keys-word {
+    color: var(--ok-fg, var(--ok));
+    font-weight: 600;
+}
+.keys-char {
+    border-bottom: 3px solid transparent;
+}
+.keys-char.typed {
+    opacity: 0.45;
+}
+.keys-char.typed.missed {
+    color: var(--err);
+    opacity: 1;
+}
+.keys-char.cursor {
+    border-bottom-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+.keys-legend.pseudo {
+    color: var(--accent);
+    font-style: italic;
+}
+.keys-legend.real {
+    color: var(--ok-fg, var(--ok));
+    font-weight: 600;
+}
+@media (max-width: 640px) {
+    .keys-word {
+        font-size: calc(1.2rem * var(--typing-font-scale, 1));
+        line-height: 1.42;
+    }
+    .keys-text {
+        padding: 0.8rem;
+    }
+}
+/* per-key analytics (every typing mode): a keyboard coloured by each key's best speed against the goal */
+.keys-heatmap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.45rem;
+    margin: 0.8rem 0;
+    max-width: 100%;
+    overflow-x: auto;
+    /* room for the focus outline of the outer keys, which the scroll box would clip */
+    padding: 5px;
+}
+.keys-heatmap-row {
+    display: flex;
+    justify-content: center;
+    gap: 0.45rem;
+}
+.keys-chip.keys-heat-key {
+    --empty: #3f4756;
+    min-width: 3.1rem;
+    height: 3.1rem;
+    font-size: 1.25rem;
+    cursor: pointer;
+}
+/* Key Builder keys in opening order: one row whatever the width; the keys shrink with it */
+.keys-chips.keys-chips-row {
+    display: grid;
+    grid-template-columns: repeat(var(--n, 26), minmax(0, 3.1rem));
+    justify-content: space-between;
+    gap: 0.15rem;
+    container-type: inline-size;
+    padding: 4px 3px;
+}
+.keys-chips-row .keys-chip-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 0;
+}
+.keys-chips-row .keys-chip.keys-heat-key {
+    min-width: 0;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1 / 1.1;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: default;
+    font-size: clamp(0.5rem, 3.4cqw, 1.25rem);
+}
+.keys-chips-row .keys-chip-num {
+    text-align: center;
+    font-size: clamp(0.4rem, 2.2cqw, 0.7rem);
+}
+.keys-chip.keys-heat-key:disabled {
+    cursor: default;
+}
+.keys-chip.keys-heat-key.off {
+    background: #3f4756;
+    opacity: 0.55;
+}
+@media (max-width: 640px) {
+    .keys-chip.keys-heat-key {
+        min-width: 1.9rem;
+        height: 2.1rem;
+        font-size: 1rem;
+        padding: 0;
+    }
+    .keys-heatmap,
+    .keys-heatmap-row {
+        gap: 0.3rem;
+    }
+}
+/* per-key progress heatmap: sessions left to right, keys top to bottom */
+.keys-progress-scroll {
+    overflow-x: auto;
+}
+.keys-progress-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: max-content;
+    min-width: 100%;
+}
+.keys-progress-row {
+    display: flex;
+    gap: 2px;
+    align-items: stretch;
+}
+.keys-progress-letter {
+    flex: 0 0 1.4rem;
+    font-size: 0.8rem;
+    line-height: 1;
+    align-self: center;
+    text-transform: uppercase;
+    opacity: 0.8;
+}
+.keys-progress-cell {
+    flex: 1 1 0;
+    min-width: 0.9rem;
+    height: 0.95rem;
+    border-radius: 2px;
+}
+.keys-progress-cell.empty {
+    background: rgba(128, 138, 156, 0.18);
+}
+.keys-progress-switch {
+    margin: 0.3rem 0 0.6rem;
+}
+/* Key Builder: the last report over the lesson */
+.keys-report-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    overflow-y: auto;
+    padding: 2rem 1rem;
+    background: rgba(0, 0, 0, 0.6);
+}
+.keys-report-backdrop > .card {
+    max-width: 80rem;
+    width: 100%;
+}
+.keys-show-stats {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.85rem;
+}
+/* Key Builder result: what the next letter waits for */
+.keys-next {
+    margin: 0.4rem 0 0.8rem;
+}
+.keys-next-table td.ok {
+    color: var(--ok-fg, var(--ok));
+}
+.keys-next-table td.bad {
+    color: var(--err);
+    font-weight: 600;
+}
+/* a key above the accuracy limit: not a blocker on its own, it only raises the all-keys total */
+.keys-next-table td.warn {
+    color: var(--warn-fg, var(--warn));
+}
+.keys-row-blocked td:first-child {
+    box-shadow: inset 3px 0 0 var(--err);
+}
+/* Key Builder result: goal bars, mini bars in the table */
+.keys-goals {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0.8rem 0;
+}
+.keys-goal {
+    display: grid;
+    grid-template-columns: 9rem minmax(0, 1fr) 8rem;
+    align-items: center;
+    gap: 0.7rem;
+}
+.keys-goal > b:last-child {
+    text-align: right;
+    white-space: nowrap;
+}
+.keys-bar {
+    --w: 0%;
+    --hue: 0;
+    display: block;
+    height: calc(0.7rem + 2px);
+    border-radius: 0.4rem;
+    border: 1px solid var(--border);
+    background: #f5f8ff;
+    overflow: hidden;
+}
+.keys-bar > i {
+    display: block;
+    height: 100%;
+    width: var(--w);
+    background: hsl(var(--hue) 65% 45%);
+}
+.keys-need,
+.keys-waiting {
+    margin: 0.2rem 0 0.6rem;
+    padding-left: 1.3rem;
+}
+.keys-waiting li {
+    margin: 0.2rem 0;
+}
+.keys-sub {
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 400;
+    opacity: 0.85;
+}
+.keys-th-group {
+    text-align: center;
+    border-bottom: 1px solid var(--border);
+}
+.keys-next-table td.ok b {
+    color: var(--ok-fg, var(--ok));
+}
+.keys-row-ok td:first-child {
+    box-shadow: inset 3px 0 0 var(--ok-fg, var(--ok));
+}
+@media (max-width: 640px) {
+    .keys-goal {
+        grid-template-columns: 1fr;
+        gap: 0.2rem;
+    }
+    .keys-goal > b:last-child {
+        text-align: left;
+    }
+}
+/* the per-key charts are one under another at the full width: 26 letters need the room */
+.keyboard-charts {
+    display: grid;
+    gap: 0.75rem;
+}
+/* Key Builder: the "All" row of the next-key table is what the accuracy is judged by */
+.keys-total-row td {
+    border-top: 2px solid var(--border);
+    background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+}
+
+/* Key Builder report */
+.keys-chip-cell {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.1rem;
+}
+.keys-chip-num {
+    font-size: 0.7rem;
+    color: var(--muted);
+}
+.keys-chip-solo {
+    display: inline-flex;
+}
+.keys-result-card {
+    position: relative;
+}
+.keys-report-x {
+    position: absolute;
+    top: 0.6rem;
+    right: 0.6rem;
+    width: 2rem;
+    height: 2rem;
+    border: 1px solid var(--border);
+    border-radius: 0.4rem;
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+}
+.keys-report-x:hover {
+    background: var(--surface-2);
+}
+.keys-next-table td:first-child,
+.keys-next-table th:first-child {
+    text-align: center;
+}
+.keys-row-click {
+    cursor: pointer;
+}
+.keys-row-click:hover td {
+    background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+}
+.keys-press-row > td {
+    padding: 0.4rem 0.6rem;
+}
+.keys-curve {
+    margin: 0.6rem 0;
+}
+
+/* meters: speed (target and goal ticks) and wrong presses (limit tick) */
+.kmeter {
+    position: relative;
+    display: block;
+    height: calc(0.35rem + 2px);
+    margin-top: 0.3rem;
+    min-width: 5rem;
+    border-radius: 0.3rem;
+    border: 1px solid var(--border);
+    background: #f5f8ff;
+}
+.kmeter-fills {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: inherit;
+}
+.kmeter-fills > i {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+}
+.kmeter-mark {
+    position: absolute;
+    top: -3px;
+    bottom: -3px;
+    width: 2px;
+    margin-left: -1px;
+    border-radius: 1px;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+}
+.kmeter-mark.target,
+.kmeter-mark.limit,
+.kmeter-key.target,
+.kmeter-key.limit {
+    background: #f3c94d;
+}
+.kmeter-mark.goal,
+.kmeter-key.goal {
+    background: #6ab7ff;
+}
+.kmeter-key {
+    display: inline-block;
+    width: 2px;
+    height: 0.8em;
+    vertical-align: -0.1em;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+}
+.keys-table-tools {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    margin: 0.4rem 0;
+}
+.keys-meter-legend {
+    margin: 0;
+}
+.keys-unit-switch {
+    flex: none;
+}
+
+
+/* A quiet, persistent cue after the first completed lesson, until the report is opened. */
+.keys-report-hint {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 38%, transparent), 0 0 12px color-mix(in srgb, var(--accent) 35%, transparent);
+}

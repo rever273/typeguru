@@ -1,0 +1,229 @@
+import { useEffect, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
+import * as api from "../api";
+import { errorNote, note as message, type Note } from "../i18n/errors";
+import type { TypingSettings } from "../api";
+import type { TypingLanguage } from "@typeguru/contracts";
+import { TypingSwitch } from "../components/typingLanguages";
+import { checkDisplayName, DEFAULT_DAILY_GOAL_MINUTES, DISPLAY_NAME_MAX, DISPLAY_NAME_MIN } from "@typeguru/contracts";
+import { readShowStats, saveShowStats, ShowStatsToggle } from "./KeyBuilder";
+import { readTypingTextSize, saveTypingTextSize, MIN_TEXT_SIZE, MAX_TEXT_SIZE } from "../components/typingTextSize";
+import { readShowKeyboard, saveShowKeyboard } from "../components/TypingKeyboard";
+
+type Draft = { typingLanguage: TypingLanguage; typingKeysTargetWpm: number; typingKeysGoalWpm: number; typingKeysMinAccuracy: number; typingKeysWords: number; typingKeysCapitals: number; typingKeysPunctuation: number; typingDailyGoalMinutes: number; typingSoundsEnabled: boolean };
+
+const pick = (v: TypingSettings): Draft => ({
+  typingLanguage: v.typingLanguage ?? "en",
+  typingKeysTargetWpm: v.typingKeysTargetWpm ?? 40,
+  typingKeysGoalWpm: v.typingKeysGoalWpm ?? 55,
+  typingKeysMinAccuracy: v.typingKeysMinAccuracy ?? 95,
+  typingKeysWords: v.typingKeysWords ?? 0,
+  typingKeysCapitals: v.typingKeysCapitals ?? 0,
+  typingKeysPunctuation: v.typingKeysPunctuation ?? 0,
+  typingDailyGoalMinutes: v.typingDailyGoalMinutes ?? DEFAULT_DAILY_GOAL_MINUTES,
+  typingSoundsEnabled: v.typingSoundsEnabled ?? true,
+});
+
+/** what is saved: a newer field at its default is left out, so the row of someone who never changed it stays readable by an older version */
+const stored = (d: Draft): TypingSettings => {
+  const out: TypingSettings = { ...d };
+  if (d.typingLanguage === "en") delete out.typingLanguage;
+  if (!d.typingKeysWords) delete out.typingKeysWords;
+  if (!d.typingKeysCapitals) delete out.typingKeysCapitals;
+  if (!d.typingKeysPunctuation) delete out.typingKeysPunctuation;
+  if (d.typingDailyGoalMinutes === DEFAULT_DAILY_GOAL_MINUTES) delete out.typingDailyGoalMinutes;
+  return out;
+};
+
+/** one setting chosen on a scale: its name with an icon, the slider, the chosen value and a short explanation */
+function Slider({ icon, label, help, value, min, max, step = 1, shown, onChange, testId }: { icon: string; label: string; help: string; value: number; min: number; max: number; step?: number; shown: string; onChange: (value: number) => void; testId: string }) {
+  return (
+    <label>
+      <span className="settings-label"><i className={`pi ${icon}`} aria-hidden="true" /> {label}</span>
+      <span className="settings-range">
+        <input type="range" min={min} max={max} step={step} value={value} aria-label={label} aria-valuetext={shown} onChange={(e) => onChange(Number(e.target.value))} data-testid={testId} />
+        <output>{shown}</output>
+      </span>
+      <span className="muted small">{help}</span>
+    </label>
+  );
+}
+
+const Title = ({ icon, text }: { icon: string; text: string }) => <h4 className="settings-title"><i className={`pi ${icon}`} aria-hidden="true" /> {text}</h4>;
+
+/** The typing settings. A guest can change them; every change is saved at once (no Save button). */
+export function Settings({ onNavigate }: { onNavigate: (path: string) => void }) {
+  const [showStats, setShowStats] = useState(readShowStats);
+  const [showKeyboard, setShowKeyboard] = useState(readShowKeyboard);
+  const [textSize, setTextSize] = useState(readTypingTextSize);
+  const [saved, setSaved] = useState<Draft | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [msg, setMsg] = useState<Note | null>(null);
+  const { t } = useTranslation();
+
+  useEffect(() => {
+    api.fetchSettings()
+      .then((s) => { setSaved(pick(s.values)); setDraft(pick(s.values)); })
+      .catch((e) => setMsg(errorNote(e)));
+  }, []);
+
+  // a short pause lets a dragged slider settle first
+  useEffect(() => {
+    if (!draft || !saved || JSON.stringify(draft) === JSON.stringify(saved)) return;
+    const timer = window.setTimeout(() => {
+      api.saveSettings(stored(draft))
+        // a change made while this one was on its way stays on screen (and is saved next)
+        .then((s) => { setSaved(pick(s.values)); setDraft((now) => (now === draft ? pick(s.values) : now)); setMsg(message("settings.saved")); })
+        .catch((e) => setMsg(errorNote(e)));
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [draft, saved]);
+
+  if (!draft) return <section className="card">{msg?.text() ?? t("settings.loading")}</section>;
+  const set = (change: Partial<Draft>) => setDraft((d) => d && { ...d, ...change });
+  const speed = (wpm: number) => `${wpm} WPM · ${wpm * 5} CPM`;
+  const percent = (value: number) => `${value}%`;
+
+  return (
+    <section aria-label={t("nav.settings")} className="settings-page">
+      <div className="card settings-card">
+        <Title icon="pi-language" text={t("settings.layout")} />
+        <TypingSwitch value={draft.typingLanguage} onChange={(typingLanguage) => set({ typingLanguage })} label={t("settings.layout")} group="set-layout" />
+        <p className="muted small">{t("settings.layoutHelp")}</p>
+      </div>
+      <div className="card settings-card">
+        <Title icon="pi-chart-line" text={t("settings.goals")} />
+        <div className="settings-fields">
+          <Slider icon="pi-gauge" label={t("settings.target")} help={t("settings.targetHelp")} min={15} max={150} value={draft.typingKeysTargetWpm} shown={speed(draft.typingKeysTargetWpm)} onChange={(v) => set({ typingKeysTargetWpm: v })} testId="set-typing-keys-target" />
+          <Slider icon="pi-flag" label={t("settings.goal")} help={t("settings.goalHelp")} min={20} max={150} value={draft.typingKeysGoalWpm} shown={speed(draft.typingKeysGoalWpm)} onChange={(v) => set({ typingKeysGoalWpm: v })} testId="set-typing-keys-goal" />
+          <Slider icon="pi-bullseye" label={t("settings.accuracy")} help={t("settings.accuracyHelp")} min={80} max={100} value={draft.typingKeysMinAccuracy} shown={percent(draft.typingKeysMinAccuracy)} onChange={(v) => set({ typingKeysMinAccuracy: v })} testId="set-typing-keys-accuracy" />
+        </div>
+      </div>
+      <div className="card settings-card">
+        <Title icon="pi-file-edit" text={t("settings.text")} />
+        <div className="settings-fields">
+          <Slider icon="pi-plus-circle" label={t("settings.words")} help={t("settings.wordsHelp")} min={0} max={100} step={5} value={draft.typingKeysWords} shown={`+${draft.typingKeysWords}%`} onChange={(v) => set({ typingKeysWords: v })} testId="set-words" />
+          <Slider icon="pi-arrow-up" label={t("settings.capitals")} help={t("settings.capitalsHelp")} min={0} max={100} step={5} value={draft.typingKeysCapitals} shown={percent(draft.typingKeysCapitals)} onChange={(v) => set({ typingKeysCapitals: v })} testId="set-capitals" />
+          <Slider icon="pi-exclamation-circle" label={t("settings.punctuation")} help={t("settings.punctuationHelp")} min={0} max={100} step={5} value={draft.typingKeysPunctuation} shown={percent(draft.typingKeysPunctuation)} onChange={(v) => set({ typingKeysPunctuation: v })} testId="set-punctuation" />
+        </div>
+      </div>
+      <div className="card settings-card">
+        <Title icon="pi-desktop" text={t("settings.display")} />
+        <div className="settings-fields">
+          <Slider icon="pi-calendar-clock" label={t("settings.dailyGoal")} help={t("settings.dailyGoalHelp")} min={0} max={60} step={5} value={draft.typingDailyGoalMinutes} shown={draft.typingDailyGoalMinutes ? t("units.min", { value: draft.typingDailyGoalMinutes }) : t("settings.off")} onChange={(v) => set({ typingDailyGoalMinutes: v })} testId="set-daily-goal" />
+          <Slider icon="pi-align-left" label={t("settings.textSize")} help={t("settings.textSizeHelp")} min={MIN_TEXT_SIZE} max={MAX_TEXT_SIZE} step={5} value={textSize} shown={percent(textSize)} onChange={(v) => { saveTypingTextSize(v); setTextSize(v); }} testId="set-typing-text-size" />
+        </div>
+        <ShowStatsToggle showIcon checked={showStats} onChange={(value) => { saveShowStats(value); setShowStats(value); }} />
+        <label className="check"><input type="checkbox" checked={showKeyboard} onChange={(e) => { saveShowKeyboard(e.target.checked); setShowKeyboard(e.target.checked); }} data-testid="set-show-keyboard" /> <i className="pi pi-th-large" aria-hidden="true" /> {t("settings.keyboard")}</label>
+        <label className="check"><input type="checkbox" checked={draft.typingSoundsEnabled} onChange={(e) => set({ typingSoundsEnabled: e.target.checked })} data-testid="set-typing-sounds" /> <i className="pi pi-volume-up" aria-hidden="true" /> {t("settings.sounds")}</label>
+      </div>
+      <AccountCard onNavigate={onNavigate} />
+      {msg && <p className="muted small" role="status">{msg.text()}</p>}
+    </section>
+  );
+}
+
+/** The account part of the settings: a guest is told how to keep progress; an account can rename, log out and delete everything. */
+function AccountCard({ onNavigate }: { onNavigate: (path: string) => void }) {
+  const [me, setMe] = useState<api.Me | null>(null);
+  const [name, setName] = useState("");
+  const [note, setNote] = useState<Note | null>(null);
+  const { t } = useTranslation();
+  const [confirming, setConfirming] = useState(false);
+  const [word, setWord] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api.fetchMe().then((m) => { setMe(m); setName(m.user?.name ?? ""); }).catch(() => undefined);
+  }, []);
+  if (!me) return null;
+  if (!me.user) {
+    return (
+      <div className="card settings-card" data-testid="account-card">
+        <Title icon="pi-user" text={t("settings.account")} />
+        <p className="muted small">{t("settings.guest")}</p>
+        <p><a className="btn btn-primary" href="/login" onClick={(e) => { e.preventDefault(); onNavigate("/login"); }}><i className="pi pi-sign-in" aria-hidden="true" /> {t("common.logIn")}</a></p>
+      </div>
+    );
+  }
+  const checked = checkDisplayName(name);
+  const changed = checked.ok && checked.name !== me.user.name;
+  const save = () => {
+    if (!checked.ok) return;
+    setBusy(true);
+    api.saveDisplayName(checked.name)
+      .then((r) => { setName(r.name); setMe((m) => (m?.user ? { ...m, user: { ...m.user, name: r.name } } : m)); setNote(message("settings.nameSaved")); api.announceAuth(); })
+      .catch((e) => setNote(errorNote(e)))
+      .finally(() => setBusy(false));
+  };
+  const toggleCountry = (show: boolean) => {
+    setBusy(true);
+    api.saveShowCountry(show)
+      .then((r) => setMe((m) => (m?.user ? { ...m, user: { ...m.user, showCountry: r.showCountry } } : m)))
+      .catch((e) => setNote(errorNote(e)))
+      .finally(() => setBusy(false));
+  };
+  const logOut = () => {
+    setBusy(true);
+    api.signOut().catch(() => undefined).finally(() => { api.announceAuth(); onNavigate("/"); });
+  };
+  const remove = async () => {
+    setBusy(true);
+    setNote(null);
+    try {
+      // a big account is deleted in several steps; each one is safe to repeat
+      for (let step = 0; step < 200; step++) {
+        const r = await api.deleteAccountStep();
+        if (r.done) { api.announceAuth(); onNavigate("/"); return; }
+      }
+      setNote(message("settings.deleteSlow"));
+    } catch (e) {
+      setNote(errorNote(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="card settings-card" data-testid="account-card">
+      <Title icon="pi-user" text={t("settings.account")} />
+      <div className="account-layout">
+        <div className="account-profile">
+          <label htmlFor="account-display-name" className="settings-label account-label"><i className="pi pi-id-card" aria-hidden="true" /> {t("settings.displayName")}</label>
+          <div className="account-name-row">
+            <input id="account-display-name" type="text" value={name} onChange={(e) => { setName(e.target.value); setNote(null); }} maxLength={64} data-testid="display-name" />
+            <button type="button" className="btn btn-primary" onClick={save} disabled={busy || !changed} data-testid="save-name"><i className="pi pi-check" aria-hidden="true" /> {t("settings.saveName")}</button>
+          </div>
+          <p className="muted small">{t("settings.nameHelp", { min: DISPLAY_NAME_MIN, max: DISPLAY_NAME_MAX })}</p>
+          {!checked.ok && name.trim() !== "" && <p className="small" role="alert">{t(`displayName.${checked.reason}`, { min: DISPLAY_NAME_MIN, max: DISPLAY_NAME_MAX })}</p>}
+          <div className="account-country">
+            <label className="check"><input type="checkbox" checked={me.user.showCountry} onChange={(e) => toggleCountry(e.target.checked)} disabled={busy} data-testid="show-country" /> <i className="pi pi-globe" aria-hidden="true" /> {t("settings.country")}</label>
+            <p className="muted small">{t("settings.countryHelp")}</p>
+          </div>
+        </div>
+        <div className="account-session">
+          <p className="muted small"><Trans i18nKey="settings.signedInAs" values={{ email: me.user.email }} components={{ strong: <strong /> }} /></p>
+          <p><button type="button" className="btn" onClick={logOut} disabled={busy} data-testid="settings-log-out"><i className="pi pi-sign-out" aria-hidden="true" /> {t("common.logOut")}</button></p>
+        </div>
+      </div>
+      <div className="account-delete">
+        <Title icon="pi-trash" text={t("settings.deleteTitle")} />
+        <p className="muted small">{t("settings.deleteHelp")}</p>
+        {!confirming ? (
+          <p><button type="button" className="btn" onClick={() => setConfirming(true)} data-testid="delete-open"><i className="pi pi-trash" aria-hidden="true" /> {t("settings.deleteOpen")}</button></p>
+        ) : (
+          <>
+            <label className="account-delete-label">
+              {t("settings.deleteType")}
+              <input type="text" value={word} onChange={(e) => setWord(e.target.value)} autoComplete="off" data-testid="delete-word" />
+            </label>
+            <p>
+              <button type="button" className="btn btn-primary" onClick={() => void remove()} disabled={busy || word !== "DELETE"} data-testid="delete-confirm"><i className="pi pi-trash" aria-hidden="true" /> {t("settings.deleteConfirm")}</button>{" "}
+              <button type="button" className="btn" onClick={() => { setConfirming(false); setWord(""); }} disabled={busy}><i className="pi pi-times" aria-hidden="true" /> {t("common.cancel")}</button>
+            </p>
+          </>
+        )}
+      </div>
+      {note && <p className="muted small" role="status">{note.text()}</p>}
+    </div>
+  );
+}

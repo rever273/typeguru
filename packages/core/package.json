@@ -1,0 +1,13 @@
+{
+  "name": "@typeguru/core",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@typeguru/contracts": "0.1.0"
+  }
+}

@@ -1,0 +1,54 @@
+import { hmacHex, sha256Hex } from "./guest.js";
+import type { Store } from "./store.js";
+
+/**
+ * Fixed-window rate limits kept in D1 (table rate_limits). One atomic upsert per check (1 row written), so a refused request costs the
+ * same as an allowed one. The key is the HMAC-SHA256 of "scope|value" under the server secret (an e-mail address or IP is never stored, and
+ * a copy of the table cannot be checked against a list of known addresses); a row disappears after its window. The IP is used for limits
+ * only, never as an identity.
+ */
+export interface Limit {
+  scope: string;
+  max: number;
+  windowSeconds: number;
+}
+
+/** the limits of the anti-abuse rules (SPEC 6.3, D24) */
+export const LIMITS = {
+  /** a new e-mail code: one per 60 seconds and five per hour for an address */
+  otpResend: { scope: "otp-resend", max: 1, windowSeconds: 60 },
+  otpPerEmail: { scope: "otp-email", max: 5, windowSeconds: 3600 },
+  /** per IP (a school or office shares one): codes sent, and wrong-code attempts */
+  otpPerIp: { scope: "otp-ip", max: 20, windowSeconds: 3600 },
+  signInPerIp: { scope: "signin-ip", max: 30, windowSeconds: 600 },
+  /** wrong guesses at one address's code, beyond the five per code the library enforces */
+  verifyPerEmail: { scope: "verify-email", max: 20, windowSeconds: 3600 },
+  /** anonymous POST /keys/start creates an owner row: new guests per IP */
+  newGuestPerIp: { scope: "guest-ip", max: 60, windowSeconds: 3600 },
+  /** chat (TG_007): socket attempts and history pages per IP (a school shares one) */
+  chatConnectPerIp: { scope: "chat-ws-ip", max: 40, windowSeconds: 600 },
+  chatHistoryPerIp: { scope: "chat-hist-ip", max: 120, windowSeconds: 600 },
+} as const satisfies Record<string, Limit>;
+
+/** counts one hit; true = allowed. A window that has passed starts again at 1. */
+export async function hit(store: Store, limit: Limit, value: string, nowMs: number, secret?: string): Promise<boolean> {
+  // without a secret (local development only) the key is a plain hash
+  const key = secret ? await hmacHex(secret, `${limit.scope}|${value}`) : await sha256Hex(`${limit.scope}|${value}`);
+  const end = nowMs + limit.windowSeconds * 1000;
+  // opportunistic clean-up, for about 1 hit in 8 (decided by the key itself, so no random source is needed): at most 100 counters whose window
+  // has passed, and at most 100 library rows (e-mail codes, OAuth states) past their expiry, both through an index
+  const sweep = parseInt(key.slice(0, 2), 16) % 8 === 0;
+  const [row] = await store.batch([
+    store.prepare(
+      `INSERT INTO rate_limits(key, window_end, count) VALUES (?1, ?2, 1)
+       ON CONFLICT(key) DO UPDATE SET count = CASE WHEN window_end <= ?3 THEN 1 ELSE count + 1 END, window_end = CASE WHEN window_end <= ?3 THEN ?2 ELSE window_end END
+       RETURNING count`,
+      key,
+      end,
+      nowMs,
+    ),
+    store.prepare("DELETE FROM rate_limits WHERE ?2 AND key IN (SELECT key FROM rate_limits WHERE window_end < ?1 LIMIT 100)", nowMs, sweep ? 1 : 0),
+    store.prepare("DELETE FROM verification WHERE ?2 AND id IN (SELECT id FROM verification WHERE expiresAt < ?1 LIMIT 100)", new Date(nowMs).toISOString(), sweep ? 1 : 0),
+  ]);
+  return Number(row!.results[0]?.count) <= limit.max;
+}

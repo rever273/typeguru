@@ -1,0 +1,30 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "typeguru",
+  "main": "apps/worker/src/index.ts",
+  // must not be later than the date of the installed workerd (check with `npx wrangler --version` after upgrades)
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    // the built SPA is served by Workers Static Assets; only /api/* runs the Worker first, so an unknown API path never gets the SPA page
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "typeguru",
+      // placeholder: local development and tests use a local database and ignore the id.
+      // A real id is set only when the remote database is created (TG_008); never commit a real id from a personal account.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // the global chat room: one SQLite-backed Durable Object (the only kind the Free plan has). The class is exported from apps/worker/src/index.ts.
+  "durable_objects": { "bindings": [{ "name": "CHAT", "class_name": "ChatRoom" }] },
+  // a class is added once and never renamed or removed here; see docs/architecture.md before changing it
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ChatRoom"] }],
+  // the daily clean-up of apps/worker/src/cleanup.ts (idle guests, expired rows): one Cron Trigger, free; 03:17 UTC is a quiet hour
+  "triggers": { "crons": ["17 3 * * *"] },
+  // Workers Logs (free): only the lines the code writes (the clean-up report and its size warnings, errors), not one event per request
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } }
+}

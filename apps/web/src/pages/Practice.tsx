@@ -1,0 +1,124 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import * as api from "../api";
+import { errorNote, note, type Note } from "../i18n/errors";
+import type { TypingKeysStartResponse } from "../api";
+import { LocalResultView, UnsavedNotice } from "../components/UnsavedNotice";
+import { flushPending } from "../queue/queueRuntime";
+import { makeOfflinePlan } from "../offline/offlinePlan";
+import type { LocalSummary } from "../queue/resultQueue";
+import { KeysGame, KeysResultView, readShowStats, saveShowStats, type KeysReport, type LocalMode } from "./KeyBuilder";
+
+type Screen =
+  | { kind: "overview" }
+  | { kind: "keys"; plan: TypingKeysStartResponse; offline?: boolean }
+  | { kind: "local"; summary: LocalSummary; mode: LocalMode };
+
+/** the server cannot be reached (or is failing): the honest message offers practice that does not need it */
+const serverDown = (e: unknown): boolean => e instanceof api.ApiRequestError && (e.status === 0 || e.status >= 500);
+
+/** a start already on its way: Enter pressed again meanwhile joins it instead of starting (and interrupting) another lesson */
+let starting: Promise<TypingKeysStartResponse> | null = null;
+function startLesson(setScreen: (s: Screen) => void, setError: (e: Note | null) => void, setDown: (d: boolean) => void = () => {}): Promise<boolean> {
+  starting ??= (async () => {
+    try {
+      await flushPending().catch(() => undefined);
+      return await api.startTypingKeys();
+    } finally {
+      starting = null;
+    }
+  })();
+  return starting.then((plan) => {
+    setScreen({ kind: "keys", plan });
+    setError(null);
+    setDown(false);
+    return true;
+  }).catch((e: unknown) => {
+    setError(errorNote(e));
+    setDown(serverDown(e));
+    return false;
+  });
+}
+
+/** Practice: the Key Builder start card, the lesson and its report. A guest practises without signing in; the server keeps the progress. */
+export function Practice({ onNavigate }: { onNavigate: (path: string) => void }) {
+  const [screen, setScreen] = useState<Screen>({ kind: "overview" });
+  const [error, setError] = useState<Note | null>(null);
+  const { t } = useTranslation();
+  // the last start failed because the server could not be reached: "Practise offline" is offered
+  const [down, setDown] = useState(false);
+  const start = useCallback(() => startLesson(setScreen, setError, setDown), []);
+  const practiseOffline = useCallback(() => {
+    makeOfflinePlan().then((plan) => { setError(null); setScreen({ kind: "keys", plan, offline: true }); }).catch(() => setError(note("practice.offlineFailed")));
+  }, []);
+  const [showStats, setShowStats] = useState(readShowStats);
+  const showStatsRef = useRef(showStats);
+  const [lastReport, setLastReport] = useState<KeysReport | null>(null);
+  const [highlightReport, setHighlightReport] = useState(false);
+  const [autoReport, setAutoReport] = useState(false);
+  const [failedReport, setFailedReport] = useState(false);
+  // the server says "remind" once, after a guest's 5th and 10th lesson; the notice stays until it is answered
+  const [remind, setRemind] = useState<5 | 10 | null>(null);
+  const reminder = remind && (
+    <div className="notice notice-info small sign-in-reminder" role="status" data-testid="sign-in-reminder">
+      <span>{t("practice.reminder")}</span>{" "}
+      <a className="btn btn-primary" href="/login" onClick={(e) => { e.preventDefault(); onNavigate("/login"); }}>{t("common.logIn")}</a>{" "}
+      <button type="button" className="btn" onClick={() => setRemind(null)}>{t("practice.notNow")}</button>
+    </div>
+  );
+  const changeShowStats = useCallback((on: boolean) => { showStatsRef.current = on; saveShowStats(on); setShowStats(on); }, []);
+
+  useEffect(() => { void start(); }, [start]);
+  const toOverview = useCallback(() => { setScreen({ kind: "overview" }); }, []);
+  useEffect(() => {
+    if (!failedReport) return;
+    const close = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); setFailedReport(false); } };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [failedReport]);
+
+  if (screen.kind === "local") {
+    const offline = screen.mode === "offline";
+    return <LocalResultView summary={screen.summary} mode={screen.mode} onDone={() => { toOverview(); void start(); }} onNext={() => (offline ? practiseOffline() : void start().then((ok) => { if (!ok) toOverview(); }))} />;
+  }
+
+  return (
+    <section className="typing-page" aria-label={t("nav.practice")}>
+      {screen.kind === "overview" && (
+        <>
+          {reminder}
+          {failedReport && lastReport && <div className="keys-report-backdrop" role="dialog" aria-modal="true" aria-label={t("practice.reportLabel")}><KeysResultView result={lastReport.result} tokens={lastReport.tokens} presses={lastReport.presses} onNext={null} onDone={() => setFailedReport(false)} showStats={showStats} onShowStats={changeShowStats} /></div>}
+          <UnsavedNotice />
+          {error && <p role="alert" className="notice notice-warning small">{error.text()} <button type="button" className="btn" onClick={() => void start()}>{t("common.tryAgain")}</button></p>}
+          {!error && <p className="muted">{t("practice.preparing")}</p>}
+          {down && <p className="notice notice-info small">{t("practice.serverDown")} <button type="button" className="btn" onClick={practiseOffline}>{t("practice.practiseOffline")}</button> {t("practice.offlineNote")}</p>}
+        </>
+      )}
+      {screen.kind === "keys" && (
+        <>
+        {reminder}
+        <KeysGame
+          key={screen.plan.lessonId}
+          plan={screen.plan}
+          offline={screen.offline}
+          onLocal={(summary, mode) => setScreen({ kind: "local", summary, mode })}
+          showStats={showStats}
+          onShowStats={changeShowStats}
+          lastReport={lastReport}
+          highlightReport={highlightReport && !showStats}
+          onReportOpened={() => setHighlightReport(false)}
+          autoReport={autoReport}
+          onExit={() => { setError(note("practice.saveFailed")); toOverview(); }}
+          onResult={(result, tokens, presses) => {
+            setLastReport({ result, tokens, presses });
+            if (result.lessonNumber === 1 && !showStatsRef.current) setHighlightReport(true);
+            if (result.remind) setRemind(result.remind);
+            setAutoReport(showStatsRef.current);
+            void start().then((ok) => { if (!ok) { toOverview(); if (showStatsRef.current) setFailedReport(true); } });
+          }}
+        />
+        </>
+      )}
+    </section>
+  );
+}
