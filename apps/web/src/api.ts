@@ -89,7 +89,7 @@ export const announceAuth = (): void => {
   window.dispatchEvent(new Event("tg:xp"));
 };
 
-export const fetchTop = (board: TopBoard) => send<TopResponse>("GET", `/api/v1/top?board=${board}`);
+export const fetchTop = (board: TopBoard, hideGuests = false) => send<TopResponse>("GET", `/api/v1/top?board=${board}${hideGuests ? "&hideGuests=1" : ""}`);
 export const saveShowCountry = (showCountry: boolean) => send<{ showCountry: boolean }>("PUT", "/api/v1/profile/privacy", { showCountry });
 
 export const fetchChatHistory = (before?: number) => send<ChatHistory>("GET", `/api/v1/chat/history${before ? `?before=${before}` : ""}`);

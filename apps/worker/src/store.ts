@@ -521,9 +521,11 @@ export function upsertLeaderboardStatements(s: Store, userId: string, seed: stri
        SELECT ?1, ?2, COALESCE((SELECT SUM(xp_total) FROM owner_state WHERE owner_id = ?1), 0), ?3,
          COALESCE((SELECT MAX(own_hidden) FROM leaderboard_lang WHERE user_id = ?1), 0), ?4,
          COALESCE((SELECT group_concat(lang) FROM (SELECT lang FROM owner_state WHERE owner_id = ?1 AND lessons_done > 0 ORDER BY lang)), ?5),
-         b.wpm, b.speed_acc, b.speed_open
-       FROM (SELECT MAX(speed_wpm) AS wpm, speed_acc, speed_open FROM leaderboard_lang WHERE user_id = ?1) b
-       WHERE ${guard(5, 6)} AND ${NO_PARTIAL_STATE}
+         CASE WHEN SUM(active_ms_total) > 0 THEN 12000.0 * SUM(chars_correct_total) / SUM(active_ms_total) END,
+         CASE WHEN SUM(chars_total) > 0 THEN 100.0 * SUM(chars_correct_total) / SUM(chars_total) END, NULL
+       FROM owner_state WHERE owner_id = ?1
+       AND ${guard(5, 6)} AND ${NO_PARTIAL_STATE}
+       HAVING COUNT(*) > 0
        ON CONFLICT(user_id) DO UPDATE SET seed = excluded.seed, xp_total = excluded.xp_total,
          xp_reached_at = CASE WHEN leaderboard.xp_reached_at IS NULL OR excluded.xp_reached_at > leaderboard.xp_reached_at THEN excluded.xp_reached_at ELSE leaderboard.xp_reached_at END,
          hidden = excluded.hidden, updated_at = excluded.updated_at, langs = excluded.langs, speed_wpm = excluded.speed_wpm, speed_acc = excluded.speed_acc, speed_open = excluded.speed_open`,
@@ -543,20 +545,23 @@ export function upsertLeaderboardStatements(s: Store, userId: string, seed: stri
 export function upsertGuestLevelStatement(s: Store, owner: string, lang: TypingLanguage, state: OwnerState, nowIso: string): D1PreparedStatement {
   return s.prepare(`INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at, langs, speed_wpm, speed_acc, speed_open)
     SELECT ?1, 'g' || lower(hex(randomblob(12))), COALESCE(SUM(xp_total), 0), MAX(json_extract(state_json, '$.l.xpReachedAt')),
-      COALESCE(MAX(json_extract(state_json, '$.l.flagged')), 0), ?4, group_concat(lang), NULL, NULL, NULL
+      COALESCE(MAX(json_extract(state_json, '$.l.flagged')), 0), ?4, group_concat(lang),
+      CASE WHEN SUM(active_ms_total) > 0 THEN 12000.0 * SUM(chars_correct_total) / SUM(active_ms_total) END,
+      CASE WHEN SUM(chars_total) > 0 THEN 100.0 * SUM(chars_correct_total) / SUM(chars_total) END, NULL
     FROM owner_state WHERE owner_id = ?1 AND lessons_done > 0
       AND EXISTS (SELECT 1 FROM owners WHERE id = ?1 AND kind = 'guest' AND merged_into IS NULL AND deleting_at IS NULL)
       AND EXISTS (SELECT 1 FROM owner_state WHERE owner_id = ?1 AND lang = ?2 AND rebuild_cursor IS NULL AND seq = ?3)
       AND ${NO_PARTIAL_STATE}
     HAVING COUNT(*) > 0
     ON CONFLICT(user_id) DO UPDATE SET xp_total = excluded.xp_total, xp_reached_at = excluded.xp_reached_at,
-      hidden = excluded.hidden, updated_at = excluded.updated_at, langs = excluded.langs`, owner, lang, state.seq, nowIso);
+      hidden = excluded.hidden, updated_at = excluded.updated_at, langs = excluded.langs,
+      speed_wpm = excluded.speed_wpm, speed_acc = excluded.speed_acc, speed_open = NULL`, owner, lang, state.seq, nowIso);
 }
 
 /**
  * Per board: the table it walks, the columns (renamed to one shape), the condition that is exactly the partial index of the board, and the
- * order of that index. The Level board has one row per account; its `wpm`/`acc`/`open` are the account's best Speed window in any language
- * (null when it has none) and its `at` is when the XP total was reached. Speed and Accuracy have one row per account and language.
+ * order of that index. The Level board has one row per account; its `wpm`/`acc` are the time-weighted speed and character-weighted accuracy across all languages
+ * (averaged across completed lessons) and its `at` is when the XP total was reached. Speed and Accuracy have one row per account and language.
  */
 const BOARDS: Record<TopBoard, { from: string; select: string; where: string; order: string }> = {
   level: { from: "leaderboard", select: "xp_total AS xp, xp_reached_at AS at, langs, speed_wpm AS wpm, speed_acc AS acc, speed_open AS open", where: "hidden = 0 AND xp_total > 0", order: "xp_total DESC, xp_reached_at ASC, seed ASC" },
@@ -573,11 +578,12 @@ const joined = (inner: string, board: TopBoard): string => board === "level"
   : `SELECT ${PUBLIC_COLUMNS}, 0 AS is_guest FROM (${inner}) t ${PROFILE_JOIN}`;
 
 /** the best `limit` rows of a board in the board's order (an index walk with a LIMIT; the name and country of those rows are joined afterwards) */
-export function topSql(board: TopBoard): string {
+export function topSql(board: TopBoard, hideGuests = false): string {
   const b = BOARDS[board];
-  return joined(`SELECT user_id, seed, ${b.select} FROM ${b.from} WHERE ${b.where} ORDER BY ${b.order} LIMIT ?1`, board);
+  const filter = board === "level" && hideGuests ? " AND substr(seed, 1, 1) <> 'g'" : "";
+  return joined(`SELECT user_id, seed, ${b.select} FROM ${b.from} WHERE ${b.where}${filter} ORDER BY ${b.order} LIMIT ?1`, board);
 }
-export const topStatement = (s: Store, board: TopBoard, limit: number): D1PreparedStatement => s.prepare(topSql(board), limit);
+export const topStatement = (s: Store, board: TopBoard, limit: number, hideGuests = false): D1PreparedStatement => s.prepare(topSql(board, hideGuests), limit);
 
 /** the caller's own best row on a board (none when it has no figures there or is hidden): primary-key reads, no rank is counted (TG_006b, D93) */
 export function ownRowSql(board: TopBoard): string {

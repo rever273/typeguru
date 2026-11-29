@@ -384,10 +384,12 @@ const en = {
     forecastNote: "A straight line through the speed of the last 50 lessons; progress usually slows near the goal, so treat it as a lower bound. The goal is set in Settings.",
   },
   top: {
+    emptyRegistered: "No registered users in the ranking yet.",
+    hideGuests: "Hide unregistered users",
     temporary: "temporary",
     board: "Board",
     speed: "Speed",
-    hintLevel: "Ranked by XP. A tie goes to whoever reached the total first.",
+    hintLevel: "Ranked by XP. WPM and accuracy are averages across completed lessons. A tie goes to whoever reached the total first.",
     hintSpeed: "Your best average over 10 consecutive lessons with at least 13 keys open. Ranked by speed, then accuracy.",
     hintAccuracy: "The same lessons and window, only windows averaging at least 30 WPM. Ranked by accuracy, then speed.",
     empty: "No results yet — Speed and Accuracy need 10 lessons with at least 13 keys open.",

@@ -22,6 +22,7 @@ const entryText = (board: TopBoard, v: number): string => (board === "level" ? i
 /** The three boards of the accounts: Level, Speed and Accuracy. A guest sees them too and is told how to appear. */
 export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [board, setBoard] = useState<TopBoard>("level");
+  const [hideGuests, setHideGuests] = useState(false);
   const [data, setData] = useState<TopResponse | null>(null);
   const [error, setError] = useState<Note | null>(null);
   const { t } = useTranslation();
@@ -30,11 +31,11 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
     let off = false;
     setData(null);
     setError(null);
-    api.fetchTop(board)
+    api.fetchTop(board, hideGuests)
       .then((r) => { if (!off) setData(r); })
       .catch((e) => { if (!off) setError(errorNote(e)); });
     return () => { off = true; };
-  }, [board]);
+  }, [board, hideGuests]);
 
   const current = BOARDS.find((b) => b.id === board)!;
   const withOpen = board !== "level";
@@ -62,7 +63,8 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
       {data && board !== "level" && !data.mySeed && <p className="small" data-testid="top-guest-hint">{t("top.guestHint")} <a href="/login" onClick={(e) => { e.preventDefault(); onNavigate("/login"); }}>{t("common.logIn")}</a></p>}
       {error && <p role="alert">{error.text()}</p>}
       {!data && !error && <p className="muted">{t("common.loading")}</p>}
-      {data && data.rows.length === 0 && <p className="card muted" data-testid="top-empty">{t("top.empty")}</p>}
+      {board === "level" && <label className="top-filter"><input type="checkbox" checked={hideGuests} onChange={(e) => setHideGuests(e.target.checked)} /> {t("top.hideGuests")}</label>}
+      {data && data.rows.length === 0 && <p className="card muted" data-testid="top-empty">{t(hideGuests && board === "level" ? "top.emptyRegistered" : "top.empty")}</p>}
       {data && data.rows.length > 0 && (
         <div className="card">
           <table className="data-table top-table">

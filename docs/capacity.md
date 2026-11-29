@@ -144,3 +144,7 @@ reports for statistics and Top with the table above (index entries), and the row
 first week and update this file.
 
 TOP privacy update: each request now reads one shared cache-version row; local tests bound cached guest reads at 2 and cached signed-in reads at 10. A profile change updates that row atomically and causes the next board request in each data centre to read the full leaderboard. Cold reads add the epoch read to the historical values in the table. Production D1 reads and CPU still need measurement before release.
+
+## Registered-only Level filter
+
+Migration 0019 adds a partial index for registered Level rows. In Miniflare, creating it on a test board with 101 guests and one account reported 104 rows read and two written; creation scans the existing leaderboard once. Account lesson start plus completion measured 39 rows read / 21 written (previous local measurement: 40 / 20); guest lessons remained 24 / 14. An isolated SQLite test with 10,000 registered rows and 10,000 guest rows used about 500 KB for the index, approximately 50 bytes per indexed row. These local figures do not measure production D1 accounting or Worker CPU.

@@ -75,3 +75,5 @@ The clean-up job reports the database size every day and warns in the logs at 70
 Before applying migration 0017, count active guest owners (`kind = 'guest'`, `merged_into IS NULL`, `deleting_at IS NULL`). Its one-off backfill is limited to 1,000 active guests; the migration fails closed above that limit. For a larger installation, prepare and verify a resumable paged backfill before deploying this migration. Guest lesson completion also updates one indexed Level projection; account and guest request costs should be remeasured against the Free limits for the actual traffic before deployment.
 
 Since 0017 guest rows of the Level board have no `user` row. Any orphan clean-up of `leaderboard` (such as the one described in the header of 0006) must keep them: add `AND substr(seed, 1, 1) <> 'g'` to its condition.
+
+Migration 0018 backfills Level averages for up to 1,000 leaderboard rows; count them before applying it. Above that threshold the migration stops and requires a tested, resumable paged backfill.

@@ -54,10 +54,13 @@ export function topRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const parsed = TopBoardSchema.safeParse(c.req.query("board") ?? "level");
     if (!parsed.success) throw new ApiError(400, "VALIDATION_ERROR", "Query is invalid");
     const board = parsed.data;
+    const hideParam = c.req.query("hideGuests");
+    if (hideParam !== undefined && hideParam !== "1" && hideParam !== "0") throw new ApiError(400, "VALIDATION_ERROR", "Query is invalid");
+    const hideGuests = board === "level" && hideParam === "1";
     const s = c.get("store");
     const account = await accountOf(c);
     // a guest has a place on the Level board only; a merged or deleted one is nobody
-    const guestId = !account && board === "level" ? await guestOwner(c) : null;
+    const guestId = !account && board === "level" && !hideGuests ? await guestOwner(c) : null;
     // This single D1 row is shared by data centres. Its triggers run in the same transaction as profile changes.
     // A guest's own check and row ride in the same round trip.
     const first = await s.batch([s.prepare("SELECT epoch FROM top_cache_epoch WHERE id = 1"), ...(guestId ? [mergedGuard(s, guestId), ownRowStatement(s, board, guestId)] : [])]);
@@ -66,7 +69,7 @@ export function topRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const version = first[0]!.results[0];
     if (!version) throw new ApiError(503, "TOP_UNAVAILABLE", "The leaderboard is temporarily unavailable.");
     const cache = deps.topCache ?? cloudflareTopCache;
-    const cacheKey = `https://top.typeguru.invalid/v5/${version.epoch}/${board}`;
+    const cacheKey = `https://top.typeguru.invalid/v6/${version.epoch}/${board}/${hideGuests ? "accounts" : "all"}`;
     const cached = await cache.get(cacheKey);
     let rows: TopRow[];
     let own: Record<string, unknown> | undefined;
@@ -74,7 +77,7 @@ export function topRoutes(app: Hono<AppEnv>, deps: Deps): void {
       rows = JSON.parse(cached) as TopRow[];
       if (mySeed && !rows.some((r) => r.seed === mySeed)) own = guestRow ?? (account ? (await s.batch([ownRowStatement(s, board, account.id)]))[0]!.results[0] : undefined);
     } else {
-      const statements = [topStatement(s, board, TOP_ROWS)];
+      const statements = [topStatement(s, board, TOP_ROWS, hideGuests)];
       if (account && mySeed) statements.push(ownRowStatement(s, board, account.id));
       const [found, ownFound] = await s.batch(statements);
       rows = found!.results.sort(compare(board)).map((r, i) => rowOf(r, i + 1));
