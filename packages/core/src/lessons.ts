@@ -1,4 +1,4 @@
-import type { TypingKeyState, TypingKeysCompleteRequest, TypingKeysResult, TypingKeyToken } from "@typeguru/contracts";
+import type { TypingKeyState, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingKeyToken } from "@typeguru/contracts";
 import type { KeyData } from "./data.js";
 import { localDateIn } from "./calendar.js";
 import { accuracyOutlookOf, accuracyScore, confidence, DEFAULT_MIN_ACCURACY, emptyKeyAcc, goalForecast, keyStatsOf, learningRate, lessonKeysOf, minKeyLessons, overallAccuracy, timeToSpeed, type KeyStats, type LessonKey } from "./guided.js";
@@ -183,7 +183,8 @@ export interface LessonPlan {
 
 /** The next lesson: the open keys, the focused key and a text made of them. `random` is the only source of chance. */
 export function planLessonFrom(data: KeyData, settings: KeySettings, state: OwnerState, random: Rng): LessonPlan {
-  const { keys, target, goal, minAccuracy, lessons } = currentKeysOf(data, settings, state);
+  const now = currentKeysOf(data, settings, state);
+  const { keys, target, goal, minAccuracy, lessons } = now;
   const open = keys.filter((k) => k.included).map((k) => k.letter);
   const focused = keys.find((k) => k.focused)?.letter ?? null;
   // keybr "Add words to lessons": up to twice the length; at 0 the text is the same as without the setting
@@ -197,7 +198,45 @@ export function planLessonFrom(data: KeyData, settings: KeySettings, state: Owne
     tokens.push({ text: t.text, kind: t.kind });
     chars += t.text.length + 1;
   }
-  return { start: { lessonNumber: lessons + 1, targetCpm: target, goalCpm: goal, keys: keys.map((key) => keyState(key, settings.guidedRule === "keys-guided-v4" ? undefined : goal, minAccuracy)), tokens }, open, focused, tokens, targetCpm: target };
+  const start = { lessonNumber: lessons + 1, targetCpm: target, goalCpm: goal, keys: keys.map((key) => keyState(key, settings.guidedRule === "keys-guided-v4" ? undefined : goal, minAccuracy)), tokens, outlook: outlookOf(now) };
+  return { start, open, focused, tokens, targetCpm: target };
+}
+
+/**
+ * Where the learner stands before a lesson, for the bar over it: the median speed of the recent lessons (of as many as there are; null
+ * before the first), the open keys' errors against the limit, and rough counts of lessons to the next letter and to the goal speed.
+ */
+function outlookOf(now: KeysNow): NonNullable<TypingKeysStartResponse["outlook"]> {
+  const recent = now.state.forecast.slice(-RECENT_LESSONS).map((l) => l.cpm);
+  const next = nextKeyOutlook(now, []);
+  return {
+    currentCpm: recent.length > 0 ? Math.round(median(recent)) : null,
+    minAccuracy: now.minAccuracy,
+    errorRate: next.accuracy.errorRate,
+    accuracyReached: next.accuracy.reached,
+    lessonsToNext: lessonsToNextKey(next),
+    lessonsToGoal: goalForecast(now.state.forecast, now.goal)?.lessonsToGoal ?? null,
+  };
+}
+
+/**
+ * A rough count of lessons until the next letter opens: the slowest open key by speed (keybr's learning rate), the stage's minimum of
+ * lessons per key, and the clean lessons the accuracy still needs. Null when every letter is open or a part has no honest estimate.
+ */
+export function lessonsToNextKey(next: TypingKeysResult["nextKey"]): number | null {
+  if (next.letter == null) return null;
+  let most = 1;
+  for (const k of next.keys) {
+    const speed = k.speedReached ? 0 : k.lessonsLeft;
+    if (speed == null) return null;
+    most = Math.max(most, speed, k.lessonsNeeded);
+  }
+  if (!next.accuracy.reached) {
+    const clean = next.keys.filter((k) => !k.accuracyReached).map((k) => k.cleanLessonsLeft);
+    if (clean.length === 0 || clean.some((c) => c == null)) return null;
+    most = Math.max(most, ...(clean as number[]));
+  }
+  return most;
 }
 
 /**

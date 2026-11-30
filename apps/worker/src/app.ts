@@ -252,7 +252,8 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
 
   app.post("/api/v1/keys/start", async (c) => {
     const s = c.get("store");
-    const parts = { rings: false, pairs: false };
+    // the rings (speed samples, recent errors, lesson speeds) feed only the plan's outlook; the same one row is read either way
+    const parts = { rings: true, pairs: false };
     const now = deps.now().toISOString();
     const { owner: { id: owner, kind }, results: [settings, stateRows, latest] } = await writeBatch(c, (o) => [settingsStatement(s, o), stateStatement(s, o, { pick: "settings" }, parts), latestCompletedStatement(s, o, { pick: "settings" })]);
     const values = parseSettings(settings!.results);

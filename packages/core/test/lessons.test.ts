@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { abortCounters, completeLesson, lessonResult, lessonText, LessonRuleError, offlineLessonTokens, planLesson, validateCompletion, type ActiveLesson, type LessonRecord } from "../src/index.js";
+import { abortCounters, completeLesson, lessonResult, lessonsToNextKey, lessonText, LessonRuleError, offlineLessonTokens, planLesson, validateCompletion, type ActiveLesson, type LessonRecord } from "../src/index.js";
 import { loadData, seeded } from "./helpers.js";
 
 const data = loadData();
@@ -17,6 +17,27 @@ function setup(ms = 300) {
 }
 
 describe("planLesson", () => {
+  it("tells where the learner stands: nothing typed yet before the first lesson, figures from the history after it", () => {
+    const { plan, active, req, now } = setup();
+    expect(plan.start.outlook).toEqual({ currentCpm: null, minAccuracy: 0.95, errorRate: null, accuracyReached: true, lessonsToNext: null, lessonsToGoal: null });
+    const done = completeLesson(data, {}, [], active, req, now, "UTC");
+    const after = planLesson(data, {}, [done.record], seeded(6)).start.outlook!;
+    expect(after.currentCpm).toBe(done.result.cpm);
+    expect(after.errorRate).toBe(0);
+    expect(after.accuracyReached).toBe(true);
+  });
+
+  it("estimates the lessons to the next letter from the slowest key and the accuracy still needed", () => {
+    const key = { speedReached: false, accuracyReached: true, lessonsLeft: 3, lessonsNeeded: 0, cleanLessonsLeft: 0 };
+    const next = (keys: object[], reached = true) => ({ letter: "t", accuracy: { reached }, keys }) as unknown as Parameters<typeof lessonsToNextKey>[0];
+    expect(lessonsToNextKey(next([key, { ...key, lessonsLeft: 5 }]))).toBe(5);
+    expect(lessonsToNextKey(next([{ ...key, speedReached: true, lessonsLeft: 0, lessonsNeeded: 2 }]))).toBe(2);
+    expect(lessonsToNextKey(next([key, { ...key, lessonsLeft: null }]))).toBeNull();
+    expect(lessonsToNextKey(next([{ ...key, accuracyReached: false, cleanLessonsLeft: 7 }], false))).toBe(7);
+    expect(lessonsToNextKey(next([key], false))).toBeNull();
+    expect(lessonsToNextKey({ ...next([key]), letter: null })).toBeNull();
+  });
+
   it("starts with six open keys, text only from them, pseudo-words marked, about 150 characters", () => {
     const { plan } = setup();
     expect(plan.open).toHaveLength(6);

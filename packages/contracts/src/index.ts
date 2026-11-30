@@ -128,6 +128,22 @@ export const TypingKeysStartResponseSchema = z
     lang: TypingLanguageSchema.optional(),
     /** the opaque tag of the owner this lesson belongs to (see Me.ownerTag) */
     ownerTag: z.string().optional(),
+    /** where the learner stands before this lesson, for the bar over it (derived, read only); absent in older cached plans */
+    outlook: z
+      .object({
+        /** median speed of the recent lessons; null before the first */
+        currentCpm: z.number().int().nullable(),
+        minAccuracy: z.number(),
+        /** all open keys together, smoothed; null without presses */
+        errorRate: z.number().nullable(),
+        accuracyReached: z.boolean(),
+        /** rough lessons until the next letter opens; null when all are open or there is no honest estimate */
+        lessonsToNext: z.number().int().nullable(),
+        /** rough lessons until the goal speed (0 = reached); null without a trend */
+        lessonsToGoal: z.number().int().nullable(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export type TypingKeysStartResponse = z.infer<typeof TypingKeysStartResponseSchema>;

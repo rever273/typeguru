@@ -17,6 +17,29 @@ const rankOf = (level: number) => {
   return { name, color: palette[stage]!, icon: icons[stage]! };
 };
 
+const BURSTS = [
+  { x: "12%", y: "20%", delay: 0, hue: 45 },
+  { x: "58%", y: "-10%", delay: 0.35, hue: 200 },
+  { x: "88%", y: "35%", delay: 0.7, hue: 320 },
+  { x: "35%", y: "60%", delay: 1.0, hue: 130 },
+];
+const SPARKS = 12;
+
+/** a few bursts of sparks over the badge for a new level; pure CSS, and nothing at all with reduced motion */
+function Fireworks() {
+  return (
+    <span className="xp-fireworks" aria-hidden="true">
+      {BURSTS.map((b, i) => (
+        <span key={i} className="xp-burst" style={{ left: b.x, top: b.y }}>
+          {Array.from({ length: SPARKS }, (_, k) => (
+            <i key={k} style={{ "--a": `${(360 / SPARKS) * k}deg`, "--h": b.hue + (k % 3) * 25, animationDelay: `${b.delay}s` } as React.CSSProperties} />
+          ))}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 /**
  * The XP and level of the player in the header, from the server's ledger. A finished lesson shows a small "+XP" and the bar fills
  * smoothly; a new level makes the badge glow once, and every fifth level is also said in a toast.
@@ -37,10 +60,12 @@ export function XpBadge() {
           const before = prev.current;
           if (before && r.xp.total > before.xp.total) {
             // not when logging in joined a guest's progress to an account: that level was not just earned
-            if (before.guest === r.guest) cheer(levelCheer(before.xp.level, r.xp.level));
-            setFx({ gained: r.xp.total - before.xp.total, levelUp: r.xp.level > before.xp.level });
+            const joined = before.guest !== r.guest;
+            if (!joined) cheer(levelCheer(before.xp.level, r.xp.level, rankOf(r.xp.level).name));
+            const levelUp = !joined && r.xp.level > before.xp.level;
+            setFx({ gained: r.xp.total - before.xp.total, levelUp });
             window.clearTimeout(clear);
-            clear = window.setTimeout(() => setFx(null), 2200);
+            clear = window.setTimeout(() => setFx(null), levelUp ? 2600 : 2200);
           }
           prev.current = r;
           setMe(r);
@@ -73,6 +98,7 @@ export function XpBadge() {
           <span className="xp-num">{p.withinLevel} / {p.threshold} XP</span>
         </span>
         {fx && fx.gained > 0 && <span className="xp-gain" key={p.total} aria-hidden="true">+{fx.gained} XP</span>}
+        {fx?.levelUp && <Fireworks key={`fw${p.level}`} />}
         <span className="xp-tip" role="tooltip">
           <strong>{tier.name} · {t("xp.levelShort", { level: p.level })}</strong>
           <br />

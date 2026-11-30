@@ -317,6 +317,7 @@ a.btn {
 }
 .brand-wordmark {
     width: 9.5rem;
+    margin-top: 0.6rem;
     height: auto;
     object-fit: contain;
 }
@@ -379,77 +380,279 @@ a.btn {
 }
 
 /* encouragement after a lesson */
-.toasts { position: fixed; z-index: 60; bottom: 1rem; right: 1rem; display: flex; flex-direction: column; gap: 0.6rem; width: min(22rem, calc(100vw - 2rem)); pointer-events: none; }
-.toast { --toast: #6ea8fe; display: flex; align-items: center; gap: 0.75rem; padding: 0.7rem 0.9rem; border: 1px solid var(--toast); border-left-width: 5px; border-radius: 0.75rem; background: linear-gradient(100deg, color-mix(in srgb, var(--toast) 24%, var(--surface)), var(--surface) 75%); color: var(--text); font: inherit; text-align: left; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); cursor: pointer; pointer-events: auto; }
-.toast-icon { font-size: 1.8rem; line-height: 1; }
-.toast strong { display: block; font-size: 0.95rem; }
-.toast-text { display: block; color: var(--muted); font-size: 0.85rem; }
-.toast-key { --toast: #2fd39a; }
-.toast-record { --toast: #ff8a4c; }
-.toast-accuracy { --toast: #4cc3ff; }
-.toast-level { --toast: #f5c542; }
-.toast-milestone { --toast: #a98bff; }
-.toast-goal { --toast: #ff6b9d; }
-@media (prefers-reduced-motion: no-preference) {
-    .toast { animation: toast-in 0.25s ease-out; }
+.toasts {
+    position: fixed;
+    z-index: 60;
+    bottom: 1rem;
+    right: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    width: min(22rem, calc(100vw - 2rem));
+    pointer-events: none;
 }
-@keyframes toast-in { from { opacity: 0; transform: translateX(1.5rem); } }
+.toast {
+    --toast: #6ea8fe;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.7rem 0.9rem;
+    border: 1px solid var(--toast);
+    border-left-width: 5px;
+    border-radius: 0.75rem;
+    background: linear-gradient(100deg, color-mix(in srgb, var(--toast) 24%, var(--surface)), var(--surface) 75%);
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    cursor: pointer;
+    pointer-events: auto;
+}
+.toast-icon {
+    font-size: 1.8rem;
+    line-height: 1;
+}
+.toast strong {
+    display: block;
+    font-size: 0.95rem;
+}
+.toast-text {
+    display: block;
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+.toast-key {
+    --toast: #2fd39a;
+}
+.toast-record {
+    --toast: #ff8a4c;
+}
+.toast-accuracy {
+    --toast: #4cc3ff;
+}
+.toast-level {
+    --toast: #f5c542;
+}
+.toast-milestone {
+    --toast: #a98bff;
+}
+.toast-goal {
+    --toast: #ff6b9d;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .toast {
+        animation: toast-in 0.25s ease-out;
+    }
+}
+@keyframes toast-in {
+    from {
+        opacity: 0;
+        transform: translateX(1.5rem);
+    }
+}
 
 /* the field that takes a phone's keyboard: invisible, and large enough text that iOS does not zoom into it */
-.keys-touch-input { position: fixed; left: 0; top: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; font-size: 16px; pointer-events: none; }
-.keys-tap { display: block; width: 100%; margin-top: 0.6rem; }
-.typing-page:has(> .keys-touch-input:focus) .keys-tap { display: none; }
+.keys-touch-input {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    border: 0;
+    opacity: 0;
+    font-size: 16px;
+    pointer-events: none;
+}
+.keys-tap {
+    display: block;
+    width: 100%;
+    margin-top: 0.6rem;
+}
+.typing-page:has(> .keys-touch-input:focus) .keys-tap {
+    display: none;
+}
 
 /* phones, upright or turned: a short header that scrolls away, and the words first */
 @media (max-width: 640px), (max-height: 500px) and (pointer: coarse) {
-    .topbar { position: static; max-height: none; overflow: visible; padding: 0.35rem 0.6rem; }
-    .topbar-row { gap: 0.35rem; margin: 0; }
-    .brand-mark { width: 1.9rem; height: 1.9rem; }
-    .brand-wordmark { width: 6rem; }
-    .topbar-row > .xp-tracks { order: 3; width: 100%; }
-    .xp-tracks .xp-track { padding-block: 0.1rem; }
-    .xp-num { display: none; }
-    .account-bar { gap: 0.4rem; }
-    .account-bar .account-name, .account-bar [data-testid="log-out"] { font-size: 0; }
-    .account-bar .account-name .pi, .account-bar [data-testid="log-out"] .pi { font-size: 1rem; }
-    .account-bar .btn { padding: 0.35rem 0.6rem; }
-    .topbar nav { flex-wrap: nowrap; justify-content: space-between; gap: 0.35rem; margin: 0.35rem 0 0; }
-    .topbar .tab-group { width: auto; flex-wrap: nowrap; padding: 0 0.2rem; gap: 0; }
-    .topbar nav a.tab { justify-content: center; min-width: 2.4rem; padding: 0.45rem 0.35rem; font-size: 0; }
-    .topbar nav a.tab .pi { margin: 0; font-size: 1.15rem; }
-    .topbar .lang-switch { margin-left: auto; }
-    .topbar .lang-btn { padding: 0.45rem 0.25rem; }
-    .shell { padding: 0.6rem 0.6rem 2rem; }
-    .typing-game-bar { gap: 0.25rem 0.6rem; margin-bottom: 0.35rem; font-size: 0.85rem; }
-    .typing-game-bar > [title] { display: none; }
+    .topbar {
+        position: static;
+        max-height: none;
+        overflow: visible;
+        padding: 0.35rem 0.6rem;
+    }
+    .topbar-row {
+        gap: 0.35rem;
+        margin: 0;
+    }
+    .brand-mark {
+        width: 1.9rem;
+        height: 1.9rem;
+    }
+    .brand-wordmark {
+        width: 6rem;
+    }
+    .topbar-row > .xp-tracks {
+        order: 3;
+        width: 100%;
+    }
+    .xp-tracks .xp-track {
+        padding-block: 0.1rem;
+    }
+    .xp-num {
+        display: none;
+    }
+    .account-bar {
+        gap: 0.4rem;
+    }
+    .account-bar .account-name,
+    .account-bar [data-testid='log-out'] {
+        font-size: 0;
+    }
+    .account-bar .account-name .pi,
+    .account-bar [data-testid='log-out'] .pi {
+        font-size: 1rem;
+    }
+    .account-bar .btn {
+        padding: 0.35rem 0.6rem;
+    }
+    .topbar nav {
+        flex-wrap: nowrap;
+        justify-content: space-between;
+        gap: 0.35rem;
+        margin: 0.35rem 0 0;
+    }
+    .topbar .tab-group {
+        width: auto;
+        flex-wrap: nowrap;
+        padding: 0 0.2rem;
+        gap: 0;
+    }
+    .topbar nav a.tab {
+        justify-content: center;
+        min-width: 2.4rem;
+        padding: 0.45rem 0.35rem;
+        font-size: 0;
+    }
+    .topbar nav a.tab .pi {
+        margin: 0;
+        font-size: 1.15rem;
+    }
+    .topbar .lang-switch {
+        margin-left: auto;
+    }
+    .topbar .lang-btn {
+        padding: 0.45rem 0.25rem;
+    }
+    .shell {
+        padding: 0.6rem 0.6rem 2rem;
+    }
+    .typing-game-bar {
+        gap: 0.25rem 0.6rem;
+        margin-bottom: 0.35rem;
+        font-size: 0.85rem;
+    }
+    .kbar-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.4rem;
+    }
+    .kbar-tile {
+        padding: 0.35rem 0.55rem;
+    }
+    .kbar-value {
+        font-size: 1.05rem;
+    }
+    .kbar-letter {
+        flex-direction: row;
+        flex-wrap: wrap;
+        gap: 0 0.5rem;
+    }
+    .kbar-big {
+        font-size: 1.6rem;
+    }
+    .kbar-letter .kbar-sub {
+        display: block;
+        flex-basis: 100%;
+    }
+    .kbar-tile:not(.kbar-letter) .kbar-sub:not(.typing-live) {
+        display: none;
+    }
 }
 /* with a phone's own keyboard the drawn one only takes room */
 @media (max-width: 900px) and (pointer: coarse) {
-    .typing-keyboard { display: none; }
-    .keys-text + .lesson-progress { margin-top: 0.4rem; }
+    .typing-keyboard {
+        display: none;
+    }
+    .keys-text + .lesson-progress {
+        margin-top: 0.4rem;
+    }
 }
 /* turned sideways there is little height: only what is typed */
 @media (max-height: 500px) and (pointer: coarse) {
-    .typing-game .keys-chips, .typing-daily-goal, .typing-live, .typing-game > p, .xp-tracks { display: none; }
-    .topbar { display: flex; align-items: center; gap: 0.6rem; }
-    .topbar-row { flex-wrap: nowrap; }
-    .topbar nav { flex: 1; margin: 0; }
-    .brand-wordmark { display: none; }
-    .typing-game-bar .actions label { display: none; }
-    .keys-word { font-size: calc(1.05rem * var(--typing-font-scale, 1)); line-height: 1.3; }
-    .keys-text { padding: 0.5rem 0.7rem; row-gap: 0.15rem; }
-    .keys-token { padding-bottom: 0.1rem; }
+    .typing-game .keys-chips,
+    .typing-daily-goal,
+    .typing-live,
+    .typing-game > p,
+    .xp-tracks {
+        display: none;
+    }
+    .topbar {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+    }
+    .topbar-row {
+        flex-wrap: nowrap;
+    }
+    .topbar nav {
+        flex: 1;
+        margin: 0;
+    }
+    .brand-wordmark {
+        display: none;
+    }
+    .typing-game-bar .actions label {
+        display: none;
+    }
+    .keys-word {
+        font-size: calc(1.05rem * var(--typing-font-scale, 1));
+        line-height: 1.3;
+    }
+    .keys-text {
+        padding: 0.5rem 0.7rem;
+        row-gap: 0.15rem;
+    }
+    .keys-token {
+        padding-bottom: 0.1rem;
+    }
 }
 
 @media (max-width: 640px), (max-height: 500px) and (pointer: coarse) {
-    .typing-game-bar .btn { padding: 0.25rem 0.6rem; font-size: 0.85rem; }
-    .typing-game-bar .actions { flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; }
+    .typing-game-bar .btn {
+        padding: 0.25rem 0.6rem;
+        font-size: 0.85rem;
+    }
+    .typing-game-bar .actions {
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.35rem 0.6rem;
+    }
     /* the phone's keyboard covers the bottom of the screen */
-    .toasts { top: 0.5rem; bottom: auto; }
+    .toasts {
+        top: 0.5rem;
+        bottom: auto;
+    }
 }
 /* while the phone's keyboard is open: the words and the progress, nothing else. A tap outside brings the page back. */
 @media (pointer: coarse) {
-    body:has(.keys-touch-input:focus) :is(.topbar, .site-footer, .about, .typing-game-bar, .typing-game > p, .sign-in-reminder) { display: none; }
-    body:has(.keys-touch-input:focus) .typing-game .keys-chips { display: none; }
-    body:has(.keys-touch-input:focus) .shell { padding-top: 0.4rem; padding-bottom: 50vh; }
+    body:has(.keys-touch-input:focus) :is(.topbar, .site-footer, .about, .typing-game-bar, .typing-game > p, .sign-in-reminder) {
+        display: none;
+    }
+    body:has(.keys-touch-input:focus) .typing-game .keys-chips {
+        display: none;
+    }
+    body:has(.keys-touch-input:focus) .shell {
+        padding-top: 0.4rem;
+        padding-bottom: 50vh;
+    }
 }

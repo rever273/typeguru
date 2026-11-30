@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TypingKeysResult } from "@typeguru/contracts";
-import { CHEERS_PER_LESSON, dailyGoalCheer, lessonCheers, levelCheer } from "../src/components/cheers";
+import { CHEERS_PER_BEGINNER_LESSON, CHEERS_PER_LESSON, dailyGoalCheer, lessonCheers, levelCheer } from "../src/components/cheers";
 import { resources } from "../src/i18n";
 
 const result = (over: Partial<TypingKeysResult> = {}) =>
@@ -15,7 +15,8 @@ describe("encouragement after a lesson", () => {
   it("praises records only once there is something to compare with", () => {
     const record = { speedRecord: true, accuracyRecord: true, charsBefore: 100, charsTotal: 200 };
     expect(names(result({ highlights: record }))).toEqual(["speedRecord", "accuracyRecord"]);
-    expect(names(result({ highlights: record, lessonNumber: 2 }))).toEqual([]);
+    expect(names(result({ highlights: record, lessonNumber: 5 }))).toEqual(["speedRecord", "accuracyRecord"]);
+    expect(names(result({ highlights: record, lessonNumber: 2 }))).not.toContain("speedRecord");
   });
 
   it("notices a leap of a quarter against the previous lesson", () => {
@@ -35,10 +36,22 @@ describe("encouragement after a lesson", () => {
     expect(names(result({ highlights: undefined, errors: 0 }))).toEqual(["flawless"]);
   });
 
-  it("speaks of every fifth level and of the daily goal once", () => {
-    expect(levelCheer(4, 5)?.values).toEqual({ level: 5 });
-    expect(levelCheer(8, 11)?.values).toEqual({ level: 10 });
-    expect(levelCheer(5, 6)).toBeNull();
+  it("cheers a newcomer's first lessons with something true about each", () => {
+    const first = { lessonNumber: 1, previousCpm: null, activeMs: 45_000, highlights: undefined };
+    expect(names(result({ ...first, wpm: 42, errors: 2, accuracy: 0.97 }))).toEqual(["firstLesson", "beginnerTypist", "beginnerAccurate", "beginnerQuick"]);
+    expect(names(result({ ...first, wpm: 22, activeMs: 90_000 }))).toEqual(["firstLesson", "beginnerAboveAverage", "beginnerAccurate"]);
+    expect(names(result({ ...first, wpm: 9, accuracy: 0.8, activeMs: 90_000 }))).toEqual(["firstLesson", "beginnerStart"]);
+    expect(lessonCheers(result({ lessonNumber: 2, cpm: 160, previousCpm: 150, accuracy: 0.9, activeMs: 90_000 }))).toContainEqual(expect.objectContaining({ text: "beginnerFaster", values: { percent: 7 } }));
+    expect(names(result({ lessonNumber: 3, accuracy: 0.9, activeMs: 90_000 }))).toEqual(["beginnerAboveAverage", "beginnerHabit"]);
+    expect(lessonCheers(result({ ...first, newKeys: ["r"], errors: 0, wpm: 45, lessonsToday: 5 }))).toHaveLength(CHEERS_PER_BEGINNER_LESSON);
+    expect(names(result({ lessonNumber: 4, activeMs: 30_000 }))).toEqual([]);
+  });
+
+  it("speaks of every new level with its title, and of the daily goal once", () => {
+    expect(levelCheer(4, 5, "Eager Beginner")).toMatchObject({ icon: "🏆", values: { level: 5, rank: "Eager Beginner" } });
+    expect(levelCheer(5, 6, "X")).toMatchObject({ icon: "⭐", values: { level: 6 } });
+    expect(levelCheer(8, 11, "X")?.values).toMatchObject({ level: 11 });
+    expect(levelCheer(6, 6, "X")).toBeNull();
     expect(dailyGoalCheer(14 * 60, 90_000, 15)?.text).toBe("dailyGoal");
     expect([dailyGoalCheer(15 * 60, 90_000, 15), dailyGoalCheer(null, 90_000, 15), dailyGoalCheer(0, 90_000, 0)]).toEqual([null, null, null]);
   });

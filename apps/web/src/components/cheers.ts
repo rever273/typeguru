@@ -10,7 +10,25 @@ export interface Cheer {
   kind: CheerKind;
   icon: string;
   /** a key under `cheers` in the locales, with its values (numbers are formatted by the toast) */
-  text: "newKey" | "speedRecord" | "flawless" | "accuracyRecord" | "faster" | "chars" | "firstLesson" | "lessons" | "today" | "level" | "dailyGoal";
+  text:
+    | "newKey"
+    | "speedRecord"
+    | "flawless"
+    | "accuracyRecord"
+    | "faster"
+    | "chars"
+    | "firstLesson"
+    | "lessons"
+    | "today"
+    | "level"
+    | "dailyGoal"
+    | "beginnerTypist"
+    | "beginnerAboveAverage"
+    | "beginnerStart"
+    | "beginnerAccurate"
+    | "beginnerQuick"
+    | "beginnerFaster"
+    | "beginnerHabit";
   values?: Record<string, string | number>;
 }
 
@@ -22,6 +40,30 @@ const RECORD_FROM_LESSON = 4;
 const FASTER_BY = 1.25;
 /** more at once would be noise; the first ones matter most */
 export const CHEERS_PER_LESSON = 3;
+/** the first lessons get a little more: a newcomer decides in them whether to come back */
+export const BEGINNER_LESSONS = 3;
+export const CHEERS_PER_BEGINNER_LESSON = 4;
+/** rough public reference points, said as such: an average typist types about 40 WPM; somebody new to touch typing far less */
+const AVERAGE_TYPIST_WPM = 40;
+const BEGINNER_WPM = 20;
+const ACCURATE = 0.95;
+const QUICK_MS = 60_000;
+
+/** the warm words for the first lessons: something true about this lesson is always worth saying */
+function beginnerCheers(r: TypingKeysResult): Cheer[] {
+  const out: Cheer[] = [];
+  const wpm = Math.round(r.wpm);
+  if (wpm >= AVERAGE_TYPIST_WPM) out.push({ kind: "record", icon: "🏎️", text: "beginnerTypist", values: { wpm } });
+  else if (wpm >= BEGINNER_WPM) out.push({ kind: "record", icon: "🚀", text: "beginnerAboveAverage", values: { wpm } });
+  else out.push({ kind: "record", icon: "👣", text: "beginnerStart", values: { wpm } });
+  if (r.errors > 0 && r.accuracy >= ACCURATE) out.push({ kind: "accuracy", icon: "🎯", text: "beginnerAccurate", values: { accuracy: Math.round(r.accuracy * 1000) / 10 } });
+  if (r.lessonNumber > 1 && r.previousCpm && r.cpm > r.previousCpm && r.cpm < r.previousCpm * FASTER_BY) {
+    out.push({ kind: "record", icon: "📈", text: "beginnerFaster", values: { percent: Math.max(1, Math.round((r.cpm / r.previousCpm - 1) * 100)) } });
+  }
+  if (r.activeMs > 0 && r.activeMs < QUICK_MS) out.push({ kind: "milestone", icon: "⏱️", text: "beginnerQuick", values: { seconds: Math.max(1, Math.round(r.activeMs / 1000)) } });
+  if (r.lessonNumber === BEGINNER_LESSONS) out.push({ kind: "milestone", icon: "🌿", text: "beginnerHabit", values: { count: r.lessonNumber } });
+  return out;
+}
 
 export function lessonCheers(r: TypingKeysResult): Cheer[] {
   const out: Cheer[] = [];
@@ -41,14 +83,16 @@ export function lessonCheers(r: TypingKeysResult): Cheer[] {
   if (r.lessonNumber === 1) out.push({ kind: "milestone", icon: "🌱", text: "firstLesson" });
   else if (LESSON_MILESTONES.includes(r.lessonNumber)) out.push({ kind: "milestone", icon: "🏅", text: "lessons", values: { count: r.lessonNumber } });
   if (TODAY_MILESTONES.includes(r.lessonsToday)) out.push({ kind: "goal", icon: "🔥", text: "today", values: { count: r.lessonsToday } });
+  if (r.lessonNumber <= BEGINNER_LESSONS) {
+    // they never repeat the ones above: "beginnerAccurate" needs a mistake ("flawless" none), "beginnerFaster" a smaller step than "faster"
+    return [...out, ...beginnerCheers(r)].slice(0, CHEERS_PER_BEGINNER_LESSON);
+  }
   return out.slice(0, CHEERS_PER_LESSON);
 }
 
-/** every fifth level is worth saying; the badge in the header marks the others. Null when none was passed. */
-export const levelCheer = (before: number, after: number): Cheer | null => {
-  const level = Math.floor(after / 5) * 5;
-  return level > before ? { kind: "level", icon: "🏆", text: "level", values: { level } } : null;
-};
+/** every new level is said, with its title; every fifth one gets the cup. Null when no level was passed. */
+export const levelCheer = (before: number, after: number, rank: string): Cheer | null =>
+  after > before ? { kind: "level", icon: after % 5 === 0 ? "🏆" : "⭐", text: "level", values: { level: after, rank } } : null;
 
 /** the lesson that takes today's practice past the goal (minutes; 0 = no goal) */
 export const dailyGoalCheer = (secondsBefore: number | null, lessonMs: number, goalMinutes: number): Cheer | null => {

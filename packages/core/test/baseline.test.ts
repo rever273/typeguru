@@ -63,7 +63,9 @@ function replay(name: string) {
   let xp = 0;
   sc.steps.forEach((step: any, i: number) => {
     const plan = planLesson(data, sc.settings, records, rng);
-    expect(hash(withoutId({ lessonId: "x", ...plan.start })), `${name} step ${i}`).toBe(step.startHash);
+    // `outlook` is ours: the figures of the bar over the lesson, derived from the same state
+    const goldenStart = { lessonId: "x", ...plan.start, outlook: undefined };
+    expect(hash(withoutId(goldenStart)), `${name} step ${i}`).toBe(step.startHash);
     const active: ActiveLesson = { id: `L${i}`, targetCpm: plan.targetCpm, open: plan.open, focused: plan.focused, tokens: plan.tokens, startedAt: step.startedAt, activeMs: 0, charsTyped: 0, errors: 0 };
     if (step.kind === "abort") {
       const c = abortCounters(active, step.abort, Date.parse(step.at));
@@ -80,7 +82,7 @@ function replay(name: string) {
     expect(hash(withoutId(golden))).toBe(step.resultHash);
     if (step.full) {
       expect(withoutId(golden)).toEqual(step.full.result);
-      expect(withoutId({ lessonId: "x", ...plan.start })).toEqual(step.full.start);
+      expect(withoutId(goldenStart)).toEqual(step.full.start);
     }
     records.push(done.record);
     xp += v1;

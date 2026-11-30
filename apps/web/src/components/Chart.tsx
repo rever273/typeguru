@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 
 /**
  * The one chart used across the app: optional bars and/or a line over the same x slots,
@@ -16,11 +16,12 @@ export interface ChartPoint {
   line?: number | null;
   /** a second, dashed reference line on the same axis as the line (a target, a limit) */
   line2?: number | null;
-  /** a third, thin solid line on the line axis (a running average) */
+  /** a third line on the line axis (a running average) */
   line3?: number | null;
   /** drawn faded (few answers, failed attempt …) */
   muted?: boolean;
   highlight?: boolean;
+  marker?: boolean;
   /** optional interval around the line value (drawn as a whisker) */
   band?: { low: number; high: number } | null;
 }
@@ -81,7 +82,7 @@ function axisOf(values: Array<number | null | undefined>, s: ChartSeries): Axis 
   return niceTicks(Math.max(1, ...present));
 }
 
-export function Chart({ points, bars, bars2, line, line2, ariaLabel, legend, secondary, connectGaps, height = DEFAULT_H, line3, zone }: { zone?: { from: number; color: string; label?: string }; line3?: Pick<ChartSeries, "color">; height?: number; connectGaps?: boolean; points: ChartPoint[]; bars?: ChartSeries; bars2?: ChartSeries; line?: ChartSeries; line2?: ChartSeries; ariaLabel: string; legend?: string; secondary?: { factor: number; color: string; format: (v: number) => string } }) {
+export function Chart({ points, bars, bars2, line, line2, ariaLabel, legend, secondary, connectGaps, height = DEFAULT_H, line3, zone, inspectWithArrows }: { zone?: { from: number; color: string; label?: string }; line3?: { color: string; behind?: boolean; width?: number; dash?: string }; height?: number; connectGaps?: boolean; points: ChartPoint[]; bars?: ChartSeries; bars2?: ChartSeries; line?: ChartSeries; line2?: ChartSeries; ariaLabel: string; legend?: string; secondary?: { factor: number; color: string; format: (v: number) => string }; inspectWithArrows?: boolean }) {
   const id = useId().replace(/:/g, "");
   const [hover, setHover] = useState<number | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -140,6 +141,9 @@ export function Chart({ points, bars, bars2, line, line2, ariaLabel, legend, sec
   const avg: Array<{ x: number; y: number }> = [];
   if (line3 && lineAxis) points.forEach((p, i) => { if (typeof p.line3 === "number") avg.push({ x: x(i), y: yOf(p.line3, lineAxis) }); });
   const path = (run: Array<{ x: number; y: number }>) => run.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+  const averageLine = line3 && avg.length > 1 && (
+    <path d={path(avg)} fill="none" stroke={line3.color} strokeWidth={line3.width ?? 2.6} strokeDasharray={line3.dash} strokeLinejoin="round" strokeLinecap="round" />
+  );
   const base = PAD_T + plotH;
 
   const every = Math.max(1, Math.ceil(n / Math.max(3, Math.floor(W / 72))));
@@ -149,7 +153,18 @@ export function Chart({ points, bars, bars2, line, line2, ariaLabel, legend, sec
   return (
     <figure className="chart-wrap">
       <div className="chart2" ref={box} onMouseLeave={() => setHover(null)}>
-        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={ariaLabel} className="chart2-svg">
+        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={ariaLabel} className="chart2-svg"
+          tabIndex={inspectWithArrows ? 0 : undefined}
+          onFocus={inspectWithArrows ? () => setHover((i) => i ?? 0) : undefined}
+          onBlur={inspectWithArrows ? () => setHover(null) : undefined}
+          onKeyDown={inspectWithArrows ? (e) => {
+            if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+              e.preventDefault();
+              const step = e.key === "ArrowLeft" ? -1 : 1;
+              setHover((i) => Math.max(0, Math.min(n - 1, (i ?? 0) + step)));
+            }
+          } : undefined}
+        >
           <defs>
             {bars && (
               <linearGradient id={`${id}b`} x1="0" y1="0" x2="0" y2="1">
@@ -176,7 +191,7 @@ export function Chart({ points, bars, bars2, line, line2, ariaLabel, legend, sec
           {secondary && leftAxis.ticks.map((t) => (
             <text key={`s${t}`} className="chart2-label" x={W - padR + 6} y={yOf(t, leftAxis) + 3} fill={secondary.color}>{secondary.format(t * secondary.factor)}</text>
           ))}
-          {points.map((p, i) => (i % every === 0 || i === n - 1) && (
+          {points.map((p, i) => (i === n - 1 || (i % every === 0 && (!inspectWithArrows || (n - 1 - i) * slot >= 32))) && (
             <text key={p.key} className="chart2-label" x={x(i)} y={H - 8} textAnchor="middle">{p.label}</text>
           ))}
           {zone && (() => {
@@ -192,7 +207,9 @@ export function Chart({ points, bars, bars2, line, line2, ariaLabel, legend, sec
               </g>
             );
           })()}
-          {hover !== null && <rect className="chart2-hover" x={padL + slot * hover} y={PAD_T} width={slot} height={plotH} rx={4} />}
+          {hover !== null && (inspectWithArrows
+            ? <line className="chart2-cursor" x1={x(hover)} x2={x(hover)} y1={PAD_T} y2={base} />
+            : <rect className="chart2-hover" x={padL + slot * hover} y={PAD_T} width={slot} height={plotH} rx={4} />)}
           {bars && barAxis && points.map((p, i) => typeof p.bar === "number" && (
             <rect key={p.key} x={x(i) - bw / 2} y={yOf(p.bar, barAxis)} width={bars2 ? bw / 2 : bw} height={Math.max(1.5, base - yOf(p.bar, barAxis))} rx={Math.min(4, bw / 2)} fill={`url(#${id}b)`} opacity={p.muted ? 0.4 : hover === i ? 1 : 0.88} />
           ))}
@@ -200,13 +217,15 @@ export function Chart({ points, bars, bars2, line, line2, ariaLabel, legend, sec
             <rect key={`b2-${p.key}`} x={x(i)} y={yOf(p.bar2, barAxis)} width={bw / 2} height={Math.max(1.5, base - yOf(p.bar2, barAxis))} rx={Math.min(3, bw / 4)} fill={bars2.color} opacity={p.muted ? 0.4 : 0.88} />
           ))}
           {line2 && ref.length > 1 && <path d={ref.map((q, i) => (i === 0 ? `M${q.x.toFixed(1)},${q.y.toFixed(1)}` : `L${q.x.toFixed(1)},${ref[i - 1]!.y.toFixed(1)} L${q.x.toFixed(1)},${q.y.toFixed(1)}`)).join(" ")} fill="none" stroke={line2.color} strokeWidth={1.8} strokeDasharray="6 4" strokeLinejoin="round" opacity={0.9} />}
+          {line3?.behind && averageLine}
           {line && lineAxis && runs.map((run, i) => (
             <g key={i}>
               {run.length > 1 && !bars && <path d={`${path(run)} L${run[run.length - 1]!.x},${base} L${run[0]!.x},${base} Z`} fill={`url(#${id}a)`} />}
               {run.length > 1 && <path d={path(run)} fill="none" stroke={line.color} strokeWidth={2.2} strokeLinejoin="round" strokeLinecap="round" />}
             </g>
           ))}
-          {line3 && avg.length > 1 && <path d={path(avg)} fill="none" stroke={line3.color} strokeWidth={2.6} strokeLinejoin="round" strokeLinecap="round" />}
+          {!line3?.behind && averageLine}
+          {points.map((p, i) => p.marker && <line key={p.key} className="chart2-marker" x1={x(i)} x2={x(i)} y1={base - 10} y2={base} />)}
           {line && lineAxis && points.map((p, i) => {
             if (typeof p.line !== "number") return null;
             const cy = yOf(p.line, lineAxis);
@@ -218,11 +237,14 @@ export function Chart({ points, bars, bars2, line, line2, ariaLabel, legend, sec
             );
           })}
           {points.map((p, i) => (
-            <rect key={p.key} className="chart2-hit" x={padL + slot * i} y={PAD_T} width={slot} height={plotH} tabIndex={0} aria-label={p.tip.join(", ")} onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} onBlur={() => setHover(null)} />
+            <rect key={p.key} className="chart2-hit" x={padL + slot * i} y={PAD_T} width={slot} height={plotH}
+              tabIndex={inspectWithArrows ? undefined : 0} aria-label={inspectWithArrows ? undefined : p.tip.join(", ")}
+              onMouseEnter={() => setHover(i)} onClick={inspectWithArrows ? () => setHover(i) : undefined}
+              onFocus={inspectWithArrows ? undefined : () => setHover(i)} onBlur={inspectWithArrows ? undefined : () => setHover(null)} />
           ))}
         </svg>
         {hovered && (
-          <div className="chart2-tip" style={{ left: `${tipLeft}%` }} role="status">
+          <div className="chart2-tip" style={{ "--tip-left": `${tipLeft}%` } as CSSProperties} role="status">
             <strong>{hovered.tip[0]}</strong>
             {hovered.tip.slice(1).map((l, i) => <span key={i}>{l}</span>)}
           </div>
