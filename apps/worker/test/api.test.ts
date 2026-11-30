@@ -97,6 +97,17 @@ describe("owner isolation (no IDOR)", () => {
 });
 
 describe("lessons, XP and idempotence", () => {
+  it("the next plan carries the learner's standing for the bar over the lesson, from the stored history", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await call<TypingKeysStartResponse>(app, "POST", "/api/v1/keys/start", { body: {} });
+    expect(a.body.outlook).toMatchObject({ currentCpm: null, errorRate: null, accuracyReached: true });
+    const done = await call(app, "POST", `/api/v1/keys/${a.body.lessonId}/complete`, { cookie: a.cookie, body: typed(clock, a.body, 250) });
+    const b = await call<TypingKeysStartResponse>(app, "POST", "/api/v1/keys/start", { cookie: a.cookie, body: {} });
+    expect(TypingKeysStartResponseSchema.parse(b.body).outlook?.currentCpm).toBe(done.body.cpm);
+    expect(b.body.outlook?.errorRate).toBe(0);
+  });
+
   it("starts with six open keys and text from them only; real words and pseudo-words are marked, there is no translation", async () => {
     const app = makeApp(start());
     const r = await call<TypingKeysStartResponse>(app, "POST", "/api/v1/keys/start", { body: {} });

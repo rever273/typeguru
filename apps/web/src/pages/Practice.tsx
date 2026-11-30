@@ -103,7 +103,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
       {screen.kind === "overview" && (
         <>
           {reminder}
-          {failedReport && lastReport && <div className="keys-report-backdrop" role="dialog" aria-modal="true" aria-label={t("practice.reportLabel")}><KeysResultView result={lastReport.result} tokens={lastReport.tokens} presses={lastReport.presses} onNext={null} onDone={() => setFailedReport(false)} showStats={showStats} onShowStats={changeShowStats} /></div>}
+          {failedReport && lastReport && <div className="keys-report-backdrop" role="dialog" aria-modal="true" aria-label={t("practice.reportLabel")}><KeysResultView {...lastReport} onNext={null} onDone={() => setFailedReport(false)} showStats={showStats} onShowStats={changeShowStats} /></div>}
           <UnsavedNotice />
           {error && <p role="alert" className="notice notice-warning small">{error.text()} <button type="button" className="btn" onClick={() => void start()}>{t("common.tryAgain")}</button></p>}
           {!error && <p className="muted">{t("practice.preparing")}</p>}
@@ -125,9 +125,10 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
           onReportOpened={() => setHighlightReport(false)}
           autoReport={autoReport}
           onExit={() => { setError(note("practice.saveFailed")); toOverview(); }}
-          onResult={(result, tokens, presses) => {
-            setLastReport({ result, tokens, presses });
-            saveLastReport({ result, tokens, presses });
+          onResult={(report) => {
+            const { result } = report;
+            setLastReport(report);
+            saveLastReport(report);
             cheer(...lessonCheers(result));
             if (result.lessonNumber === 1 && !showStatsRef.current) setHighlightReport(true);
             if (result.remind) setRemind(result.remind);

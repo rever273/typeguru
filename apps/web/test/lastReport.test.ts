@@ -15,6 +15,14 @@ describe("the last report of the tab", () => {
     expect(readLastReport(1000 + REPORT_KEPT_MS)).toBeNull();
   });
 
+  it("keeps the timeline with a new report and still reads earlier reports", () => {
+    saveLastReport(report);
+    expect(readLastReport()?.timeline).toBeUndefined();
+    const withTimeline = { ...report, timeline: [{ ms: null, errors: 0 }, { ms: 173, errors: 2 }] };
+    saveLastReport(withTimeline);
+    expect(readLastReport()).toEqual(withTimeline);
+  });
+
   it("is gone when forgotten, and a broken value is no report", () => {
     saveLastReport(report);
     forgetLastReport();
