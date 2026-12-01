@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { TypingKeysResultSchema, TypingKeysStartResponseSchema, StatsSchema, type TypingKeysStartResponse } from "@typeguru/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { guestOwnerId } from "../src/guest.js";
 import { call, count, makeApp, typed, type Clock, type Reply } from "./helpers.js";
 
@@ -194,6 +194,32 @@ describe("lessons, XP and idempotence", () => {
     expect(r.status).toBe(400);
     expect(r.body.error.code).toBe("LESSON_INVALID");
     expect(await count("xp_events")).toBe(0);
+  });
+
+  it("logs a failed write as retryable when the lesson is still active and saves one result on retry", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const s = await call<TypingKeysStartResponse>(app, "POST", "/api/v1/keys/start", { body: {} });
+    const body = typed(clock, s.body, 250);
+    const path = `/api/v1/keys/${s.body.lessonId}/complete`;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await env.DB.prepare("CREATE TRIGGER test_fail_save BEFORE UPDATE OF status ON key_lessons WHEN NEW.status = 'completed' BEGIN SELECT RAISE(ABORT, 'test failed save'); END").run();
+      const fail = await call(app, "POST", path, { cookie: s.cookie, body });
+      expect(fail.status).toBe(500);
+      expect(fail.body.error.code).toBe("INTERNAL");
+      expect(warn).toHaveBeenCalledTimes(1);
+      const record = JSON.parse(String(warn.mock.calls[0]?.[0]));
+      expect(record).toEqual({ event: "lesson_save_failed", requestId: fail.headers.get("X-Request-Id"), stage: "write", status: 500, code: "INTERNAL", cause: "SQLITE_CONSTRAINT" });
+      expect(record.requestId).toMatch(/^[0-9a-f-]{36}$/);
+      expect(await count("key_lessons", "status = 'active'")).toBe(1);
+      expect(await count("xp_events")).toBe(0);
+    } finally {
+      await env.DB.prepare("DROP TRIGGER IF EXISTS test_fail_save").run();
+      warn.mockRestore();
+    }
+    expect((await call(app, "POST", path, { cookie: s.cookie, body })).status).toBe(200);
+    expect(await count("xp_events")).toBe(1);
   });
 
   it("a new start interrupts the unfinished lesson (one active lesson per owner); an interrupted lesson cannot be completed", async () => {

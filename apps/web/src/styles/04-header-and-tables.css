@@ -452,6 +452,21 @@ details summary {
 .top-table th {
     text-align: center;
 }
+.top-table .top-sort {
+    background: none;
+    border: 0;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    padding: 0;
+}
+.top-table .top-sort .pi {
+    font-size: 0.65em;
+}
+.top-table .top-sort:hover,
+.top-table th[aria-sort] .top-sort {
+    color: var(--accent);
+}
 .top-table .top-person {
     text-align: left;
     white-space: nowrap;

@@ -67,8 +67,10 @@ const FINISH_SQL = [
   gone("owner_state", "owner_id"),
   gone("owner_settings", "owner_id"),
   gone("owner_daily", "owner_id"),
+  gone("world_wallet", "owner_id"),
   `DELETE FROM owners WHERE id IN (SELECT value FROM json_each(?1)) AND kind = 'guest' AND deleting_at IS NOT NULL AND merged_into IS NULL AND ${NO_LESSONS.replace("%", "owners.id")}
-     AND NOT EXISTS (SELECT 1 FROM owner_state x WHERE x.owner_id = owners.id) AND NOT EXISTS (SELECT 1 FROM owner_settings x WHERE x.owner_id = owners.id) AND NOT EXISTS (SELECT 1 FROM owner_daily x WHERE x.owner_id = owners.id)`,
+     AND NOT EXISTS (SELECT 1 FROM owner_state x WHERE x.owner_id = owners.id) AND NOT EXISTS (SELECT 1 FROM owner_settings x WHERE x.owner_id = owners.id) AND NOT EXISTS (SELECT 1 FROM owner_daily x WHERE x.owner_id = owners.id)
+     AND NOT EXISTS (SELECT 1 FROM world_wallet x WHERE x.owner_id = owners.id)`,
 ];
 
 export async function runCleanup(env: Env, now: Date, tuning: CleanupTuning = CLEANUP): Promise<CleanupReport> {

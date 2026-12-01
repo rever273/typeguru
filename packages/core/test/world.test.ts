@@ -1,0 +1,109 @@
+import { describe, expect, it } from "vitest";
+import { BLOCK_CATEGORIES, BLOCK_TYPES, buildShapeError, cellKey, chunkOf, findShore, flatError, pickCoastChunk, placementError, removalError, wouldFloat, WORLD, type LandChunk, type MapView } from "../src/world.js";
+
+const mapOf = (cells: Array<[number, number, number]>): MapView => {
+  const set = new Set(cells.map(([x, y, z]) => cellKey(x, y, z)));
+  return { has: (x, y, z) => set.has(cellKey(x, y, z)), land: cells.filter(([, y]) => y === 0).length };
+};
+
+describe("TypeWorld catalog", () => {
+  it("has 100-200 unique types with integer prices, every category used, foundations only in terrain", () => {
+    expect(BLOCK_TYPES.length).toBeGreaterThanOrEqual(100);
+    expect(BLOCK_TYPES.length).toBeLessThanOrEqual(200);
+    expect(new Set(BLOCK_TYPES.map((t) => t.id)).size).toBe(BLOCK_TYPES.length);
+    for (const t of BLOCK_TYPES) {
+      expect(t.id).toMatch(/^[a-z0-9_]{1,40}$/);
+      expect(Number.isInteger(t.cost) && t.cost > 0).toBe(true);
+      expect(t.terrain).toBe(t.cat === "terrain");
+      expect(t.faces.length).toBeGreaterThan(0);
+    }
+    for (const c of BLOCK_CATEGORIES) expect(BLOCK_TYPES.some((t) => t.cat === c)).toBe(true);
+  });
+});
+
+describe("TypeWorld rules", () => {
+  it("chunks use floor division, also below zero", () => {
+    expect([chunkOf(0), chunkOf(15), chunkOf(16), chunkOf(-1), chunkOf(-16), chunkOf(-17)]).toEqual([0, 0, 1, -1, -1, -2]);
+  });
+
+  it("checks type, bounds, rotation and ground level", () => {
+    expect(buildShapeError("grass", 0, 0, 0, 0)).toBeNull();
+    expect(buildShapeError("red_brick", 0, 0, 0, 0)).toBe("TERRAIN_ONLY_AT_GROUND");
+    expect(buildShapeError("grass", 0, WORLD.maxY + 1, 0, 0)).toBe("OUT_OF_BOUNDS");
+    expect(buildShapeError("grass", WORLD.maxXZ + 1, 0, 0, 0)).toBe("OUT_OF_BOUNDS");
+    expect(buildShapeError("grass", 0.5, 0, 0, 0)).toBe("OUT_OF_BOUNDS");
+    expect(buildShapeError("grass", 0, 1, 0, 1)).toBeNull();
+    expect(buildShapeError("grass", 0, 1, 0, 4)).toBe("ROTATION_INVALID");
+    expect(buildShapeError("roof_red", 0, 1, 0, 3)).toBeNull();
+    expect(buildShapeError("nope", 0, 1, 0, 0)).toBe("BLOCK_TYPE_INVALID");
+  });
+
+  it("mirrors the trigger: centre first, side neighbours for land, foundation and contact above", () => {
+    expect(placementError(mapOf([]), "grass", 1, 0, 0, 0)).toBe("FIRST_BLOCK_AT_CENTRE");
+    expect(placementError(mapOf([]), "grass", 0, 0, 0, 0)).toBeNull();
+    const m = mapOf([[0, 0, 0], [0, 1, 0]]);
+    expect(placementError(m, "grass", 1, 0, 1, 0)).toBe("NO_ADJACENT_LAND");
+    expect(placementError(m, "grass", 1, 0, 0, 0)).toBeNull();
+    expect(placementError(m, "red_brick", 1, 1, 0, 0)).toBe("NO_FOUNDATION");
+    expect(placementError(m, "red_brick", 0, 3, 0, 0)).toBe("NO_SUPPORT");
+    expect(placementError(m, "red_brick", 0, 2, 0, 0)).toBeNull();
+    expect(placementError(m, "red_brick", 0, 1, 0, 0)).toBe("CELL_OCCUPIED");
+    expect(removalError(m, 0, 0, 0)).toBe("FOUNDATION_IN_USE");
+    expect(removalError(m, 0, 1, 0)).toBeNull();
+  });
+});
+
+describe("TypeWorld floating and thin blocks (D129)", () => {
+  // a pillar on (0,0) up to level 5 and an arm along x at level 5 to x = 3
+  const cells: Array<[number, number, number]> = [[0, 0, 0], [1, 0, 0], [2, 0, 0], [3, 0, 0]];
+  for (let y = 1; y <= 5; y++) cells.push([0, y, 0]);
+  for (let x = 1; x <= 3; x++) cells.push([x, 5, 0]);
+  const m = mapOf(cells);
+  it("refuses a removal that leaves blocks hanging, allows the free end and the top", () => {
+    expect(wouldFloat(m, 0, 3, 0)).toBe(true);
+    expect(wouldFloat(m, 0, 5, 0)).toBe(true);
+    expect(wouldFloat(m, 1, 5, 0)).toBe(true);
+    expect(wouldFloat(m, 3, 5, 0)).toBe(false);
+    expect(removalError(m, 3, 5, 0)).toBeNull();
+    expect(removalError(m, 0, 2, 0)).toBe("WOULD_FLOAT");
+    // a second support keeps the arm up
+    const m2 = mapOf([...cells, [3, 1, 0], [3, 2, 0], [3, 3, 0], [3, 4, 0]]);
+    expect(wouldFloat(m2, 0, 3, 0)).toBe(false);
+    // blocks left hanging from before the rule can be taken away one by one
+    const loose = mapOf([[0, 0, 0], [0, 7, 0], [0, 8, 0]]);
+    expect(wouldFloat(loose, 0, 7, 0)).toBe(false);
+    // outside the part that was read counts as connected
+    expect(wouldFloat(m, 0, 3, 0, (x) => x < 2)).toBe(false);
+  });
+  it("nothing on a road or slab, no road under a block", () => {
+    const types = new Map([[cellKey(0, 1, 0), "asphalt"], [cellKey(1, 2, 0), "red_brick"]]);
+    const map = { typeAt: (x: number, y: number, z: number) => types.get(cellKey(x, y, z)) };
+    expect(flatError(map, "red_brick", 0, 2, 0)).toBe("ON_FLAT");
+    expect(flatError(map, "slab_stone", 1, 1, 0)).toBe("FLAT_UNDER_BLOCK");
+    expect(flatError(map, "red_brick", 1, 1, 0)).toBeNull();
+    expect(buildShapeError("red_brick", 0, 26, 0, 0)).toBe("OUT_OF_BOUNDS");
+  });
+});
+
+describe("TypeWorld first view", () => {
+  it("an empty world has no coast; a long thin island opens at its side near the middle, not at an end", () => {
+    expect(pickCoastChunk([], 1)).toBeNull();
+    // land along x from chunk -6 to 6, one chunk wide (cz = 0)
+    const island: LandChunk[] = [];
+    for (let cx = -6; cx <= 6; cx++) island.push({ cx, cz: 0, land: 256 });
+    for (const seed of [0, 1, 2, 3, 7]) {
+      const pick = pickCoastChunk(island, seed)!;
+      expect(Math.abs(pick.cx)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("finds a real shore cell, also with negative cells", () => {
+    const cells: Array<[number, number, number]> = [];
+    for (let x = -16; x < 0; x++) for (let z = -16; z < 0; z++) cells.push([x, 0, z]);
+    const m = mapOf(cells);
+    const shore = findShore(m, -1, -1, [-1, 0])!;
+    expect(shore.x).toBe(-16);
+    expect(m.has(shore.x - 1, 0, shore.z)).toBe(false);
+    expect(findShore(mapOf([]), 0, 0, [1, 0])).toBeNull();
+  });
+});

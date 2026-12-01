@@ -186,13 +186,16 @@ describe("Top windows", () => {
     expect(top.speed!.wpm).toBeGreaterThan(55);
     expect(top.ring[0]!.wpm).toBeLessThan(35);
   });
-  it("leaves lessons with fewer than 13 open keys out of the window", () => {
-    expect(TOP_MIN_OPEN).toBe(13);
-    const records = [...Array.from({ length: 9 }, (_, i) => lesson(i)), lesson(9, { open: 12 }), ...Array.from({ length: 3 }, (_, i) => lesson(10 + i, { open: 13 }))];
-    const top = feed(records);
+  it("qualifies lessons with eight open keys and excludes lessons with seven", () => {
+    expect(TOP_MIN_OPEN).toBe(8);
+    const records = Array.from({ length: 9 }, (_, i) => lesson(i, { open: 8 }));
+    records.push(lesson(9, { open: 7, wpm: 180 }));
+    expect(feed(records).speed).toBeNull();
+    const top = feed([...records, lesson(10, { open: 8 })]);
     expect(top.ring).toHaveLength(10);
-    expect(top.ring.every((s) => s.open >= 13)).toBe(true);
-    expect(feed(Array.from({ length: 12 }, (_, i) => lesson(i, { open: 12 }))).speed).toBeNull();
+    expect(top.ring.every((s) => s.open === 8)).toBe(true);
+    expect(top.speed?.open).toBe(8);
+    expect(top.accuracy?.open).toBe(8);
   });
   it("takes WPM, accuracy and open keys of a window from the same lessons", () => {
     const records = Array.from({ length: 10 }, (_, i) => lesson(i, { wpm: 40, acc: i < 5 ? 100 : 94, open: 13 + (i === 9 ? 3 : 0) }));

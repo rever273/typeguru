@@ -1,5 +1,5 @@
 import { rememberKeys } from "./offline/lastKeys";
-import type { ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, KeysOverview, TopBoard, TopResponse, TypingLanguage } from "@typeguru/contracts";
+import type { WorldActionResult, WorldBuildRequest, WorldChanges, WorldChunks, WorldDestroyRequest, WorldState, WorldUndoRequest, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, KeysOverview, TopBoard, TopResponse, TypingLanguage } from "@typeguru/contracts";
 
 /** The API client: same-origin JSON calls; the guest cookie is sent by the browser and never touched here. */
 
@@ -8,6 +8,8 @@ export class ApiRequestError extends Error {
     readonly code: string,
     message: string,
     readonly status: number,
+    /** what the server added to the refusal (e.g. the balance or the time a limit ends) */
+    readonly details: unknown = null,
   ) {
     super(message);
     this.name = "ApiRequestError";
@@ -29,8 +31,8 @@ async function send<T>(method: string, path: string, body?: unknown, extraHeader
     clearTimeout(timer);
   }
   // our routes answer { error: { code, message } }; the sign-in library answers { code, message }
-  const json = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string }; code?: string; message?: string } | null;
-  if (!res.ok) throw new ApiRequestError(json?.error?.code ?? json?.code ?? `HTTP_${res.status}`, json?.error?.message ?? json?.message ?? `The server answered ${res.status}.`, res.status);
+  const json = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string; details?: unknown }; code?: string; message?: string } | null;
+  if (!res.ok) throw new ApiRequestError(json?.error?.code ?? json?.code ?? `HTTP_${res.status}`, json?.error?.message ?? json?.message ?? `The server answered ${res.status}.`, res.status, json?.error?.details ?? null);
   return json as T;
 }
 
@@ -102,3 +104,12 @@ export const announceXp = (): void => {
 };
 
 export type { AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysResult, TypingKeysStartResponse, TypingKeyState, TypingKeyToken, TypingSettings, KeysOverview, TypingKeyboardAnalytics, TopBoard, TopResponse, TopRow } from "@typeguru/contracts";
+
+// ---------- TypeWorld (D126) ----------
+
+export const fetchWorldState = (coast = false) => send<WorldState>("GET", `/api/v1/world/state${coast ? "?coast=1" : ""}`);
+export const fetchWorldChunks = (keys: ReadonlyArray<readonly [number, number]>) => send<WorldChunks>("GET", `/api/v1/world/chunks?keys=${keys.map(([cx, cz]) => `${cx}:${cz}`).join(",")}`);
+export const fetchWorldChanges = (since: number) => send<WorldChanges>("GET", `/api/v1/world/changes?since=${since}`);
+export const worldBuild = (body: WorldBuildRequest) => send<WorldActionResult>("POST", "/api/v1/world/build", body);
+export const worldDestroy = (body: WorldDestroyRequest) => send<WorldActionResult>("POST", "/api/v1/world/destroy", body);
+export const worldUndo = (body: WorldUndoRequest) => send<WorldActionResult>("POST", "/api/v1/world/undo", body);

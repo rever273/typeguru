@@ -49,3 +49,9 @@ Dependencies have their own licences; `package-lock.json` lists exact versions a
 ## Russian typing
 
 - `content/typing/keybr/model-ru.data`, `blacklist-ru.json`: keybr.com (AGPL-3.0). The word lists are described above.
+
+## TypeWorld (3D world)
+
+- `three` 0.187.0 (MIT, Copyright © 2010-2026 three.js authors): rendering, the orbit camera controls (`three/addons/controls/OrbitControls.js`).
+  Bundled into the separately loaded World page; its licence text is part of the published `third-party-licenses.txt`.
+- All block textures, shapes and icons are drawn by TypeGuru's own code at run time (`apps/web/src/world/`); no textures or models are downloaded.

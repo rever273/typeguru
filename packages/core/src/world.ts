@@ -1,0 +1,516 @@
+/**
+ * TypeWorld (D126): the shared building world. The catalog of block types and the pure placement rules are here, so the Worker (prices,
+ * foundation, rotation and height rules) and the page (shapes, materials, previews) use one source. The database triggers of migration
+ * 0020 are the authority for the rules that depend on the map; `placementError` mirrors them for the local preview only.
+ */
+
+export const WORLD = {
+  /** cells per chunk side */
+  chunk: 16,
+  /** highest level a block may be built at (0 = the foundation level; D129: 25 above the ground, no endless pillars) */
+  maxY: 25,
+  /** the safe horizontal bound (float32 precision in the renderer; land is contiguous from (0,0), so it is never reached in practice) */
+  maxXZ: 100_000,
+  /** destroy costs this many times the build price */
+  destroyFactor: 3,
+} as const;
+
+export type BlockCategory = "terrain" | "stone" | "wood" | "construction" | "colors" | "roads" | "architecture" | "nature" | "letters";
+export const BLOCK_CATEGORIES: readonly BlockCategory[] = ["terrain", "roads", "construction", "architecture", "stone", "wood", "colors", "nature", "letters"];
+
+export type BlockShape =
+  | "cube"
+  | "slab"
+  | "floor"
+  | "stairs"
+  | "roof"
+  | "panel"
+  | "door"
+  | "column"
+  | "arch"
+  | "fence"
+  | "treeOak"
+  | "treePine"
+  | "treeBirch"
+  | "treePalm"
+  | "bush"
+  | "flowers"
+  | "boulder"
+  | "lamp"
+  | "bench"
+  | "letter"
+  | "keyboard";
+
+/** a procedural surface: pattern, base colour, accent colour */
+export type Pattern =
+  | "plain"
+  | "noise"
+  | "speckle"
+  | "grass"
+  | "grassSide"
+  | "dirt"
+  | "sand"
+  | "gravel"
+  | "stone"
+  | "layers"
+  | "cobble"
+  | "bricks"
+  | "stoneBricks"
+  | "planks"
+  | "bark"
+  | "rings"
+  | "plaster"
+  | "panel"
+  | "tiles"
+  | "paving"
+  | "asphalt"
+  | "line"
+  | "zebra"
+  | "roof"
+  | "metal"
+  | "marble"
+  | "glass"
+  | "window"
+  | "door"
+  | "leaves"
+  | "snow"
+  | "straw"
+  | "checker"
+  | "parquet"
+  | "herring"
+  | "halfTimber"
+  | "bamboo"
+  | "light";
+
+export interface Face {
+  p: Pattern;
+  c: string;
+  a?: string;
+}
+
+export interface BlockType {
+  /** stable id: never renamed or removed once placed (a type taken off sale keeps `sale: false`) */
+  id: string;
+  cat: BlockCategory;
+  shape: BlockShape;
+  /** build price in points (an integer); destroying costs WORLD.destroyFactor × this */
+  cost: number;
+  /** may sit at y = 0 and carry blocks above it */
+  terrain: boolean;
+  /** 0/90/180/270° turns allowed */
+  rotatable: boolean;
+  /** the surfaces in the order the shape uses them (see apps/web/src/world/shapes.ts) */
+  faces: Face[];
+  /** a letter monument: the letter as 5 rows of 5 cells ("1" = stone), top row first */
+  glyph?: readonly string[];
+  /** not in the palette: found by typing its secret word in the search (an Easter egg) */
+  secret?: string;
+  /** false: no longer offered, still drawn and destroyable */
+  sale?: boolean;
+}
+
+const f = (p: Pattern, c: string, a?: string): Face => (a ? { p, c, a } : { p, c });
+/** build prices (D127: a tenth of the spec's defaults, so one lesson of about 150 characters buys about ten blocks) */
+const COST: Record<BlockCategory, number> = { terrain: 10, roads: 10, colors: 10, wood: 12, stone: 15, construction: 15, architecture: 15, nature: 20, letters: 25 };
+
+const list: BlockType[] = [];
+// every block may be turned (D128): sides, grain, markings and decorations differ by direction
+const add = (id: string, cat: BlockCategory, shape: BlockShape, faces: Face[], _rotatable = true): void => {
+  list.push({ id, cat, shape, cost: COST[cat], terrain: cat === "terrain", rotatable: true, faces });
+};
+/** a cube-like block: top, sides, bottom */
+const box = (id: string, cat: BlockCategory, side: Face, top: Face = side, bottom: Face = side, shape: BlockShape = "cube", rotatable = false) => add(id, cat, shape, [top, side, bottom], rotatable);
+
+// ---- terrain (20): the only foundation material ----
+const DIRT = f("dirt", "#8a5a3b", "#6e4630");
+box("grass", "terrain", f("grassSide", "#8a5a3b", "#62b544"), f("grass", "#62b544", "#4f9a38"), DIRT);
+box("meadow", "terrain", f("grassSide", "#8a5a3b", "#86cc4c"), f("grass", "#86cc4c", "#f3dd55"), DIRT);
+box("dry_grass", "terrain", f("grassSide", "#8a6a45", "#bdb35a"), f("grass", "#bdb35a", "#a39645"), DIRT);
+box("savanna", "terrain", f("grassSide", "#9a6a40", "#cfb062"), f("grass", "#cfb062", "#b8944a"), DIRT);
+box("tundra", "terrain", f("grassSide", "#77634f", "#93ad8c"), f("grass", "#93ad8c", "#c9d4c0"), DIRT);
+box("moss", "terrain", f("grassSide", "#6e5640", "#4f8f3c"), f("leaves", "#4f8f3c", "#6fb04f"), DIRT);
+box("podzol", "terrain", f("grassSide", "#6e4a32", "#7a5a2a"), f("speckle", "#7a5a2a", "#4f7a2f"), DIRT);
+box("dirt", "terrain", DIRT);
+box("coarse_dirt", "terrain", f("gravel", "#6e4a32", "#94735a"));
+box("mud", "terrain", f("dirt", "#5b4434", "#47352a"));
+box("peat", "terrain", f("dirt", "#3f3328", "#55463a"));
+box("sand", "terrain", f("sand", "#f0d98c", "#dcc276"));
+box("red_sand", "terrain", f("sand", "#d9894f", "#c47740"));
+box("clay", "terrain", f("layers", "#b97a5a", "#a66a4c"));
+box("gravel", "terrain", f("gravel", "#9a9590", "#7d7873"));
+box("rocky_ground", "terrain", f("stone", "#8a8a82", "#73736c"));
+box("volcanic_ash", "terrain", f("gravel", "#5a5a5e", "#46464a"));
+box("snow", "terrain", f("grassSide", "#8a7a6a", "#f4f8fb"), f("snow", "#f4f8fb", "#dce8f2"), DIRT);
+box("ice", "terrain", f("glass", "#a8d8f0", "#e8f6fd"));
+box("hay", "terrain", f("straw", "#e2c25a", "#c9a840"), f("straw", "#ecd06a", "#c9a840"));
+
+// ---- stone (18) ----
+box("stone", "stone", f("stone", "#9a9a96", "#86867f"));
+box("granite", "stone", f("speckle", "#a88f86", "#6e5a55"));
+box("pink_granite", "stone", f("speckle", "#c99a8f", "#8a5f58"));
+box("marble", "stone", f("marble", "#ecebe6", "#b9bac4"));
+box("black_marble", "stone", f("marble", "#2e2e33", "#8a8a99"));
+box("slate", "stone", f("layers", "#5a6470", "#4a525c"));
+box("basalt", "stone", f("stone", "#45474d", "#393b40"));
+box("sandstone", "stone", f("layers", "#e3cf98", "#d1b97e"));
+box("red_sandstone", "stone", f("layers", "#c9774a", "#b5663c"));
+box("limestone", "stone", f("noise", "#ddd6c0", "#c9c1a8"));
+box("travertine", "stone", f("layers", "#d8c8a8", "#c4b28e"));
+box("diorite", "stone", f("speckle", "#d8d8d4", "#6f6f6c"));
+box("andesite", "stone", f("speckle", "#8f9290", "#6f7270"));
+box("cobblestone", "stone", f("cobble", "#8d8d88", "#6a6a65"));
+box("mossy_cobble", "stone", f("cobble", "#8d8d88", "#5a8a3a"));
+box("stone_bricks", "stone", f("stoneBricks", "#9e9e98", "#7c7c76"));
+box("polished_stone", "stone", f("panel", "#b5b5b0", "#9a9a95"));
+box("obsidian", "stone", f("marble", "#2a2238", "#5a4a78"));
+
+// ---- wood (16) ----
+const log = (id: string, bark: string, barkA: string, wood: string, ring: string) => box(id, "wood", f("bark", bark, barkA), f("rings", wood, ring), f("rings", wood, ring));
+log("oak_log", "#6b4a2b", "#523820", "#c49a63", "#a07a48");
+log("birch_log", "#e8e4da", "#3a3a3a", "#e0cc95", "#c4ae78");
+log("pine_log", "#4a3423", "#3a2819", "#b5895a", "#946d44");
+log("dark_log", "#3a2818", "#2a1c10", "#7a5535", "#5e4027");
+box("oak_planks", "wood", f("planks", "#c49a63", "#a37a48"));
+box("birch_planks", "wood", f("planks", "#e0cc95", "#c4ae78"));
+box("pine_planks", "wood", f("planks", "#b5895a", "#946d44"));
+box("dark_planks", "wood", f("planks", "#5e3f26", "#47301c"));
+box("cherry_planks", "wood", f("planks", "#b8645a", "#9a4f47"));
+box("teak_planks", "wood", f("planks", "#9a6a3a", "#7c542c"));
+box("white_wood", "wood", f("planks", "#efeee8", "#d6d4cc"));
+box("blue_wood", "wood", f("planks", "#4f7fb0", "#3f6a96"));
+box("barn_red_wood", "wood", f("planks", "#a8403a", "#8a332e"));
+box("parquet", "wood", f("parquet", "#b98a55", "#9a6f40"));
+box("herringbone", "wood", f("herring", "#c9965e", "#a87a48"));
+box("bamboo", "wood", f("bamboo", "#c8c26a", "#9a9a4a"));
+
+// ---- construction (24) ----
+box("red_brick", "construction", f("bricks", "#c8654f", "#e5d6c3"));
+box("yellow_brick", "construction", f("bricks", "#e0c070", "#f4ecd8"));
+box("brown_brick", "construction", f("bricks", "#8a5a40", "#d8c8b0"));
+box("white_brick", "construction", f("bricks", "#ecebe4", "#c9c9c2"));
+box("dark_brick", "construction", f("bricks", "#4f4b4a", "#8f8b88"));
+box("stone_masonry", "construction", f("stoneBricks", "#b0a590", "#8f846e"));
+box("plaster_white", "construction", f("plaster", "#f4f1ea", "#e2ddd2"));
+box("plaster_cream", "construction", f("plaster", "#efe2bf", "#ddcfa8"));
+box("plaster_terracotta", "construction", f("plaster", "#d58a5e", "#c2774c"));
+box("plaster_blue", "construction", f("plaster", "#a9c8e0", "#94b4cc"));
+box("plaster_pink", "construction", f("plaster", "#efb9b0", "#dca59c"));
+box("plaster_mint", "construction", f("plaster", "#bfe3cf", "#a8d0ba"));
+box("concrete", "construction", f("noise", "#b8b8b4", "#a5a5a1"));
+box("dark_concrete", "construction", f("noise", "#6c6e70", "#5c5e60"));
+box("concrete_panel", "construction", f("panel", "#c4c4be", "#a8a8a2"));
+box("adobe", "construction", f("plaster", "#d1a16e", "#b98a5a"));
+box("half_timber", "construction", f("halfTimber", "#f1ead8", "#5b3a22"));
+box("roof_tiles", "construction", f("roof", "#b8543a", "#8f3f2a"));
+box("slate_tiles", "construction", f("roof", "#4f5862", "#3c434b"));
+box("metal_sheet", "construction", f("metal", "#9fa7ad", "#868d93"));
+box("copper", "construction", f("metal", "#c27a48", "#a3633a"));
+box("verdigris", "construction", f("metal", "#6fb3a0", "#5a9a88"));
+box("glass_block", "construction", f("glass", "#bfe6f2", "#ffffff"));
+box("gold_block", "construction", f("metal", "#e6c14a", "#c9a33a"));
+
+// ---- colours (20) ----
+for (const [id, c] of [
+  ["white", "#f6f6f2"], ["light_grey", "#c9cbcf"], ["grey", "#8a8f96"], ["black", "#2b2d31"], ["red", "#e0473c"], ["orange", "#f28a30"], ["yellow", "#f7cf3b"],
+  ["lime", "#9ad13f"], ["green", "#3fae5a"], ["teal", "#2a9d8f"], ["cyan", "#3cc3d8"], ["sky", "#6cb8f0"], ["blue", "#3b6fd6"], ["navy", "#2a3f7a"],
+  ["purple", "#8a55c9"], ["magenta", "#d14fa8"], ["pink", "#f29bb8"], ["brown", "#8b5a3c"], ["mint", "#a8e6cf"], ["peach", "#ffc8a2"],
+] as const) box(`color_${id}`, "colors", f("plain", c));
+
+// ---- roads & floors (16): thin surfaces laid on the ground (y >= 1) ----
+const ASPHALT = f("asphalt", "#3d4045", "#4a4d52");
+const floor = (id: string, top: Face, side: Face = top, rotatable = false, shape: BlockShape = "floor") => box(id, "roads", side, top, side, shape, rotatable);
+floor("asphalt", ASPHALT);
+floor("asphalt_line", f("line", "#3d4045", "#f2f2f2"), ASPHALT, true);
+floor("asphalt_yellow_line", f("line", "#3d4045", "#f2c230"), ASPHALT, true);
+floor("crosswalk", f("zebra", "#3d4045", "#f2f2f2"), ASPHALT, true);
+floor("bike_lane", f("asphalt", "#5f8a5f", "#6f9a6f"));
+floor("sidewalk", f("tiles", "#c9c6bd", "#aeaba2"));
+floor("paving_grey", f("paving", "#a5a29b", "#8a8780"));
+floor("paving_red", f("paving", "#b86a55", "#9a5544"));
+floor("garden_path", f("paving", "#d8c9a0", "#bfae84"));
+floor("cobble_pavers", f("cobble", "#8a847a", "#6f6a61"));
+floor("brick_path", f("herring", "#b8654a", "#9a523a"), f("herring", "#b8654a", "#9a523a"), true);
+floor("gravel_path", f("gravel", "#b8b0a0", "#9a9282"));
+floor("marble_tiles", f("tiles", "#eeeeea", "#c9c9c9"));
+floor("checker_floor", f("checker", "#f0f0f0", "#2b2d31"));
+floor("terracotta_floor", f("tiles", "#c9714a", "#a85c3a"));
+floor("curb", f("panel", "#b5b5b0", "#9a9a95"), f("panel", "#b5b5b0", "#9a9a95"), false, "slab");
+
+// ---- architecture (24) ----
+const arch = (id: string, shape: BlockShape, faces: Face[], rotatable = true) => add(id, "architecture", shape, faces, rotatable);
+const STONE_B = f("stoneBricks", "#a5a5a0", "#86867f");
+const OAK = f("planks", "#c49a63", "#a37a48");
+const BRICK = f("bricks", "#c8654f", "#e5d6c3");
+arch("stairs_stone", "stairs", [STONE_B, STONE_B, STONE_B]);
+arch("stairs_wood", "stairs", [OAK, OAK, OAK]);
+arch("stairs_brick", "stairs", [BRICK, BRICK, BRICK]);
+arch("slab_stone", "slab", [f("panel", "#b5b5b0", "#9a9a95"), f("panel", "#b5b5b0", "#9a9a95"), f("panel", "#b5b5b0", "#9a9a95")], false);
+arch("slab_wood", "slab", [OAK, OAK, OAK], false);
+arch("slab_concrete", "slab", [f("noise", "#b8b8b4", "#a5a5a1"), f("noise", "#b8b8b4", "#a5a5a1"), f("noise", "#b8b8b4", "#a5a5a1")], false);
+const roof = (id: string, c: string, a: string, p: Pattern = "roof") => arch(id, "roof", [f(p, c, a), f("planks", "#a37a48", "#8a6238")]);
+roof("roof_red", "#b8543a", "#8f3f2a");
+roof("roof_slate", "#4f5862", "#3c434b");
+roof("roof_green", "#5f9a6a", "#4a8055");
+roof("roof_blue", "#3f6aa0", "#2f5486");
+roof("roof_thatch", "#c9a656", "#a8873e", "straw");
+arch("window_white", "cube", [f("plaster", "#f4f1ea", "#e2ddd2"), f("window", "#f4f4f0", "#8fcbe6"), f("plaster", "#f4f1ea", "#e2ddd2")], false);
+arch("window_wood", "cube", [OAK, f("window", "#8a5a3b", "#8fcbe6"), OAK], false);
+arch("window_shutters", "cube", [f("plaster", "#efe2bf", "#ddcfa8"), f("window", "#3f7a5a", "#8fcbe6"), f("plaster", "#efe2bf", "#ddcfa8")], false);
+arch("glass_pane", "panel", [f("glass", "#bfe6f2", "#ffffff"), f("plain", "#e8e8e4")]);
+arch("door_wood", "door", [f("door", "#8a5a3b", "#d8b048"), f("plain", "#6e4630")]);
+arch("door_red", "door", [f("door", "#b8403a", "#e8c24a"), f("plain", "#8f332e")]);
+arch("door_glass", "door", [f("window", "#3a3d42", "#9fd3ea"), f("plain", "#3a3d42")]);
+arch("column_white", "column", [f("marble", "#f1eee6", "#d2cfc6")], false);
+arch("column_stone", "column", [f("stone", "#a5a5a0", "#8a8a85")], false);
+arch("arch_stone", "arch", [STONE_B]);
+arch("arch_brick", "arch", [BRICK]);
+arch("fence_wood", "fence", [f("planks", "#a8794a", "#8a6238")]);
+arch("fence_iron", "fence", [f("metal", "#3a3d42", "#2a2d31")]);
+
+// ---- nature & decoration (12) ----
+const nat = (id: string, shape: BlockShape, faces: Face[], rotatable = false) => add(id, "nature", shape, faces, rotatable);
+nat("oak_tree", "treeOak", [f("bark", "#6b4a2b", "#523820"), f("leaves", "#4caa3f", "#6cc552")]);
+nat("cherry_tree", "treeOak", [f("bark", "#5a3a2a", "#45291c"), f("leaves", "#f4a9c4", "#fbd0df")]);
+nat("pine_tree", "treePine", [f("bark", "#4a3423", "#3a2819"), f("leaves", "#2f7a4a", "#3f9a5a")]);
+nat("birch_tree", "treeBirch", [f("bark", "#e8e4da", "#3a3a3a"), f("leaves", "#8fcf4a", "#b2e06a")]);
+nat("palm_tree", "treePalm", [f("bark", "#a8835a", "#8a6a45"), f("leaves", "#3faa4a", "#5fc45f")]);
+nat("bush", "bush", [f("leaves", "#3f9a3f", "#5fb85a")]);
+nat("hedge", "cube", [f("leaves", "#2f8a3a", "#4caa4c"), f("leaves", "#2f8a3a", "#4caa4c"), f("leaves", "#2f8a3a", "#4caa4c")]);
+nat("flowers_red", "flowers", [f("plain", "#3f9a3f"), f("plain", "#e8453c")]);
+nat("flowers_yellow", "flowers", [f("plain", "#3f9a3f"), f("plain", "#f7d03b")]);
+nat("boulder", "boulder", [f("stone", "#9a9a96", "#7a7a76")]);
+nat("street_lamp", "lamp", [f("metal", "#3a3d42", "#2a2d31"), f("light", "#fff1b8", "#ffd86a")]);
+nat("bench", "bench", [f("planks", "#b07a45", "#8f6238"), f("metal", "#3a3d42", "#2a2d31")], true);
+
+// ---- letters (26): marble monuments of the letters we type, on a stone pedestal ----
+const GLYPHS: Record<string, string> = {
+  A: "01110 10001 11111 10001 10001", B: "11110 10001 11110 10001 11110", C: "01111 10000 10000 10000 01111", D: "11110 10001 10001 10001 11110",
+  E: "11111 10000 11110 10000 11111", F: "11111 10000 11110 10000 10000", G: "01111 10000 10011 10001 01111", H: "10001 10001 11111 10001 10001",
+  I: "11111 00100 00100 00100 11111", J: "00111 00010 00010 10010 01100", K: "10001 10010 11100 10010 10001", L: "10000 10000 10000 10000 11111",
+  M: "10001 11011 10101 10001 10001", N: "10001 11001 10101 10011 10001", O: "01110 10001 10001 10001 01110", P: "11110 10001 11110 10000 10000",
+  Q: "01110 10001 10101 10010 01101", R: "11110 10001 11110 10010 10001", S: "01111 10000 01110 00001 11110", T: "11111 00100 00100 00100 00100",
+  U: "10001 10001 10001 10001 01110", V: "10001 10001 10001 01010 00100", W: "10001 10001 10101 11011 10001", X: "10001 01010 00100 01010 10001",
+  Y: "10001 01010 00100 00100 00100", Z: "11111 00010 00100 01000 11111",
+};
+for (const [ch, rows] of Object.entries(GLYPHS)) {
+  list.push({ id: `letter_${ch.toLowerCase()}`, cat: "letters", shape: "letter", cost: COST.letters, terrain: false, rotatable: true, glyph: rows.split(" "), faces: [f("stoneBricks", "#9e9e98", "#7c7c76"), f("marble", "#f4f2ec", "#c9cad4")] });
+}
+
+// ---- the Easter egg: a marble keyboard monument, shown when the search is exactly "TypeGuru" ----
+list.push({ id: "keyboard_statue", cat: "letters", shape: "keyboard", cost: 100, terrain: false, rotatable: true, secret: "typeguru", faces: [f("stoneBricks", "#9e9e98", "#7c7c76"), f("marble", "#f4f2ec", "#c9cad4"), f("marble", "#ffffff", "#d8d8e0")] });
+
+export const BLOCK_TYPES: readonly BlockType[] = list;
+const byId = new Map(list.map((t) => [t.id, t]));
+export const blockType = (id: string): BlockType | undefined => byId.get(id);
+
+/** a short fingerprint of ids and prices: the page compares it with the Worker's to notice a price change */
+export const CATALOG_VERSION: string = (() => {
+  let h = 2166136261;
+  for (const t of list) for (const ch of `${t.id}:${t.cost}:${t.sale === false ? 0 : 1};`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  return h.toString(36);
+})();
+
+export const buildPrice = (t: BlockType): number => t.cost;
+export const destroyPrice = (t: BlockType): number => t.cost * WORLD.destroyFactor;
+
+/** floor division into chunk coordinates (correct for negative cells) */
+export const chunkOf = (n: number): number => Math.floor(n / WORLD.chunk);
+export const cellKey = (x: number, y: number, z: number): string => `${x},${y},${z}`;
+export const chunkKey = (cx: number, cz: number): string => `${cx}:${cz}`;
+
+export type WorldRuleCode =
+  | "BLOCK_TYPE_INVALID"
+  | "OUT_OF_BOUNDS"
+  | "ROTATION_INVALID"
+  | "TERRAIN_ONLY_AT_GROUND"
+  | "CELL_OCCUPIED"
+  | "FIRST_BLOCK_AT_CENTRE"
+  | "NO_ADJACENT_LAND"
+  | "NO_FOUNDATION"
+  | "NO_SUPPORT"
+  | "FOUNDATION_IN_USE"
+  | "ON_FLAT"
+  | "FLAT_UNDER_BLOCK"
+  | "WOULD_FLOAT";
+
+/** thin shapes: nothing stands on them (it would hang in the air above their top) */
+export const isFlat = (typeId: string | undefined): boolean => {
+  const t = typeId ? byId.get(typeId) : undefined;
+  return !!t && (t.shape === "floor" || t.shape === "slab");
+};
+
+/** the checks that need no map: known type on sale, bounds, integer cell, rotation, ground level only for terrain */
+export function buildShapeError(typeId: string, x: number, y: number, z: number, rot: number): WorldRuleCode | null {
+  const t = byId.get(typeId);
+  if (!t || t.sale === false) return "BLOCK_TYPE_INVALID";
+  if (![x, y, z, rot].every(Number.isInteger) || Math.abs(x) > WORLD.maxXZ || Math.abs(z) > WORLD.maxXZ || y < 0 || y > WORLD.maxY) return "OUT_OF_BOUNDS";
+  if (rot < 0 || rot > 3 || (!t.rotatable && rot !== 0)) return "ROTATION_INVALID";
+  if (y === 0 && !t.terrain) return "TERRAIN_ONLY_AT_GROUND";
+  return null;
+}
+
+/** what the page knows of the map around a cell */
+export interface MapView {
+  has(x: number, y: number, z: number): boolean;
+  /** the type standing in a cell (for the rules about thin shapes); without it those rules are not checked */
+  typeAt?(x: number, y: number, z: number): string | undefined;
+  /** foundation blocks in the whole world (y = 0) */
+  land: number;
+}
+
+/** the map rules of migration 0020's trigger, for the local preview (the server decides) */
+export function placementError(map: MapView, typeId: string, x: number, y: number, z: number, rot: number): WorldRuleCode | null {
+  const shape = buildShapeError(typeId, x, y, z, rot);
+  if (shape) return shape;
+  if (map.has(x, y, z)) return "CELL_OCCUPIED";
+  if (map.land === 0) return y === 0 && x === 0 && z === 0 ? null : "FIRST_BLOCK_AT_CENTRE";
+  if (y === 0) return map.has(x + 1, 0, z) || map.has(x - 1, 0, z) || map.has(x, 0, z + 1) || map.has(x, 0, z - 1) ? null : "NO_ADJACENT_LAND";
+  if (!map.has(x, 0, z)) return "NO_FOUNDATION";
+  const touches = map.has(x, y - 1, z) || map.has(x, y + 1, z) || map.has(x + 1, y, z) || map.has(x - 1, y, z) || map.has(x, y, z + 1) || map.has(x, y, z - 1);
+  if (!touches) return "NO_SUPPORT";
+  return flatError(map, typeId, x, y, z);
+}
+
+/** D129: nothing stands on a road, a floor or a slab, and those are not put under a block (either would leave a gap in the air) */
+export function flatError(map: Pick<MapView, "typeAt">, typeId: string, x: number, y: number, z: number): WorldRuleCode | null {
+  if (!map.typeAt || y < 1) return null;
+  if (y > 1 && isFlat(map.typeAt(x, y - 1, z))) return "ON_FLAT";
+  if (isFlat(typeId) && map.typeAt(x, y + 1, z) !== undefined) return "FLAT_UNDER_BLOCK";
+  return null;
+}
+
+/**
+ * D129: would removing the block at (x, y, z) leave something hanging in the air? Every block above the ground must stay connected, through
+ * blocks that touch by a face, to a block at level 1 (which always stands on land). A search from each neighbour, bounded: it stops as
+ * connected after `limit` blocks or when it leaves `inside` (the part of the map that was read), so it never wrongly refuses.
+ */
+export function wouldFloat(map: Pick<MapView, "has">, x: number, y: number, z: number, inside: (x: number, z: number) => boolean = () => true, limit = 4000): boolean {
+  if (y < 1) return false;
+  const gone = cellKey(x, y, z);
+  const grounded = (sx: number, sy: number, sz: number, without: boolean): boolean => {
+    const occupied = (a: number, b: number, c: number): boolean => !(without && cellKey(a, b, c) === gone) && map.has(a, b, c);
+    const seen = new Set<string>([cellKey(sx, sy, sz)]);
+    const queue: Array<[number, number, number]> = [[sx, sy, sz]];
+    for (let head = 0; head < queue.length; head++) {
+      const [a, b, c] = queue[head]!;
+      if (b <= 1 || !inside(a, c) || seen.size > limit) return true;
+      for (const [dx, dy, dz] of [[0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]] as const) {
+        const n: [number, number, number] = [a + dx, b + dy, c + dz];
+        const key = cellKey(...n);
+        if (seen.has(key) || !occupied(...n)) continue;
+        seen.add(key);
+        queue.push(n);
+      }
+    }
+    return false;
+  };
+  for (const [dx, dy, dz] of [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0]] as const) {
+    const [a, b, c] = [x + dx, y + dy, z + dz];
+    // only what stands now is protected: blocks already hanging (left from before this rule) may be taken away
+    if (b >= 2 && map.has(a, b, c) && !grounded(a, b, c, true) && grounded(a, b, c, false)) return true;
+  }
+  return false;
+}
+
+/** a foundation block cannot go while anything stands above it in its column */
+export function removalError(map: MapView, x: number, y: number, z: number): WorldRuleCode | null {
+  if (y !== 0) return wouldFloat(map, x, y, z) ? "WOULD_FLOAT" : null;
+  // 63: the database's own bound, so blocks built before the 25-level limit still count
+  for (let h = 1; h <= 63; h++) if (map.has(x, h, z)) return "FOUNDATION_IN_USE";
+  return null;
+}
+
+// ---------- the first view: a real coast, preferring the less built side of the centre (spec §3.2) ----------
+
+export interface LandChunk {
+  cx: number;
+  cz: number;
+  land: number;
+}
+
+/** the eight sectors around (0,0); the centre chunk counts for none */
+const sectorOf = (cx: number, cz: number): number => {
+  const a = Math.atan2(cz + 0.5, cx + 0.5);
+  return ((Math.floor(((a + Math.PI) / (2 * Math.PI)) * 8) % 8) + 8) % 8;
+};
+
+/**
+ * Picks the chunk to look at first: the sector with the least land (ties by `seed`, so visitors spread over equal sides), and in it the
+ * chunk nearest the centre that borders a chunk without land. A long thin island therefore opens at its side, near the middle.
+ */
+export function pickCoastChunk(chunks: readonly LandChunk[], seed: number): { cx: number; cz: number; dir: [number, number] } | null {
+  const land = chunks.filter((c) => c.land > 0);
+  if (!land.length) return null;
+  const known = new Map(land.map((c) => [chunkKey(c.cx, c.cz), c.land]));
+  // a chunk next to a chunk without land surely has a shore cell: the outermost land cell towards that side faces water
+  const frontier = land.filter((c) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => !known.has(chunkKey(c.cx + dx!, c.cz + dz!))));
+  const pool = frontier.length ? frontier : land;
+  const outer = pool.filter((c) => c.cx !== 0 || c.cz !== 0);
+  if (!outer.length) return { cx: 0, cz: 0, dir: [0, 1] };
+  const sums = new Array<number>(8).fill(-1);
+  for (const c of land) if (c.cx !== 0 || c.cz !== 0) sums[sectorOf(c.cx, c.cz)] = Math.max(0, sums[sectorOf(c.cx, c.cz)]!) + c.land;
+  const present = [...new Set(outer.map((c) => sectorOf(c.cx, c.cz)))];
+  const least = Math.min(...present.map((s) => sums[s]!));
+  const ties = present.filter((s) => sums[s] === least).sort((a, b) => a - b);
+  const sector = ties[Math.abs(seed) % ties.length]!;
+  const inSector = outer.filter((c) => sectorOf(c.cx, c.cz) === sector);
+  inSector.sort((a, b) => a.cx * a.cx + a.cz * a.cz - (b.cx * b.cx + b.cz * b.cz) || a.cx - b.cx || a.cz - b.cz);
+  const best = inSector[0]!;
+  const angle = ((sector + 0.5) / 8) * 2 * Math.PI - Math.PI;
+  return { cx: best.cx, cz: best.cz, dir: [Math.cos(angle), Math.sin(angle)] };
+}
+
+/** a foundation cell of the chunk with an empty side, the outermost in direction `dir`; null when the chunk has none */
+export function findShore(map: Pick<MapView, "has">, cx: number, cz: number, dir: readonly [number, number]): { x: number; z: number } | null {
+  let best: { x: number; z: number; score: number } | null = null;
+  for (let x = cx * WORLD.chunk; x < (cx + 1) * WORLD.chunk; x++) {
+    for (let z = cz * WORLD.chunk; z < (cz + 1) * WORLD.chunk; z++) {
+      if (!map.has(x, 0, z)) continue;
+      if (map.has(x + 1, 0, z) && map.has(x - 1, 0, z) && map.has(x, 0, z + 1) && map.has(x, 0, z - 1)) continue;
+      const score = x * dir[0] + z * dir[1];
+      if (!best || score > best.score) best = { x, z, score };
+    }
+  }
+  return best ? { x: best.x, z: best.z } : null;
+}
+
+// ---------- the compact form of a chunk on the wire (D128): about a third of plain tuples before compression ----------
+
+export interface PlacedBlock {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  type: string;
+  rot: number;
+}
+
+/** types: the chunk's palette; data: 5 numbers per block, by id: id step from the previous one, x and z inside the chunk, y, palette index × 4 + turn */
+export function packChunk(cx: number, cz: number, blocks: readonly PlacedBlock[]): { types: string[]; data: number[] } {
+  const types: string[] = [];
+  const index = new Map<string, number>();
+  const data: number[] = [];
+  let last = 0;
+  for (const b of [...blocks].sort((p, q) => p.id - q.id)) {
+    let t = index.get(b.type);
+    if (t === undefined) {
+      t = types.length;
+      types.push(b.type);
+      index.set(b.type, t);
+    }
+    data.push(b.id - last, b.x - cx * WORLD.chunk, b.y, b.z - cz * WORLD.chunk, t * 4 + b.rot);
+    last = b.id;
+  }
+  return { types, data };
+}
+
+export function unpackChunk(cx: number, cz: number, types: readonly string[], data: readonly number[]): PlacedBlock[] {
+  const out: PlacedBlock[] = [];
+  let id = 0;
+  for (let i = 0; i + 4 < data.length; i += 5) {
+    id += data[i]!;
+    const rt = data[i + 4]!;
+    out.push({ id, x: cx * WORLD.chunk + data[i + 1]!, y: data[i + 2]!, z: cz * WORLD.chunk + data[i + 3]!, type: types[rt >> 2] ?? "", rot: rt & 3 });
+  }
+  return out;
+}

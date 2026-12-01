@@ -1,7 +1,7 @@
 import type { Stats, TypingKeyboardAnalytics } from "@typeguru/contracts";
 import type { KeyData } from "./data.js";
 import { localDateIn } from "./calendar.js";
-import { accuracyScore, confidence, DEFAULT_MIN_ACCURACY, goalForecast, timeToSpeed } from "./guided.js";
+import { accuracyScore, confidence, DEFAULT_MIN_ACCURACY, goalForecast, keyTimingCpm } from "./guided.js";
 import { currentKeysOf, DEFAULT_GOAL_WPM, keyState, keyStatsFrom, stateOf, type KeySettings, type LessonRecord } from "./lessons.js";
 import { byEnd, dailyOfRecords, lessonAccuracyPct, lessonWpm, type DailyRow, type OwnerState } from "./state.js";
 
@@ -84,8 +84,8 @@ function keyboardAnalytics(data: KeyData, settings: KeySettings, state: OwnerSta
     return {
       letter,
       lessons: st.sampleCount,
-      cpm: st.timeToType == null ? null : Math.round(timeToSpeed(st.timeToType)),
-      bestCpm: st.bestTimeToType == null ? null : Math.round(timeToSpeed(st.bestTimeToType)),
+      cpm: st.timeToType == null ? null : keyTimingCpm(st.timeToType),
+      bestCpm: st.bestTimeToType == null ? null : keyTimingCpm(st.bestTimeToType),
       confidence: conf == null ? null : Math.round(conf * 100) / 100,
       bestConfidence: best == null ? null : Math.round(best * 100) / 100,
       hits: st.hits,
@@ -93,7 +93,11 @@ function keyboardAnalytics(data: KeyData, settings: KeySettings, state: OwnerSta
       errorRate: st.hits + st.misses > 0 ? Math.round((st.misses / (st.hits + st.misses)) * 1000) / 1000 : null,
       /** best speed against the goal and recent accuracy together (as Key Builder judges keys): 1 = reached */
       readiness: Math.round(Math.min(best ?? 0, accuracyScore(st.errorBound, minAccuracy)) * 100) / 100,
-      curve: st.samples.slice(-CURVE_POINTS).map((p) => ({ at: new Date(p.at).toISOString(), cpm: Math.round(timeToSpeed(p.timeToType)), smoothed: Math.round(timeToSpeed(p.filteredTimeToType)) })),
+      curve: st.samples.slice(-CURVE_POINTS).flatMap((p) => {
+        const cpm = keyTimingCpm(p.timeToType);
+        const smoothed = keyTimingCpm(p.filteredTimeToType);
+        return cpm == null || smoothed == null ? [] : [{ at: new Date(p.at).toISOString(), cpm, smoothed }];
+      }),
     };
   });
   const grid = completed
@@ -101,7 +105,7 @@ function keyboardAnalytics(data: KeyData, settings: KeySettings, state: OwnerSta
     .map((r) => ({
       at: new Date(Date.parse(r.endedAt)).toISOString(),
       // letters in alphabetical order within a lesson, as the source app read them
-      keys: [...r.letters].sort((a, b) => (a.letter < b.letter ? -1 : a.letter > b.letter ? 1 : 0)).map((k) => ({ letter: k.letter, hits: k.hits, misses: k.misses, cpm: k.meanMs > 0 ? Math.round(timeToSpeed(k.meanMs)) : null })),
+      keys: [...r.letters].sort((a, b) => (a.letter < b.letter ? -1 : a.letter > b.letter ? 1 : 0)).map((k) => ({ letter: k.letter, hits: k.hits, misses: k.misses, cpm: keyTimingCpm(k.meanMs) })),
     }));
   return { goalCpm, minAccuracy, keys, forecast: goalForecast(state.forecast, goalCpm), grid };
 }

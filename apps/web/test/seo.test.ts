@@ -30,7 +30,8 @@ describe("search pages", () => {
     expect(html.match(/hreflang=/g)).toHaveLength(languages.length + 1);
     expect(html).toContain(`<h1>${texts.about.title}</h1>`);
     const data = JSON.parse(/<script type="application\/ld\+json">(.*?)<\/script>/s.exec(html)![1]!) as { "@graph": Array<{ "@type": string; mainEntity?: unknown[] }> };
-    expect(data["@graph"].find((x) => x["@type"] === "FAQPage")!.mainEntity).toHaveLength(5);
+    expect(data["@graph"].find((x) => x["@type"] === "FAQPage")!.mainEntity).toHaveLength(6);
+    expect(data["@graph"].some((x) => x["@type"] === "VideoGame")).toBe(true);
     // what a search result can show whole
     expect([...texts.meta.title].length).toBeLessThanOrEqual(65);
     expect([...texts.meta.description].length).toBeLessThanOrEqual(165);

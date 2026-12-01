@@ -45,6 +45,8 @@ export const DEFAULT_DAILY_GOAL_MIN = 30;
 
 export const speedToTime = (cpm: number): number => 60000 / cpm;
 export const timeToSpeed = (ms: number): number => 60000 / ms;
+export const isKeyTiming = (ms: number): boolean => ms >= MIN_KEY_MS && ms <= MAX_KEY_MS;
+export const keyTimingCpm = (ms: number): number | null => isKeyTiming(ms) ? Math.round(timeToSpeed(ms)) : null;
 
 /** one finished lesson's facts about one key: correct presses, wrong presses, mean ms of the clean presses (0 = none timed) */
 export interface KeyLessonRow {
@@ -150,7 +152,7 @@ export function foldKey(acc: KeyAcc, r: KeyFold): KeyAcc {
     acc.recent.push([r.hits, r.misses]);
     if (acc.recent.length > RECENT_RING) acc.recent.shift();
   }
-  if (r.meanMs >= MIN_KEY_MS && r.meanMs <= MAX_KEY_MS) {
+  if (isKeyTiming(r.meanMs)) {
     acc.n += 1;
     const a = alphaAt(acc.n);
     acc.filtered = acc.filtered == null ? r.meanMs : a * r.meanMs + (1 - a) * acc.filtered;

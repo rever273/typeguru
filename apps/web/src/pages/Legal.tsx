@@ -40,9 +40,17 @@ export function Privacy() {
         If you log in we also store your email address, a display name (which you can change), sign-in sessions (which may include your browser's
         description; a session ends after 60 days without use and is then deleted), a country code from the network you last signed in from, and an optional avatar. We use your Google profile picture if available or an image you upload; you can remove it in Settings. We do not store your Google name or access tokens. Google-hosted images are requested from Google by visitors who see them, so Google receives their network request.
       </p>
+      <h3>TypeWorld</h3>
+      <p>
+        Completed lessons earn points for TypeWorld, the shared 3D world; we store your point balance and totals (earned, spent, blocks built
+        and destroyed) with your practice data. A guest's points move to the account when the guest logs in. Every change to the world is kept
+        in a log with the account that made it, the place, the block, the price and the time, so that abuse can be investigated and damage
+        repaired; the map itself shows no author to other people. When you delete your account, your points are deleted and your name is
+        removed from that log; the blocks you built stay in the world without an author.
+      </p>
       <h3>What other people can see</h3>
       <p>
-        The leaderboard shows your display name, your chosen or generated avatar, your level, results, practised typing layouts and, unless you turn it off, a
+        Blocks you build in TypeWorld are visible to everyone, without your name. The leaderboard shows your display name, your chosen or generated avatar, your level, results, practised typing layouts and, unless you turn it off, a
         country flag. A guest who has completed a lesson appears on the Level board only, under a random name such as "Guest-1A2B3C4D5E" with
         level, XP, average typing speed and accuracy and practised layouts; the row is removed with the guest's data or when the guest logs in. Chat shows your display name, avatar, level, message and the typing speed your browser measured while you wrote it. Your email
         address is never shown. Chat messages are normally kept for up to 30 days; the moderation log is kept for up to 90 days,
@@ -50,7 +58,7 @@ export function Privacy() {
       </p>
       <h3>Stored in your browser</h3>
       <p>
-        The sign-in and guest cookies, your language and display choices, the last open keys for practice without a connection, and results that
+        The sign-in and guest cookies, your language and display choices (including the TypeWorld camera and graphics settings), the last open keys for practice without a connection, and results that
         could not be sent yet. These are needed for the site to work. We use no advertising trackers.
       </p>
       <h3>Visit statistics</h3>

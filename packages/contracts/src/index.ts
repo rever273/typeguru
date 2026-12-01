@@ -7,8 +7,8 @@ import { z } from "zod";
 
 /** Key Builder (keybr.com guided lessons): letters open one by one as the open ones reach the target speed */
 export const TYPING_KEYS_RULES_VERSION = "keys-guided-v5";
-/** Compatible aggregate format and reducers are unchanged from v4; do not rebuild history for the v5 opening gate. */
-export const TYPING_KEYS_STATE_RULES_VERSION = "keys-guided-v4";
+/** Top v2 replays historical lessons with the lower qualification threshold. The key-opening gate is independent. */
+export const TYPING_KEYS_STATE_RULES_VERSION = "keys-guided-v4/top-v2";
 /** typing-keys-xp-v2 (TG_006): per word of the text +3 without a wrong key, +1 with one, -1 with two or more; a lesson never pays less than 0. v1 rows stay in the ledger */
 export const TYPING_KEYS_XP_VERSION = "typing-keys-xp-v2";
 export const TYPING_KEYS_XP_VERSION_V1 = "typing-keys-xp-v1";
@@ -134,7 +134,7 @@ export const TypingKeysStartResponseSchema = z
         /** median speed of the recent lessons; null before the first */
         currentCpm: z.number().int().nullable(),
         minAccuracy: z.number(),
-        /** all open keys together, smoothed; null without presses */
+        /** all open keys together as the unlock rule judges them (`nextKey.accuracy.errorBound`); null without presses */
         errorRate: z.number().nullable(),
         accuracyReached: z.boolean(),
         /** rough lessons until the next letter opens; null when all are open or there is no honest estimate */
@@ -390,6 +390,7 @@ export const TopRowSchema = z
     seed: z.string(),
     hasAvatar: z.boolean().optional(),
     guest: z.boolean().optional(),
+    demo: z.boolean().optional(),
     name: z.string(),
     /** ISO 3166-1 alpha-2, upper case; null = no flag (unknown, or the account hides it) */
     country: z.string().nullable(),
@@ -495,3 +496,84 @@ export interface ChatHistory {
 
 /** close codes of the socket (4000-4999 are ours) */
 export const CHAT_CLOSE = { full: 4001, reauth: 4002, signedOut: 4003, replaced: 4004, badMessage: 1009 } as const;
+
+// ---------- TypeWorld (D126) ----------
+
+const Coord = z.number().int().min(-100_000).max(100_000);
+const Level = z.number().int().min(0).max(63); // blocks above 25 (D129) are refused by the rules but older ones can still be destroyed
+/** a random id the page makes per click; a retry sends the same one */
+const RequestId = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
+
+export const WorldBuildRequestSchema = z.object({ requestId: RequestId, x: Coord, y: Level, z: Coord, type: z.string().regex(/^[a-z0-9_]{1,40}$/), rot: z.number().int().min(0).max(3), price: z.number().int().min(1).max(1_000_000) }).strict();
+export type WorldBuildRequest = z.infer<typeof WorldBuildRequestSchema>;
+export const WorldDestroyRequestSchema = z.object({ requestId: RequestId, blockId: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER), x: Coord, y: Level, z: Coord, price: z.number().int().min(1).max(1_000_000) }).strict();
+export type WorldDestroyRequest = z.infer<typeof WorldDestroyRequestSchema>;
+/** takes back one's own build of the last seconds (D127), refunded; actionId is the build's revision (= its block id) */
+export const WorldUndoRequestSchema = z.object({ requestId: RequestId, actionId: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER) }).strict();
+export type WorldUndoRequest = z.infer<typeof WorldUndoRequestSchema>;
+
+/** a block as the page draws it: [id, x, y, z, type, rot] */
+export type WorldBlockTuple = [number, number, number, number, string, number];
+/** one change after a revision: [revision (= action id), kind, x, y, z, type, rot, block id] (a build's block id is its revision) */
+export type WorldChangeTuple = [number, "build" | "destroy", number, number, number, string, number, number];
+
+export interface WorldWallet {
+  balance: number;
+  earned: number;
+  buildSpent: number;
+  destroySpent: number;
+  built: number;
+  destroyed: number;
+}
+export interface WorldFigures {
+  land: number;
+  blocks: number;
+  typed: number;
+  builders: number;
+  builtTotal: number;
+  destroyedTotal: number;
+}
+export type WorldMode = "open" | "no_destroy" | "read_only";
+export interface WorldState {
+  revision: number;
+  figures: WorldFigures;
+  wallet: WorldWallet;
+  /** a signed-in account (guests see the world and earn points; building needs an account) */
+  signedIn: boolean;
+  /** the account may edit now (signed in, not blocked, world not read-only) */
+  canEdit: boolean;
+  mode: WorldMode;
+  catalogVersion: string;
+  foreignDestroyLimit: number;
+  /** with ?coast=1: chunks that have land, as [cx, cz, land] (capped) */
+  landChunks?: Array<[number, number, number]>;
+}
+export interface WorldChunk {
+  cx: number;
+  cz: number;
+  /** the world revision this snapshot is complete up to */
+  revision: number;
+  /** the chunk's block types (a palette) */
+  types: string[];
+  /** 5 numbers per block, by id: id step, x and z inside the chunk, y, palette index × 4 + turn (see packChunk in core) */
+  data: number[];
+}
+export interface WorldChunks {
+  revision: number;
+  chunks: WorldChunk[];
+}
+export interface WorldChanges {
+  revision: number;
+  changes: WorldChangeTuple[];
+  /** more changes than one answer carries: reload the chunks in view */
+  more: boolean;
+  figures: WorldFigures;
+  wallet: WorldWallet;
+}
+export interface WorldActionResult {
+  /** the stored outcome of an earlier identical request */
+  replayed: boolean;
+  change: WorldChangeTuple;
+  wallet: WorldWallet;
+  figures: WorldFigures;
+}

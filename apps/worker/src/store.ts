@@ -259,8 +259,15 @@ const stateValues = (state: OwnerState) => {
  * Starts (or restarts) the rebuild of an owner's state: an empty state with the cursor at the beginning, and no daily rows (they are
  * counted again while the lessons are folded). Does nothing for an owner that does not exist yet (no row to attach to).
  */
-export function resetStateStatements(s: Store, owner: string, lang: TypingLanguage, empty: OwnerState, nowIso: string, guard?: { sql: string; param: string }): D1PreparedStatement[] {
+export function resetStateStatements(s: Store, owner: string, lang: TypingLanguage, empty: OwnerState, nowIso: string, guard?: { sql: string; param: string }, expected?: Record<string, unknown> | null): D1PreparedStatement[] {
   const v = stateValues(empty);
+  // An ordinary rebuild keeps the report of the actual latest completion. A merge resets both layouts' reports.
+  const report = (column: "last_report_lesson" | "last_report_json") => expected !== undefined
+    ? `CASE WHEN owner_state.last_report_lesson = (${latestCompletedSql("?21")}) THEN owner_state.${column} END`
+    : "NULL";
+  const head = ["state_version", "rules_version", "seq", "rebuild_cursor", "last_lesson_id"];
+  const headParams = expected === undefined ? [] : head.map((key) => expected?.[key] ?? null);
+  const compareHead = expected === undefined ? "" : ` WHERE ${head.map((key, i) => `owner_state.${key} IS ?${22 + Number(Boolean(guard)) + i}`).join(" AND ")}`;
   return [
     s.prepare(
       `INSERT INTO owner_state(owner_id, state_version, rules_version, seq, last_lesson_id, last_ended_at, xp_total, lessons_done, interrupted, active_ms_total, chars_total, chars_correct_total, errors_total, best_wpm, best_accuracy, best_streak, state_json, rings_json, pairs_json, rebuild_cursor, last_report_lesson, last_report_json, updated_at, lang)
@@ -268,7 +275,7 @@ export function resetStateStatements(s: Store, owner: string, lang: TypingLangua
        ON CONFLICT(owner_id, lang) DO UPDATE SET state_version = excluded.state_version, rules_version = excluded.rules_version, seq = excluded.seq, last_lesson_id = excluded.last_lesson_id, last_ended_at = excluded.last_ended_at,
          xp_total = excluded.xp_total, lessons_done = excluded.lessons_done, interrupted = excluded.interrupted, active_ms_total = excluded.active_ms_total, chars_total = excluded.chars_total,
          chars_correct_total = excluded.chars_correct_total, errors_total = excluded.errors_total, best_wpm = excluded.best_wpm, best_accuracy = excluded.best_accuracy, best_streak = excluded.best_streak,
-         state_json = excluded.state_json, rings_json = excluded.rings_json, pairs_json = excluded.pairs_json, rebuild_cursor = '', last_report_lesson = NULL, last_report_json = NULL, updated_at = excluded.updated_at`,
+         state_json = excluded.state_json, rings_json = excluded.rings_json, pairs_json = excluded.pairs_json, rebuild_cursor = '', last_report_lesson = ${report("last_report_lesson")}, last_report_json = ${report("last_report_json")}, updated_at = excluded.updated_at${compareHead}`,
       owner,
       STATE_FORMAT_VERSION,
       TYPING_KEYS_STATE_RULES_VERSION,
@@ -276,8 +283,9 @@ export function resetStateStatements(s: Store, owner: string, lang: TypingLangua
       nowIso,
       lang,
       ...(guard ? [guard.param] : []),
+      ...headParams,
     ),
-    guard ? s.prepare(`DELETE FROM owner_daily WHERE owner_id = ?1 AND lang = ?3 AND ${guard.sql.replaceAll("?G", "?2")}`, owner, guard.param, lang) : s.prepare("DELETE FROM owner_daily WHERE owner_id = ?1 AND lang = ?2", owner, lang),
+    guard ? s.prepare(`DELETE FROM owner_daily WHERE owner_id = ?1 AND lang = ?3 AND ${guard.sql.replaceAll("?G", "?2")}`, owner, guard.param, lang) : s.prepare("DELETE FROM owner_daily WHERE owner_id = ?1 AND lang = ?2 AND changes() > 0", owner, lang),
   ];
 }
 
@@ -570,7 +578,8 @@ const BOARDS: Record<TopBoard, { from: string; select: string; where: string; or
 };
 
 const PROFILE_JOIN = `JOIN "user" u ON u.id = t.user_id LEFT JOIN user_profile p ON p.user_id = t.user_id`;
-const PUBLIC_COLUMNS = "t.seed AS seed, t.xp AS xp, t.at AS at, t.wpm AS wpm, t.acc AS acc, t.open AS open, t.langs AS langs, u.name AS name, u.image IS NOT NULL AS has_avatar, p.country AS country, p.show_country AS show_country";
+// Seed accounts use reserved internal IDs. The public schema can run without the optional user.status column.
+const PUBLIC_COLUMNS = "t.seed AS seed, t.xp AS xp, t.at AS at, t.wpm AS wpm, t.acc AS acc, t.open AS open, t.langs AS langs, u.name AS name, u.image IS NOT NULL AS has_avatar, p.country AS country, p.show_country AS show_country, COALESCE(u.id GLOB 'typeguru-temp-*', 0) AS is_demo";
 
 /** the rows of `inner` (a board in its order, limited) with the names */
 const joined = (inner: string, board: TopBoard): string => board === "level"

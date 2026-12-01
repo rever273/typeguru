@@ -38,6 +38,7 @@ export interface AboutTexts {
   f3: string;
   f4: string;
   f5: string;
+  f6: string;
   faqTitle: string;
   q1: string;
   a1: string;
@@ -49,11 +50,13 @@ export interface AboutTexts {
   a4: string;
   q5: string;
   a5: string;
+  q6: string;
+  a6: string;
 }
 export const HOW = ["how1", "how2", "how3"] as const;
-export const FEATURES = ["f1", "f2", "f3", "f4", "f5"] as const;
-export const FEATURE_ICONS: Record<(typeof FEATURES)[number], string> = { f1: "pi-globe", f2: "pi-chart-line", f3: "pi-sliders-h", f4: "pi-trophy", f5: "pi-heart" };
-export const FAQ = [["q1", "a1"], ["q2", "a2"], ["q3", "a3"], ["q4", "a4"], ["q5", "a5"]] as const;
+export const FEATURES = ["f1", "f2", "f3", "f4", "f5", "f6"] as const;
+export const FEATURE_ICONS: Record<(typeof FEATURES)[number], string> = { f1: "pi-globe", f2: "pi-chart-line", f3: "pi-sliders-h", f4: "pi-trophy", f5: "pi-heart", f6: "pi-box" };
+export const FAQ = [["q1", "a1"], ["q2", "a2"], ["q3", "a3"], ["q4", "a4"], ["q5", "a5"], ["q6", "a6"]] as const;
 
 export interface PageTexts {
   meta: { title: string; description: string };
@@ -80,7 +83,9 @@ function structuredData(lang: SiteLanguage, texts: PageTexts): string {
     "@context": "https://schema.org",
     "@graph": [
       { "@type": "WebSite", name: "TypeGuru", url: url("/") },
-      { "@type": "WebApplication", name: "TypeGuru", url: url(HOME_PATHS[lang]), description: texts.meta.description, applicationCategory: "EducationalApplication", operatingSystem: "Any", inLanguage: HTML_LANG[lang], isAccessibleForFree: true, offers: { "@type": "Offer", price: "0", priceCurrency: "USD" } },
+      { "@type": "WebApplication", name: "TypeGuru", url: url(HOME_PATHS[lang]), description: texts.meta.description, applicationCategory: "EducationalApplication", applicationSubCategory: "Typing tutor, typing game", operatingSystem: "Any", inLanguage: HTML_LANG[lang], isAccessibleForFree: true, featureList: FEATURES.map((k) => texts.about[k]), offers: { "@type": "Offer", price: "0", priceCurrency: "USD" } },
+      // TypeWorld, the typing game of the site (D126), as its own page a search engine can show
+      { "@type": "VideoGame", name: "TypeWorld", url: url("/world"), description: texts.about.a6, inLanguage: HTML_LANG[lang], isAccessibleForFree: true, genre: ["Educational game", "Typing game", "Sandbox"], gamePlatform: "Web browser", applicationCategory: "Game", operatingSystem: "Any", offers: { "@type": "Offer", price: "0", priceCurrency: "USD" } },
       { "@type": "FAQPage", inLanguage: HTML_LANG[lang], mainEntity: FAQ.map(([q, a]) => ({ "@type": "Question", name: texts.about[q], acceptedAnswer: { "@type": "Answer", text: texts.about[a] } })) },
     ],
   };
@@ -119,5 +124,6 @@ export function plainPage(template: string, path: string, title: string, descrip
 export const PLAIN_PAGES = [
   { path: "/privacy", title: "Privacy Policy — TypeGuru", description: "What TypeGuru stores about learners and visitors, and your choices." },
   { path: "/terms", title: "Terms of use and chat rules — TypeGuru", description: "The terms of using the TypeGuru typing trainer and the rules of its chat." },
+  { path: "/world", title: "TypeWorld — a typing game: build a 3D world | TypeGuru", description: "A free typing game: every character you type in TypeGuru lessons earns points to build a shared 3D island with other learners." },
   { path: "/licenses", title: "Licences and source code — TypeGuru", description: "TypeGuru is free software under AGPL-3.0: its source code, data and the licences of what it uses." },
 ] as const;

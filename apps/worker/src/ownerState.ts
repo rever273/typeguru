@@ -1,6 +1,6 @@
 import type { TypingLanguage } from "@typeguru/contracts";
 import { addDaily, dailyDelta, emptyState, foldInterrupted, foldLesson, interruptedDelta, lessonXpV1, type DailyRow, type OwnerState } from "@typeguru/core";
-import { addDailyStatement, rebuildPageStatement, rebuildWriteStatements, recordOf, resetStateStatements, stateOfRow, stateStatement, upsertLeaderboardStatements, upsertGuestLevelStatement, type StateParts, type StateRow, type Store } from "./store.js";
+import { addDailyStatement, latestCompletedStatement, rebuildPageStatement, rebuildWriteStatements, recordOf, resetStateStatements, stateOfRow, stateStatement, upsertLeaderboardStatements, upsertGuestLevelStatement, type StateParts, type StateRow, type Store } from "./store.js";
 
 /**
  * The per-owner state is derived from the raw lessons and can always be rebuilt from them. A rebuild replays the finished lessons in
@@ -34,7 +34,7 @@ export interface ResolvedState {
  * An owner that does not exist yet has an empty state and nothing is written for it.
  */
 export async function resolveState(s: Store, owner: string, lang: TypingLanguage, row: Record<string, unknown> | undefined, parts: StateParts, nowIso: string, opts: RebuildOptions = defaultRebuild, latestCompleted?: string | null): Promise<ResolvedState> {
-  let current = row ? stateOfRow(row, parts) : null;
+  const current = row ? stateOfRow(row, parts) : null;
   // a complete state must end at the owner's latest completed lesson; if it does not (an old Worker wrote lessons without it, a bug), it is not trusted
   const agrees = latestCompleted === undefined || (current?.state.lastLessonId ?? null) === latestCompleted;
   if (current && current.current && current.rebuildCursor === null && agrees) return { state: current.state, rebuilding: false, row: current, changed: false };
@@ -48,9 +48,16 @@ export async function resolveState(s: Store, owner: string, lang: TypingLanguage
     // missing, or another format / rules version: start again from nothing (the old derived rows are not trusted)
     state = emptyState();
     cursor = "";
-    const written = await s.batch(resetStateStatements(s, owner, lang, state, nowIso));
-    // no owner row yet: nothing to attach a state to and nothing to fold
-    if ((written[0]!.meta?.changes ?? 0) === 0) return { state, rebuilding: false, row: null, changed: false };
+    const written = await s.batch(resetStateStatements(s, owner, lang, state, nowIso, undefined, row ?? null));
+    if ((written[0]!.meta?.changes ?? 0) === 0) {
+      // The first request for a new owner has no previous state to rebuild.
+      if (!row) return { state, rebuilding: false, row: null, changed: false };
+      // A newer request already changed the state we read.
+      const [head, newest] = await s.batch([stateStatement(s, owner, lang, parts), latestCompletedStatement(s, owner, lang)]);
+      const fresh = head!.results[0];
+      if (!fresh) return { state, rebuilding: false, row: null, changed: false };
+      return resolveState(s, owner, lang, fresh, parts, nowIso, opts, newest!.results[0] ? String(newest!.results[0].id) : null);
+    }
   }
   for (let page = 0; page < opts.pagesPerRequest; page++) {
     const rows = (await s.batch([rebuildPageStatement(s, owner, lang, cursor, opts.pageSize)]))[0]!.results;

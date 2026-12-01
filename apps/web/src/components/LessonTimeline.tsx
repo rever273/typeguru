@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { isKeyTiming, timeToSpeed } from "@typeguru/core";
 import { Chart } from "./Chart";
 import { fmtSpeed, type SpeedUnit } from "./KeyMeters";
 
@@ -23,8 +24,10 @@ export function LessonTimeline({ positions, text, unit }: { positions?: LessonPo
       totalMs += ms;
     }
     const elapsed = recent.reduce((total, interval) => total + interval, 0);
-    const speed = elapsed > 0 ? 60_000 * recent.length / elapsed : null;
-    const average = totalMs > 0 ? 60_000 * timed / totalMs : null;
+    const recentMean = elapsed / recent.length;
+    const overallMean = totalMs / timed;
+    const speed = isKeyTiming(recentMean) ? timeToSpeed(recentMean) : null;
+    const average = isKeyTiming(overallMean) ? timeToSpeed(overallMean) : null;
     return {
       key: String(i),
       label: String(i + 1),

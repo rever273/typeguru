@@ -317,10 +317,19 @@ describe("concurrent writers", () => {
     const a = await call<TypingKeysStartResponse>(app, "POST", "/api/v1/keys/start", { body: {} });
     const bodyA = typed(clock, a.body, 200);
     const first = await call(app, "POST", `/api/v1/keys/${a.body.lessonId}/complete`, { cookie: a.cookie, body: bodyA });
+    const oldReport = structuredClone(first.body);
+    oldReport.nextKey.keys.find((k: { lesson?: unknown }) => k.lesson).lesson.cpm = 20000;
+    await env.DB.prepare("UPDATE owner_state SET rules_version = 'keys-guided-v4', last_report_json = ?1 WHERE last_report_lesson = ?2").bind(JSON.stringify(oldReport), a.body.lessonId).run();
+    const [b, stats] = await Promise.all([
+      call<TypingKeysStartResponse>(app, "POST", "/api/v1/keys/start", { cookie: a.cookie, body: {} }),
+      call(app, "GET", "/api/v1/stats?timezone=UTC", { cookie: a.cookie }),
+    ]);
+    expect(b.status).toBe(201);
+    expect(stats.status).toBe(200);
     clock.ms += 60_000;
     const again = await call(app, "POST", `/api/v1/keys/${a.body.lessonId}/complete`, { cookie: a.cookie, body: bodyA });
-    expect(again.body).toEqual(first.body);
-    const b = await call<TypingKeysStartResponse>(app, "POST", "/api/v1/keys/start", { cookie: a.cookie, body: {} });
+    oldReport.nextKey.keys.find((k: { lesson?: unknown }) => k.lesson).lesson.cpm = null;
+    expect(again.body).toEqual(oldReport);
     await call(app, "POST", `/api/v1/keys/${b.body.lessonId}/complete`, { cookie: a.cookie, body: typed(clock, b.body, 200) });
     const old = await call(app, "POST", `/api/v1/keys/${a.body.lessonId}/complete`, { cookie: a.cookie, body: bodyA });
     expect(old.status).toBe(409);

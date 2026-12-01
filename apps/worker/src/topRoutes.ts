@@ -40,7 +40,7 @@ const compare = (board: TopBoard) => (a: Record<string, unknown>, b: Record<stri
 function rowOf(r: Record<string, unknown>, rank: number): TopRow {
   const country = typeof r.country === "string" && r.show_country !== 0 ? r.country : null;
   const xp = Number(r.xp);
-  return { rank, seed: String(r.seed), hasAvatar: r.has_avatar === 1, name: r.is_guest === 1 ? `Guest-${String(r.seed).slice(1, 11).toUpperCase()}` : String(r.name), guest: r.is_guest === 1, country, level: levelFromTotal(xp).level, xp, wpm: round1(r.wpm == null ? null : Number(r.wpm)), accuracy: round1(r.acc == null ? null : Number(r.acc)), open: r.open == null ? null : Number(r.open), at: String(r.at), langs: String(r.langs ?? "en").split(",") as TypingLanguage[] };
+  return { rank, seed: String(r.seed), hasAvatar: r.has_avatar === 1, name: r.is_guest === 1 ? `Guest-${String(r.seed).slice(1, 11).toUpperCase()}` : String(r.name), guest: r.is_guest === 1, demo: r.is_demo === 1, country, level: levelFromTotal(xp).level, xp, wpm: round1(r.wpm == null ? null : Number(r.wpm)), accuracy: round1(r.acc == null ? null : Number(r.acc)), open: r.open == null ? null : Number(r.open), at: String(r.at), langs: String(r.langs ?? "en").split(",") as TypingLanguage[] };
 }
 
 /**
@@ -69,7 +69,7 @@ export function topRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const version = first[0]!.results[0];
     if (!version) throw new ApiError(503, "TOP_UNAVAILABLE", "The leaderboard is temporarily unavailable.");
     const cache = deps.topCache ?? cloudflareTopCache;
-    const cacheKey = `https://top.typeguru.invalid/v6/${version.epoch}/${board}/${hideGuests ? "accounts" : "all"}`;
+    const cacheKey = `https://top.typeguru.invalid/v7/${version.epoch}/${board}/${hideGuests ? "accounts" : "all"}`;
     const cached = await cache.get(cacheKey);
     let rows: TopRow[];
     let own: Record<string, unknown> | undefined;

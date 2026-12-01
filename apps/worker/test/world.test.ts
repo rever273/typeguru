@@ -1,0 +1,462 @@
+import { env } from "cloudflare:workers";
+import { beforeEach, describe, expect, it } from "vitest";
+import { blockType, destroyPrice, lessonText, unpackChunk } from "@typeguru/core";
+import { guestOwnerId } from "../src/guest.js";
+import { Jar, raw, signInByEmail } from "./authHelpers.js";
+import { count, makeApp, resetDb, typed, type App, type Clock } from "./helpers.js";
+
+const start = (): Clock => ({ ms: Date.parse("2026-12-02T12:00:00Z") });
+const db = env.DB;
+const userIdOf = async (email: string): Promise<string> => (await db.prepare('SELECT id FROM "user" WHERE email = ?1').bind(email).first<{ id: string }>())!.id;
+const wallet = (owner: string) => db.prepare("SELECT * FROM world_wallet WHERE owner_id = ?1").bind(owner).first<{ balance: number; earned: number; built: number }>();
+const meta = () => db.prepare("SELECT * FROM world_meta WHERE id = 1").first<Record<string, any>>();
+const give = (owner: string, points: number) => db.prepare("INSERT INTO world_wallet(owner_id, balance, earned, updated_at) VALUES (?1, ?2, ?2, 'x') ON CONFLICT(owner_id) DO UPDATE SET balance = balance + ?2, earned = earned + ?2").bind(owner, points).run();
+
+let rid = 0;
+const nextId = () => `req-${String(++rid).padStart(6, "0")}`;
+
+interface Player {
+  jar: Jar;
+  id: string;
+}
+async function player(app: App, clock: Clock, email: string, points = 0): Promise<Player> {
+  const jar = await signInByEmail(app, clock, email);
+  const id = await userIdOf(email);
+  if (points) await give(id, points);
+  return { jar, id };
+}
+
+/** a build as the page sends it; the clock moves on, so the 8-per-2-seconds rule does not interfere unless a test wants it */
+async function build(app: App, clock: Clock, p: Player, x: number, y: number, z: number, type = y === 0 ? "grass" : "red_brick", extra: Record<string, unknown> = {}) {
+  clock.ms += 300;
+  return raw(app, "POST", "/api/v1/world/build", { jar: p.jar, body: { requestId: nextId(), x, y, z, type, rot: 0, price: blockType(type)?.cost ?? 10, ...extra } });
+}
+async function destroy(app: App, clock: Clock, p: Player, blockId: number, x: number, y: number, z: number, type: string, extra: Record<string, unknown> = {}) {
+  clock.ms += 300;
+  return raw(app, "POST", "/api/v1/world/destroy", { jar: p.jar, body: { requestId: nextId(), blockId, x, y, z, price: destroyPrice(blockType(type)!), ...extra } });
+}
+const blockAt = (x: number, y: number, z: number) => db.prepare("SELECT * FROM world_blocks WHERE x = ?1 AND y = ?2 AND z = ?3").bind(x, y, z).first<Record<string, any>>();
+
+beforeEach(async () => {
+  await resetDb();
+  // the boundary is the time the migration ran (now); the tests' clock is in the future of it
+  await db.prepare("UPDATE world_meta SET activation_at = '2026-12-01T00:00:00.000Z' WHERE id = 1").run();
+  // these tests start from an empty ocean; the starting island of migration 0021 is checked on its own below
+  await db.batch([db.prepare("DELETE FROM world_blocks"), db.prepare("DELETE FROM world_chunks"), db.prepare("UPDATE world_meta SET land = 0, blocks = 0 WHERE id = 1")]);
+});
+
+describe("the starting island (migration 0021)", () => {
+  it("a fresh database starts with one connected island of about 25×25 land cells and nothing else", async () => {
+    await resetDb();
+    const m = (await meta())!;
+    const rows = (await db.prepare("SELECT x, y, z, type, creator_id, id FROM world_blocks").all<Record<string, any>>()).results;
+    expect(rows.length).toBe(m.land);
+    expect(m.blocks).toBe(m.land);
+    expect(rows.length).toBeGreaterThan(400);
+    expect(rows.every((r) => r.y === 0 && r.creator_id === null && r.id < 0 && ["grass", "sand"].includes(r.type))).toBe(true);
+    const xs = rows.map((r) => r.x);
+    const zs = rows.map((r) => r.z);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeLessThanOrEqual(26);
+    expect(Math.max(...zs) - Math.min(...zs)).toBeLessThanOrEqual(26);
+    expect(await count("world_chunks")).toBeGreaterThan(0);
+    // land grows from its coast as usual, and the first build gets id 1 without meeting the island's ids
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 100);
+    const r = await build(app, clock, a, 0, 1, 0, "red_brick");
+    expect(r.status).toBe(201);
+    expect(r.body.change[0]).toBe(1);
+  });
+});
+
+describe("TypeWorld points", () => {
+  it("a completed lesson pays its text length once, also to a guest who never opened the world; a replay pays nothing", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const jar = new Jar();
+    const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+    const body = typed(clock, plan, 150);
+    const done = await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body });
+    expect(done.status).toBe(200);
+    const g = await guestOwnerId(jar.get("tg_guest")!);
+    const chars = lessonText(plan.tokens).length;
+    expect((await wallet(g))!.balance).toBe(chars);
+    expect((await meta())!.typed).toBe(chars);
+    // the same completion again (a retry, a refresh): no second award
+    expect((await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body })).status).toBe(200);
+    expect((await wallet(g))!.balance).toBe(chars);
+    const state = (await raw(app, "GET", "/api/v1/world/state", { jar })).body;
+    expect(state.wallet.balance).toBe(chars);
+    expect(state.signedIn).toBe(false);
+    expect(state.canEdit).toBe(false);
+  });
+
+  it("wrong keys add nothing, an interrupted lesson pays nothing, a lesson before the activation pays nothing", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const jar = new Jar();
+    const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+    const clean = typed(clock, plan, 150);
+    const first = lessonText(plan.tokens);
+    const letter = [...first].find((ch) => ch !== " ")!;
+    // three wrong presses on the first letter: the presses grow, the award does not
+    const messy = { ...clean, charsTyped: clean.charsTyped + 3, errors: 3, wordErrors: clean.wordErrors.map((v: number, i: number) => (i === 0 ? 3 : v)), keys: clean.keys.map((k: any) => (k.letter === letter ? { ...k, misses: 1 } : k)) };
+    const messyDone = await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: messy });
+    expect(messyDone.body.error ?? null).toBeNull();
+    const g = await guestOwnerId(jar.get("tg_guest")!);
+    expect((await wallet(g))!.balance).toBe(first.length);
+    const second = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+    expect((await raw(app, "POST", `/api/v1/keys/${second.lessonId}/abort`, { jar, body: {} })).status).toBe(200);
+    expect((await wallet(g))!.balance).toBe(first.length);
+    await db.prepare("UPDATE world_meta SET activation_at = '2099-01-01T00:00:00.000Z' WHERE id = 1").run();
+    const third = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+    expect((await raw(app, "POST", `/api/v1/keys/${third.lessonId}/complete`, { jar, body: typed(clock, third, 150) })).status).toBe(200);
+    expect((await wallet(g))!.balance).toBe(first.length);
+  });
+
+  it("a guest's points move to the account on sign-in, once", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const jar = new Jar();
+    let total = 0;
+    for (let i = 0; i < 2; i++) {
+      const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+      total += lessonText(plan.tokens).length;
+      expect((await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: typed(clock, plan, 150) })).status).toBe(200);
+      clock.ms += 60_000;
+    }
+    const g = await guestOwnerId(jar.get("tg_guest")!);
+    await signInByEmail(app, clock, "ada@example.test", jar);
+    const u = await userIdOf("ada@example.test");
+    await give(u, 0);
+    // a few requests finish the merge
+    for (let i = 0; i < 4; i++) await raw(app, "GET", "/api/v1/me", { jar });
+    expect(await wallet(g)).toBeNull();
+    expect((await wallet(u))!.balance).toBe(total);
+    expect((await raw(app, "GET", "/api/v1/world/state", { jar })).body.wallet.balance).toBe(total);
+  });
+});
+
+describe("TypeWorld map rules", () => {
+  it("an empty world gives nothing away; the first block is paid and only at the centre; guests cannot build", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    for (let i = 0; i < 3; i++) await raw(app, "GET", "/api/v1/world/state?coast=1", { jar: new Jar() });
+    expect(await count("world_blocks")).toBe(0);
+    expect(await count("world_chunks")).toBe(0);
+    const guest = await raw(app, "POST", "/api/v1/world/build", { jar: new Jar(), body: { requestId: nextId(), x: 0, y: 0, z: 0, type: "grass", rot: 0, price: 10 } });
+    expect(guest.status).toBe(401);
+    const a = await player(app, clock, "a@example.test", 100);
+    expect((await build(app, clock, a, 1, 0, 0)).body.error.code).toBe("FIRST_BLOCK_AT_CENTRE");
+    expect((await build(app, clock, a, 0, 1, 0)).body.error.code).toBe("FIRST_BLOCK_AT_CENTRE");
+    expect((await wallet(a.id))!.balance).toBe(100);
+    const ok = await build(app, clock, a, 0, 0, 0);
+    expect(ok.status).toBe(201);
+    expect(ok.body.wallet.balance).toBe(90);
+    expect(ok.body.figures).toMatchObject({ land: 1, blocks: 1, builders: 1, builtTotal: 1 });
+  });
+
+  it("land grows only from a side of existing land; a tower needs land in its column and a neighbour", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 500);
+    expect((await build(app, clock, a, 0, 0, 0)).status).toBe(201);
+    expect((await build(app, clock, a, 1, 0, 1)).body.error.code).toBe("NO_ADJACENT_LAND");
+    expect((await build(app, clock, a, 5, 0, 5)).body.error.code).toBe("NO_ADJACENT_LAND");
+    expect((await build(app, clock, a, -1, 0, 0)).status).toBe(201);
+    // negative cells sit in chunk -1
+    expect((await blockAt(-1, 0, 0))!.cx).toBe(-1);
+    expect((await build(app, clock, a, 0, 0, 0)).body.error.code).toBe("CELL_OCCUPIED");
+    // a wall over the ocean, even next to a building
+    expect((await build(app, clock, a, 0, 1, 0)).status).toBe(201);
+    expect((await build(app, clock, a, 1, 1, 0)).body.error.code).toBe("NO_FOUNDATION");
+    // a floating block over land: no neighbour
+    expect((await build(app, clock, a, -1, 3, 0)).body.error.code).toBe("NO_SUPPORT");
+    expect((await build(app, clock, a, -1, 1, 0)).status).toBe(201);
+    expect((await build(app, clock, a, -1, 2, 0)).status).toBe(201);
+    // only land at sea level
+    expect((await build(app, clock, a, 0, 0, 1, "red_brick")).body.error.code).toBe("TERRAIN_ONLY_AT_GROUND");
+    expect((await build(app, clock, a, 0, 0, 1, "nonsense")).body.error.code).toBe("BLOCK_TYPE_INVALID");
+    expect((await build(app, clock, a, 0, 2, 0, "red_brick", { rot: 4 })).status).toBe(400);
+    expect((await build(app, clock, a, 0, 2, 0, "stairs_wood", { rot: 2 })).status).toBe(201);
+    expect((await build(app, clock, a, 0, 64, 0)).status).toBe(400);
+    expect((await build(app, clock, a, 0.5, 1, 0)).status).toBe(400);
+    expect((await wallet(a.id))!.balance).toBe(500 - 20 - 15 * 4);
+  });
+
+  it("a foundation with something on it cannot go; a block holding others neither (D129); a split island stays", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 1000);
+    for (const x of [0, 1, 2]) expect((await build(app, clock, a, x, 0, 0)).status).toBe(201);
+    const low = (await build(app, clock, a, 0, 1, 0)).body.change[7];
+    const mid = (await build(app, clock, a, 0, 2, 0)).body.change[7];
+    const top = (await build(app, clock, a, 0, 3, 0)).body.change[7];
+    const base = (await blockAt(0, 0, 0))!.id;
+    expect((await destroy(app, clock, a, base, 0, 0, 0, "grass")).body.error.code).toBe("FOUNDATION_IN_USE");
+    expect((await destroy(app, clock, a, mid, 0, 2, 0, "red_brick")).body.error.code).toBe("WOULD_FLOAT");
+    expect((await destroy(app, clock, a, top, 0, 3, 0, "red_brick")).status).toBe(201);
+    expect((await destroy(app, clock, a, mid, 0, 2, 0, "red_brick")).status).toBe(201);
+    expect((await blockAt(0, 1, 0))!.id).toBe(low);
+    // the middle of three land blocks goes: both ends stay
+    const middle = (await blockAt(1, 0, 0))!.id;
+    expect((await destroy(app, clock, a, middle, 1, 0, 0, "grass")).status).toBe(201);
+    expect(await blockAt(2, 0, 0)).not.toBeNull();
+    expect((await meta())!.land).toBe(2);
+  });
+
+  it("exact balance succeeds to zero, one point less is refused and changes nothing", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 10);
+    expect((await build(app, clock, a, 0, 0, 0)).body.wallet.balance).toBe(0);
+    const b = await player(app, clock, "b@example.test", 9);
+    const r = await build(app, clock, b, 1, 0, 0);
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe("NOT_ENOUGH_POINTS");
+    expect(r.body.error.details.balance).toBe(9);
+    expect((await wallet(b.id))!.balance).toBe(9);
+    expect(await count("world_blocks")).toBe(1);
+    expect(await count("world_actions")).toBe(1);
+  });
+
+  it("a retry with the same id answers the stored outcome without paying again; another payload under that id is refused", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 100);
+    const body = { requestId: "same-request-1", x: 0, y: 0, z: 0, type: "grass", rot: 0, price: 10 };
+    const first = await raw(app, "POST", "/api/v1/world/build", { jar: a.jar, body });
+    const again = await raw(app, "POST", "/api/v1/world/build", { jar: a.jar, body });
+    expect(first.status).toBe(201);
+    expect(again.status).toBe(200);
+    expect(again.body.replayed).toBe(true);
+    expect(again.body.change).toEqual(first.body.change);
+    expect((await wallet(a.id))!.balance).toBe(90);
+    const other = await raw(app, "POST", "/api/v1/world/build", { jar: a.jar, body: { ...body, x: 1 } });
+    expect(other.body.error.code).toBe("REQUEST_REUSED");
+    expect((await wallet(a.id))!.balance).toBe(90);
+  });
+
+  it("an own build can be undone within seconds, refunded once; later, for others or under a block it cannot", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 100);
+    const b = await player(app, clock, "b@example.test", 100);
+    await build(app, clock, a, 0, 0, 0);
+    const brick = (await build(app, clock, a, 0, 1, 0)).body.change[0];
+    expect((await wallet(a.id))!.balance).toBe(100 - 10 - 15);
+    // somebody else cannot take it back
+    expect((await raw(app, "POST", "/api/v1/world/undo", { jar: b.jar, body: { requestId: nextId(), actionId: brick } })).body.error.code).toBe("UNDO_EXPIRED");
+    clock.ms += 2000;
+    const body = { requestId: nextId(), actionId: brick };
+    const r = await raw(app, "POST", "/api/v1/world/undo", { jar: a.jar, body });
+    expect(r.status).toBe(201);
+    expect(r.body.change[1]).toBe("destroy");
+    expect(await blockAt(0, 1, 0)).toBeNull();
+    expect((await wallet(a.id))!.balance).toBe(100 - 10);
+    expect((await wallet(a.id))!.built).toBe(1);
+    // the same request again: the stored outcome, no second refund
+    expect((await raw(app, "POST", "/api/v1/world/undo", { jar: a.jar, body })).status).toBe(200);
+    expect((await wallet(a.id))!.balance).toBe(100 - 10);
+    // land with a block on it cannot be undone; an old build neither
+    const ground = (await blockAt(0, 0, 0))!.id;
+    await build(app, clock, a, 0, 1, 0);
+    expect((await raw(app, "POST", "/api/v1/world/undo", { jar: a.jar, body: { requestId: nextId(), actionId: ground } })).body.error.code).toMatch(/FOUNDATION_IN_USE|UNDO_EXPIRED/);
+    const late = (await build(app, clock, a, 1, 0, 0)).body.change[0];
+    clock.ms += 60_000;
+    expect((await raw(app, "POST", "/api/v1/world/undo", { jar: a.jar, body: { requestId: nextId(), actionId: late } })).body.error.code).toBe("UNDO_EXPIRED");
+    expect((await meta())!.blocks).toBe(3);
+    // build and undo again and again: the Builders figure counts this person once
+    expect((await meta())!.builders).toBe(1);
+  });
+
+  it("D129: no floating leftovers, nothing on a road, at most 25 high", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 10_000);
+    await build(app, clock, a, 0, 0, 0);
+    await build(app, clock, a, 1, 0, 0);
+    const pillar: number[] = [];
+    for (let y = 1; y <= 4; y++) pillar.push((await build(app, clock, a, 0, y, 0)).body.change[0]);
+    const arm = (await build(app, clock, a, 1, 4, 0)).body.change[0];
+    // the middle of the pillar holds the arm: refused, nothing charged
+    const before = (await wallet(a.id))!.balance;
+    const r = await destroy(app, clock, a, pillar[1]!, 0, 2, 0, "red_brick");
+    expect(r.body.error.code).toBe("WOULD_FLOAT");
+    expect((await wallet(a.id))!.balance).toBe(before);
+    // the free end goes; then the top, then the pillar from the top down
+    expect((await destroy(app, clock, a, arm, 1, 4, 0, "red_brick")).status).toBe(201);
+    expect((await destroy(app, clock, a, pillar[3]!, 0, 4, 0, "red_brick")).status).toBe(201);
+    // a road tile: nothing on it, and no road under a block
+    await build(app, clock, a, 1, 1, 0, "asphalt");
+    expect((await build(app, clock, a, 1, 2, 0)).body.error.code).toBe("ON_FLAT");
+    expect((await build(app, clock, a, 0, 4, 0, "slab_stone")).status).toBe(201);
+    // height limit
+    for (let y = 1; y <= 25; y++) if (!(await blockAt(1, y, 0))) await build(app, clock, a, 1, y, 0);
+    expect((await build(app, clock, a, 0, 26, 0)).body.error.code).toBe("OUT_OF_BOUNDS");
+  });
+
+  it("two copies of one request in parallel: one change, one charge, both answers succeed; an unknown stored type is never priced by the client", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 100);
+    const body = { requestId: "parallel-req-1", x: 0, y: 0, z: 0, type: "grass", rot: 0, price: 10 };
+    const both = await Promise.all([1, 2].map(() => raw(app, "POST", "/api/v1/world/build", { jar: a.jar, body })));
+    expect(both.map((r) => r.status).sort()).toEqual([200, 201]);
+    expect((await wallet(a.id))!.balance).toBe(90);
+    await db.prepare("INSERT INTO world_blocks(id, x, y, z, cx, cz, type, rot, creator_id, created_at) VALUES (999999, 0, 1, 0, 0, 0, 'retired_type', 0, NULL, 'x')").run();
+    const r = await destroy(app, clock, a, 999999, 0, 1, 0, "grass", { price: 1 });
+    expect(r.body.error.code).toBe("STALE_TARGET");
+    expect((await wallet(a.id))!.balance).toBe(90);
+  });
+
+  it("a stale block id never removes the newer block in the same cell; a changed price is refused, not charged", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 1000);
+    await build(app, clock, a, 0, 0, 0);
+    const old = (await build(app, clock, a, 0, 1, 0)).body.change[7];
+    expect((await destroy(app, clock, a, old, 0, 1, 0, "red_brick")).status).toBe(201);
+    const fresh = (await build(app, clock, a, 0, 1, 0)).body.change[7];
+    expect(fresh).not.toBe(old);
+    const before = (await wallet(a.id))!.balance;
+    expect((await destroy(app, clock, a, old, 0, 1, 0, "red_brick")).body.error.code).toBe("STALE_TARGET");
+    expect((await blockAt(0, 1, 0))!.id).toBe(fresh);
+    expect((await build(app, clock, a, 0, 2, 0, "red_brick", { price: 12 })).body.error.code).toBe("PRICE_CHANGED");
+    expect((await destroy(app, clock, a, fresh, 0, 1, 0, "red_brick", { price: 15 })).body.error.code).toBe("PRICE_CHANGED");
+    expect((await wallet(a.id))!.balance).toBe(before);
+  });
+
+  it("destroying costs 3x for own and foreign blocks, and foreign destroys are limited per day", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    await db.prepare("UPDATE world_meta SET foreign_destroy_limit = 2 WHERE id = 1").run();
+    const a = await player(app, clock, "a@example.test", 1000);
+    const b = await player(app, clock, "b@example.test", 1000);
+    await build(app, clock, a, 0, 0, 0);
+    const ids: number[] = [];
+    for (let y = 1; y <= 4; y++) ids.push((await build(app, clock, a, 0, y, 0)).body.change[7]);
+    const own = (await build(app, clock, b, 0, 5, 0)).body.change[7];
+    // own blocks do not count against the limit
+    expect((await destroy(app, clock, b, own, 0, 5, 0, "red_brick")).status).toBe(201);
+    const r1 = await destroy(app, clock, b, ids[3]!, 0, 4, 0, "red_brick");
+    expect(r1.status).toBe(201);
+    expect(r1.body.wallet.balance).toBe(1000 - 15 - 45 - 45);
+    expect((await destroy(app, clock, b, ids[2]!, 0, 3, 0, "red_brick")).status).toBe(201);
+    const third = await destroy(app, clock, b, ids[1]!, 0, 2, 0, "red_brick");
+    expect(third.status).toBe(429);
+    expect(third.body.error.code).toBe("DESTROY_LIMIT");
+    expect(third.body.error.details.retryAt).toBeTruthy();
+    expect((await wallet(b.id))!.balance).toBe(1000 - 15 - 45 * 3);
+    // a day later the limit is free again
+    clock.ms += 86_400_000;
+    expect((await destroy(app, clock, b, ids[1]!, 0, 2, 0, "red_brick")).status).toBe(201);
+    // the author is untouched (no refund, no reward)
+    expect((await wallet(a.id))!.balance).toBe(1000 - 10 - 4 * 15);
+  });
+
+  it("parallel requests: two players on one cell, two tabs on one balance, foundation removal against a build above", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 25);
+    const b = await player(app, clock, "b@example.test", 100);
+    await build(app, clock, b, 0, 0, 0);
+    clock.ms += 300;
+    const same = await Promise.all([a, b].map((p) => raw(app, "POST", "/api/v1/world/build", { jar: p.jar, body: { requestId: nextId(), x: 1, y: 0, z: 0, type: "grass", rot: 0, price: 10 } })));
+    expect(same.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(await count("world_blocks", "x = 1 AND y = 0 AND z = 0")).toBe(1);
+    const spent = (await wallet(a.id))!.balance + (await wallet(b.id))!.balance;
+    expect(spent).toBe(25 + 90 - 10);
+    // two tabs of a, 150 or 250 left: never below zero, the debits equal what was built
+    const before = (await wallet(a.id))!.balance;
+    clock.ms += 300;
+    const tabs = await Promise.all([[0, 1], [0, -1], [1, 1], [-1, 0]].map(([x, z]) => raw(app, "POST", "/api/v1/world/build", { jar: a.jar, body: { requestId: nextId(), x: x!, y: 0, z: z!, type: "grass", rot: 0, price: 10 } })));
+    const won = tabs.filter((r) => r.status === 201).length;
+    expect((await wallet(a.id))!.balance).toBe(before - 10 * won);
+    expect((await wallet(a.id))!.balance).toBeGreaterThanOrEqual(0);
+    // foundation removal against a build on it
+    await give(b.id, 500);
+    const base = (await blockAt(0, 0, 0))!;
+    clock.ms += 300;
+    const race = await Promise.all([
+      raw(app, "POST", "/api/v1/world/destroy", { jar: b.jar, body: { requestId: nextId(), blockId: base.id, x: 0, y: 0, z: 0, price: 30 } }),
+      raw(app, "POST", "/api/v1/world/build", { jar: b.jar, body: { requestId: nextId(), x: 0, y: 1, z: 0, type: "red_brick", rot: 0, price: 15 } }),
+    ]);
+    const tower = await blockAt(0, 1, 0);
+    const ground = await blockAt(0, 0, 0);
+    expect(Boolean(tower) && !ground).toBe(false);
+    expect(race.filter((r) => r.status === 201).length).toBe(1);
+  });
+
+  it("a burst of changes is limited; read-only and no-destroy modes and a blocked account change nothing", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 1000);
+    await build(app, clock, a, 0, 0, 0);
+    clock.ms += 3000;
+    const codes: number[] = [];
+    for (let x = 1; x <= 9; x++) codes.push((await raw(app, "POST", "/api/v1/world/build", { jar: a.jar, body: { requestId: nextId(), x, y: 0, z: 0, type: "grass", rot: 0, price: 10 } })).status);
+    expect(codes.slice(0, 8).every((s) => s === 201)).toBe(true);
+    expect(codes[8]).toBe(429);
+    clock.ms += 3000;
+    await db.prepare("UPDATE world_meta SET mode = 'no_destroy' WHERE id = 1").run();
+    const base = (await blockAt(9 - 1, 0, 0))!;
+    expect((await destroy(app, clock, a, base.id, base.x, 0, 0, "grass")).body.error.code).toBe("WORLD_DESTROY_OFF");
+    expect((await build(app, clock, a, 0, 1, 0)).status).toBe(201);
+    await db.prepare("UPDATE world_meta SET mode = 'read_only' WHERE id = 1").run();
+    expect((await build(app, clock, a, 0, 2, 0)).body.error.code).toBe("WORLD_READ_ONLY");
+    await db.prepare("UPDATE world_meta SET mode = 'open' WHERE id = 1").run();
+    await db.prepare("INSERT INTO world_blocked(owner_id, created_at) VALUES (?1, 'x')").bind(a.id).run();
+    expect((await build(app, clock, a, 0, 2, 0)).body.error.code).toBe("WORLD_BLOCKED");
+    expect((await raw(app, "GET", "/api/v1/world/state", { jar: a.jar })).body.canEdit).toBe(false);
+    // lessons still pay a blocked account
+    const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar: a.jar, body: {} })).body;
+    const before = (await wallet(a.id))!.balance;
+    expect((await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar: a.jar, body: typed(clock, plan, 150) })).status).toBe(200);
+    expect((await wallet(a.id))!.balance).toBe(before + lessonText(plan.tokens).length);
+  });
+});
+
+describe("TypeWorld sync, audit and deletion", () => {
+  it("chunks and changes: a snapshot, then deltas after it; an emptied chunk answers empty", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 1000);
+    await build(app, clock, a, 0, 0, 0);
+    await build(app, clock, a, -1, 0, 0);
+    const snap = (await raw(app, "GET", "/api/v1/world/chunks?keys=0:0,-1:0,5:5")).body;
+    expect(snap.chunks.map((c: any) => c.data.length / 5)).toEqual([1, 1, 0]);
+    expect(unpackChunk(-1, 0, snap.chunks[1].types, snap.chunks[1].data)).toMatchObject([{ x: -1, y: 0, z: 0, type: "grass", rot: 0 }]);
+    const since = snap.revision;
+    const neg = (await blockAt(-1, 0, 0))!;
+    await destroy(app, clock, a, neg.id, -1, 0, 0, "grass");
+    await build(app, clock, a, 0, 1, 0);
+    const changes = (await raw(app, "GET", `/api/v1/world/changes?since=${since}`)).body;
+    expect(changes.changes.map((c: any) => [c[1], c[2], c[3], c[4]])).toEqual([["destroy", -1, 0, 0], ["build", 0, 1, 0]]);
+    expect(changes.changes[0][7]).toBe(neg.id);
+    expect(changes.more).toBe(false);
+    expect(changes.revision).toBe(changes.changes[1][0]);
+    expect((await raw(app, "GET", `/api/v1/world/changes?since=${changes.revision}`)).body.changes).toEqual([]);
+    expect((await raw(app, "GET", "/api/v1/world/chunks?keys=-1:0")).body.chunks[0].data).toEqual([]);
+    expect((await raw(app, "GET", "/api/v1/world/chunks?keys=a:b")).status).toBe(400);
+    const coast = (await raw(app, "GET", "/api/v1/world/state?coast=1")).body;
+    expect(coast.landChunks).toEqual([[0, 0, 1]]);
+  });
+
+  it("the audit is append-only; an account deletion keeps the blocks and forgets the person", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 100);
+    await build(app, clock, a, 0, 0, 0);
+    await expect(db.prepare("DELETE FROM world_actions").run()).rejects.toThrow();
+    await expect(db.prepare("UPDATE world_actions SET price = 1").run()).rejects.toThrow();
+    let done = false;
+    for (let i = 0; i < 10 && !done; i++) done = (await raw(app, "POST", "/api/v1/account/delete", { jar: a.jar, body: { confirm: "DELETE" } })).body?.done === true;
+    expect(done).toBe(true);
+    expect(await wallet(a.id)).toBeNull();
+    expect((await blockAt(0, 0, 0))!.creator_id).toBeNull();
+    expect(await count("world_actions", `owner_id = '${a.id}'`)).toBe(0);
+    expect(await count("world_actions")).toBe(1);
+    expect((await meta())!.builders).toBe(1);
+  });
+});

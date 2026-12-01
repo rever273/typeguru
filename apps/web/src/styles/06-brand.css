@@ -303,7 +303,8 @@ a.btn {
 }
 .topbar {
     position: sticky;
-    top: 0;
+    /* only the main menu stays on screen when the page scrolls (App.tsx measures the rows above it) */
+    top: calc(-1 * var(--topbar-hide, 0px));
     z-index: 30;
 }
 .topbar-row,
