@@ -23,6 +23,8 @@ const OWNERS = "owner_id IN (SELECT value FROM json_each(?1))";
 export const ERASE_XP_SQL = `DELETE FROM xp_events WHERE lesson_id IN (SELECT id FROM key_lessons WHERE ${OWNERS} AND status <> 'active' LIMIT ?2)`;
 export const ERASE_LESSONS_SQL = `DELETE FROM key_lessons WHERE id IN (SELECT id FROM key_lessons WHERE ${OWNERS} AND status <> 'active' AND NOT EXISTS (SELECT 1 FROM xp_events x WHERE x.lesson_id = key_lessons.id) LIMIT ?2)`;
 export const ERASE_ACTIVE_SQL = "DELETE FROM key_lessons WHERE owner_id IN (SELECT value FROM json_each(?1)) AND status = 'active'";
+/** the Test mode results (D134): no XP rows hang on them, so they go in plain chunks */
+export const ERASE_TESTS_SQL = "DELETE FROM typing_tests WHERE id IN (SELECT id FROM typing_tests WHERE owner_id IN (SELECT value FROM json_each(?1)) LIMIT ?2)";
 export const ERASE_DAILY_SQL = "DELETE FROM owner_daily WHERE (owner_id, lang, day) IN (SELECT owner_id, lang, day FROM owner_daily WHERE owner_id IN (SELECT value FROM json_each(?1)) LIMIT ?2)";
 
 export interface EraseResult {
@@ -43,12 +45,12 @@ export async function eraseHistory(s: Store, owners: readonly string[], tuning: 
   // only a batch that removed rows uses up the budget; an empty one just moves on to the next stage
   for (;;) {
     if (rounds >= tuning.rounds || !canContinue()) return { finished: false, lessons };
-    const res = await s.batch([s.prepare(ERASE_XP_SQL, ids, tuning.chunk), s.prepare(ERASE_LESSONS_SQL, ids, tuning.chunk), s.prepare(ERASE_ACTIVE_SQL, ids)]);
+    const res = await s.batch([s.prepare(ERASE_XP_SQL, ids, tuning.chunk), s.prepare(ERASE_LESSONS_SQL, ids, tuning.chunk), s.prepare(ERASE_ACTIVE_SQL, ids), s.prepare(ERASE_TESTS_SQL, ids, tuning.chunk)]);
     const xp = res[0]!.meta.changes ?? 0;
     const removed = res[1]!.meta.changes ?? 0;
     lessons += removed;
-    // nothing left in this batch (no XP row, no lesson, no active lesson): the lessons are gone
-    if (xp === 0 && removed === 0 && (res[2]!.meta.changes ?? 0) === 0) break;
+    // nothing left in this batch (no XP row, no lesson, no active lesson, no test): the lessons are gone
+    if (xp === 0 && removed === 0 && (res[2]!.meta.changes ?? 0) === 0 && (res[3]!.meta.changes ?? 0) === 0) break;
     rounds++;
   }
   for (;;) {

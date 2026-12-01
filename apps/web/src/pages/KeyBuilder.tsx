@@ -1,17 +1,18 @@
 import { DEFAULT_MIN_ACCURACY, isKeyLetter, isKeyTiming, keyTimingCpm, lessonsToNextKey, minKeyLessons } from '@typeguru/core';
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { DEFAULT_DAILY_GOAL_MINUTES, type TypingLanguage } from '@typeguru/contracts';
 import * as api from '../api';
 import { fmtDuration } from '../format';
 import i18n, { currentLocale } from '../i18n';
-import type { TypingKeysResult, TypingKeysStartResponse, TypingKeyState, TypingKeyToken } from '../api';
+import type { TypingKeysResult, TypingKeysStartResponse, TypingKeyState, TypingKeyToken, TypingTestResult } from '../api';
 import { Chart } from '../components/Chart';
 import { LessonTimeline, type LessonPosition } from '../components/LessonTimeline';
 import { LessonProgress } from '../components/LessonProgress';
 import { keyFillStyle } from '../components/keyFillStyle';
 import { ErrorMeter, ProgressBar, SpeedMeter, fmtSpeed, readUnit, saveUnit, type SpeedUnit } from '../components/KeyMeters';
 import { readTypingTextSize } from '../components/typingTextSize';
+import { readWordStyle, wordStyleVars } from '../components/typingWordStyle';
 import { TypingKeyboard, readShowKeyboard } from '../components/TypingKeyboard';
 import { HOTKEYS, useEnterContinue } from '../components/hotkeys';
 import { playSound } from '../practiceSounds';
@@ -146,6 +147,17 @@ export interface KeysReport {
     timeline?: LessonPosition[];
 }
 
+/** a finished Test (D134): the server's figures and what the browser measured, for its own report */
+export interface TestRun {
+    result: TypingTestResult;
+    tokens: TypingKeyToken[];
+    presses: KeyPresses;
+    timeline?: LessonPosition[];
+}
+
+/** every letter of a layout, for the Test mode's chips (all open) */
+const TEST_LETTERS: Record<TypingLanguage, string> = { en: 'abcdefghijklmnopqrstuvwxyz', ru: 'абвгдежзийклмнопрстуфхцчшщъыьэюя' };
+
 /** a finished lesson the server did not take (`unsaved`, kept for a retry) or one practised offline (never saved, no XP) */
 export type LocalMode = 'unsaved' | 'offline';
 
@@ -161,6 +173,8 @@ export function KeysGame({
     autoReport = false,
     highlightReport = false,
     onReportOpened,
+    onTestResult,
+    testReport,
 }: {
     plan: TypingKeysStartResponse;
     offline?: boolean;
@@ -173,7 +187,12 @@ export function KeysGame({
     autoReport?: boolean;
     highlightReport?: boolean;
     onReportOpened?: () => void;
+    /** the Test mode: every letter open, no focus or next letter, no history; the result goes here, never to the practice */
+    onTestResult?: (run: TestRun) => void;
+    /** the Test mode's last report, drawn over the test (which waits paused); absent before the first test */
+    testReport?: (onClose: () => void) => ReactNode;
 }) {
+    const test = onTestResult != null;
     const { t } = useTranslation();
     const [dailySeconds, setDailySeconds] = useState<number | null>(null);
     // minutes from Settings; 0 = no daily goal, nothing is shown
@@ -206,6 +225,7 @@ export function KeysGame({
     // the last report is opened over the lesson, which waits (paused) until it is closed
     const [showKeyboard] = useState(readShowKeyboard);
     const [textSize] = useState(readTypingTextSize);
+    const [wordStyle] = useState(readWordStyle);
     const lang: TypingLanguage = plan.lang ?? 'en';
     const [reportOpen, setReportOpen] = useState(autoReport);
     const reportOpenRef = useRef(autoReport);
@@ -284,6 +304,15 @@ export function KeysGame({
             bestCharStreak: e.bestCharStreak,
             timezone: api.browserTimeZone(),
         };
+        if (onTestResult) {
+            // the server answers a repeated request with the stored result, so a lost answer is simply asked again
+            const save = (tries: number): Promise<void> =>
+                api.sendTestComplete(plan.lessonId, body)
+                    .then((result) => onTestResult({ result, tokens: plan.tokens, presses: Object.fromEntries(e.presses), timeline: e.timeline }))
+                    .catch((err) => (tries > 0 && isRetryable(err) ? new Promise((r) => window.setTimeout(r, 1500)).then(() => save(tries - 1)) : onExit()));
+            void save(2);
+            return;
+        }
         // offline practice never reaches the server and never enters the queue
         if (offline) {
             onLocal(localSummary(body), 'offline', plan.tokens);
@@ -304,7 +333,7 @@ export function KeysGame({
                 const kept = await keepUnsaved(plan.lessonId, plan.ownerTag, body);
                 onLocal(kept.summary, 'unsaved', plan.tokens);
             });
-    }, [plan.lessonId, plan.ownerTag, plan.tokens, offline, onResult, onLocal, onExit, dailySeconds, dailyGoal]);
+    }, [plan.lessonId, plan.ownerTag, plan.tokens, offline, onResult, onLocal, onExit, onTestResult, dailySeconds, dailyGoal]);
 
     const press = useCallback(
         (key: string, time: TypingInputTime) => {
@@ -472,7 +501,7 @@ export function KeysGame({
         <div className="typing-game keys-game" data-no-word style={{ userSelect: 'none' }}>
             <div className="typing-game-bar">
                 <div className="kbar-head">
-                    <span className="kbar-lesson">{t('game.currentLesson', { number: String(plan.lessonNumber).padStart(2, '0') })}</span>
+                    <span className="kbar-lesson">{test ? t('test.title') : t('game.currentLesson', { number: String(plan.lessonNumber).padStart(2, '0') })}</span>
                     {dailyGoal > 0 && (
                         <span className="typing-daily-goal muted small">
                             {dailySeconds === null
@@ -493,6 +522,36 @@ export function KeysGame({
                         </span>
                     )}
                 </div>
+                {test ? (
+                <div className="kbar-grid kbar-grid-test">
+                    <div className="kbar-tile kbar-speed" data-testid="kbar-test-speed">
+                        <span className="kbar-label">
+                            {t('test.speed')}
+                            <span className="kbar-units" role="group" aria-label={t('common.speedUnit')}>
+                                {(['cpm', 'wpm'] as const).map((u) => (
+                                    <button key={u} type="button" className={u === unit ? 'on' : ''} aria-pressed={u === unit} onMouseDown={(ev) => ev.preventDefault()} onClick={() => changeUnit(u)}>
+                                        {u.toUpperCase()}
+                                    </button>
+                                ))}
+                            </span>
+                        </span>
+                        <span className="kbar-value">{cpm === null ? '—' : sp(cpm)}</span>
+                    </div>
+                    <div className="kbar-tile kbar-errors" data-testid="kbar-test-accuracy">
+                        <span className="kbar-label">{t('common.accuracy')}</span>
+                        <span className="kbar-value">{e.charsTyped > 0 ? pct(correct / e.charsTyped) : '—'}</span>
+                        <span className="kbar-sub">{t('test.errors', { count: e.errors })}</span>
+                    </div>
+                    <div className="actions kbar-actions">
+                        <button className="btn" onClick={togglePause} title="F2">
+                            <i className={`pi ${paused ? 'pi-play' : 'pi-pause'}`} aria-hidden="true" /> {paused ? t('game.resume') : t('game.pause')} (F2)
+                        </button>
+                        <button className="btn" onClick={openReport} disabled={!testReport || finishing.current} title={testReport ? t('test.lastReportTitle') : t('test.noReportTitle')} data-testid="test-last-report">
+                            <i className="pi pi-chart-bar" aria-hidden="true" /> {t('game.lastReport')}
+                        </button>
+                    </div>
+                </div>
+                ) : (
                 <div className="kbar-grid">
                     <div className="kbar-tile kbar-letter" title={t('game.focusTitle')} data-testid="kbar-focus">
                         <span className="kbar-label">{t('game.focusLabel')}</span>
@@ -572,12 +631,24 @@ export function KeysGame({
                         <ShowStatsToggle checked={showStats} onChange={onShowStats} />
                     </div>
                 </div>
+                )}
             </div>
-            <KeyChips keys={plan.keys} targetCpm={plan.targetCpm} goalCpm={plan.goalCpm} />
+            {test ? (
+                <div className="keys-chips keys-chips-row" style={{ '--n': TEST_LETTERS[lang].length } as CSSProperties} aria-label={t('test.allOpen')} title={t('test.allOpen')}>
+                    {[...TEST_LETTERS[lang]].map((letter, idx) => (
+                        <span key={letter} className="keys-chip-cell">
+                            <span className="keys-chip keys-heat-key keys-chip-test">{letter}</span>
+                            <span className="keys-chip-num">{idx + 1}</span>
+                        </span>
+                    ))}
+                </div>
+            ) : (
+                <KeyChips keys={plan.keys} targetCpm={plan.targetCpm} goalCpm={plan.goalCpm} />
+            )}
             <div className="typing-stage">
                 <div
                     className={`keys-text${wrongFlash ? ' wrong' : ''}`}
-                    style={{ '--typing-font-scale': textSize / 100 } as CSSProperties}
+                    style={{ '--typing-font-scale': textSize / 100, ...wordStyleVars(wordStyle) } as CSSProperties}
                     aria-label={t('game.textLabel')}
                     onClick={focusTouchInput}
                 >
@@ -591,7 +662,7 @@ export function KeysGame({
                             <span
                                 key={i}
                                 className={`keys-token ${kind}${i === currentIndex ? ' current' : ''}`}
-                                title={kind === 'pseudo' ? t('game.pseudoTitle') : undefined}
+                                title={kind === 'pseudo' && wordStyle.markPseudo ? t('game.pseudoTitle') : undefined}
                             >
                                 <span className="keys-word">
                                     <span className="keys-letters">
@@ -625,14 +696,19 @@ export function KeysGame({
                     </div>
                 )}
             </div>
-            <p className="muted small">
-                <Trans
+            <p className="muted small" style={wordStyleVars(wordStyle) as CSSProperties}>
+                {test ? t('test.help') : <Trans
                     i18nKey={`game.help_${lang}`}
                     components={{ real: <span className="keys-legend real" />, pseudo: <span className="keys-legend pseudo" /> }}
-                />
+                />}
             </p>
             {showKeyboard && <TypingKeyboard next={paused ? null : next} lang={lang} />}
-            {reportOpen && lastReport && (
+            {reportOpen && test && testReport && (
+                <div className="keys-report-backdrop" role="dialog" aria-modal="true" aria-label={t('game.previousReport')}>
+                    {testReport(closeReport)}
+                </div>
+            )}
+            {reportOpen && !test && lastReport && (
                 <div className="keys-report-backdrop" role="dialog" aria-modal="true" aria-label={t('game.previousReport')}>
                     <KeysResultView
                         {...lastReport}
@@ -731,7 +807,7 @@ function UnlockSummary({ next, unit }: { next: TypingKeysResult['nextKey']; unit
 }
 
 /** one key in one lesson: the speed of each press (line), its running average (thick line) and the wrong presses (red bars) */
-function KeyPressChart({ letter, presses, targetCpm, unit }: { letter: string; presses: KeyPress[]; targetCpm: number; unit: SpeedUnit }) {
+export function KeyPressChart({ letter, presses, targetCpm, unit }: { letter: string; presses: KeyPress[]; targetCpm: number; unit: SpeedUnit }) {
     const { t } = useTranslation();
     const upper = letter.toUpperCase();
     if (presses.length === 0) return <p className="muted small">{t('press.notTyped', { letter: upper })}</p>;

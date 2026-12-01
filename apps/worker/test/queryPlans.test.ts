@@ -20,9 +20,10 @@ const BIG = { rebuild: { pageSize: 200, pagesPerRequest: 100 } };
 afterEach(() => mailSink.clear());
 
 /** tables that grow with the number of lessons, owners or users: a SCAN of one of them on a route is a bug */
-const GROWING = ["key_lessons", "xp_events", "owner_daily", "owner_state", "owner_settings", "leaderboard", "leaderboard_lang", "user_profile", "user_roles", "session", "account", '"user"', "user", "verification", "rate_limits", "merges"];
+const GROWING = ["key_lessons", "xp_events", "owner_daily", "owner_state", "owner_settings", "leaderboard", "leaderboard_lang", "user_profile", "user_roles", "session", "account", '"user"', "user", "verification", "rate_limits", "merges", "typing_tests", "leaderboard_test"];
 /** statements that are allowed to scan or sort, with the reason (none of them is a request of a person's practice) */
 const ALLOWED: Array<[RegExp, string]> = [
+  [/FROM leaderboard_test WHERE NOT EXISTS \(SELECT 1 FROM leaderboard l WHERE l\.user_id = leaderboard_test\.user_id AND l\.hidden = 1\) ORDER BY wpm DESC, acc DESC, seed ASC LIMIT \?1/, "the Test board walks its rank index in order and stops at TOP_ROWS rows (the result is cached per epoch)"],
   [/^SELECT id FROM owners WHERE kind = 'guest' AND merged_into IS NULL AND \(last_seen_at/, "the daily clean-up looks for idle guests: one bounded scan of owners per run (stops at 500 matches)"],
 ];
 /** a temp b-tree is allowed only where the sort covers a handful of rows chosen by an index */
@@ -31,6 +32,8 @@ const SORT_ALLOWED: RegExp[] = [
   /^SELECT m.guest_id AS guest_id, m.status AS status, o.deleting_at AS deleting_at FROM merges m/,
   // the sign-in library reads the few code rows of ONE address (at most 5 an hour, limits.ts) newest first
   /^select "primary"\.\* from \(select \* from "verification" where "verification"\."identifier" = \?/,
+  // a guest merge recomputes the Test board row from the completed tests of ONE account, once per merge (D135)
+  /^INSERT INTO leaderboard_test\(user_id, lang, seed, wpm, acc, at, updated_at\) SELECT \?1, lang, \?2, wpm, acc, ended_at, \?3 FROM \(/,
 ];
 
 const placeholders = (sql: string): number => {
@@ -77,6 +80,10 @@ async function record(meter: MeteredD1): Promise<void> {
   await raw(app, "GET", "/api/v1/top?board=level", { jar: a, vars });
   await raw(app, "GET", "/api/v1/top?board=speed", { jar: a, vars });
   await raw(app, "GET", "/api/v1/top?board=accuracy", { jar: a, vars });
+  // the Test mode (D134/D135): a test, its result, the Test board
+  const test = (await raw(app, "POST", "/api/v1/tests/start", { jar: a, vars, body: {} })).body;
+  await raw(app, "POST", `/api/v1/tests/${test.testId}/complete`, { jar: a, vars, body: typed(clock, { lessonId: test.testId, lessonNumber: 1, targetCpm: 0, goalCpm: 0, keys: [], tokens: test.tokens }, 200) });
+  await raw(app, "GET", "/api/v1/top?board=test", { jar: a, vars });
   await raw(app, "PUT", "/api/v1/profile", { jar: a, vars, body: { name: "Ada Typist" } });
   await raw(app, "GET", "/api/v1/chat/history", { jar: a, vars });
   // the state of the account is declared outdated: a rebuild

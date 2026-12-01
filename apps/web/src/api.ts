@@ -1,5 +1,5 @@
 import { rememberKeys } from "./offline/lastKeys";
-import type { WorldActionResult, WorldBuildRequest, WorldChanges, WorldChunks, WorldDestroyRequest, WorldState, WorldUndoRequest, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, KeysOverview, TopBoard, TopResponse, TypingLanguage } from "@typeguru/contracts";
+import type { WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldChunks, WorldDestroyRequest, WorldState, WorldUndoRequest, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, KeysOverview, TopBoard, TopProfile, TopResponse, TypingLanguage, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
 
 /** The API client: same-origin JSON calls; the guest cookie is sent by the browser and never touched here. */
 
@@ -91,6 +91,9 @@ export const announceAuth = (): void => {
   window.dispatchEvent(new Event("tg:xp"));
 };
 
+export const startTest = () => send<TypingTestStartResponse>("POST", "/api/v1/tests/start", {});
+export const sendTestComplete = (testId: string, body: TypingKeysCompleteRequest) => send<TypingTestResult>("POST", `/api/v1/tests/${encodeURIComponent(testId)}/complete`, body);
+export const fetchTopProfile = (seed: string, lang?: TypingLanguage) => send<TopProfile>("GET", `/api/v1/top/profile?seed=${encodeURIComponent(seed)}${lang ? `&lang=${lang}` : ""}`);
 export const fetchTop = (board: TopBoard, hideGuests = false) => send<TopResponse>("GET", `/api/v1/top?board=${board}${hideGuests ? "&hideGuests=1" : ""}`);
 export const saveShowCountry = (showCountry: boolean) => send<{ showCountry: boolean }>("PUT", "/api/v1/profile/privacy", { showCountry });
 
@@ -103,13 +106,14 @@ export const announceXp = (): void => {
   window.dispatchEvent(new Event("tg:xp"));
 };
 
-export type { AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysResult, TypingKeysStartResponse, TypingKeyState, TypingKeyToken, TypingSettings, KeysOverview, TypingKeyboardAnalytics, TopBoard, TopResponse, TopRow } from "@typeguru/contracts";
+export type { AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysResult, TypingKeysStartResponse, TypingKeyState, TypingKeyToken, TypingSettings, KeysOverview, TypingKeyboardAnalytics, TopBoard, TopProfile, TopResponse, TopRow, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
 
 // ---------- TypeWorld (D126) ----------
 
 export const fetchWorldState = (coast = false) => send<WorldState>("GET", `/api/v1/world/state${coast ? "?coast=1" : ""}`);
 export const fetchWorldChunks = (keys: ReadonlyArray<readonly [number, number]>) => send<WorldChunks>("GET", `/api/v1/world/chunks?keys=${keys.map(([cx, cz]) => `${cx}:${cz}`).join(",")}`);
 export const fetchWorldChanges = (since: number) => send<WorldChanges>("GET", `/api/v1/world/changes?since=${since}`);
+export const fetchWorldBlock = (id: number) => send<WorldBlockInfo>("GET", `/api/v1/world/block/${id}`);
 export const worldBuild = (body: WorldBuildRequest) => send<WorldActionResult>("POST", "/api/v1/world/build", body);
 export const worldDestroy = (body: WorldDestroyRequest) => send<WorldActionResult>("POST", "/api/v1/world/destroy", body);
 export const worldUndo = (body: WorldUndoRequest) => send<WorldActionResult>("POST", "/api/v1/world/undo", body);

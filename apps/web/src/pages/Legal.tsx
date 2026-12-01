@@ -45,12 +45,13 @@ export function Privacy() {
         Completed lessons earn points for TypeWorld, the shared 3D world; we store your point balance and totals (earned, spent, blocks built
         and destroyed) with your practice data. A guest's points move to the account when the guest logs in. Every change to the world is kept
         in a log with the account that made it, the place, the block, the price and the time, so that abuse can be investigated and damage
-        repaired; the map itself shows no author to other people. When you delete your account, your points are deleted and your name is
-        removed from that log; the blocks you built stay in the world without an author.
+        repaired. Pointing at a block in the world shows its type, the display name of the account that built it and when, like the name on the
+        leaderboard; nothing else about the account is shown. When you delete your account, your points are deleted and your name is
+        removed from that log and from the blocks you built, which stay in the world without an author.
       </p>
       <h3>What other people can see</h3>
       <p>
-        Blocks you build in TypeWorld are visible to everyone, without your name. The leaderboard shows your display name, your chosen or generated avatar, your level, results, practised typing layouts and, unless you turn it off, a
+        Blocks you build in TypeWorld are visible to everyone, and pointing at one shows your display name and the time you built it. The leaderboard shows your display name, your chosen or generated avatar, your level, results, practised typing layouts and, unless you turn it off, a
         country flag. A guest who has completed a lesson appears on the Level board only, under a random name such as "Guest-1A2B3C4D5E" with
         level, XP, average typing speed and accuracy and practised layouts; the row is removed with the guest's data or when the guest logs in. Chat shows your display name, avatar, level, message and the typing speed your browser measured while you wrote it. Your email
         address is never shown. Chat messages are normally kept for up to 30 days; the moderation log is kept for up to 90 days,

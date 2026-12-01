@@ -46,6 +46,7 @@ export async function deleteAccount(c: Context<AppEnv>, account: Account, nowIso
     // TypeWorld (D126): points go, blocks stay without an author, the audit forgets the person
     ...worldForgetStatements(s, id),
     s.prepare("DELETE FROM leaderboard_lang WHERE user_id = ?1", id),
+    s.prepare("DELETE FROM leaderboard_test WHERE user_id = ?1", id),
     s.prepare("DELETE FROM leaderboard WHERE user_id = ?1", id),
     s.prepare("DELETE FROM user_profile WHERE user_id = ?1", id),
     s.prepare("DELETE FROM user_roles WHERE user_id = ?1", id),

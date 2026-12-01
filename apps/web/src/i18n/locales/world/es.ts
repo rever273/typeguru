@@ -60,6 +60,7 @@ const world = {
     "coast": "Explorar la costa",
     "help": "Controles",
     "helpText": {
+      "look": "Pulsa de nuevo el bloque elegido a la izquierda para soltarlo: el cursor solo mira, y al apuntar a un bloque se ve quién lo construyó y cuándo.",
       "click": "Clic: construir o destruir en la celda resaltada.",
       "under": "Mayús + clic: construir debajo del bloque señalado (bajo un toldo o un arco).",
       "drag": "Arrastrar: mueve la vista, o la gira con «Girar» activado.",
@@ -128,7 +129,15 @@ const world = {
     "qualityBeautiful": "Sombras",
     "qualitySimple": "Simple",
     "qualityHint": "Sombras y relieve de las superficies. Desactívalo en un dispositivo lento.",
-    "slowSwitched": "Este dispositivo dibuja despacio, así que se activó el modo simple. Puedes volver a activar las sombras abajo."
+    "slowSwitched": "Este dispositivo dibuja despacio, así que se activó el modo simple. Puedes volver a activar las sombras abajo.",
+    "info": {
+      "by": "Construido por {{name}}",
+      "island": "Parte de la isla inicial",
+      "unknown": "Constructor desconocido (la cuenta se eliminó)",
+      "gone": "Este bloque ya no existe"
+    },
+    "lookingAround": "Mirando: elige un bloque a la izquierda para construir",
+    "hintLook": "Apunta a un bloque para ver quién lo construyó · elige un bloque a la izquierda para construir · arrastra para mover la vista"
   },
   "worldBlocks": {
     "grass": "Hierba",

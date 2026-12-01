@@ -443,6 +443,25 @@ describe("TypeWorld sync, audit and deletion", () => {
     expect(coast.landChunks).toEqual([[0, 0, 1]]);
   });
 
+  it("pointing at a block tells its author's public name and time, never an id; the island and deleted authors have no name", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 100);
+    await build(app, clock, a, 0, 0, 0);
+    const id = (await blockAt(0, 0, 0))!.id;
+    await db.prepare('UPDATE "user" SET name = ?2 WHERE id = ?1').bind(a.id, "Ada").run();
+    const info = (await raw(app, "GET", `/api/v1/world/block/${id}`)).body;
+    expect(info).toMatchObject({ id, type: "grass", creatorName: "Ada", island: false });
+    expect(info.createdAt).toMatch(/^2026-/);
+    expect(JSON.stringify(info)).not.toContain(a.id);
+    // no sign-in is needed to look
+    expect((await raw(app, "GET", `/api/v1/world/block/${id}`, { jar: new Jar() })).status).toBe(200);
+    await db.prepare("INSERT INTO world_blocks(id, x, y, z, cx, cz, type, rot, creator_id, created_at) VALUES (-7, 5, 0, 5, 0, 0, 'sand', 0, NULL, 'x')").run();
+    expect((await raw(app, "GET", "/api/v1/world/block/-7")).body).toMatchObject({ creatorName: null, island: true });
+    expect((await raw(app, "GET", "/api/v1/world/block/424242")).status).toBe(404);
+    expect((await raw(app, "GET", "/api/v1/world/block/abc")).status).toBe(400);
+  });
+
   it("the audit is append-only; an account deletion keeps the blocks and forgets the person", async () => {
     const clock = start();
     const app = makeApp(clock);

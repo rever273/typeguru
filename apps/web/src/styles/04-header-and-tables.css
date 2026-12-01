@@ -475,8 +475,56 @@ details summary {
     margin-right: 0.35rem;
 }
 .top-table tr.top-me td {
-    font-weight: 600;
-    background: rgba(80, 140, 255, 0.14);
+    font-weight: 700;
+    background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.top-table tr.top-me td:first-child {
+    box-shadow: inset 4px 0 0 var(--accent);
+}
+.top-you {
+    background: var(--accent);
+    color: #fff;
+}
+.top-person-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    background: none;
+    border: 0;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+.top-person-button:hover span,
+.top-person-button:focus-visible span {
+    text-decoration: underline;
+}
+.top-card-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: rgba(0, 0, 0, 0.55);
+}
+.top-card {
+    width: 100%;
+    max-width: 46rem;
+    max-height: 90vh;
+    overflow-y: auto;
+}
+.top-card-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.6rem;
+}
+.top-card-close {
+    margin-left: auto;
 }
 .xp-words {
     margin: 0.4rem 0;

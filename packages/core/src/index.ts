@@ -11,3 +11,4 @@ export * from "./stats.js";
 export * from "./text.js";
 export * from "./xp.js";
 export * from "./world.js";
+export * from "./typingTest.js";

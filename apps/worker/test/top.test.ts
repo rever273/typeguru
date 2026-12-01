@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { emptyState } from "@typeguru/core";
-import { TopResponseSchema, TYPING_KEYS_XP_VERSION } from "@typeguru/contracts";
+import { TopProfileSchema, TopResponseSchema, TYPING_KEYS_XP_VERSION } from "@typeguru/contracts";
 import { sha256Hex } from "../src/guest.js";
 import { TOP_CACHE_SECONDS } from "../src/topRoutes.js";
 import { ownRowSql, topSql, Store, upsertLeaderboardStatements } from "../src/store.js";
@@ -566,6 +566,36 @@ describe("GET /api/v1/top", () => {
     expect(Number(warmRows[3])).toBe(2);
     expect(Number(warmRows[1])).toBeLessThanOrEqual(5);
     expect(warm.body.me.entryRequirement).toBe(cold.body.me.entryRequirement);
+  });
+});
+
+describe("GET /api/v1/top/profile", () => {
+  it("gives the short card of a person on the board, by its public seed only, and nothing for anybody else", async () => {
+    const clock = start();
+    const app = makeApp(clock, BIG);
+    const gjar = new Jar();
+    const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar: gjar, body: {} })).body;
+    expect((await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar: gjar, body: typed(clock, plan, 200) })).status).toBe(200);
+    const seed = (await raw(app, "GET", "/api/v1/top?board=level", { jar: gjar })).body.mySeed;
+    expect(seed).toMatch(/^g[0-9a-f]{24}$/);
+    // anyone may open it, a visitor without any cookie as well
+    const card = await raw(app, "GET", `/api/v1/top/profile?seed=${seed}`);
+    expect(card.status).toBe(200);
+    const parsed = TopProfileSchema.parse(card.body);
+    expect(parsed).toMatchObject({ language: "en", completed: 1, openKeys: expect.any(Number) });
+    expect(parsed.totalKeys).toBeGreaterThan(parsed.openKeys - 1);
+    const guestId = (await sha256Hex(gjar.get("tg_guest")!)).slice(0, 32);
+    expect(JSON.stringify(card.body)).not.toContain(guestId);
+    // an unknown or malformed seed
+    expect((await raw(app, "GET", `/api/v1/top/profile?seed=${"0".repeat(24)}`)).status).toBe(404);
+    expect((await raw(app, "GET", "/api/v1/top/profile?seed=1%27%20OR%201")).status).toBe(400);
+    expect((await raw(app, "GET", "/api/v1/top/profile")).status).toBe(400);
+    // hidden from the board = no card; being deleted = no card
+    await env.DB.prepare("UPDATE leaderboard SET hidden = 1 WHERE seed = ?1").bind(seed).run();
+    expect((await raw(app, "GET", `/api/v1/top/profile?seed=${seed}`)).status).toBe(404);
+    await env.DB.prepare("UPDATE leaderboard SET hidden = 0 WHERE seed = ?1").bind(seed).run();
+    await env.DB.prepare("UPDATE owners SET deleting_at = '2026-03-02' WHERE id = ?1").bind(guestId).run();
+    expect((await raw(app, "GET", `/api/v1/top/profile?seed=${seed}`)).status).toBe(404);
   });
 });
 

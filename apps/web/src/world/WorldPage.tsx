@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { WorldActionResult, WorldChanges, WorldFigures, WorldState, WorldWallet } from '@typeguru/contracts';
+import type { WorldActionResult, WorldBlockInfo, WorldChanges, WorldFigures, WorldState, WorldWallet } from '@typeguru/contracts';
 import {
     BLOCK_CATEGORIES,
     BLOCK_TYPES,
@@ -14,7 +14,7 @@ import {
     WORLD,
     type BlockCategory,
 } from '@typeguru/core';
-import { ApiRequestError, fetchWorldChanges, fetchWorldChunks, fetchWorldState, worldBuild, worldDestroy, worldUndo } from '../api';
+import { ApiRequestError, fetchWorldBlock, fetchWorldChanges, fetchWorldChunks, fetchWorldState, worldBuild, worldDestroy, worldUndo } from '../api';
 import { currentLocale } from '../i18n';
 import { WorldEngine, type Block, type CameraView, type Hover } from './engine';
 import { WorldSync } from './sync';
@@ -89,7 +89,15 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const [state, setState] = useState<WorldState | null>(null);
     const [failed, setFailed] = useState<'webgl' | 'load' | null>(null);
     const [mode, setMode] = useState<Mode>('build');
-    const [typeId, setTypeId] = useState('grass');
+    // no block is chosen at first: the cursor only looks around (D133); a click on the chosen card lets go of it again
+    const [typeId, setTypeId] = useState<string | null>(null);
+    // the block under the cursor: who built it and when (fetched after a short pause, once per block)
+    const [tipId, setTipId] = useState<number | null>(null);
+    const tipPos = useRef({ x: 0, y: 0 });
+    const tipEl = useRef<HTMLDivElement | null>(null);
+    const [infos, setInfos] = useState<Record<number, WorldBlockInfo | 'gone'>>({});
+    const stage = useRef<HTMLDivElement>(null);
+    const asked = useRef(new Set<number>());
     const [rot, setRot] = useState(0);
     const [category, setCategory] = useState<BlockCategory | 'all'>('terrain');
     const [search, setSearch] = useState('');
@@ -148,7 +156,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         let engine: WorldEngine;
         try {
             engine = new WorldEngine(host.current, {
-                onHover: (h) => onHover.current(h),
+                onHover: (h, at) => onHover.current(h, at),
                 onClick: (h, touch) => onClick.current(h, touch),
                 onView: () => onView.current(),
             });
@@ -231,6 +239,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const targetOf = (h: Hover): Target | null => {
         const { mode: m } = live.current;
         if (!h) return null;
+        if (m === 'build' && !live.current.typeId) return null;
         if (m === 'destroy') return h.kind === 'block' ? { kind: 'destroy', block: h.block } : null;
         if (h.kind === 'water') return { kind: 'build', x: h.x, y: 0, z: h.z };
         // Shift: the cell under the block (under a canopy, which the camera cannot see from below)
@@ -246,8 +255,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const engine = engineRef.current;
         const { typeId: id, rot: r, state: s } = live.current;
         if (!engine || !s) return 'LOADING';
+        if (target.kind === 'build' && !id) return 'LOADING';
         const map = { has: engine.has, land: s.figures.land, typeAt: (x: number, y: number, z: number) => engine.blockAt(x, y, z)?.type };
-        if (target.kind === 'build') return placementError(map, id, target.x, target.y, target.z, r);
+        if (target.kind === 'build') return placementError(map, id!, target.x, target.y, target.z, r);
         return removalError(map, target.block.x, target.block.y, target.block.z);
     };
     const priceOf = (target: Target): number => {
@@ -255,7 +265,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             const bt = blockType(target.block.type);
             return bt ? destroyPrice(bt) : 0;
         }
-        const bt = blockType(live.current.typeId);
+        const bt = live.current.typeId ? blockType(live.current.typeId) : undefined;
         return bt ? buildPrice(bt) : 0;
     };
 
@@ -271,13 +281,13 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const price = priceOf(target);
         const short = (live.current.state?.wallet.balance ?? 0) < price;
         if (target.kind === 'build') {
-            engine.setGhost({ x: target.x, y: target.y, z: target.z, type: live.current.typeId, rot: live.current.rot, tone: why || short ? 'bad' : 'ok' });
+            engine.setGhost({ x: target.x, y: target.y, z: target.z, type: live.current.typeId ?? undefined, rot: live.current.rot, tone: why || short ? 'bad' : 'ok' });
             setHoverLine(
                 why
                     ? { key: `world.errors.${why}`, bad: true }
                     : {
                           key: 'world.hover.build',
-                          values: { name: t(`worldBlocks.${live.current.typeId}`), price: fmt(price), x: target.x, y: target.y, z: target.z },
+                          values: { name: t(`worldBlocks.${live.current.typeId ?? ''}`), price: fmt(price), x: target.x, y: target.y, z: target.z },
                           bad: short,
                       },
             );
@@ -319,9 +329,10 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         inFlight.current.add(cell);
         const id = requestId();
         const { typeId: tid, rot: r } = live.current;
+        if (target.kind === 'build' && !tid) return;
         const send = (): Promise<WorldActionResult> =>
             target.kind === 'build'
-                ? worldBuild({ requestId: id, x: target.x, y: target.y, z: target.z, type: tid, rot: blockType(tid)?.rotatable ? r : 0, price })
+                ? worldBuild({ requestId: id, x: target.x, y: target.y, z: target.z, type: tid!, rot: blockType(tid!)?.rotatable ? r : 0, price })
                 : worldDestroy({ requestId: id, blockId: target.block.id, x: target.block.x, y: target.block.y, z: target.block.z, price });
         const stamp = ++seq.current.sent;
         try {
@@ -339,7 +350,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             if (target.kind === 'build' && !res.replayed) setUndo({ actionId: res.change[0], left: UNDO_SECONDS });
             if (target.kind === 'build') {
                 setRecent((list) => {
-                    const next = [tid, ...list.filter((x) => x !== tid)].slice(0, 8);
+                    const next = [tid!, ...list.filter((x) => x !== tid)].slice(0, 8);
                     store.set(RECENT_KEY, next);
                     return next;
                 });
@@ -388,15 +399,32 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const lastHover = useRef<Hover>(null);
     const shiftRef = useRef(false);
     const toDestroyRef = useRef<() => void>(() => {});
-    const onHover = useRef<(h: Hover) => void>(() => {});
+    const onHover = useRef<(h: Hover, at?: { x: number; y: number }) => void>(() => {});
     const onClick = useRef<(h: Hover, touch: boolean) => void>(() => {});
     const onView = useRef<() => void>(() => {});
-    onHover.current = (h) => {
+    onHover.current = (h, at) => {
         lastHover.current = h;
+        // looking around (no block chosen): the block under the cursor tells who built it and when
+        if (live.current.mode === 'build' && !live.current.typeId && h?.kind === 'block' && at) {
+            const rect = stage.current?.getBoundingClientRect();
+            tipPos.current = { x: at.x - (rect?.left ?? 0), y: at.y - (rect?.top ?? 0) };
+            if (tipEl.current) placeTip(tipEl.current);
+            setTipId((v) => (v === h.block.id ? v : h.block.id));
+        } else setTipId((v) => (v === null ? v : null));
         if (pending) return;
         preview(targetOf(h));
     };
+    const placeTip = (el: HTMLElement) => {
+        const { x, y } = tipPos.current;
+        const wide = (stage.current?.clientWidth ?? 0) - x < 260;
+        el.style.transform = `translate(${wide ? x - 250 : x + 16}px, ${y + 18}px)`;
+    };
     onClick.current = (h, touch) => {
+        // a tap with nothing chosen looks at the block (touch has no pointer to hover with)
+        if (touch && live.current.mode === 'build' && !live.current.typeId) {
+            setTipId(h?.kind === 'block' ? h.block.id : null);
+            return;
+        }
         const target = targetOf(h);
         if (!target) return;
         if (touch) {
@@ -407,6 +435,21 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         }
         void act(target);
     };
+
+    // the block under the cursor: its author and time, asked for once per block after a short pause
+    useEffect(() => {
+        if (tipId === null || infos[tipId] || asked.current.has(tipId)) return;
+        const timer = setTimeout(() => {
+            asked.current.add(tipId);
+            fetchWorldBlock(tipId)
+                .then((info) => setInfos((m) => ({ ...m, [tipId]: info })))
+                .catch((e) => {
+                    if (e instanceof ApiRequestError && e.status === 404) setInfos((m) => ({ ...m, [tipId]: 'gone' }));
+                    else asked.current.delete(tipId);
+                });
+        }, 220);
+        return () => clearTimeout(timer);
+    }, [tipId, infos]);
 
     // the preview follows a change of tool, block or rotation
     useEffect(() => {
@@ -467,7 +510,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const onKey = (e: KeyboardEvent) => {
             if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.ctrlKey || e.metaKey || e.altKey) return;
             const k = e.key.toLowerCase();
-            if (k === 'r' && blockType(live.current.typeId)?.rotatable) setRot((v) => (v + 1) % 4);
+            if (k === 'r' && live.current.typeId && blockType(live.current.typeId)?.rotatable) setRot((v) => (v + 1) % 4);
             else if (k === 'b') setMode('build');
             else if (k === 'x') toDestroyRef.current();
             else if (k === 'escape') {
@@ -496,7 +539,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 (b.secret ? q === b.secret : q ? name(b.id).toLowerCase().includes(q) || b.id.includes(q) : category === 'all' || b.cat === category),
         );
     }, [search, category, name]);
-    const selected = blockType(typeId)!;
+    const selected = typeId ? blockType(typeId) : undefined;
     const wallet = state?.wallet ?? EMPTY_WALLET;
     const figures = state?.figures;
 
@@ -506,7 +549,12 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         if (!store.get<boolean>(DESTROY_KEY, false)) setWarnDestroy(true);
     };
     toDestroyRef.current = toDestroy;
+    // a click on the chosen block lets go of it (back to looking around)
     const choose = (id: string) => {
+        if (id === live.current.typeId && live.current.mode === 'build') {
+            setTypeId(null);
+            return;
+        }
         setTypeId(id);
         setMode('build');
         if (!blockType(id)?.rotatable) setRot(0);
@@ -704,8 +752,31 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     )}
                 </aside>
 
-                <div className="world-stage">
-                    <div ref={host} className={`world-view${mode === 'destroy' ? ' destroying' : ''}`} role="application" aria-label={t('world.viewLabel')} />
+                <div className="world-stage" ref={stage}>
+                    <div ref={host} className={`world-view${mode === 'destroy' ? ' destroying' : mode === 'build' && !typeId ? ' looking' : ''}`} role="application" aria-label={t('world.viewLabel')} />
+                    {tipId !== null && (
+                        <div
+                            className="world-tip"
+                            role="status"
+                            ref={(el) => {
+                                tipEl.current = el;
+                                if (el) placeTip(el);
+                            }}
+                        >
+                            {(() => {
+                                const info = infos[tipId];
+                                if (info === 'gone') return <span className="muted">{t('world.info.gone')}</span>;
+                                if (!info) return <span className="muted">{t('common.loading')}</span>;
+                                return (
+                                    <>
+                                        <strong>{t(`worldBlocks.${info.type}`)}</strong>
+                                        <span>{info.creatorName ? t('world.info.by', { name: info.creatorName }) : info.island ? t('world.info.island') : t('world.info.unknown')}</span>
+                                        {!info.island && <span className="muted">{new Date(info.createdAt).toLocaleString(currentLocale(), { dateStyle: 'medium', timeStyle: 'short' })}</span>}
+                                    </>
+                                );
+                            })()}
+                        </div>
+                    )}
                     {!state && !failed && <div className="world-overlay">{t('common.loading')}</div>}
                     {failed === 'load' && <div className="world-overlay">{t('world.errors.NETWORK')}</div>}
                     {state && state.figures.land === 0 && <div className="world-empty">{t('world.empty')}</div>}
@@ -727,7 +798,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         >
                             <i className={`pi ${dragRotate ? 'pi-sync' : 'pi-arrows-alt'}`} aria-hidden="true" /> {t(dragRotate ? 'world.dragRotate' : 'world.dragPan')}
                         </button>
-                        {mode === 'build' && selected.rotatable && (
+                        {mode === 'build' && selected?.rotatable && (
                             <button type="button" className="btn" onClick={() => setRot((v) => (v + 1) % 4)} title={t('world.rotateHint')}>
                                 <i className="pi pi-replay" aria-hidden="true" /> {t('world.rotate')}
                             </button>
@@ -755,7 +826,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     {help && (
                         <div className="world-help" role="note">
                             <ul>
-                                {(['click', 'under', 'drag', 'pan', 'zoom', 'keys', 'touch', 'rules'] as const).map((k) => (
+                                {(['look', 'click', 'under', 'drag', 'pan', 'zoom', 'keys', 'touch', 'rules'] as const).map((k) => (
                                     <li key={k}>{t(`world.helpText.${k}`)}</li>
                                 ))}
                             </ul>
@@ -819,13 +890,15 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
 
             <footer className="world-status">
                 <span className="world-selected">
-                    {mode === 'build' ? (
+                    {mode === 'build' && typeId && selected ? (
                         <>
                             {icons[typeId] && <img src={icons[typeId]} alt="" />}
                             <strong>{name(typeId)}</strong> · {t('world.priceBuild', { price: fmt(buildPrice(selected)) })} ·{' '}
                             {t('world.priceDestroy', { price: fmt(destroyPrice(selected)) })}
                             {selected.rotatable && <> · {t('world.rotation', { deg: rot * 90 })}</>}
                         </>
+                    ) : mode === 'build' ? (
+                        <strong>{t('world.lookingAround')}</strong>
                     ) : (
                         <strong className="world-destroy-label">{t('world.destroyMode')}</strong>
                     )}
@@ -856,7 +929,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     </span>
                 ) : (
                     <span className={`world-hover${hoverLine?.bad ? ' bad' : ''}`}>
-                        {hoverLine ? t(hoverLine.key, hoverLine.values ?? {}) : t(mode === 'build' ? 'world.hintBuild' : 'world.hintDestroy', { drag: t(dragRotate ? 'world.dragTurns' : 'world.dragMoves') })}
+                        {hoverLine ? t(hoverLine.key, hoverLine.values ?? {}) : t(mode === 'build' ? (typeId ? 'world.hintBuild' : 'world.hintLook') : 'world.hintDestroy', { drag: t(dragRotate ? 'world.dragTurns' : 'world.dragMoves') })}
                     </span>
                 )}
             </footer>

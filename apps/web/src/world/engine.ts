@@ -40,7 +40,8 @@ export interface CameraView {
 }
 
 interface Events {
-  onHover(h: Hover): void;
+  /** `at`: where the pointer is on the screen (absent when it left) */
+  onHover(h: Hover, at?: { x: number; y: number }): void;
   onClick(h: Hover, touch: boolean): void;
   onView(): void;
 }
@@ -606,7 +607,7 @@ export class WorldEngine {
     this.hoverFrame = requestAnimationFrame(() => {
       this.hoverFrame = 0;
       if (!this.lastPointer || e.pointerType === "touch") return;
-      this.events.onHover(this.pick(this.lastPointer.x, this.lastPointer.y));
+      this.events.onHover(this.pick(this.lastPointer.x, this.lastPointer.y), { x: this.lastPointer.x, y: this.lastPointer.y });
     });
   };
   private onPointerDown = (e: PointerEvent): void => {

@@ -23,7 +23,7 @@ export const resources = { en: { translation: en }, ru: { translation: ru }, zh:
 
 const STORAGE_KEY = "tg_lang";
 const readLanguage = (): Language => {
-  const named = typeof window === "undefined" ? null : pathLanguage(window.location.pathname);
+  const named = typeof window === "undefined" ? null : pathLanguage(window.location.pathname) ?? (/^\/(ru|es|zh)\/blog(?:\/|$)/.exec(window.location.pathname)?.[1] as Language | undefined) ?? (window.location.pathname.startsWith("/blog") ? "en" : null);
   if (named) return named;
   try {
     const saved = localStorage.getItem(STORAGE_KEY);

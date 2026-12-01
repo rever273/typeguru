@@ -31,6 +31,8 @@ export const LIMITS = {
   chatHistoryPerIp: { scope: "chat-hist-ip", max: 120, windowSeconds: 600 },
   /** TypeWorld paid changes per account, refused ones included (the trigger separately allows 8 successful changes per 2 seconds) */
   worldPerAccount: { scope: "world-account", max: 600, windowSeconds: 300 },
+  /** TypeWorld "who built this" lookups per IP (the page asks for the block under the cursor, once per block, after a pause) */
+  worldInfoPerIp: { scope: "world-info-ip", max: 900, windowSeconds: 600 },
   /** TypeWorld chunk snapshots per IP (up to 64 chunks each; a page keeps what it read, so it asks only for new ground) */
   worldChunksPerIp: { scope: "world-chunks-ip", max: 600, windowSeconds: 600 },
 } as const satisfies Record<string, Limit>;

@@ -3,7 +3,7 @@ import { emptyState } from "@typeguru/core";
 import { isDevEnv, type Env } from "./env.js";
 import { hmacHex } from "./guest.js";
 import { loadState, type RebuildOptions } from "./ownerState.js";
-import { resetStateStatements, type Store } from "./store.js";
+import { resetStateStatements, upsertTestBoardStatement, type Store } from "./store.js";
 import { worldMergeStatements } from "./world.js";
 
 /**
@@ -54,7 +54,7 @@ export async function beginMerge(s: Store, guestId: string, userId: string, nowI
        SELECT ?1, ?2, 'moving', '', ?3
        WHERE EXISTS (SELECT 1 FROM owners g WHERE g.id = ?1 AND g.kind = 'guest' AND g.merged_into IS NULL AND g.deleting_at IS NULL)
          AND EXISTS (SELECT 1 FROM owners u WHERE u.id = ?2 AND u.kind = 'user' AND u.deleting_at IS NULL)
-         AND (EXISTS (SELECT 1 FROM key_lessons WHERE owner_id = ?1) OR EXISTS (SELECT 1 FROM owner_settings WHERE owner_id = ?1))
+         AND (EXISTS (SELECT 1 FROM key_lessons WHERE owner_id = ?1) OR EXISTS (SELECT 1 FROM owner_settings WHERE owner_id = ?1) OR EXISTS (SELECT 1 FROM typing_tests WHERE owner_id = ?1 AND status = 'completed'))
        ON CONFLICT(guest_id) DO NOTHING`,
       guestId,
       userId,
@@ -146,6 +146,7 @@ export async function advanceMerges(s: Store, userId: string, nowIso: string, tu
       }
       // the final batch: the merge is done only when the account's state is complete; the guest's derived rows go, its owner row stays as the tombstone
       const done = "EXISTS (SELECT 1 FROM merges WHERE guest_id = ?1 AND status = 'done')";
+      const seed = await s.publicSeed(userId);
       await s.batch([
         s.prepare("UPDATE merges SET status = 'done', finished_at = ?3 WHERE guest_id = ?1 AND user_id = ?2 AND status = 'rebuilding' AND NOT EXISTS (SELECT 1 FROM owner_state WHERE owner_id = ?2 AND rebuild_cursor IS NOT NULL)", guestId, userId, nowIso),
         s.prepare(`DELETE FROM owner_state WHERE owner_id = ?1 AND ${done}`, guestId),
@@ -153,6 +154,10 @@ export async function advanceMerges(s: Store, userId: string, nowIso: string, tu
         s.prepare(`DELETE FROM owner_settings WHERE owner_id = ?1 AND ${done}`, guestId),
         // TypeWorld points (D126): the guest's wallet joins the account's, once (the guest row is gone after the first run)
         ...worldMergeStatements(s, guestId, userId, nowIso, done),
+        // Test mode results (D134) follow the person; an unfinished test of the guest has no value
+        s.prepare(`UPDATE typing_tests SET owner_id = ?2 WHERE owner_id = ?1 AND status = 'completed' AND ${done}`, guestId, userId),
+        s.prepare(`DELETE FROM typing_tests WHERE owner_id = ?1 AND ${done}`, guestId),
+        ...(seed ? [upsertTestBoardStatement(s, userId, seed, nowIso)] : []),
         s.prepare(`UPDATE owners SET merged_at = ?2 WHERE id = ?1 AND merged_at IS NULL AND ${done}`, guestId, nowIso),
       ]);
     }

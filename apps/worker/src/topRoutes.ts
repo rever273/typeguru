@@ -1,10 +1,11 @@
 import type { Context, Hono } from "hono";
-import { levelFromTotal } from "@typeguru/core";
-import { PrivacyUpdateSchema, TopBoardSchema, TOP_ROWS, type TopBoard, type TopResponse, type TopRow, type TypingLanguage } from "@typeguru/contracts";
+import { levelFromTotal, statsFrom } from "@typeguru/core";
+import { PrivacyUpdateSchema, TopBoardSchema, TOP_ROWS, TypingLanguageSchema, type TopBoard, type TopProfile, type TopResponse, type TopRow, type TypingLanguage } from "@typeguru/contracts";
 import { ApiError } from "./errors.js";
 import { accountOf, mergedGuard } from "./owner.js";
 import { guestOwner } from "./guest.js";
-import { ownRowStatement, saveShowCountryStatement, topStatement } from "./store.js";
+import { latestFinishedStatement, ownRowStatement, parseSettings, recordOf, practisedStatement, saveShowCountryStatement, settingsStatement, stateOfRow, stateStatement, topStatement } from "./store.js";
+import { keyData } from "./keyData.js";
 import type { AppEnv, Deps, TopCache } from "./types.js";
 
 /** Per-data-centre cache. The D1 epoch in its key invalidates it across all data centres. */
@@ -26,12 +27,15 @@ export function countryOf(request: Request): string | null {
   return typeof code === "string" && /^[A-Z]{2}$/.test(code) && code !== "XX" && code !== "T1" ? code : null;
 }
 
+/** the latest lessons the card's chart draws */
+const CARD_LESSONS = 30;
+
 const round1 = (n: number | null): number | null => (n == null ? null : Math.round(n * 10) / 10);
 
 /** the order of each board (the same as its index); used to number the rows, whatever order the join returned them in */
 const compare = (board: TopBoard) => (a: Record<string, unknown>, b: Record<string, unknown>): number => {
   const num = (r: Record<string, unknown>, k: string) => (r[k] == null ? -Infinity : Number(r[k]));
-  const keys: Array<[string, 1 | -1]> = board === "level" ? [["xp", -1]] : board === "speed" ? [["wpm", -1], ["acc", -1]] : [["acc", -1], ["wpm", -1]];
+  const keys: Array<[string, 1 | -1]> = board === "level" ? [["xp", -1]] : board === "speed" || board === "test" ? [["wpm", -1], ["acc", -1]] : [["acc", -1], ["wpm", -1]];
   for (const [k, dir] of keys) if (num(a, k) !== num(b, k)) return num(a, k) < num(b, k) ? -dir : dir;
   if (board === "level" && a.at !== b.at) return String(a.at) < String(b.at) ? -1 : 1;
   return String(a.seed) < String(b.seed) ? -1 : String(a.seed) > String(b.seed) ? 1 : 0;
@@ -87,11 +91,36 @@ export function topRoutes(app: Hono<AppEnv>, deps: Deps): void {
     let me: TopResponse["me"] = null;
     if (own) {
       const last = rows.length >= TOP_ROWS ? rows[rows.length - 1]! : null;
-      const figure = !last ? null : board === "level" ? last.xp : board === "speed" ? last.wpm : last.accuracy;
+      const figure = !last ? null : board === "level" ? last.xp : board === "speed" || board === "test" ? last.wpm : last.accuracy;
       me = { row: rowOf(own, 0), entryRequirement: figure };
     }
     const body: TopResponse = { board, rows, me, mySeed };
     return c.json(body, 200, { "Cache-Control": "no-store" });
+  });
+
+  // The short card of a person in Top: totals of the Statistics page, found by the public seed. Only a person who is on the board
+  // (visible, with XP, not being deleted or merged) has one; no id, e-mail or letter-level detail leaves the Worker.
+  app.get("/api/v1/top/profile", async (c: C) => {
+    const seed = c.req.query("seed") ?? "";
+    if (!/^g?[0-9a-f]{24}$/.test(seed)) throw new ApiError(400, "VALIDATION_ERROR", "Query is invalid");
+    const asked = TypingLanguageSchema.safeParse(c.req.query("lang"));
+    const s = c.get("store");
+    const found = await s.prepare("SELECT l.user_id FROM leaderboard l JOIN owners o ON o.id = l.user_id WHERE l.seed = ?1 AND l.hidden = 0 AND l.xp_total > 0 AND o.deleting_at IS NULL AND o.merged_into IS NULL", seed).first<{ user_id: string }>();
+    if (!found) throw new ApiError(404, "NOT_FOUND", "This person is not on the board");
+    const owner = found.user_id;
+    const parts = { rings: false, pairs: false };
+    const ref = { pick: "practised", wanted: asked.success ? asked.data : null } as const;
+    const [settingsRows, stateRows, used, latest] = await s.batch([settingsStatement(s, owner), stateStatement(s, owner, ref, parts), practisedStatement(s, owner), latestFinishedStatement(s, owner, ref, CARD_LESSONS, true)]);
+    const language = (stateRows!.results[0]?.lang as TypingLanguage | undefined) ?? (used!.results[0]?.lang as TypingLanguage | undefined) ?? "en";
+    const row = stateRows!.results[0];
+    const resolved = row ? stateOfRow(row, parts) : null;
+    // a state of an older format is rebuilt on its owner's own next request; until then there is no card
+    if (!resolved?.current || resolved.rebuildCursor !== null) throw new ApiError(404, "NOT_FOUND", "This person is not on the board");
+    const settings = parseSettings(settingsRows!.results);
+    const stats = statsFrom(keyData(language), settings, { state: resolved.state, recent: latest!.results.map(recordOf).reverse(), daily: null, rebuilding: false }, { days: null, timezone: "UTC", now: deps.now() });
+    const sm = stats.summary;
+    const body: TopProfile = { language, attempts: sm.attempts, completed: sm.completed, totalActiveMs: sm.totalActiveMs, totalChars: sm.totalChars, bestCharStreak: sm.bestCharStreak, avgWpm: sm.avgWpm, maxWpm: sm.maxWpm, avgAccuracy: sm.avgAccuracy, openKeys: sm.keyBuilder.openKeys, totalKeys: sm.keyBuilder.keys.length, currentCpm: sm.keyBuilder.currentCpm, goalCpm: sm.keyBuilder.goalCpm, keyProgress: stats.series.keyProgress };
+    return c.json(body, 200, { "Cache-Control": "public, max-age=60" });
   });
 
   // "Show my country in Top": the flag of an account is shown unless it turns this off
