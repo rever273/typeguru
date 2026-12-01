@@ -1,0 +1,444 @@
+import type { Context, Hono } from "hono";
+import { WorldBuildRequestSchema, WorldDestroyRequestSchema, WorldUndoRequestSchema, type WorldActionResult, type WorldChangeTuple, type WorldChanges, type WorldChunks, type WorldFigures, type WorldMode, type WorldState, type WorldWallet } from "@typeguru/contracts";
+import { blockType, buildPrice, buildShapeError, CATALOG_VERSION, cellKey, chunkOf, destroyPrice, flatError, packChunk, wouldFloat, WORLD, type PlacedBlock } from "@typeguru/core";
+import type { ZodType } from "zod";
+import { ApiError } from "./errors.js";
+import { hit, LIMITS } from "./limits.js";
+import { accountOf, readBatch } from "./owner.js";
+import type { Store } from "./store.js";
+import type { AppEnv, Deps } from "./types.js";
+
+/**
+ * TypeWorld (D126, migration 0020). Reads are open to everybody (the map has no personal data); a paid change needs an account. The rules
+ * live in the trigger of world_actions: this module validates the payload, prices it from the catalog and maps the trigger's refusal to a code.
+ */
+
+/** chunks one request may ask for, changes one poll returns, land chunks the first view looks at */
+export const WORLD_LIMITS = { chunksPerRequest: 64, changesPerPoll: 500, landChunks: 2000 } as const;
+
+const MAX_BODY_BYTES = 2048;
+
+/** the award of a completed lesson, in its completion batch: once per lesson (UNIQUE xp_events.lesson_id), only after activation */
+export function worldAwardStatements(s: Store, owner: string, chars: number, nowIso: string): D1PreparedStatement[] {
+  if (!Number.isInteger(chars) || chars <= 0) return [];
+  return [
+    s.prepare(
+      `INSERT INTO world_wallet(owner_id, balance, earned, updated_at) SELECT ?1, ?2, ?2, ?3 WHERE ?3 >= (SELECT activation_at FROM world_meta WHERE id = 1)
+       ON CONFLICT(owner_id) DO UPDATE SET balance = balance + excluded.balance, earned = earned + excluded.earned, updated_at = excluded.updated_at`,
+      owner,
+      chars,
+      nowIso,
+    ),
+    s.prepare("UPDATE world_meta SET typed = typed + ?1 WHERE id = 1 AND ?2 >= activation_at", chars, nowIso),
+  ];
+}
+
+/** the merge's final batch: the guest's points join the account's (guarded by the merge being done; the guest row goes in the same batch) */
+export function worldMergeStatements(s: Store, guestId: string, userId: string, nowIso: string, doneGuard: string): D1PreparedStatement[] {
+  return [
+    s.prepare(
+      `INSERT INTO world_wallet(owner_id, balance, earned, build_spent, destroy_spent, built, destroyed, acted, updated_at)
+       SELECT ?2, balance, earned, build_spent, destroy_spent, built, destroyed, acted, ?3 FROM world_wallet WHERE owner_id = ?1 AND ${doneGuard}
+       ON CONFLICT(owner_id) DO UPDATE SET balance = balance + excluded.balance, earned = earned + excluded.earned, build_spent = build_spent + excluded.build_spent,
+         destroy_spent = destroy_spent + excluded.destroy_spent, built = built + excluded.built, destroyed = destroyed + excluded.destroyed, acted = MAX(acted, excluded.acted), updated_at = excluded.updated_at`,
+      guestId,
+      userId,
+      nowIso,
+    ),
+    s.prepare(`DELETE FROM world_wallet WHERE owner_id = ?1 AND ${doneGuard}`, guestId),
+  ];
+}
+
+/** account deletion: the points go, the blocks stay without an author, the audit forgets the person */
+export function worldForgetStatements(s: Store, owner: string): D1PreparedStatement[] {
+  return [
+    s.prepare("DELETE FROM world_wallet WHERE owner_id = ?1", owner),
+    s.prepare("DELETE FROM world_blocked WHERE owner_id = ?1", owner),
+    s.prepare("UPDATE world_blocks SET creator_id = NULL WHERE creator_id = ?1", owner),
+    s.prepare("UPDATE world_actions SET owner_id = NULL WHERE owner_id = ?1", owner),
+    s.prepare("UPDATE world_actions SET block_creator = NULL WHERE block_creator = ?1", owner),
+  ];
+}
+
+const META_SQL = "SELECT revision, land, blocks, typed, builders, built_total, destroyed_total, mode, foreign_destroy_limit FROM world_meta WHERE id = 1";
+const WALLET_SQL = "SELECT balance, earned, build_spent, destroy_spent, built, destroyed FROM world_wallet WHERE owner_id = ?1";
+
+const n = (v: unknown): number => Number(v ?? 0);
+const figuresOf = (r: Record<string, unknown> | undefined): WorldFigures => ({ land: n(r?.land), blocks: n(r?.blocks), typed: n(r?.typed), builders: n(r?.builders), builtTotal: n(r?.built_total), destroyedTotal: n(r?.destroyed_total) });
+const walletOf = (r: Record<string, unknown> | undefined): WorldWallet => ({ balance: n(r?.balance), earned: n(r?.earned), buildSpent: n(r?.build_spent), destroySpent: n(r?.destroy_spent), built: n(r?.built), destroyed: n(r?.destroyed) });
+/** an undo is a removal for everybody who watches the map */
+const changeOf = (r: Record<string, unknown>): WorldChangeTuple => [n(r.id), r.kind === "build" ? "build" : "destroy", n(r.x), n(r.y), n(r.z), String(r.type), n(r.rot), r.kind === "build" ? n(r.id) : n(r.block_id)];
+
+/** the codes the trigger raises, and their HTTP status */
+const RULE_STATUS: Record<string, 403 | 409 | 422 | 429> = {
+  WORLD_READ_ONLY: 403,
+  WORLD_DESTROY_OFF: 403,
+  WORLD_BLOCKED: 403,
+  WORLD_RATE_LIMITED: 429,
+  NOT_ENOUGH_POINTS: 409,
+  CELL_OCCUPIED: 409,
+  FIRST_BLOCK_AT_CENTRE: 422,
+  NO_ADJACENT_LAND: 422,
+  NO_FOUNDATION: 422,
+  NO_SUPPORT: 422,
+  STALE_TARGET: 409,
+  FOUNDATION_IN_USE: 409,
+  DESTROY_LIMIT: 429,
+  UNDO_EXPIRED: 409,
+};
+const RULE_TEXT: Record<string, string> = {
+  WORLD_READ_ONLY: "The world is read-only for now",
+  WORLD_DESTROY_OFF: "Destroying is switched off for now",
+  WORLD_BLOCKED: "Editing the world is stopped for this account",
+  WORLD_RATE_LIMITED: "Too many changes at once. Slow down a little.",
+  NOT_ENOUGH_POINTS: "Not enough points",
+  CELL_OCCUPIED: "This cell is taken",
+  FIRST_BLOCK_AT_CENTRE: "The first block of the world goes to the centre",
+  NO_ADJACENT_LAND: "New land must touch existing land on a side",
+  NO_FOUNDATION: "There is no land under this cell",
+  NO_SUPPORT: "A block must touch another block",
+  STALE_TARGET: "This block has changed meanwhile",
+  FOUNDATION_IN_USE: "Remove what stands on this land first",
+  DESTROY_LIMIT: "You have destroyed enough of other people's blocks for today",
+  UNDO_EXPIRED: "It is too late to undo this block",
+};
+/** the trigger's code inside a D1 error message, or null for any other failure */
+export const ruleCodeOf = (e: unknown): string | null => {
+  const text = e instanceof Error ? e.message : String(e);
+  return Object.keys(RULE_STATUS).find((code) => text.includes(code)) ?? null;
+};
+const MAP_RULES: Record<string, string> = {
+  ON_FLAT: "Nothing can stand on a road, a floor or a slab",
+  FLAT_UNDER_BLOCK: "A road, a floor or a slab cannot go under a block",
+  WOULD_FLOAT: "Removing this block would leave blocks hanging in the air",
+};
+const mapRuleError = (code: string): ApiError => new ApiError(code === "WOULD_FLOAT" ? 409 : 422, code, MAP_RULES[code] ?? code);
+
+/** D129: the blocks above the ground in the 3×3 chunks around a cell (one round trip of 9 indexed reads), for the floating check */
+const FLOAT_READ = 1500;
+
+/**
+ * The trigger's cheap refusals, checked before the floating search reads the area, so a removal that would be refused anyway costs a
+ * few rows only (the trigger checks them again, atomically).
+ */
+async function cheapRefusal(s: Store, owner: string, price: number, foreign: boolean, nowMs: number, destroying: boolean): Promise<string | null> {
+  const [wallet, blocked, meta, recent] = await s.batch([
+    s.prepare("SELECT balance FROM world_wallet WHERE owner_id = ?1", owner),
+    s.prepare("SELECT 1 AS b FROM world_blocked WHERE owner_id = ?1", owner),
+    s.prepare("SELECT mode, foreign_destroy_limit FROM world_meta WHERE id = 1"),
+    s.prepare("SELECT COUNT(*) AS c FROM world_actions WHERE owner_id = ?1 AND foreign_destroy = 1 AND created_ms > ?2", owner, nowMs - 86_400_000),
+  ]);
+  const m = meta!.results[0];
+  if (m?.mode === "read_only") return "WORLD_READ_ONLY";
+  if (blocked!.results.length) return "WORLD_BLOCKED";
+  if (price > 0 && n(wallet!.results[0]?.balance) < price) return "NOT_ENOUGH_POINTS";
+  if (destroying && m?.mode === "no_destroy") return "WORLD_DESTROY_OFF";
+  if (foreign && n(recent!.results[0]?.c) >= n(m?.foreign_destroy_limit)) return "DESTROY_LIMIT";
+  return null;
+}
+
+async function floatsAfterRemoval(s: Store, x: number, y: number, z: number): Promise<boolean> {
+  if (y < 1) return false;
+  const cx = chunkOf(x);
+  const cz = chunkOf(z);
+  const reads: D1PreparedStatement[] = [];
+  // at most FLOAT_READ blocks per chunk: a chunk denser than that is not searched (treated as connected), so the read stays bounded
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) reads.push(s.prepare("SELECT x, y, z FROM world_blocks WHERE cx = ?1 AND cz = ?2 AND y >= 1 LIMIT ?3", cx + dx, cz + dz, FLOAT_READ + 1));
+  const cells = new Set<string>();
+  const dense = new Set<string>();
+  const results = await s.batch(reads);
+  results.forEach((r, i) => {
+    if (r.results.length > FLOAT_READ) dense.add(`${cx + Math.floor(i / 3) - 1}:${cz + (i % 3) - 1}`);
+    for (const b of r.results) cells.add(cellKey(n(b.x), n(b.y), n(b.z)));
+  });
+  const inside = (a: number, c: number): boolean => Math.abs(chunkOf(a) - cx) <= 1 && Math.abs(chunkOf(c) - cz) <= 1 && !dense.has(`${chunkOf(a)}:${chunkOf(c)}`);
+  return wouldFloat({ has: (a, b, c) => cells.has(cellKey(a, b, c)) }, x, y, z, inside);
+}
+
+const ruleError = (code: string, details?: unknown): ApiError => new ApiError(RULE_STATUS[code] ?? 409, code, RULE_TEXT[code] ?? code, details);
+
+async function smallBody<T>(c: Context<AppEnv>, schema: ZodType<T>): Promise<T> {
+  if (Number(c.req.header("Content-Length") ?? 0) > MAX_BODY_BYTES) throw new ApiError(413, "PAYLOAD_TOO_LARGE", "The request is too large");
+  const text = await c.req.text();
+  if (text.length > MAX_BODY_BYTES) throw new ApiError(413, "PAYLOAD_TOO_LARGE", "The request is too large");
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new ApiError(400, "VALIDATION_ERROR", "The request body is not valid JSON");
+  }
+  const r = schema.safeParse(json);
+  if (!r.success) throw new ApiError(400, "VALIDATION_ERROR", "Request body is invalid");
+  return r.data;
+}
+
+/** the owner reads of a world route, plus the shared ones; the wallet of nobody is empty */
+async function readWorld(c: Context<AppEnv>, shared: D1PreparedStatement[]): Promise<{ owner: string | null; shared: Array<D1Result<Record<string, unknown>>>; wallet: WorldWallet }> {
+  const s = c.get("store");
+  const { owner, results } = await readBatch(c, (o) => [...shared, s.prepare(WALLET_SQL, o)]);
+  if (owner) return { owner, shared: results.slice(0, shared.length), wallet: walletOf(results[shared.length]!.results[0]) };
+  return { owner: null, shared: shared.length ? await s.batch(shared) : [], wallet: walletOf(undefined) };
+}
+
+export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
+  app.get("/api/v1/world/state", async (c) => {
+    const s = c.get("store");
+    const coast = c.req.query("coast") === "1";
+    const account = await accountOf(c);
+    const shared = [s.prepare(META_SQL), ...(account ? [s.prepare("SELECT 1 AS blocked FROM world_blocked WHERE owner_id = ?1", account.id)] : [])];
+    if (coast) shared.push(s.prepare("SELECT cx, cz, land FROM world_chunks WHERE land > 0 LIMIT ?1", WORLD_LIMITS.landChunks));
+    const { shared: rows, wallet } = await readWorld(c, shared);
+    const meta = rows[0]!.results[0];
+    const mode = (meta?.mode as WorldMode | undefined) ?? "open";
+    const blocked = account ? rows[1]!.results.length > 0 : false;
+    const state: WorldState = {
+      revision: n(meta?.revision),
+      figures: figuresOf(meta),
+      wallet,
+      signedIn: Boolean(account),
+      canEdit: Boolean(account) && !blocked && mode !== "read_only",
+      mode,
+      catalogVersion: CATALOG_VERSION,
+      foreignDestroyLimit: n(meta?.foreign_destroy_limit),
+    };
+    if (coast) state.landChunks = rows[rows.length - 1]!.results.map((r) => [n(r.cx), n(r.cz), n(r.land)]);
+    return c.json(state);
+  });
+
+  // the blocks of the chunks in view: one consistent snapshot (one batch), every chunk complete up to `revision`
+  app.get("/api/v1/world/chunks", async (c) => {
+    const raw = (c.req.query("keys") ?? "").split(",").filter(Boolean);
+    if (raw.length === 0 || raw.length > WORLD_LIMITS.chunksPerRequest) throw new ApiError(400, "VALIDATION_ERROR", "Ask for 1 to 64 chunks");
+    // whole chunks are the dearest read of the world: limited per network (a page asks only when the view moves to new chunks)
+    const ip = c.req.header("CF-Connecting-IP");
+    if (ip && !(await hit(c.get("store"), LIMITS.worldChunksPerIp, ip, deps.now().getTime(), c.env.BETTER_AUTH_SECRET))) throw ruleError("WORLD_RATE_LIMITED");
+    const limit = Math.ceil(WORLD.maxXZ / WORLD.chunk) + 1;
+    const keys = [...new Set(raw)].map((k) => {
+      const m = /^(-?\d{1,6}):(-?\d{1,6})$/.exec(k);
+      const cx = Number(m?.[1]);
+      const cz = Number(m?.[2]);
+      if (!m || Math.abs(cx) > limit || Math.abs(cz) > limit) throw new ApiError(400, "VALIDATION_ERROR", "A chunk key is invalid");
+      return [cx, cz] as const;
+    });
+    const s = c.get("store");
+    const json = JSON.stringify(keys);
+    const [meta, blocks] = await s.batch([
+      s.prepare("SELECT revision FROM world_meta WHERE id = 1"),
+      s.prepare("SELECT b.id, b.x, b.y, b.z, b.cx, b.cz, b.type, b.rot FROM json_each(?1) k JOIN world_blocks b ON b.cx = json_extract(k.value, '$[0]') AND b.cz = json_extract(k.value, '$[1]')", json),
+    ]);
+    const revision = n(meta!.results[0]?.revision);
+    const byChunk = new Map<string, PlacedBlock[]>(keys.map(([cx, cz]) => [`${cx}:${cz}`, []]));
+    for (const r of blocks!.results) byChunk.get(`${n(r.cx)}:${n(r.cz)}`)?.push({ id: n(r.id), x: n(r.x), y: n(r.y), z: n(r.z), type: String(r.type), rot: n(r.rot) });
+    const out: WorldChunks = { revision, chunks: keys.map(([cx, cz]) => ({ cx, cz, revision, ...packChunk(cx, cz, byChunk.get(`${cx}:${cz}`)!) })) };
+    return c.json(out);
+  });
+
+  // what happened after `since`: a primary-key range of the action log (nothing read when nothing changed), with the figures and the wallet
+  app.get("/api/v1/world/changes", async (c) => {
+    const since = Number(c.req.query("since"));
+    if (!Number.isSafeInteger(since) || since < 0) throw new ApiError(400, "VALIDATION_ERROR", "since must be a revision");
+    const s = c.get("store");
+    const { shared, wallet } = await readWorld(c, [
+      s.prepare(META_SQL),
+      s.prepare("SELECT id, kind, x, y, z, type, rot, block_id FROM world_actions WHERE id > ?1 ORDER BY id LIMIT ?2", since, WORLD_LIMITS.changesPerPoll + 1),
+    ]);
+    const rows = shared[1]!.results;
+    const more = rows.length > WORLD_LIMITS.changesPerPoll;
+    const changes = rows.slice(0, WORLD_LIMITS.changesPerPoll).map(changeOf);
+    const meta = shared[0]!.results[0];
+    const out: WorldChanges = { revision: more ? changes[changes.length - 1]![0] : Math.max(since, n(meta?.revision)), changes, more, figures: figuresOf(meta), wallet };
+    return c.json(out);
+  });
+
+  /** the account of a paid change, its idempotency record and request limit; a guest is asked to log in */
+  const actor = async (c: Context<AppEnv>): Promise<string> => {
+    const account = await accountOf(c);
+    if (!account) throw new ApiError(401, "SIGN_IN_REQUIRED", "Log in to build in TypeWorld");
+    if (!(await hit(c.get("store"), LIMITS.worldPerAccount, account.id, deps.now().getTime(), c.env.BETTER_AUTH_SECRET))) throw ruleError("WORLD_RATE_LIMITED");
+    return account.id;
+  };
+
+  /**
+   * One paid change: the guard, an earlier record of the same request id, the target; then ONE insert (the trigger checks and applies it)
+   * with the wallet and figures read in the same transaction. A refusal changes nothing and costs nothing.
+   */
+  const act = async (c: Context<AppEnv>, owner: string, requestId: string, same: (r: Record<string, unknown>) => boolean, insert: () => D1PreparedStatement, check: () => void | Promise<void> = () => {}): Promise<WorldActionResult> => {
+    const s = c.get("store");
+    const stored = async (): Promise<WorldActionResult | null> => {
+      const [guard, prior, wallet, meta] = await s.batch([s.prepare("SELECT deleting_at FROM owners WHERE id = ?1", owner), s.prepare("SELECT id, kind, x, y, z, type, rot, block_id FROM world_actions WHERE owner_id = ?1 AND request_id = ?2", owner, requestId), s.prepare(WALLET_SQL, owner), s.prepare(META_SQL)]);
+      // an account that is being deleted takes no more writes
+      if (guard!.results[0]?.deleting_at) throw new ApiError(409, "ACCOUNT_DELETING", "This account is being deleted");
+      const row = prior!.results[0];
+      if (!row) return null;
+      if (!same(row)) throw new ApiError(409, "REQUEST_REUSED", "This request id was used for another change");
+      return { replayed: true, change: changeOf(row), wallet: walletOf(wallet!.results[0]), figures: figuresOf(meta!.results[0]) };
+    };
+    const earlier = await stored();
+    if (earlier) return earlier;
+    // a retry of a change that went through is answered above even if the price changed since; a new change must match today's price
+    await check();
+    let results: Array<D1Result<Record<string, unknown>>>;
+    try {
+      results = await s.batch([insert(), s.prepare("SELECT id, kind, x, y, z, type, rot, block_id FROM world_actions WHERE owner_id = ?1 AND request_id = ?2", owner, requestId), s.prepare(WALLET_SQL, owner), s.prepare(META_SQL)]);
+    } catch (e) {
+      const code = ruleCodeOf(e);
+      // a parallel copy of this very request may have committed first (the trigger runs before the UNIQUE check): its stored outcome
+      if (code) {
+        const parallel = await stored();
+        if (parallel) return parallel;
+      }
+      if (code === "DESTROY_LIMIT") {
+        const oldest = await s.prepare("SELECT created_ms FROM world_actions WHERE owner_id = ?1 AND foreign_destroy = 1 AND created_ms > ?2 ORDER BY created_ms LIMIT 1", owner, deps.now().getTime() - 86_400_000).first<{ created_ms: number }>();
+        throw ruleError(code, { retryAt: oldest ? new Date(oldest.created_ms + 86_400_000).toISOString() : null });
+      }
+      if (code === "NOT_ENOUGH_POINTS") {
+        const w = await s.prepare(WALLET_SQL, owner).first<Record<string, unknown>>();
+        throw ruleError(code, { balance: n(w?.balance) });
+      }
+      if (code) throw ruleError(code);
+      // the same request id committed by a parallel call (UNIQUE owner + request): its stored outcome
+      const again = await stored();
+      if (again) return again;
+      throw e;
+    }
+    return { replayed: false, change: changeOf(results[1]!.results[0]!), wallet: walletOf(results[2]!.results[0]), figures: figuresOf(results[3]!.results[0]) };
+  };
+
+  app.post("/api/v1/world/build", async (c) => {
+    const body = await smallBody(c, WorldBuildRequestSchema);
+    const owner = await actor(c);
+    const shape = buildShapeError(body.type, body.x, body.y, body.z, body.rot);
+    if (shape) throw new ApiError(422, shape, shape === "BLOCK_TYPE_INVALID" ? "Unknown block type" : shape === "TERRAIN_ONLY_AT_GROUND" ? "Only land can be placed at sea level" : "This block cannot go there");
+    const type = blockType(body.type)!;
+    const price = buildPrice(type);
+    const s = c.get("store");
+    const now = deps.now();
+    const result = await act(
+      c,
+      owner,
+      body.requestId,
+      (r) => r.kind === "build" && n(r.x) === body.x && n(r.y) === body.y && n(r.z) === body.z && r.type === body.type && n(r.rot) === body.rot,
+      () =>
+        s.prepare(
+          "INSERT INTO world_actions(owner_id, request_id, kind, x, y, z, cx, cz, type, rot, price, created_at, created_ms) VALUES (?1, ?2, 'build', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+          owner,
+          body.requestId,
+          body.x,
+          body.y,
+          body.z,
+          chunkOf(body.x),
+          chunkOf(body.z),
+          body.type,
+          body.rot,
+          price,
+          now.toISOString(),
+          now.getTime(),
+        ),
+      async () => {
+        if (price !== body.price) throw new ApiError(409, "PRICE_CHANGED", "The price has changed", { price, catalogVersion: CATALOG_VERSION });
+        // D129: nothing on a thin block, no thin block under a block
+        if (body.y >= 1) {
+          const around = await s.prepare("SELECT y, type FROM world_blocks WHERE x = ?1 AND z = ?2 AND y IN (?3, ?4)", body.x, body.z, body.y - 1, body.y + 1).all<{ y: number; type: string }>();
+          const typeAt = (_a: number, b: number) => around.results.find((r) => n(r.y) === b)?.type;
+          const flat = flatError({ typeAt }, body.type, body.x, body.y, body.z);
+          if (flat) throw mapRuleError(flat);
+        }
+      },
+    );
+    return c.json(result, result.replayed ? 200 : 201);
+  });
+
+  app.post("/api/v1/world/destroy", async (c) => {
+    const body = await smallBody(c, WorldDestroyRequestSchema);
+    const owner = await actor(c);
+    const s = c.get("store");
+    // the block as stored: its type sets the price, its creator decides whether it counts against the daily limit
+    const target = await s.prepare("SELECT id, x, y, z, type, rot, creator_id, created_at FROM world_blocks WHERE id = ?1", body.blockId).first<Record<string, unknown>>();
+    const same = (r: Record<string, unknown>) => r.kind === "destroy" && n(r.block_id) === body.blockId;
+    if (!target || n(target.x) !== body.x || n(target.y) !== body.y || n(target.z) !== body.z) {
+      // a retry of a destroy that already went through finds the block gone: its stored outcome
+      const prior = await s.prepare("SELECT 1 AS found FROM world_actions WHERE owner_id = ?1 AND request_id = ?2", owner, body.requestId).first();
+      if (!prior) throw ruleError("STALE_TARGET");
+    }
+    const type = target ? blockType(String(target.type)) : undefined;
+    // a stored block of a type this catalog does not know is never priced by the client
+    if (target && !type) throw ruleError("STALE_TARGET");
+    const price = type ? destroyPrice(type) : body.price;
+    const creator = target?.creator_id == null ? null : String(target.creator_id);
+    const now = deps.now();
+    const result = await act(c, owner, body.requestId, same, () =>
+      s.prepare(
+        `INSERT INTO world_actions(owner_id, request_id, kind, x, y, z, cx, cz, type, rot, price, block_id, block_creator, block_created_at, foreign_destroy, created_at, created_ms)
+         VALUES (?1, ?2, 'destroy', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)`,
+        owner,
+        body.requestId,
+        body.x,
+        body.y,
+        body.z,
+        chunkOf(body.x),
+        chunkOf(body.z),
+        String(target?.type ?? ""),
+        n(target?.rot),
+        price,
+        body.blockId,
+        creator,
+        target?.created_at ?? null,
+        creator === owner ? 0 : 1,
+        now.toISOString(),
+        now.getTime(),
+      ),
+      async () => {
+        if (price !== body.price) throw new ApiError(409, "PRICE_CHANGED", "The price has changed", { price, catalogVersion: CATALOG_VERSION });
+        if (body.y >= 1) {
+          const cheap = await cheapRefusal(s, owner, price, creator !== owner, now.getTime(), true);
+          if (cheap === "WORLD_DESTROY_OFF" || (cheap && cheap !== "DESTROY_LIMIT" && cheap !== "NOT_ENOUGH_POINTS")) throw ruleError(cheap);
+          // the trigger answers these two with their details (balance, time the limit ends)
+          if (!cheap && (await floatsAfterRemoval(s, body.x, body.y, body.z))) throw mapRuleError("WOULD_FLOAT");
+        }
+      },
+    );
+    return c.json(result, result.replayed ? 200 : 201);
+  });
+
+  // takes back one's own build of the last seconds (D127): the block goes and its price comes back; checked again by the trigger
+  app.post("/api/v1/world/undo", async (c) => {
+    const body = await smallBody(c, WorldUndoRequestSchema);
+    const owner = await actor(c);
+    const s = c.get("store");
+    const target = await s.prepare("SELECT b.id, b.x, b.y, b.z, b.type, b.rot, b.created_at, a.price, a.created_ms FROM world_actions a JOIN world_blocks b ON b.id = a.id WHERE a.id = ?1 AND a.owner_id = ?2 AND a.kind = 'build'", body.actionId, owner).first<Record<string, unknown>>();
+    if (!target) {
+      const prior = await s.prepare("SELECT 1 AS found FROM world_actions WHERE owner_id = ?1 AND request_id = ?2", owner, body.requestId).first();
+      if (!prior) throw ruleError("UNDO_EXPIRED");
+    }
+    const now = deps.now();
+    const result = await act(c, owner, body.requestId, (r) => r.kind === "undo" && n(r.block_id) === body.actionId, () =>
+      s.prepare(
+        `INSERT INTO world_actions(owner_id, request_id, kind, x, y, z, cx, cz, type, rot, price, block_id, block_creator, block_created_at, foreign_destroy, created_at, created_ms)
+         VALUES (?1, ?2, 'undo', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?1, ?12, 0, ?13, ?14)`,
+        owner,
+        body.requestId,
+        n(target?.x),
+        n(target?.y),
+        n(target?.z),
+        chunkOf(n(target?.x)),
+        chunkOf(n(target?.z)),
+        String(target?.type ?? ""),
+        n(target?.rot),
+        n(target?.price),
+        body.actionId,
+        target?.created_at ?? null,
+        now.toISOString(),
+        now.getTime(),
+      ),
+      async () => {
+        if (!target || n(target.y) < 1) return;
+        // an undo past its seconds is refused before the area is read
+        if (n(target.created_ms) < now.getTime() - 15_000) throw ruleError("UNDO_EXPIRED");
+        const cheap = await cheapRefusal(s, owner, 0, false, now.getTime(), false);
+        if (cheap) throw ruleError(cheap);
+        if (await floatsAfterRemoval(s, n(target.x), n(target.y), n(target.z))) throw mapRuleError("WOULD_FLOAT");
+      },
+    );
+    return c.json(result, result.replayed ? 200 : 201);
+  });
+}

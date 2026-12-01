@@ -9,4 +9,4 @@ export const SITE_NAME = "TypeGuru";
 export const OPERATOR_NAME = "rever273";
 export const CONTACT_EMAIL = "ivan.sendmessage27@gmail.com";
 export const CONTACT_TELEGRAM = "https://t.me/IvarCrazy";
-export const LEGAL_UPDATED = "29 November 2026";
+export const LEGAL_UPDATED = "1 December 2026";

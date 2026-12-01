@@ -1,4 +1,4 @@
-import { DEFAULT_MIN_ACCURACY, isKeyLetter, lessonsToNextKey, minKeyLessons } from '@typeguru/core';
+import { DEFAULT_MIN_ACCURACY, isKeyLetter, isKeyTiming, keyTimingCpm, lessonsToNextKey, minKeyLessons } from '@typeguru/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { DEFAULT_DAILY_GOAL_MINUTES, type TypingLanguage } from '@typeguru/contracts';
@@ -70,7 +70,7 @@ interface Engine {
     charsTyped: number;
     errors: number;
     activeMs: number;
-    lastKeyAt: number | null;
+    lastKeyTime: TypingInputTime | null;
     missedHere: boolean;
     facts: Map<string, Fact>;
     /** positions typed with at least one miss */
@@ -137,7 +137,7 @@ export function KeyChips({
 }
 
 import { cheer, dailyGoalCheer } from '../components/cheers';
-import { focusTouchInput, isTouchDevice, keepCursorVisible, setTouchHandler } from '../components/touchTyping';
+import { focusTouchInput, isTouchDevice, keepCursorVisible, setTouchHandler, typingInputTime, type TypingInputTime } from '../components/touchTyping';
 
 export interface KeysReport {
     result: TypingKeysResult;
@@ -228,7 +228,7 @@ export function KeysGame({
         charsTyped: 0,
         errors: 0,
         activeMs: 0,
-        lastKeyAt: null,
+        lastKeyTime: null,
         missedHere: false,
         facts: new Map(),
         missed: new Set(),
@@ -307,15 +307,18 @@ export function KeysGame({
     }, [plan.lessonId, plan.ownerTag, plan.tokens, offline, onResult, onLocal, onExit, dailySeconds, dailyGoal]);
 
     const press = useCallback(
-        (key: string, at?: number) => {
+        (key: string, time: TypingInputTime) => {
             const e = engine.current;
             if (e.pos >= text.length) return;
-            const now = performance.now();
-            const delta = e.lastKeyAt == null ? null : now - e.lastKeyAt;
-            if (delta != null && delta <= PAUSE_MS) e.activeMs += delta;
+            // Queued events can be handled together after a busy frame. Measure when they occurred.
+            // Rebaseline if an unusable event timestamp forced us to use handler time.
+            const previous = e.lastKeyTime;
+            const elapsed = previous?.fromEvent === time.fromEvent ? time.at - previous.at : null;
+            const delta = elapsed != null && elapsed > 0 && elapsed <= PAUSE_MS ? elapsed : null;
+            if (delta != null) e.activeMs += delta;
             // The timeline measures from one accepted character to the next, including correction time.
-            e.positionMs = delta == null || delta > PAUSE_MS || e.positionMs == null ? null : e.positionMs + delta;
-            e.lastKeyAt = now;
+            e.positionMs = delta == null || e.positionMs == null ? null : e.positionMs + delta;
+            if (elapsed == null || elapsed >= 0) e.lastKeyTime = time;
             e.charsTyped++;
             const expected = text[e.pos]!;
             const prev = e.pos > 0 ? text[e.pos - 1]! : ' ';
@@ -334,16 +337,16 @@ export function KeysGame({
                 }
                 e.missedHere = true;
                 e.missed.add(e.pos);
-                playSound('incorrect', soundsRef.current, undefined, at);
+                playSound('incorrect', soundsRef.current, undefined, time.at);
                 setWrongFlash(true);
                 window.setTimeout(() => setWrongFlash(false), 150);
                 setTick((t) => t + 1);
                 return;
             }
-            playSound('shoot', soundsRef.current, 0.05, at); // the soft key sound
+            playSound('shoot', soundsRef.current, 0.05, time.at); // the soft key sound
             e.charStreak++;
             e.bestCharStreak = Math.max(e.bestCharStreak, e.charStreak);
-            if (pair && delta != null && delta > 0 && delta <= MAX_PAIR_INTERVAL_MS) {
+            if (pair && delta != null && delta <= MAX_PAIR_INTERVAL_MS) {
                 const pf = pairFacts(pair);
                 pf.count++;
                 pf.totalMs += Math.round(delta);
@@ -351,7 +354,7 @@ export function KeysGame({
             if (expected !== ' ') {
                 const f = fact(expected);
                 f.hits++;
-                const timed = !e.missedHere && delta != null && delta <= PAUSE_MS && e.pos > 0;
+                const timed = !e.missedHere && delta != null && e.pos > 0;
                 if (timed) {
                     f.ms += delta;
                     f.timed++;
@@ -373,7 +376,7 @@ export function KeysGame({
         () =>
             setPaused((p) => {
                 pausedRef.current = !p;
-                engine.current.lastKeyAt = null; // the interval across a pause is never key time
+                engine.current.lastKeyTime = null; // the interval across a pause is never key time
                 return !p;
             }),
         [],
@@ -382,7 +385,7 @@ export function KeysGame({
     const openReport = useCallback(() => {
         onReportOpened?.();
         pausedRef.current = true;
-        engine.current.lastKeyAt = null;
+        engine.current.lastKeyTime = null;
         setPaused(true);
         reportOpenRef.current = true;
         setReportOpen(true);
@@ -417,22 +420,22 @@ export function KeysGame({
             ev.preventDefault();
             ev.stopPropagation();
             if (ev.repeat) return;
-            type(ev.key, ev.timeStamp);
+            type(ev.key, typingInputTime(ev.timeStamp));
         };
         // one typed character, from a key or from the on-screen keyboard of a phone
-        const type = (char: string, at: number) => {
+        const type = (char: string, time: TypingInputTime) => {
             if (reportOpenRef.current || finishing.current) return;
             if (isForeignLetter(char, lang)) {
                 showLayoutNotice();
                 return;
             }
             if (pausedRef.current) return;
-            press(char, at);
+            press(char, time);
         };
         setTouchHandler(type);
         // before the first key of the lesson no time runs, so leaving the window does not need a pause
         const onBlur = () => {
-            engine.current.lastKeyAt = null;
+            engine.current.lastKeyTime = null;
             if (engine.current.charsTyped === 0) return;
             pausedRef.current = true;
             setPaused(true);
@@ -658,7 +661,7 @@ function barStats(plan: TypingKeysStartResponse, report: TypingKeysResult | null
     const next = same ? report.nextKey : null;
     return {
         avgCpm: same ? report.currentCpm : null,
-        errorRate: next?.accuracy.errorRate ?? null,
+        errorRate: next?.accuracy.errorBound ?? null,
         accuracyReached: next?.accuracy.reached ?? true,
         limit: next ? 1 - next.minAccuracy : 1 - minAccuracy,
         nextLetter,
@@ -735,12 +738,12 @@ function KeyPressChart({ letter, presses, targetCpm, unit }: { letter: string; p
     let sum = 0;
     let count = 0;
     const points = presses.map((p, i) => {
-        const cpm = p.ms != null && p.ms > 0 ? Math.round(60000 / p.ms) : null;
-        if (p.ms != null && p.ms > 0) {
+        const cpm = p.ms != null ? keyTimingCpm(p.ms) : null;
+        if (p.ms != null && isKeyTiming(p.ms)) {
             sum += p.ms;
             count++;
         }
-        const avg = count > 0 ? Math.round(60000 / (sum / count)) : null;
+        const avg = count > 0 ? keyTimingCpm(sum / count) : null;
         return {
             key: String(i),
             label: String(i + 1),

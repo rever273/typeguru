@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { abortCounters, completeLesson, lessonResult, lessonsToNextKey, lessonText, LessonRuleError, offlineLessonTokens, planLesson, validateCompletion, type ActiveLesson, type LessonRecord } from "../src/index.js";
+import { abortCounters, buildStats, completeLesson, lessonResult, lessonsToNextKey, lessonText, LessonRuleError, offlineLessonTokens, planLesson, stateOf, statsFrom, validateCompletion, type ActiveLesson, type LessonRecord } from "../src/index.js";
 import { loadData, seeded } from "./helpers.js";
 
 const data = loadData();
@@ -25,6 +25,19 @@ describe("planLesson", () => {
     expect(after.currentCpm).toBe(done.result.cpm);
     expect(after.errorRate).toBe(0);
     expect(after.accuracyReached).toBe(true);
+  });
+
+  it("shows over the lesson the same error figure the next letter is judged by", () => {
+    const { active, req, now } = setup();
+    const { plan } = setup();
+    // one wrong press on the first letter of each of the first words
+    const wrong = plan.tokens.slice(0, 8).map((t) => t.text[0]!);
+    const keys = req.keys.map((k) => ({ ...k, misses: wrong.filter((c) => c === k.letter).length }));
+    const wordErrors = plan.tokens.map((_, i) => (i < wrong.length ? 1 : 0));
+    const done = completeLesson(data, {}, [], active, { ...req, errors: wrong.length, charsTyped: req.charsTyped + wrong.length, keys, wordErrors }, now, "UTC");
+    const outlook = planLesson(data, {}, [done.record], seeded(6)).start.outlook!;
+    expect(outlook.errorRate).toBe(done.result.nextKey.accuracy.errorBound);
+    expect(outlook.errorRate).toBeLessThan(done.result.nextKey.accuracy.errorRate!);
   });
 
   it("estimates the lessons to the next letter from the slowest key and the accuracy still needed", () => {
@@ -55,6 +68,36 @@ describe("planLesson", () => {
   it("is deterministic for a seed", () => {
     expect(planLesson(data, {}, [], seeded(9)).tokens).toEqual(planLesson(data, {}, [], seeded(9)).tokens);
   });
+});
+
+it("filters implausible speeds before lesson and history reports while keeping the raw facts and lesson result", () => {
+  const { active, req, now } = setup();
+  const timings = [3, 4, 39, 40, 150, 0];
+  const keys = req.keys.map((key, i) => ({ ...key, meanMs: timings[i]! }));
+  const done = completeLesson(data, {}, [], active, { ...req, keys }, now, "UTC");
+  const plain = completeLesson(data, {}, [], active, req, now, "UTC");
+  const stats = buildStats(data, {}, [done.record], { days: null, timezone: "UTC", now: new Date(now) });
+  const expected = [null, null, null, 1500, 400, null];
+  for (const [i, key] of keys.entries()) {
+    expect(done.result.nextKey.keys.find((k) => k.letter === key.letter)?.lesson).toEqual({ cpm: expected[i], hits: key.hits, misses: 0 });
+    expect(stats.keyboard.grid[0]?.keys.find((k) => k.letter === key.letter)?.cpm).toBe(expected[i]);
+    const analytics = stats.keyboard.keys.find((k) => k.letter === key.letter);
+    expect(analytics).toMatchObject({ cpm: expected[i], bestCpm: expected[i] });
+    expect(analytics?.curve.map((sample) => [sample.cpm, sample.smoothed])).toEqual(expected[i] == null ? [] : [[expected[i], expected[i]]]);
+  }
+  expect(done.record.letters).toEqual(keys);
+  expect(done.result).toMatchObject({ wpm: plain.result.wpm, xpAwarded: plain.result.xpAwarded, accuracy: plain.result.accuracy });
+
+  const state = stateOf([done.record], "UTC");
+  const letter = keys[3]!.letter;
+  const accumulated = state.keys[letter]!;
+  accumulated.filtered = 3;
+  accumulated.best = 4;
+  accumulated.samples.push({ ...accumulated.samples[0]!, timeToType: 3, filteredTimeToType: 4 });
+  const fromStored = statsFrom(data, {}, { state, recent: [done.record], daily: null, rebuilding: false }, { days: null, timezone: "UTC", now: new Date(now) });
+  const analytics = fromStored.keyboard.keys.find((k) => k.letter === letter);
+  expect(analytics).toMatchObject({ cpm: null, bestCpm: null });
+  expect(analytics?.curve).toEqual([{ at: done.record.endedAt, cpm: 1500, smoothed: 1500 }]);
 });
 
 describe("completeLesson", () => {

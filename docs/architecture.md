@@ -24,13 +24,18 @@ browser (React, Vite)  --/api/v1/*-->  Worker (Hono)  -->  D1 (SQLite)
 
 1. `POST /api/v1/keys/start`: the Worker reads the owner's settings and state in one D1 batch, `core` picks the open keys
    and builds the text, and one atomic batch stores the new active lesson (any older active one becomes `interrupted`).
-2. The browser shows the text and measures every key press locally. **No request is made per keystroke.**
+2. The browser shows the text and measures typing locally using the input event timestamps. Events that share a timestamp still
+   count as input. Their individual interval is unavailable. **No request is made per keystroke.**
 3. `POST /api/v1/keys/:id/complete`: one request with the counters, the per-letter facts and the letter-pair facts of the lesson. The
    Worker checks it against the text it issued (the whole text typed, every letter reported exactly once with the right number of
    presses, plausible time, pairs that exist in the text), folds the lesson into the owner's state, and in one atomic batch marks the
    lesson completed, appends the XP row, adds the day's figures and writes the new state. `UNIQUE(xp_events.lesson_id)` makes a second
    completion of the same lesson a replay: the stored report of the owner's latest lesson, no second XP.
 4. The report (new keys, next-key progress, forecast) comes from the state; the statistics from the state plus the latest lessons.
+
+Per-key lesson speeds appear in reports and the statistics grid when the mean interval is 40–12,000 ms, the same range used by
+progression. Raw timing facts and press counts are retained. The Worker logs completion failures with a request reference, phase,
+HTTP status and error code. An unsuccessful D1 write can be tried again while the lesson is active.
 
 ## Opening letters
 
@@ -114,10 +119,12 @@ Tables come from `migrations/0003_auth.sql`.
   The browser sends `wordErrors` (one number per word; a space belongs to the word after it) and the server validates them against the issued
   text and the lesson's wrong keys and computes the XP itself. The ledger keeps the rule of every row (`rule_version`), old rows are never rewritten.
   Levels use `curve-v3`: the step from level n to n + 1 costs 100 + 10 n^2 XP (110, 140, 190 ... 1100 at level 10; about 57 typical lessons to level 10), derived from the total, nothing stored; see decisions D92-D93 (D67-D69 are the superseded v2).
-- **Projection.** The owner state also holds the Top figures (a ring of the last 10 qualifying lessons, the best Speed and Accuracy windows,
-  when the XP total was reached, the anomaly flag; `packages/core/src/leaderboard.ts`). For an ACCOUNT the Worker writes one row of
-  `leaderboard` in the same batch as the state of every completed lesson and when a rebuild or a merge finishes. Guests never have a row.
-  Each board has a partial index in its own order, so a board is an index walk with `LIMIT 100`.
+- **Projection.** The owner state holds the last 10 qualifying lessons and the best Speed and Accuracy windows. Each lesson in those
+  windows must have at least 8 keys open. Accuracy windows also need an average of at least 30 WPM. The displayed open-key count comes
+  from the last lesson in the window. The Worker updates projections with completed lessons, rebuilds and merges. Guests appear on Level
+  under a pseudonym. Speed and Accuracy are for registered accounts. Each board uses an indexed top-100 query. Column sorting reorders
+  the returned rows in the browser and keeps their official ranks. The Top rules version triggers a lazy replay of existing results
+  when the owner next uses a route that resolves their state.
 - **Reading and privacy.** `GET /api/v1/top?board=level|speed|accuracy` reads one shared D1 cache epoch before using its data centre's 60-second cached board. Migrations 0010–0011 change the epoch atomically when a ranked account’s name, country visibility or country changes, or when a ranked account/profile or leaderboard row is removed, invalidating every data centre's cached board on its next request. A cached guest request reads one D1 row; a signed-in account outside the top also reads its own row. Results and ranking changes may remain cached for up to 60 seconds. Public rows contain an avatar seed, never an id or e-mail; external responses are `no-store`. On rollback, deploy a Worker that does not use the epoch first, then roll back migrations 0011 and 0010 and wait at least 60 seconds before reapplying it, so old versioned cache entries expire.
 - **Profile.** `user_profile` holds the country of the latest sign-in (Cloudflare's `request.cf.country`) and the "Show my country in Top" switch.
   Avatars are either a Google-hosted image URL, a JPEG resized in the browser and validated by the Worker (up to 128x128 and 24,000 encoded characters), or a browser-generated DiceBear Clay fallback. Only an account session may change its image. Removing the image opts out of automatic Google pictures until the user uploads another. Public images are addressed by the existing opaque avatar seed; migration 0015 adds its indexed lookup and a Top cache invalidation trigger. Chat batches seed lookups, then loads only existing images. Images stop being served when deletion begins and are deleted with the user; browsers may keep a fetched picture for up to 10 minutes (`Cache-Control: public, max-age=600`, so that pages of avatars do not spend the Workers request quota). Uploads must be sequential, single-scan JPEG. A moderator can remove somebody's picture (`POST /api/v1/moderation/avatar/remove` with the public seed; the role is read from the database, staff cannot be targeted, the action is in the chat's moderation log); the person may upload another. Google-hosted pictures cause viewers' browsers to contact Google. Avatar writes are limited to 20 per account per hour; storage and request costs must be monitored on D1 Free. Rollback: deploy a Worker that does not require the new profile columns, then remove the trigger, index and columns as documented in the migration; existing user.image values must be cleared or explicitly handled by the older code.
@@ -177,3 +184,25 @@ A route reads in ONE `db.batch` and writes in ONE batch. The owner checks ride i
 ## Typing layouts
 
 English and Russian. `key_lessons`, `owner_state`, `owner_daily` and `leaderboard_lang` are keyed by language (migration 0012); the XP ledger and the Level board (`leaderboard`) are one per owner, `/me` sums the XP of the state rows. The language of a new lesson comes from the settings, of a result from its lesson row. The Worker bundle carries both word lists (about 910 kB gzipped).
+
+## TypeWorld (migration 0020)
+
+A shared 3D building world on the second menu item (`/world`), loaded as its own bundle with Three.js only when opened.
+
+- **Points.** A completed lesson pays its issued text length (= correctly typed characters; wrong keys add nothing) into `world_wallet` of
+  its owner, by an upsert in the same atomic completion batch as the XP row, so a replay never pays twice. Guests earn too; their wallet
+  joins the account's in the merge's final batch. Only accounts build. Lessons before `world_meta.activation_at` (the time 0020 was
+  applied) pay nothing.
+- **Paid changes.** `POST /world/build` and `/world/destroy` validate the payload, price it from the catalog in `packages/core/src/world.ts`
+  and make ONE insert into `world_actions`. Its BEFORE trigger checks every rule (balance, free cell, the first block at (0,0,0), new land
+  touching land on a side, land under every block above sea level, contact with another block, no foundation removal under a block, the
+  exact block id of a destroy, the daily limit of foreign destroys, the success rate, the read-only switches); its AFTER trigger debits the
+  wallet, changes exactly one block and updates `world_chunks` and `world_meta`. A refusal rolls back everything and costs nothing. The
+  owner and request id are unique, so a retry returns the stored outcome. The log is append-only and doubles as the audit.
+- **Sync.** The page reads the chunks in view once (`/world/chunks`, ≤ 64 per request) and then only the actions after its revision
+  (`/world/changes?since=`, a primary-key range read; 0 rows when nothing changed), every 8 s while visible, 30 s after two quiet minutes.
+- **Rendering.** One `InstancedMesh` per block type, procedural canvas textures, an orthographic camera with orbit controls, render on demand,
+  picking by walking the grid along the ray. Nothing runs on other pages or in a hidden tab.
+- **Operations.** `UPDATE world_meta SET mode = 'read_only' | 'no_destroy' | 'open'`; `INSERT INTO world_blocked(owner_id, created_at)`;
+  `foreign_destroy_limit` (default 30 per 24 h). Account deletion deletes the wallet and anonymises blocks and audit rows. `scripts/world-seed.mjs`
+  builds synthetic scenes in the local database only.

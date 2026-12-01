@@ -6,13 +6,13 @@
 
 /** lessons in a window, keys that must be open for a lesson to qualify, and the speed a window needs for the Accuracy board */
 export const TOP_WINDOW = 10;
-export const TOP_MIN_OPEN = 13;
+export const TOP_MIN_OPEN = 8;
 export const TOP_ACCURACY_MIN_WPM = 30;
 /** the anomaly guard (D72): a window above this mean speed, or a lesson whose keys are mostly faster than this many ms on average, hides the row */
 export const TOP_MAX_WPM = 200;
 export const TOP_MIN_KEY_MS = 40;
 /** the version of these rules, stored in the state's rules through STATE_FORMAT_VERSION */
-export const TOP_RULES_VERSION = "top-v1";
+export const TOP_RULES_VERSION = "top-v2";
 
 export interface TopSample {
   wpm: number;

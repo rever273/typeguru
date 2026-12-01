@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LanguageSwitcher } from "./components/LanguageSwitcher";
 import "./i18n";
@@ -20,11 +20,15 @@ import { Settings } from "./pages/Settings";
 import { Statistics } from "./pages/Statistics";
 import { Top } from "./pages/Top";
 
-type Page = "practice" | "stats" | "top" | "chat" | "settings" | "login" | "licenses" | "privacy" | "terms" | "notfound";
+// TypeWorld (D126) brings Three.js: its own bundle, loaded only when the page is opened
+const WorldPage = lazy(() => import("./world/WorldPage").then((m) => ({ default: m.WorldPage })));
+
+type Page = "practice" | "world" | "stats" | "top" | "chat" | "settings" | "login" | "licenses" | "privacy" | "terms" | "notfound";
 
 /** the main menu: more items (Top, Chat, Log in) are added here later without changing the layout */
 const NAV: Array<{ id: Page; label: string; icon: string; path: string }> = [
   { id: "practice", label: "nav.practice", icon: "pi-play-circle", path: "/" },
+  { id: "world", label: "nav.world", icon: "pi-globe", path: "/world" },
   { id: "stats", label: "nav.stats", icon: "pi-chart-line", path: "/stats" },
   { id: "top", label: "nav.top", icon: "pi-trophy", path: "/top" },
   { id: "chat", label: "nav.chat", icon: "pi-comments", path: "/chat" },
@@ -51,6 +55,18 @@ export function App() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
   useEffect(() => trackPage(), [page]);
+  // scrolling down, the logo row slides away and only the main menu stays pinned: the header sticks at minus the height above the menu
+  const header = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = header.current;
+    const nav = el?.querySelector("nav");
+    if (!el || !nav) return;
+    const measure = () => el.style.setProperty("--topbar-hide", `${Math.max(0, nav.getBoundingClientRect().top - el.getBoundingClientRect().top - 6)}px`);
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    measure();
+    return () => observer.disconnect();
+  }, []);
   // an unknown address is answered with the app (status 200): tell search engines not to keep it
   useEffect(() => {
     if (page !== "notfound") return;
@@ -68,7 +84,7 @@ export function App() {
   };
   return (
     <div className="app">
-      <header className="topbar">
+      <header className="topbar" ref={header}>
         <div className="topbar-row">
           <a className="brand" href={home} onClick={link(home)} aria-label={t("nav.home", { site: SITE_NAME })}>
             <img className="brand-mark" src="/brand/logo.webp" alt="" />
@@ -91,12 +107,16 @@ export function App() {
           <LanguageSwitcher />
         </nav>
       </header>
-      <main className="shell">
+      <main className={`shell${page === "world" ? " shell-wide" : ""}`}>
         {page === "practice" ? (
           <>
             <Practice onNavigate={go} />
             <About />
           </>
+        ) : page === "world" ? (
+          <Suspense fallback={<p className="muted">{t("common.loading")}</p>}>
+            <WorldPage onNavigate={go} />
+          </Suspense>
         ) : page === "stats" ? (
           <Statistics onNavigate={go} />
         ) : page === "top" ? (

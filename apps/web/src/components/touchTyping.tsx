@@ -9,7 +9,19 @@ const FIELD_ID = "keys-touch-input";
 /** more at once is a paste, a word suggestion or swipe typing, not typing */
 const MOST_PER_CHANGE = 2;
 
-type Handler = (char: string, at: number) => void;
+export interface TypingInputTime {
+  at: number;
+  fromEvent: boolean;
+}
+
+export function typingInputTime(timeStamp: number): TypingInputTime {
+  const now = performance.now();
+  // Older browsers can supply an epoch timestamp. Convert it to the performance clock.
+  const at = timeStamp >= performance.timeOrigin ? timeStamp - performance.timeOrigin : timeStamp;
+  return at > 0 && at <= now ? { at, fromEvent: true } : { at: now, fromEvent: false };
+}
+
+type Handler = (char: string, time: TypingInputTime) => void;
 let handler: Handler | null = null;
 export const setTouchHandler = (next: Handler | null): void => {
   handler = next;
@@ -52,7 +64,10 @@ export function TouchInput({ label }: { label: string }) {
         const field = event.currentTarget;
         const added = appended(last.current, field.value);
         last.current = field.value;
-        if (added.length <= MOST_PER_CHANGE) for (const char of added) handler?.(char === " " ? " " : char, event.timeStamp);
+        if (added.length > 0 && added.length <= MOST_PER_CHANGE) {
+          const time = typingInputTime(event.timeStamp);
+          for (const char of added) handler?.(char === " " ? " " : char, time);
+        }
         // emptied between words only: emptying it while the keyboard composes a word would repeat letters
         if (field.value.endsWith(" ") || field.value.length > 40) {
           field.value = "";

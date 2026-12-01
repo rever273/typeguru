@@ -1,7 +1,7 @@
 import type { TypingKeyState, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingKeyToken } from "@typeguru/contracts";
 import type { KeyData } from "./data.js";
 import { localDateIn } from "./calendar.js";
-import { accuracyOutlookOf, accuracyScore, confidence, DEFAULT_MIN_ACCURACY, emptyKeyAcc, goalForecast, keyStatsOf, learningRate, lessonKeysOf, minKeyLessons, overallAccuracy, timeToSpeed, type KeyStats, type LessonKey } from "./guided.js";
+import { accuracyOutlookOf, accuracyScore, confidence, DEFAULT_MIN_ACCURACY, emptyKeyAcc, goalForecast, keyStatsOf, keyTimingCpm, learningRate, lessonKeysOf, minKeyLessons, overallAccuracy, speedToTime, timeToSpeed, type KeyStats, type LessonKey } from "./guided.js";
 import { isKeyLetter, mangleTokens } from "./mangle.js";
 import type { Rng } from "./phonetic.js";
 import { byEnd, foldLesson, foldRecords, lessonCpm, type OwnerState } from "./state.js";
@@ -212,7 +212,8 @@ function outlookOf(now: KeysNow): NonNullable<TypingKeysStartResponse["outlook"]
   return {
     currentCpm: recent.length > 0 ? Math.round(median(recent)) : null,
     minAccuracy: now.minAccuracy,
-    errorRate: next.accuracy.errorRate,
+    // the figure the next letter is judged by (and the report shows), not the raw measured share: one number everywhere
+    errorRate: next.accuracy.errorBound,
     accuracyReached: next.accuracy.reached,
     lessonsToNext: lessonsToNextKey(next),
     lessonsToGoal: goalForecast(now.state.forecast, now.goal)?.lessonsToGoal ?? null,
@@ -492,7 +493,7 @@ function nextKeyOutlook(now: KeysNow, lesson: readonly LetterFact[]): TypingKeys
         accuracyReached,
         lessonsLeft: speedLessons,
         cleanLessonsLeft: accuracyReached ? 0 : acc.cleanLessons,
-        lesson: l ? { cpm: l.meanMs > 0 ? Math.round(timeToSpeed(l.meanMs)) : null, hits: l.hits, misses: l.misses } : null,
+        lesson: l ? { cpm: keyTimingCpm(l.meanMs), hits: l.hits, misses: l.misses } : null,
       };
     });
   const overall = overallAccuracy(now.keys.filter((k) => k.included).map((k) => k.stats), now.minAccuracy);
@@ -501,4 +502,12 @@ function nextKeyOutlook(now: KeysNow, lesson: readonly LetterFact[]): TypingKeys
   const progress = Math.min(speedMean, accuracyProgress);
   const accuracy = { errorRate: overall.errorRate == null ? null : Math.round(overall.errorRate * 1000) / 1000, errorBound: overall.errorBound == null ? null : Math.round(overall.errorBound * 1000) / 1000, reached: overall.reached, progress: Math.round(accuracyProgress * 100) / 100 };
   return { letter: now.keys.find((k) => !k.included)?.letter ?? null, targetCpm: now.target, minAccuracy: now.minAccuracy, progress: Math.round(progress * 100) / 100, accuracy, keys };
+}
+
+/** Stored reports from older versions may contain a speed outside the timing bounds. */
+export function filterReportKeySpeeds(result: TypingKeysResult): TypingKeysResult {
+  for (const key of result.nextKey.keys) {
+    if (key.lesson?.cpm != null) key.lesson.cpm = keyTimingCpm(speedToTime(key.lesson.cpm));
+  }
+  return result;
 }

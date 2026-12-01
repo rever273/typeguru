@@ -58,6 +58,6 @@ const migrations = (env as unknown as { TEST_MIGRATIONS: Parameters<typeof apply
  * and created again by the migrations).
  */
 export async function resetDb(): Promise<void> {
-  for (const table of ["merges", "leaderboard_lang", "leaderboard", "user_profile", "user_roles", "rate_limits", "verification", "account", "session", "user", "owner_daily", "owner_state", "xp_events", "key_lessons", "owner_settings", "owners", "top_cache_epoch", "d1_migrations"]) await env.DB.prepare(`DROP TABLE IF EXISTS ${table}`).run();
+  for (const table of ["world_actions", "world_blocks", "world_chunks", "world_wallet", "world_blocked", "world_meta", "merges", "leaderboard_lang", "leaderboard", "user_profile", "user_roles", "rate_limits", "verification", "account", "session", "user", "owner_daily", "owner_state", "xp_events", "key_lessons", "owner_settings", "owners", "top_cache_epoch", "d1_migrations"]) await env.DB.prepare(`DROP TABLE IF EXISTS ${table}`).run();
   await applyD1Migrations(env.DB, migrations);
 }

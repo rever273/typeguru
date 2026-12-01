@@ -1,9 +1,10 @@
 /** The source language: every other locale has the same keys (test/i18n.test.ts checks it). */
+import world from "./world/en.ts";
 const en = {
-  meta: { title: "TypeGuru — Free Touch Typing Trainer & Typing Practice", description: "Learn touch typing online for free. Adaptive typing practice opens one key at a time, shows which finger to use and tracks your speed. No sign-up." },
+  meta: { title: "TypeGuru — Free Touch Typing Trainer & Typing Practice", description: "Learn touch typing free: adaptive lessons open one key at a time and show which finger to use. Your typing builds a shared 3D world. No sign-up." },
   about: {
     title: "Learn touch typing online, one key at a time",
-    intro: "TypeGuru is a free, open-source touch typing trainer. It starts you with a few common letters and opens the next one only when you type the ones you have quickly and accurately, so you learn the keyboard without looking down.",
+    intro: "TypeGuru is a free, open-source touch typing trainer. It starts you with a few common letters and opens the next one only when you type the ones you have quickly and accurately, so you learn the keyboard without looking down. Every character you type also earns points for TypeWorld, a shared 3D island where learners build streets, houses, parks and letter monuments together.",
     howTitle: "How the lessons work",
     how1: "You type short lines made from the letters you have opened: real words and invented ones that train letter combinations.",
     how2: "The keyboard with hands on the screen shows which finger presses the next key.",
@@ -14,6 +15,7 @@ const en = {
     f3: "Capital letters, punctuation, longer lessons, a daily goal and key sounds",
     f4: "XP, levels, leaderboards and a chat with other learners",
     f5: "No ads, no paid features and no sign-up; an optional account keeps your progress on any device",
+    f6: "TypeWorld: a typing game where your practice points build a shared 3D island with everyone",
     faqTitle: "Frequently asked questions",
     q1: "What is touch typing?",
     a1: "Typing without looking at the keyboard, using all your fingers, each with its own keys. Your fingers rest on the home row (A S D F and J K L ;) and return to it.",
@@ -25,6 +27,8 @@ const en = {
     a4: "No. Practice works straight away and your progress is kept for this browser. Log in only if you want it on other devices or on the leaderboards.",
     q5: "Which typing speed should I aim for?",
     a5: "Aim for accuracy first. The default target of each key is 35 words per minute; you can raise it in Settings as you get faster.",
+    q6: "What is TypeWorld?",
+    a6: "A shared 3D world built by TypeGuru learners. Each correctly typed character of a finished lesson gives one point; spend points on blocks of land, roads, houses, trees and marble letters. Practice earns points without an account; log in to build.",
   },
   cheers: {
     newKey: { title: "New letter unlocked: {{keys}}", text: "Your keyboard just got bigger. Keep going!" },
@@ -56,7 +60,7 @@ const en = {
   },
   common: { logIn: "Log in", logOut: "Log out", cancel: "Cancel", loading: "Loading…", speedUnit: "Speed unit", tryAgain: "Try again", level: "Level", accuracy: "Accuracy", errors: "Errors", time: "Time" },
   language: { label: "Interface language" },
-  nav: { main: "Main", practice: "Practice", stats: "Statistics", top: "Top", chat: "Chat", settings: "Settings", home: "{{site}}, home" },
+  nav: { main: "Main", practice: "Practice", world: "World", stats: "Statistics", top: "Top", chat: "Chat", settings: "Settings", home: "{{site}}, home" },
   notFound: { title: "Page not found", text: "There is nothing at this address.", back: "Back to Practice" },
   footer: { source: "Source code", licences: "Licences", privacy: "Privacy", terms: "Terms", analytics: "Analytics choice" },
   account: { settingsTitle: "Account settings" },
@@ -99,7 +103,7 @@ const en = {
     thisLesson: "This lesson: {{value}}",
     errorRate: "Errors",
     ofLimit: "/ max {{limit}}",
-    errorsTitle: "Share of wrong presses over all open keys, smoothed over recent lessons. The next letter opens only while it stays within {{limit}}. The limit is set in Settings.",
+    errorsTitle: "Errors over all open keys in recent lessons, with an allowance for chance: the same figure as in the lesson report. The next letter opens only while it stays within {{limit}}. The limit is set in Settings.",
     nextLetter: "Next letter",
     nextTitle: "The letter that opens next. It opens when every open key reaches the target speed and the errors stay within the limit; the number of lessons is a rough estimate from your recent pace.",
     noLessonsYet: "after the first lesson",
@@ -455,16 +459,19 @@ const en = {
     emptyRegistered: "No registered users in the ranking yet.",
     hideGuests: "Hide unregistered users",
     temporary: "temporary",
+    demo: "Demo",
     board: "Board",
     speed: "Speed",
     hintLevel: "Ranked by XP. WPM and accuracy are averages across completed lessons. A tie goes to whoever reached the total first.",
-    hintSpeed: "Your best average over 10 consecutive lessons with at least 13 keys open. Ranked by speed, then accuracy.",
-    hintAccuracy: "The same lessons and window, only windows averaging at least 30 WPM. Ranked by accuracy, then speed.",
-    empty: "No results yet — Speed and Accuracy need 10 lessons with at least 13 keys open.",
+    hintSpeed: "Best average over {{lessons}} qualifying lessons in a row, with at least {{open}} open keys per lesson. Rank is by speed, then accuracy.",
+    hintAccuracy: "Best average over {{lessons}} qualifying lessons in a row, with at least {{open}} open keys per lesson and a window average of at least 30 WPM. Rank is by accuracy, then speed.",
+    empty: "No results yet. Qualify with {{lessons}} lessons with at least {{open}} open keys each.",
+    emptyLevel: "No results yet.",
     guestHint: "Log in to appear in Top.",
     layout: "Layout",
     typist: "Typist",
     openKeys: "Open keys",
+    openKeysTip: "Number of keys open in the last lesson of this result.",
     yourBest: "Your best: {{value}}.",
     bestLevel: "{{xp}} XP (level {{level}})",
     bestSpeed: "{{value}} WPM",
@@ -652,6 +659,7 @@ const en = {
     TOP_UNAVAILABLE: "The leaderboard is temporarily unavailable.",
     CHAT_UNAVAILABLE: "Chat is not available right now.",
   },
+  ...world,
 };
 
 export default en;

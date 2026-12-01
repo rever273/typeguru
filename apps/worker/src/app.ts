@@ -2,13 +2,14 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { googleAvatar } from "./avatar.js";
 import { checkDisplayName, DeleteAccountRequestSchema, ProfileUpdateSchema, StatsDaysSchema, TypingAbortRequestSchema, TypingKeysCompleteRequestSchema, TypingSettingsSchema, TYPING_KEYS_STATE_RULES_VERSION, TYPING_KEYS_XP_VERSION, type TypingKeysResult, type TypingLanguage, TypingLanguageSchema } from "@typeguru/contracts";
-import { abortCounters, completeLessonFrom, dailyDelta, emptyState, isValidTimeZone, keysOverviewFrom, LessonRuleError, levelFromTotal, planLessonFrom, STATE_FORMAT_VERSION, statsFrom, STATS_LESSONS, windowStart } from "@typeguru/core";
+import { abortCounters, completeLessonFrom, lessonText, dailyDelta, emptyState, filterReportKeySpeeds, isValidTimeZone, keysOverviewFrom, LessonRuleError, levelFromTotal, planLessonFrom, STATE_FORMAT_VERSION, statsFrom, STATS_LESSONS, windowStart } from "@typeguru/core";
 import type { ZodType } from "zod";
 import { ApiError } from "./errors.js";
 import { getAuth } from "./auth.js";
 import { authRoutes } from "./authRoutes.js";
 import { topRoutes } from "./topRoutes.js";
 import { chatRoutes, CHAT_WS_PATH } from "./chatRoutes.js";
+import { worldAwardStatements, worldRoutes } from "./world.js";
 import { deleteAccount } from "./accountDelete.js";
 import { hit, LIMITS } from "./limits.js";
 import { advanceMerges, defaultMerge, ownerTag } from "./merge.js";
@@ -160,7 +161,7 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
   app.use("/api/v1/*", async (c, next) => {
     const path = new URL(c.req.url).pathname;
     // not on the lesson's own writes (they are correct meanwhile), not on the deletion (which cancels the merge), not for anonymous config, not on the public Top read and avatars (one page asks for many)
-    if (!path.startsWith("/api/v1/avatars/") && path !== "/api/v1/auth/config" && path !== "/api/v1/account/delete" && path !== "/api/v1/top" && !(path.startsWith("/api/v1/keys/") && (path.endsWith("/complete") || path.endsWith("/abort")))) {
+    if (!path.startsWith("/api/v1/avatars/") && path !== "/api/v1/auth/config" && path !== "/api/v1/account/delete" && path !== "/api/v1/top" && path !== "/api/v1/world/changes" && path !== "/api/v1/world/chunks" && !(path.startsWith("/api/v1/keys/") && (path.endsWith("/complete") || path.endsWith("/abort")))) {
       const account = await accountOf(c);
       if (account) {
         try {
@@ -175,8 +176,18 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
   });
 
   app.onError((err, c) => {
-    if (err instanceof ApiError) return c.json({ error: { code: err.code, message: err.message, details: err.details ?? null } }, err.status);
-    console.error(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+    const apiError = err instanceof ApiError ? err : null;
+    if (c.req.method === "POST" && /^\/api\/v1\/keys\/[^/]+\/complete$/.test(c.req.path)) {
+      // A request reference correlates a reported failure without logging lesson text, IDs or a request body.
+      const requestId = crypto.randomUUID();
+      const database = !apiError && /\bD1_(?:ERROR|EXEC_ERROR)\b/.test(err.message);
+      const cause = database ? (/\bSQLITE_[A-Z0-9_]+\b/.exec(err.message)?.[0] ?? (/quota|limit exceeded/i.test(err.message) ? "D1_QUOTA" : "D1_ERROR")) : undefined;
+      console.warn(JSON.stringify({ event: "lesson_save_failed", requestId, stage: c.get("lessonSaveStage") ?? "request", status: apiError?.status ?? 500, code: apiError?.code ?? "INTERNAL", cause }));
+      c.header("X-Request-Id", requestId);
+    } else if (!apiError) {
+      console.error(JSON.stringify({ error: err.message }));
+    }
+    if (apiError) return c.json({ error: { code: apiError.code, message: apiError.message, details: apiError.details ?? null } }, apiError.status);
     return c.json({ error: { code: "INTERNAL", message: "Internal server error", details: null } }, 500);
   });
 
@@ -285,17 +296,21 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
   app.post("/api/v1/keys/:id/complete", async (c) => {
     const s = c.get("store");
     const id = c.req.param("id");
+    c.set("lessonSaveStage", "body");
     const req = await bodyOf(c, TypingKeysCompleteRequestSchema);
+    c.set("lessonSaveStage", "timezone");
     const timeZone = zone(req.timezone);
     const parts = { rings: true, pairs: true, report: true };
     // a lesson that is already completed returns its report again: the report of the owner's latest lesson is stored with the state
     const replay = async (state: Record<string, unknown> | undefined): Promise<TypingKeysResult> => {
+      c.set("lessonSaveStage", "replay");
       // the lesson is the caller's own and completed, but it is not the latest one: its report is no longer stored, which is not an error for a retry
       if (state?.last_report_lesson !== id || !state.last_report_json) throw new ApiError(409, "LESSON_ALREADY_COMPLETED", "This lesson was already saved");
-      return unpackReport<TypingKeysResult>(String(state.last_report_json));
+      return filterReportKeySpeeds(await unpackReport<TypingKeysResult>(String(state.last_report_json)));
     };
     // a second attempt only when the first was refused because the rebuild of the state finished meanwhile (the lesson is still active)
     for (let attempt = 0; ; attempt++) {
+      c.set("lessonSaveStage", "lookup");
       // one round trip: the lesson (of this owner only), the settings, the owner's state and the latest completed lesson (consistency check)
       const { owner, results: [found, settingsRows, stateRows, latest] } = await readBatch(c, (o) => [lessonStatement(s, o, id), settingsStatement(s, o), stateStatement(s, o, { pick: "lesson", id }, parts), latestCompletedStatement(s, o, { pick: "lesson", id })]);
       if (!owner) throw notFound();
@@ -307,9 +322,14 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
       const now = nowDate.toISOString();
       // the lesson's own language, whatever the settings say by now
       const lang = row.lang as TypingLanguage;
+      c.set("lessonSaveStage", "rebuild");
       const resolved = await resolveState(s, owner, lang, stateRows!.results[0], parts, now, deps.rebuild, latest!.results[0] ? String(latest!.results[0].id) : null);
-      const done = rules(() => completeLessonFrom(keyData(lang), parseSettings(settingsRows!.results), resolved.state, activeOf(row), req, nowDate.getTime(), timeZone));
-      const statements = [completeLessonStatement(s, owner, done.record, done.localDay), insertXpStatement(s, owner, deps.newId(), id, done.xp, done.record.endedAt, TYPING_KEYS_XP_VERSION)];
+      const active = activeOf(row);
+      c.set("lessonSaveStage", "validation");
+      const done = rules(() => completeLessonFrom(keyData(lang), parseSettings(settingsRows!.results), resolved.state, active, req, nowDate.getTime(), timeZone));
+      c.set("lessonSaveStage", "report");
+      // TypeWorld points (D126): the issued text's length, in the same atomic batch as the XP row, so a replay never pays twice
+      const statements = [completeLessonStatement(s, owner, done.record, done.localDay), insertXpStatement(s, owner, deps.newId(), id, done.xp, done.record.endedAt, TYPING_KEYS_XP_VERSION), ...worldAwardStatements(s, owner, lessonText(active.tokens).length, now)];
       // totals of a state still being rebuilt are partial: no records or milestones from them
       if (resolved.rebuilding) delete done.result.highlights;
       const report = await packReport(JSON.stringify(done.result));
@@ -329,13 +349,16 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
       if (bit) statements.push(reminderStatement(s, owner, bit));
       let results: Awaited<ReturnType<Store["batch"]>>;
       try {
+        c.set("lessonSaveStage", "write");
         results = await s.batch(statements);
       } catch (e) {
-        // a concurrent completion of the same lesson won (UNIQUE xp_events.lesson_id rolled this batch back): return its report; anything
-        // else that stopped it (the lesson was aborted or replaced meanwhile, the state moved) is a conflict; the database message is never shown
+        // Read back to tell a concurrent finish from a failed write while the lesson is still active.
+        c.set("lessonSaveStage", "write-readback");
         const [again, st] = await s.batch([lessonStatement(s, owner, id), stateStatement(s, owner, { pick: "lesson", id }, { rings: false, pairs: false, report: true })]);
         const status = again!.results[0]?.status;
         if (status === "active" && attempt === 0 && resolved.rebuilding) continue;
+        c.set("lessonSaveStage", "write");
+        if (status === "active") throw e;
         if (status !== "completed") throw new ApiError(409, "LESSON_NOT_ACTIVE", "The lesson is already finished");
         return c.json(await replay(st!.results[0]));
       }
@@ -349,6 +372,7 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
   authRoutes(app, deps);
   topRoutes(app, deps);
   chatRoutes(app, deps);
+  worldRoutes(app, deps);
 
   // the display name of the signed-in account (the library's own update route is disabled): validated and cleaned by the shared rules
   app.put("/api/v1/profile", async (c) => {

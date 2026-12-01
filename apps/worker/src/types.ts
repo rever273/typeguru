@@ -27,4 +27,4 @@ export interface Deps {
   topCache?: TopCache;
 }
 
-export type AppEnv = { Bindings: Env; Variables: { store: Store; auth: () => Auth; deps: Deps; mergeBusy?: boolean } };
+export type AppEnv = { Bindings: Env; Variables: { store: Store; auth: () => Auth; deps: Deps; mergeBusy?: boolean; lessonSaveStage?: "body" | "timezone" | "lookup" | "rebuild" | "validation" | "report" | "write" | "write-readback" | "replay" } };

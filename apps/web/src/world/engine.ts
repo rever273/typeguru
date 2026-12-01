@@ -1,0 +1,660 @@
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { blockType, cellKey, chunkKey, chunkOf, WORLD, type BlockType } from "@typeguru/core";
+import { disposeShapes, shapeGeometry } from "./shapes";
+import { disposeTextures, faceMaterial, setSurfaceDetail, waterTexture } from "./textures";
+
+/**
+ * The 3D view of TypeWorld (Three.js, WebGL). One InstancedMesh per block type holds every loaded block of that type, so a frame costs
+ * about one draw call per type in view. Picking walks the grid cell by cell along the ray (no per-instance ray tests). It renders only on
+ * demand: after a camera move, a resize or a change of the map; nothing runs while the scene is still.
+ */
+
+export interface Block {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  type: string;
+  rot: number;
+}
+
+export type Hover = { kind: "block"; block: Block; normal: [number, number, number] } | { kind: "water"; x: number; z: number } | null;
+
+export interface Ghost {
+  x: number;
+  y: number;
+  z: number;
+  /** the block that would be built (absent: an outline only) */
+  type?: string;
+  rot: number;
+  tone: "ok" | "bad" | "destroy";
+}
+
+export interface CameraView {
+  x: number;
+  z: number;
+  zoom: number;
+  azimuth: number;
+  polar: number;
+}
+
+interface Events {
+  onHover(h: Hover): void;
+  onClick(h: Hover, touch: boolean): void;
+  onView(): void;
+}
+
+const WATER_Y = 0.85;
+const VIEW_HEIGHT = 30;
+const MAX_CHUNKS_SIDE = 12;
+const TONES = { ok: 0x47d16c, bad: 0xff5a4f, destroy: 0xff3b30 } as const;
+const SKY = 0xa9dcf2;
+const SUN_DISTANCE = 120;
+/** half the side of the sun's shadow area at zoom 1 (it shrinks as the camera zooms in: sharper shadows near) */
+const SHADOW_HALF = 48;
+/** cells per side of a mesh region (4×4 chunks) */
+const REGION = 64;
+const SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
+const RING = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
+/** a full opaque cube hides what it touches */
+const solidCache = new Map<string, boolean>();
+const solid = (type: string): boolean => {
+  let v = solidCache.get(type);
+  if (v === undefined) {
+    const t = blockType(type);
+    v = !!t && t.shape === "cube" && !t.faces.some((f) => f.p === "glass" || f.p === "light");
+    solidCache.set(type, v);
+  }
+  return v;
+};
+
+export class WorldEngine {
+  readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly camera: THREE.OrthographicCamera;
+  private readonly controls: OrbitControls;
+  private readonly water: THREE.Mesh;
+  private readonly waterMap: THREE.CanvasTexture;
+  private readonly cells = new Map<string, Block>();
+  private readonly byId = new Map<number, Block>();
+  private readonly byGroup = new Map<string, Set<Block>>();
+  private readonly byChunk = new Map<string, Set<Block>>();
+  private destroyMesh: THREE.Mesh | null = null;
+  private readonly meshes = new Map<string, { mesh: THREE.InstancedMesh; ids: number[]; tall: boolean }>();
+  private readonly dirty = new Set<string>();
+  private readonly ghost = new THREE.Group();
+  private readonly ghostLine: THREE.LineSegments;
+  private ghostMesh: THREE.Mesh | null = null;
+  private readonly ghostMaterials = new Map<string, THREE.Material[]>();
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly sun: THREE.DirectionalLight;
+  private readonly sky: THREE.HemisphereLight;
+  /** "beautiful": sun shadows and surface relief; "simple": the plain look for slow devices */
+  private quality: "beautiful" | "simple" = "simple";
+  /** times between frames while the view moves, to notice a device that cannot keep up */
+  private frameGaps: number[] = [];
+  private lastFrame = 0;
+  onSlow: (() => void) | null = null;
+  private readonly observer: ResizeObserver;
+  private frame = 0;
+  private hoverFrame = 0;
+  private lastPointer: { x: number; y: number } | null = null;
+  private down: { x: number; y: number; t: number; id: number; touch: boolean } | null = null;
+  private readonly iconCache = new Map<string, string>();
+  private disposed = false;
+
+  constructor(
+    private readonly host: HTMLElement,
+    private readonly events: Events,
+  ) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "low-power" });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.domElement.className = "world-canvas";
+    host.appendChild(this.renderer.domElement);
+
+    this.scene.background = new THREE.Color(SKY);
+    // a haze towards the horizon: the far sea melts into the sky (costs nothing per pixel worth noting)
+    this.scene.fog = new THREE.Fog(SKY, 470, 900);
+    this.sky = new THREE.HemisphereLight(0xffffff, 0x7f9a86, 2.1);
+    this.scene.add(this.sky);
+    this.sun = new THREE.DirectionalLight(0xfff3dc, 2.2);
+    this.sun.position.set(0.55, 1, 0.35).multiplyScalar(SUN_DISTANCE);
+    this.scene.add(this.sun, this.sun.target);
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    const shadow = this.sun.shadow;
+    shadow.mapSize.set(2048, 2048);
+    shadow.bias = -0.0004;
+    shadow.normalBias = 0.03;
+    shadow.camera.near = 1;
+    shadow.camera.far = SUN_DISTANCE * 2.5;
+
+    this.waterMap = waterTexture();
+    this.water = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshLambertMaterial({ color: 0x9fe3ff, map: this.waterMap }));
+    this.water.rotation.x = -Math.PI / 2;
+    this.water.scale.set(800, 800, 1);
+    this.waterMap.repeat.set(800 / 10, 800 / 10);
+    this.water.position.y = WATER_Y;
+    this.water.renderOrder = -1;
+    this.scene.add(this.water);
+
+    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 2000);
+    this.camera.position.set(60, 80, 60);
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.target.set(0, 1, 0);
+    this.controls.enableDamping = false;
+    this.controls.screenSpacePanning = false;
+    this.controls.minZoom = 0.45;
+    this.controls.maxZoom = 5;
+    this.controls.minPolarAngle = 0.25;
+    this.controls.maxPolarAngle = 1.22;
+    this.controls.zoomToCursor = true;
+    this.setDragMode("pan");
+    this.controls.addEventListener("change", this.onControls);
+    this.controls.update();
+
+    this.ghostLine = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.04, 1.04, 1.04)), new THREE.LineBasicMaterial({ color: TONES.ok }));
+    this.ghostLine.position.y = 0.5;
+    this.ghost.add(this.ghostLine);
+    this.ghost.visible = false;
+    this.scene.add(this.ghost);
+
+    const el = this.renderer.domElement;
+    el.addEventListener("pointermove", this.onPointerMove);
+    el.addEventListener("pointerdown", this.onPointerDown);
+    el.addEventListener("pointerup", this.onPointerUp);
+    el.addEventListener("pointerleave", this.onPointerLeave);
+    el.addEventListener("contextmenu", this.onContextMenu);
+    this.observer = new ResizeObserver(() => this.resize());
+    this.observer.observe(host);
+    this.resize();
+  }
+
+  // ---------- the map ----------
+
+  has = (x: number, y: number, z: number): boolean => this.cells.has(cellKey(x, y, z));
+  blockAt = (x: number, y: number, z: number): Block | undefined => this.cells.get(cellKey(x, y, z));
+  blockById = (id: number): Block | undefined => this.byId.get(id);
+  get blockCount(): number {
+    return this.byId.size;
+  }
+  /** meshes in the scene (one per block type and region) */
+  get meshCount(): number {
+    return this.meshes.size;
+  }
+  /** instances drawn after hiding the blocks enclosed on all sides */
+  get drawnCount(): number {
+    let n = 0;
+    for (const { mesh } of this.meshes.values()) n += mesh.count;
+    return n;
+  }
+
+  /** a block type and a region of REGION×REGION cells: the unit of a mesh, so the camera skips regions out of view */
+  private groupOf(b: { x: number; z: number; type: string }): string {
+    return `${b.type}|${Math.floor(b.x / REGION)}:${Math.floor(b.z / REGION)}`;
+  }
+  /** neighbours may become hidden or visible: their meshes are rebuilt too */
+  private touch(b: Block): void {
+    this.dirty.add(this.groupOf(b));
+    for (const [dx, dy, dz] of SIDES) {
+      const n = this.cells.get(cellKey(b.x + dx, b.y + dy, b.z + dz));
+      if (n) this.dirty.add(this.groupOf(n));
+    }
+    for (const [dx, dz] of RING) {
+      const n = this.cells.get(cellKey(b.x + dx, b.y - 1, b.z + dz));
+      if (n) this.dirty.add(this.groupOf(n));
+    }
+  }
+
+
+  /** puts a block in; a newer block (higher id) replaces whatever stood in its cell */
+  add(b: Block): void {
+    if (this.byId.has(b.id)) return;
+    const key = cellKey(b.x, b.y, b.z);
+    const old = this.cells.get(key);
+    if (old) {
+      if (old.id > b.id) return;
+      this.remove(old.id);
+    }
+    this.cells.set(key, b);
+    this.byId.set(b.id, b);
+    const g = this.groupOf(b);
+    let set = this.byGroup.get(g);
+    if (!set) this.byGroup.set(g, (set = new Set()));
+    set.add(b);
+    const ck = chunkKey(chunkOf(b.x), chunkOf(b.z));
+    let inChunk = this.byChunk.get(ck);
+    if (!inChunk) this.byChunk.set(ck, (inChunk = new Set()));
+    inChunk.add(b);
+    this.touch(b);
+    this.requestRender();
+  }
+
+  remove(id: number): void {
+    const b = this.byId.get(id);
+    if (!b) return;
+    this.byId.delete(id);
+    this.cells.delete(cellKey(b.x, b.y, b.z));
+    this.byGroup.get(this.groupOf(b))?.delete(b);
+    this.byChunk.get(chunkKey(chunkOf(b.x), chunkOf(b.z)))?.delete(b);
+    this.touch(b);
+    this.requestRender();
+  }
+
+  /** every block of a chunk (to replace it with a newer snapshot or to forget it) */
+  blocksInChunk(cx: number, cz: number): Block[] {
+    return [...(this.byChunk.get(chunkKey(cx, cz)) ?? [])];
+  }
+
+  private materialsOf(t: BlockType): THREE.Material[] {
+    return t.faces.map((f) => faceMaterial(f));
+  }
+
+  /** a block closed on all six sides by solid cubes is never seen (the bottom of the ground level faces the sea floor) */
+  private hidden(b: Block): boolean {
+    for (const [dx, dy, dz] of SIDES) {
+      if (dy === -1 && b.y === 0) continue;
+      const n = this.cells.get(cellKey(b.x + dx, b.y + dy, b.z + dz));
+      if (!n || !solid(n.type)) return false;
+    }
+    return true;
+  }
+
+  private rebuild(group: string): void {
+    const type = group.slice(0, group.indexOf("|"));
+    const t = blockType(type);
+    const set = this.byGroup.get(group);
+    let entry = this.meshes.get(group);
+    const shown = t && set ? [...set].filter((b) => !this.hidden(b)) : [];
+    if (!t || shown.length === 0) {
+      if (entry) {
+        this.scene.remove(entry.mesh);
+        entry.mesh.dispose();
+        this.meshes.delete(group);
+      }
+      if (set && set.size === 0) this.byGroup.delete(group);
+      return;
+    }
+    if (!entry || entry.mesh.instanceMatrix.count < shown.length) {
+      if (entry) {
+        this.scene.remove(entry.mesh);
+        entry.mesh.dispose();
+      }
+      const capacity = Math.max(8, 2 ** Math.ceil(Math.log2(shown.length * 1.25)));
+      const mesh = new THREE.InstancedMesh(shapeGeometry(t), this.materialsOf(t), capacity);
+      entry = { mesh, ids: [], tall: false };
+      this.meshes.set(group, entry);
+      this.scene.add(mesh);
+    }
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    const scale = new THREE.Vector3(1, 1, 1);
+    const p = new THREE.Vector3();
+    entry.ids.length = 0;
+    shown.forEach((b, i) => {
+      q.setFromAxisAngle(up, (b.rot * Math.PI) / 2);
+      m.compose(p.set(b.x, b.y, b.z), q, scale);
+      entry!.mesh.setMatrixAt(i, m);
+      entry!.ids.push(b.id);
+    });
+    // soft contact darkening: a block with others close above it gets less sky (cheap, computed only when its region changes)
+    const tint = new THREE.Color();
+    shown.forEach((b, i) => {
+      let near = this.cells.has(cellKey(b.x, b.y + 1, b.z)) ? 2 : 0;
+      for (const [dx, dz] of RING) if (this.cells.has(cellKey(b.x + dx, b.y + 1, b.z + dz))) near++;
+      const k = 1 - Math.min(0.32, near * 0.045);
+      entry!.mesh.setColorAt(i, tint.setRGB(k, k, k));
+    });
+    if (entry.mesh.instanceColor) entry.mesh.instanceColor.needsUpdate = true;
+    // the ground level casts no useful shadow (only onto the sea): its meshes skip the shadow pass, the most numerous blocks
+    entry.tall = shown.some((b) => b.y >= 1);
+    entry.mesh.receiveShadow = this.quality === "beautiful";
+    entry.mesh.castShadow = entry.tall && this.quality === "beautiful";
+    entry.mesh.count = shown.length;
+    entry.mesh.instanceMatrix.needsUpdate = true;
+    // bounds of this region's instances: the renderer leaves out regions the camera does not see
+    entry.mesh.computeBoundingSphere();
+  }
+
+  // ---------- the preview ----------
+
+  setGhost(g: Ghost | null): void {
+    if (!g) {
+      if (this.ghost.visible) {
+        this.ghost.visible = false;
+        this.requestRender();
+      }
+      return;
+    }
+    this.ghost.visible = true;
+    this.ghost.position.set(g.x, g.y, g.z);
+    this.ghost.rotation.y = (g.rot * Math.PI) / 2;
+    (this.ghostLine.material as THREE.LineBasicMaterial).color.setHex(TONES[g.tone]);
+    const t = g.type ? blockType(g.type) : undefined;
+    if (this.ghostMesh) {
+      this.ghost.remove(this.ghostMesh);
+      this.ghostMesh = null;
+    }
+    if (this.destroyMesh) this.ghost.remove(this.destroyMesh);
+    if (t && g.tone !== "destroy") {
+      let mats = this.ghostMaterials.get(t.id);
+      if (!mats) {
+        mats = this.materialsOf(t).map((m) => {
+          const c = m.clone();
+          c.transparent = true;
+          c.opacity = 0.62;
+          c.depthWrite = false;
+          return c;
+        });
+        this.ghostMaterials.set(t.id, mats);
+      }
+      this.ghostMesh = new THREE.Mesh(shapeGeometry(t), mats);
+      this.ghost.add(this.ghostMesh);
+    } else if (g.tone === "destroy") {
+      this.destroyMesh ??= new THREE.Mesh(new THREE.BoxGeometry(1.03, 1.03, 1.03).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: TONES.destroy, transparent: true, opacity: 0.28, depthWrite: false }));
+      this.ghost.add(this.destroyMesh);
+    }
+    this.requestRender();
+  }
+
+  // ---------- graphics quality (D130) ----------
+
+  setQuality(q: "beautiful" | "simple"): void {
+    if (this.quality === q) return;
+    this.quality = q;
+    const on = q === "beautiful";
+    this.renderer.shadowMap.enabled = on;
+    // with shadows the light is split differently: less sky, a stronger warm sun, and a tone curve that keeps colours rich
+    // without burning the bright surfaces (otherwise the shade would be as white as the sunlit ground)
+    this.renderer.toneMapping = on ? THREE.NeutralToneMapping : THREE.NoToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    this.sky.intensity = on ? 1.25 : 2.1;
+    this.sky.groundColor.setHex(on ? 0x6f8a78 : 0x7f9a86);
+    this.sun.intensity = on ? 2.9 : 2.2;
+    this.sun.castShadow = on;
+    this.water.receiveShadow = on;
+    (this.water.material as THREE.Material).needsUpdate = true;
+    setSurfaceDetail(on);
+    for (const { mesh, tall } of this.meshes.values()) {
+      mesh.receiveShadow = on;
+      mesh.castShadow = on && tall;
+    }
+    this.frameGaps = [];
+    this.placeSun();
+    this.requestRender();
+  }
+
+  /** the sun's shadow area follows the view: as large as the view, never larger than needed */
+  private placeSun(): void {
+    const t = this.controls.target;
+    this.sun.target.position.set(t.x, 0, t.z);
+    this.sun.position.set(t.x + 0.55 * SUN_DISTANCE, SUN_DISTANCE, t.z + 0.35 * SUN_DISTANCE);
+    const half = Math.min(160, SHADOW_HALF / Math.max(0.45, this.camera.zoom) * Math.max(1, this.camera.right / (VIEW_HEIGHT / 2)));
+    const cam = this.sun.shadow.camera;
+    cam.left = cam.bottom = -half;
+    cam.right = cam.top = half;
+    cam.updateProjectionMatrix();
+  }
+
+  // ---------- camera ----------
+
+  /** what dragging with the main button (or one finger) does; the right button does the other */
+  setDragMode(mode: "rotate" | "pan"): void {
+    const rotate = mode === "rotate";
+    this.controls.mouseButtons = { LEFT: rotate ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: rotate ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE };
+    this.controls.touches = { ONE: rotate ? THREE.TOUCH.ROTATE : THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
+  }
+
+  get view(): CameraView {
+    const off = new THREE.Vector3().subVectors(this.camera.position, this.controls.target);
+    const s = new THREE.Spherical().setFromVector3(off);
+    return { x: this.controls.target.x, z: this.controls.target.z, zoom: this.camera.zoom, azimuth: s.theta, polar: s.phi };
+  }
+
+  setView(v: Partial<CameraView>): void {
+    const cur = this.view;
+    const next = { ...cur, ...v };
+    this.controls.target.set(next.x, 1, next.z);
+    const off = new THREE.Vector3().setFromSpherical(new THREE.Spherical(400, Math.min(this.controls.maxPolarAngle, Math.max(this.controls.minPolarAngle, next.polar)), next.azimuth));
+    this.camera.position.copy(this.controls.target).add(off);
+    this.camera.zoom = Math.min(this.controls.maxZoom, Math.max(this.controls.minZoom, next.zoom));
+    this.camera.updateProjectionMatrix();
+    this.controls.update();
+    this.onControls();
+  }
+
+  /** the chunks the camera can see, with one chunk of margin, at most MAX_CHUNKS_SIDE per side around the centre */
+  visibleChunks(): Array<[number, number]> {
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1);
+    const hit = new THREE.Vector3();
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let z0 = Infinity;
+    let z1 = -Infinity;
+    for (const [nx, ny] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]] as const) {
+      this.raycaster.setFromCamera(new THREE.Vector2(nx, ny), this.camera);
+      if (this.raycaster.ray.intersectPlane(plane, hit)) {
+        x0 = Math.min(x0, hit.x);
+        x1 = Math.max(x1, hit.x);
+        z0 = Math.min(z0, hit.z);
+        z1 = Math.max(z1, hit.z);
+      }
+    }
+    const t = this.controls.target;
+    const half = (MAX_CHUNKS_SIDE / 2) * WORLD.chunk;
+    const cx0 = chunkOf(Math.max(x0, t.x - half)) - 1;
+    const cx1 = chunkOf(Math.min(x1, t.x + half)) + 1;
+    const cz0 = chunkOf(Math.max(z0, t.z - half)) - 1;
+    const cz1 = chunkOf(Math.min(z1, t.z + half)) + 1;
+    const out: Array<[number, number]> = [];
+    for (let cx = cx0; cx <= cx1; cx++) for (let cz = cz0; cz <= cz1; cz++) out.push([cx, cz]);
+    const tcx = chunkOf(t.x);
+    const tcz = chunkOf(t.z);
+    return out.sort((a, b) => Math.hypot(a[0] - tcx, a[1] - tcz) - Math.hypot(b[0] - tcx, b[1] - tcz));
+  }
+
+  // ---------- picking ----------
+
+  /** the first block along the ray through a screen point, else the water cell under it */
+  pick(clientX: number, clientY: number): Hover {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.raycaster.setFromCamera(new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1), this.camera);
+    const o = this.raycaster.ray.origin;
+    const d = this.raycaster.ray.direction;
+    const top = 64;
+    let t = 0;
+    if (o.y > top) {
+      if (d.y >= 0) return null;
+      t = (top - o.y) / d.y;
+    }
+    const tWater = d.y < 0 ? (WATER_Y - o.y) / d.y : Infinity;
+    const water = (): Hover => (Number.isFinite(tWater) ? { kind: "water", x: Math.round(o.x + d.x * tWater), z: Math.round(o.z + d.z * tWater) } : null);
+    const px = o.x + d.x * t + 0.5;
+    const py = o.y + d.y * t;
+    const pz = o.z + d.z * t + 0.5;
+    let i = Math.floor(px);
+    let j = Math.min(63, Math.floor(py));
+    let k = Math.floor(pz);
+    const sx = Math.sign(d.x);
+    const sy = Math.sign(d.y);
+    const sz = Math.sign(d.z);
+    const dx = Math.abs(1 / d.x);
+    const dy = Math.abs(1 / d.y);
+    const dz = Math.abs(1 / d.z);
+    let tx = t + (sx > 0 ? i + 1 - px : px - i) * dx;
+    let ty = t + (sy > 0 ? j + 1 - py : py - j) * dy;
+    let tz = t + (sz > 0 ? k + 1 - pz : pz - k) * dz;
+    let normal: [number, number, number] = [0, 1, 0];
+    for (let n = 0; n < 1500; n++) {
+      if (j < 0) return water();
+      const b = this.cells.get(cellKey(i, j, k));
+      if (b) return { kind: "block", block: b, normal };
+      const next = Math.min(tx, ty, tz);
+      if (next > tWater) return water();
+      if (tx === next) {
+        i += sx;
+        tx += dx;
+        normal = [-sx, 0, 0];
+      } else if (ty === next) {
+        j += sy;
+        ty += dy;
+        normal = [0, -sy, 0];
+      } else {
+        k += sz;
+        tz += dz;
+        normal = [0, 0, -sz];
+      }
+    }
+    return water();
+  }
+
+  // ---------- icons ----------
+
+  /** a picture of a block type from the same shapes and materials (one off-screen render, kept as a data URL) */
+  icon(typeId: string): string {
+    const cached = this.iconCache.get(typeId);
+    if (cached) return cached;
+    const t = blockType(typeId);
+    if (!t) return "";
+    const size = 72;
+    const target = new THREE.WebGLRenderTarget(size, size, { samples: 4 });
+    target.texture.colorSpace = THREE.SRGBColorSpace;
+    const scene = new THREE.Scene();
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x7f9a86, 2.1));
+    const sun = new THREE.DirectionalLight(0xfff3dc, 2.2);
+    sun.position.set(0.55, 1, 0.35);
+    scene.add(sun);
+    const mesh = new THREE.Mesh(shapeGeometry(t), this.materialsOf(t));
+    scene.add(mesh);
+    const cam = new THREE.OrthographicCamera(-0.95, 0.95, 0.95, -0.95, 0.1, 50);
+    cam.position.set(4, 4.1, 5);
+    cam.lookAt(0, 0.45, 0);
+    this.renderer.setRenderTarget(target);
+    this.renderer.setClearColor(0x000000, 0);
+    this.renderer.clear();
+    this.renderer.render(scene, cam);
+    const pixels = new Uint8Array(size * size * 4);
+    this.renderer.readRenderTargetPixels(target, 0, 0, size, size, pixels);
+    this.renderer.setRenderTarget(null);
+    this.renderer.setClearColor(0x000000, 1);
+    target.dispose();
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size;
+    const g = canvas.getContext("2d")!;
+    const image = g.createImageData(size, size);
+    for (let row = 0; row < size; row++) image.data.set(pixels.subarray((size - 1 - row) * size * 4, (size - row) * size * 4), row * size * 4);
+    g.putImageData(image, 0, 0);
+    const url = canvas.toDataURL("image/png");
+    this.iconCache.set(typeId, url);
+    this.requestRender();
+    return url;
+  }
+
+  // ---------- frames and input ----------
+
+  requestRender = (): void => {
+    if (this.frame || this.disposed) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      for (const group of this.dirty) this.rebuild(group);
+      this.dirty.clear();
+      // a "beautiful" view that moves slower than about 20 frames a second on this device falls back to the simple one
+      const now = performance.now();
+      if (this.quality === "beautiful" && this.lastFrame && now - this.lastFrame < 250) {
+        this.frameGaps.push(now - this.lastFrame);
+        if (this.frameGaps.length >= 24) {
+          const sorted = [...this.frameGaps].sort((a, b) => a - b);
+          this.frameGaps = [];
+          if (sorted[12]! > 50) this.onSlow?.();
+        }
+      }
+      this.lastFrame = now;
+      this.renderer.render(this.scene, this.camera);
+    });
+  };
+
+  private onControls = (): void => {
+    // the water follows the camera in whole tiles, so its ripples stay put
+    const t = this.controls.target;
+    this.water.position.x = Math.round(t.x / 10) * 10;
+    this.water.position.z = Math.round(t.z / 10) * 10;
+    if (this.quality === "beautiful") this.placeSun();
+    this.requestRender();
+    this.events.onView();
+  };
+
+  private resize(): void {
+    const w = Math.max(1, this.host.clientWidth);
+    const h = Math.max(1, this.host.clientHeight);
+    this.renderer.setSize(w, h, false);
+    const aspect = w / h;
+    const half = VIEW_HEIGHT / 2;
+    this.camera.left = -half * aspect;
+    this.camera.right = half * aspect;
+    this.camera.top = half;
+    this.camera.bottom = -half;
+    this.camera.updateProjectionMatrix();
+    this.requestRender();
+    this.events.onView();
+  }
+
+  private onPointerMove = (e: PointerEvent): void => {
+    this.lastPointer = { x: e.clientX, y: e.clientY };
+    if (this.hoverFrame) return;
+    this.hoverFrame = requestAnimationFrame(() => {
+      this.hoverFrame = 0;
+      if (!this.lastPointer || e.pointerType === "touch") return;
+      this.events.onHover(this.pick(this.lastPointer.x, this.lastPointer.y));
+    });
+  };
+  private onPointerDown = (e: PointerEvent): void => {
+    // only the main button clicks; the others turn and move the view
+    this.down = e.pointerType === "mouse" && e.button !== 0 ? null : { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId, touch: e.pointerType !== "mouse" };
+  };
+  private onPointerUp = (e: PointerEvent): void => {
+    const d = this.down;
+    this.down = null;
+    // a click, not a drag: the pointer stayed within a few pixels and was not held long
+    if (!d || d.id !== e.pointerId || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6 || performance.now() - d.t > 700) return;
+    this.events.onClick(this.pick(e.clientX, e.clientY), d.touch);
+  };
+  private onPointerLeave = (): void => {
+    this.lastPointer = null;
+    this.events.onHover(null);
+  };
+  private onContextMenu = (e: Event): void => e.preventDefault();
+
+  /** frees the GPU and the listeners; shared geometries and materials go with the page */
+  dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.frame);
+    cancelAnimationFrame(this.hoverFrame);
+    this.observer.disconnect();
+    const el = this.renderer.domElement;
+    el.removeEventListener("pointermove", this.onPointerMove);
+    el.removeEventListener("pointerdown", this.onPointerDown);
+    el.removeEventListener("pointerup", this.onPointerUp);
+    el.removeEventListener("pointerleave", this.onPointerLeave);
+    el.removeEventListener("contextmenu", this.onContextMenu);
+    this.controls.removeEventListener("change", this.onControls);
+    this.controls.dispose();
+    for (const { mesh } of this.meshes.values()) mesh.dispose();
+    this.meshes.clear();
+    for (const mats of this.ghostMaterials.values()) for (const m of mats) m.dispose();
+    if (this.destroyMesh) {
+      this.destroyMesh.geometry.dispose();
+      (this.destroyMesh.material as THREE.Material).dispose();
+    }
+    this.ghostLine.geometry.dispose();
+    (this.ghostLine.material as THREE.Material).dispose();
+    this.water.geometry.dispose();
+    (this.water.material as THREE.Material).dispose();
+    this.waterMap.dispose();
+    disposeShapes();
+    disposeTextures();
+    this.renderer.dispose();
+    el.remove();
+  }
+}

@@ -4,6 +4,7 @@ import { isDevEnv, type Env } from "./env.js";
 import { hmacHex } from "./guest.js";
 import { loadState, type RebuildOptions } from "./ownerState.js";
 import { resetStateStatements, type Store } from "./store.js";
+import { worldMergeStatements } from "./world.js";
 
 /**
  * Guest -> account merge (TG_005, migration 0005, D56-D66). The raw facts of the guest owner G (finished lessons and their XP rows) are MOVED to
@@ -150,6 +151,8 @@ export async function advanceMerges(s: Store, userId: string, nowIso: string, tu
         s.prepare(`DELETE FROM owner_state WHERE owner_id = ?1 AND ${done}`, guestId),
         s.prepare(`DELETE FROM owner_daily WHERE owner_id = ?1 AND ${done}`, guestId),
         s.prepare(`DELETE FROM owner_settings WHERE owner_id = ?1 AND ${done}`, guestId),
+        // TypeWorld points (D126): the guest's wallet joins the account's, once (the guest row is gone after the first run)
+        ...worldMergeStatements(s, guestId, userId, nowIso, done),
         s.prepare(`UPDATE owners SET merged_at = ?2 WHERE id = ?1 AND merged_at IS NULL AND ${done}`, guestId, nowIso),
       ]);
     }

@@ -2,6 +2,7 @@
  * The report of the last lesson, kept for a short while in this browser tab, so that "Last report" is still there after a look at another
  * page or a reload. It is only what the screen already showed; signing in or out forgets it, so it is never shown to somebody else.
  */
+import { filterReportKeySpeeds } from "@typeguru/core";
 import type { KeysReport } from "../pages/KeyBuilder";
 
 const KEY = "tg_last_report";
@@ -18,7 +19,9 @@ export function saveLastReport(report: KeysReport, now = Date.now()): void {
 export function readLastReport(now = Date.now()): KeysReport | null {
   try {
     const saved = JSON.parse(sessionStorage.getItem(KEY) ?? "null") as { at: number; report: KeysReport } | null;
-    return saved && now - saved.at < REPORT_KEPT_MS ? saved.report : null;
+    if (!saved || now - saved.at >= REPORT_KEPT_MS) return null;
+    filterReportKeySpeeds(saved.report.result);
+    return saved.report;
   } catch {
     return null;
   }

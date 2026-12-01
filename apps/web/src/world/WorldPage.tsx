@@ -1,0 +1,884 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { WorldActionResult, WorldChanges, WorldFigures, WorldState, WorldWallet } from '@typeguru/contracts';
+import {
+    BLOCK_CATEGORIES,
+    BLOCK_TYPES,
+    blockType,
+    buildPrice,
+    destroyPrice,
+    findShore,
+    pickCoastChunk,
+    placementError,
+    removalError,
+    WORLD,
+    type BlockCategory,
+} from '@typeguru/core';
+import { ApiRequestError, fetchWorldChanges, fetchWorldChunks, fetchWorldState, worldBuild, worldDestroy, worldUndo } from '../api';
+import { currentLocale } from '../i18n';
+import { WorldEngine, type Block, type CameraView, type Hover } from './engine';
+import { WorldSync } from './sync';
+import '../styles/08-world.css';
+
+/**
+ * TypeWorld (D126): the shared building world. Points come from ordinary lessons; here they buy single blocks. This page is loaded only
+ * when it is opened (its own bundle with Three.js), and it stops drawing and asking the server when it is closed or hidden.
+ */
+
+type Mode = 'build' | 'destroy';
+type Target = { kind: 'build'; x: number; y: number; z: number } | { kind: 'destroy'; block: Block };
+interface Notice {
+    key: string;
+    values?: Record<string, unknown>;
+    tone: 'info' | 'bad';
+    practice?: boolean;
+    login?: boolean;
+}
+
+const CAMERA_KEY = 'tg_world_camera';
+const RECENT_KEY = 'tg_world_recent';
+const DESTROY_KEY = 'tg_world_destroy_ok';
+const SEED_KEY = 'tg_world_seed';
+const DRAG_KEY = 'tg_world_drag_rotate';
+const QUALITY_KEY = 'tg_world_quality';
+const UNDO_SECONDS = 5;
+const store = {
+    get<T>(key: string, fallback: T): T {
+        try {
+            const v = localStorage.getItem(key);
+            return v == null ? fallback : (JSON.parse(v) as T);
+        } catch {
+            return fallback;
+        }
+    },
+    set(key: string, value: unknown): void {
+        try {
+            localStorage.setItem(key, JSON.stringify(value));
+        } catch {
+            /* unavailable */
+        }
+    },
+};
+const requestId = (): string => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`);
+const seedOf = (): number => {
+    let s = store.get<number>(SEED_KEY, 0);
+    if (!s) store.set(SEED_KEY, (s = 1 + Math.floor(Math.random() * 1_000_000)));
+    return s;
+};
+
+const CATEGORY_ICONS: Record<BlockCategory | 'all', string> = {
+    all: 'pi-th-large',
+    terrain: 'pi-globe',
+    roads: 'pi-directions',
+    construction: 'pi-building',
+    architecture: 'pi-home',
+    stone: 'pi-stop',
+    wood: 'pi-bars',
+    colors: 'pi-palette',
+    nature: 'pi-sun',
+    letters: 'pi-language',
+};
+
+const EMPTY_WALLET: WorldWallet = { balance: 0, earned: 0, buildSpent: 0, destroySpent: 0, built: 0, destroyed: 0 };
+
+export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }) {
+    const { t } = useTranslation();
+    const host = useRef<HTMLDivElement>(null);
+    const engineRef = useRef<WorldEngine | null>(null);
+    const syncRef = useRef<WorldSync | null>(null);
+    const [state, setState] = useState<WorldState | null>(null);
+    const [failed, setFailed] = useState<'webgl' | 'load' | null>(null);
+    const [mode, setMode] = useState<Mode>('build');
+    const [typeId, setTypeId] = useState('grass');
+    const [rot, setRot] = useState(0);
+    const [category, setCategory] = useState<BlockCategory | 'all'>('terrain');
+    const [search, setSearch] = useState('');
+    const [recent, setRecent] = useState<string[]>(() => store.get<string[]>(RECENT_KEY, []).filter((id) => blockType(id)));
+    const [icons, setIcons] = useState<Record<string, string>>({});
+    const [hoverLine, setHoverLine] = useState<{ key: string; values?: Record<string, unknown>; bad: boolean } | null>(null);
+    const [pending, setPending] = useState<Target | null>(null);
+    const [notice, setNotice] = useState<Notice | null>(null);
+    const [details, setDetails] = useState(false);
+    const [help, setHelp] = useState(false);
+    const [warnDestroy, setWarnDestroy] = useState(false);
+    const [paletteOpen, setPaletteOpen] = useState(true);
+    // the main button moves the view; while this is on, it turns the view (D127)
+    const [dragRotate, setDragRotate] = useState(() => store.get<boolean>(DRAG_KEY, false));
+    // D130: shadows and relief by default on a computer, the plain look on a phone; a device that cannot keep up falls back by itself
+    const [quality, setQuality] = useState<'beautiful' | 'simple'>(() =>
+        store.get<'beautiful' | 'simple'>(QUALITY_KEY, window.matchMedia?.('(pointer: coarse)').matches ? 'simple' : 'beautiful'),
+    );
+    // the last own build can be taken back for a few seconds (D127)
+    const [undo, setUndo] = useState<{ actionId: number; left: number } | null>(null);
+    // the newest answer wins: wallet and figures from an older request never replace newer ones
+    const seq = useRef({ sent: 0, applied: 0 });
+    const live = useRef({ mode, typeId, rot, state });
+    live.current = { mode, typeId, rot, state };
+    const inFlight = useRef(new Set<string>());
+    const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const lastNotice = useRef({ text: '', at: 0 });
+    const fmt = useCallback((n: number) => n.toLocaleString(currentLocale()), []);
+
+    const show = useCallback((n: Notice | null) => {
+        if (noticeTimer.current) clearTimeout(noticeTimer.current);
+        if (!n) {
+            setNotice(null);
+            return;
+        }
+        // the same message again within two seconds is not shown twice
+        const text = `${n.key}|${JSON.stringify(n.values ?? {})}`;
+        const now = Date.now();
+        if (lastNotice.current.text === text && now - lastNotice.current.at < 2000) return;
+        lastNotice.current = { text, at: now };
+        setNotice(n);
+        noticeTimer.current = setTimeout(() => setNotice(null), n.practice || n.login ? 9000 : 4500);
+    }, []);
+
+    const applyServer = useCallback((stamp: number, wallet: WorldWallet, figures: WorldFigures) => {
+        if (stamp < seq.current.applied) return;
+        seq.current.applied = stamp;
+        setState((s) => (s ? { ...s, wallet, figures } : s));
+    }, []);
+
+    // ---------- the view, the map and the timer ----------
+
+    const refreshChunks = useRef<() => void>(() => {});
+    useEffect(() => {
+        if (!host.current) return;
+        let engine: WorldEngine;
+        try {
+            engine = new WorldEngine(host.current, {
+                onHover: (h) => onHover.current(h),
+                onClick: (h, touch) => onClick.current(h, touch),
+                onView: () => onView.current(),
+            });
+        } catch {
+            setFailed('webgl');
+            return;
+        }
+        engineRef.current = engine;
+        // development, or ?worldDebug on any build: the measurements (docs/internal/typeworld-plan.md) read the renderer and the sync from here
+        const debug = import.meta.env.DEV || new URLSearchParams(window.location.search).has('worldDebug');
+        if (debug) (window as unknown as { __world?: WorldEngine }).__world = engine;
+        const sync = new WorldSync(
+            engine,
+            {
+                chunks: fetchWorldChunks,
+                changes: (since) => {
+                    const stamp = ++seq.current.sent;
+                    return fetchWorldChanges(since).then((c) => (((c as WorldChanges & { stamp?: number }).stamp = stamp), c));
+                },
+            },
+            (c) => applyServer((c as WorldChanges & { stamp?: number }).stamp ?? 0, c.wallet, c.figures),
+        );
+        syncRef.current = sync;
+        if (debug) (window as unknown as { __worldSync?: WorldSync }).__worldSync = sync;
+        let closed = false;
+        let loadTimer: ReturnType<typeof setTimeout> | null = null;
+        let saveTimer: ReturnType<typeof setTimeout> | null = null;
+        const load = () => {
+            if (loadTimer) clearTimeout(loadTimer);
+            loadTimer = setTimeout(() => {
+                // nearest first; what was read before stays known, so only new ground is asked for
+                sync.ensure(engine.visibleChunks()).catch(() => {});
+            }, 250);
+        };
+        refreshChunks.current = load;
+        onView.current = () => {
+            load();
+            if (saveTimer) clearTimeout(saveTimer);
+            saveTimer = setTimeout(() => store.set(CAMERA_KEY, engine.view), 800);
+        };
+        const saved = store.get<CameraView | null>(CAMERA_KEY, null);
+        (async () => {
+            try {
+                const s = await fetchWorldState(!saved);
+                if (closed) return;
+                sync.since = s.revision;
+                setState(s);
+                if (saved && Number.isFinite(saved.x)) engine.setView(saved);
+                else await goCoast(engine, sync, s, seedOf());
+                sync.start();
+            } catch {
+                if (!closed) setFailed('load');
+            }
+        })();
+        // the block pictures, a few at a time so the page stays responsive
+        let iconTimer: ReturnType<typeof setTimeout> | null = null;
+        const queue = BLOCK_TYPES.map((b) => b.id);
+        const next = () => {
+            const part = queue.splice(0, 12);
+            if (!part.length || closed) return;
+            const made: Record<string, string> = {};
+            for (const id of part) made[id] = engine.icon(id);
+            setIcons((m) => ({ ...m, ...made }));
+            iconTimer = setTimeout(next, 30);
+        };
+        iconTimer = setTimeout(next, 50);
+        return () => {
+            closed = true;
+            sync.stop();
+            for (const timer of [loadTimer, saveTimer, iconTimer]) if (timer) clearTimeout(timer);
+            store.set(CAMERA_KEY, engine.view);
+            engine.dispose();
+            engineRef.current = null;
+            syncRef.current = null;
+        };
+    }, [applyServer]);
+
+    // ---------- hover, click and the paid change ----------
+
+    const targetOf = (h: Hover): Target | null => {
+        const { mode: m } = live.current;
+        if (!h) return null;
+        if (m === 'destroy') return h.kind === 'block' ? { kind: 'destroy', block: h.block } : null;
+        if (h.kind === 'water') return { kind: 'build', x: h.x, y: 0, z: h.z };
+        // Shift: the cell under the block (under a canopy, which the camera cannot see from below)
+        if (shiftRef.current) return h.block.y >= 2 ? { kind: 'build', x: h.block.x, y: h.block.y - 1, z: h.block.z } : null;
+        const [nx, ny, nz] = h.normal;
+        const y = h.block.y + ny;
+        if (y < 0 || y > WORLD.maxY) return null;
+        return { kind: 'build', x: h.block.x + nx, y, z: h.block.z + nz };
+    };
+
+    /** why the target cannot be done (null: it can), from what this page knows; the server decides */
+    const refusal = (target: Target): string | null => {
+        const engine = engineRef.current;
+        const { typeId: id, rot: r, state: s } = live.current;
+        if (!engine || !s) return 'LOADING';
+        const map = { has: engine.has, land: s.figures.land, typeAt: (x: number, y: number, z: number) => engine.blockAt(x, y, z)?.type };
+        if (target.kind === 'build') return placementError(map, id, target.x, target.y, target.z, r);
+        return removalError(map, target.block.x, target.block.y, target.block.z);
+    };
+    const priceOf = (target: Target): number => {
+        if (target.kind === 'destroy') {
+            const bt = blockType(target.block.type);
+            return bt ? destroyPrice(bt) : 0;
+        }
+        const bt = blockType(live.current.typeId);
+        return bt ? buildPrice(bt) : 0;
+    };
+
+    const preview = (target: Target | null) => {
+        const engine = engineRef.current;
+        if (!engine) return;
+        if (!target) {
+            engine.setGhost(null);
+            setHoverLine(null);
+            return;
+        }
+        const why = refusal(target);
+        const price = priceOf(target);
+        const short = (live.current.state?.wallet.balance ?? 0) < price;
+        if (target.kind === 'build') {
+            engine.setGhost({ x: target.x, y: target.y, z: target.z, type: live.current.typeId, rot: live.current.rot, tone: why || short ? 'bad' : 'ok' });
+            setHoverLine(
+                why
+                    ? { key: `world.errors.${why}`, bad: true }
+                    : {
+                          key: 'world.hover.build',
+                          values: { name: t(`worldBlocks.${live.current.typeId}`), price: fmt(price), x: target.x, y: target.y, z: target.z },
+                          bad: short,
+                      },
+            );
+        } else {
+            const b = target.block;
+            engine.setGhost({ x: b.x, y: b.y, z: b.z, rot: b.rot, tone: why ? 'bad' : 'destroy' });
+            setHoverLine(
+                why
+                    ? { key: `world.errors.${why}`, bad: true }
+                    : { key: 'world.hover.destroy', values: { name: t(`worldBlocks.${b.type}`), price: fmt(price), x: b.x, y: b.y, z: b.z }, bad: true },
+            );
+        }
+    };
+
+    const act = async (target: Target) => {
+        const engine = engineRef.current;
+        const sync = syncRef.current;
+        const s = live.current.state;
+        if (!engine || !sync || !s) return;
+        if (!s.signedIn) return show({ key: 'world.signIn', tone: 'info', login: true });
+        if (!s.canEdit) return show({ key: s.mode === 'read_only' ? 'world.errors.WORLD_READ_ONLY' : 'world.errors.WORLD_BLOCKED', tone: 'bad' });
+        if (target.kind === 'destroy' && s.mode === 'no_destroy') return show({ key: 'world.errors.WORLD_DESTROY_OFF', tone: 'bad' });
+        if (target.kind === 'destroy' && !store.get<boolean>(DESTROY_KEY, false)) {
+            setWarnDestroy(true);
+            return;
+        }
+        const why = refusal(target);
+        if (why) return show({ key: `world.errors.${why}`, tone: 'bad' });
+        const price = priceOf(target);
+        if (s.wallet.balance < price)
+            return show({
+                key: 'world.notEnough',
+                values: { price: fmt(price), balance: fmt(s.wallet.balance), missing: fmt(price - s.wallet.balance) },
+                tone: 'bad',
+                practice: true,
+            });
+        const cell = target.kind === 'build' ? `${target.x},${target.y},${target.z}` : `${target.block.x},${target.block.y},${target.block.z}`;
+        if (inFlight.current.has(cell)) return;
+        inFlight.current.add(cell);
+        const id = requestId();
+        const { typeId: tid, rot: r } = live.current;
+        const send = (): Promise<WorldActionResult> =>
+            target.kind === 'build'
+                ? worldBuild({ requestId: id, x: target.x, y: target.y, z: target.z, type: tid, rot: blockType(tid)?.rotatable ? r : 0, price })
+                : worldDestroy({ requestId: id, blockId: target.block.id, x: target.block.x, y: target.block.y, z: target.block.z, price });
+        const stamp = ++seq.current.sent;
+        try {
+            let res: WorldActionResult;
+            try {
+                res = await send();
+            } catch (e) {
+                // a lost answer: the same request id again (the server answers the stored outcome and never charges twice)
+                if (!(e instanceof ApiRequestError) || e.status !== 0) throw e;
+                await new Promise((ok) => setTimeout(ok, 1500));
+                res = await send();
+            }
+            sync.applyOwn(res.change);
+            applyServer(stamp, res.wallet, res.figures);
+            if (target.kind === 'build' && !res.replayed) setUndo({ actionId: res.change[0], left: UNDO_SECONDS });
+            if (target.kind === 'build') {
+                setRecent((list) => {
+                    const next = [tid, ...list.filter((x) => x !== tid)].slice(0, 8);
+                    store.set(RECENT_KEY, next);
+                    return next;
+                });
+            }
+            onHover.current(lastHover.current);
+        } catch (e) {
+            const code = e instanceof ApiRequestError ? e.code : 'NETWORK';
+            const d = (e instanceof ApiRequestError ? e.details : null) as { balance?: number; retryAt?: string } | null;
+            if (code === 'NOT_ENOUGH_POINTS')
+                show({
+                    key: 'world.notEnough',
+                    values: { price: fmt(price), balance: fmt(d?.balance ?? 0), missing: fmt(price - (d?.balance ?? 0)) },
+                    tone: 'bad',
+                    practice: true,
+                });
+            else if (code === 'DESTROY_LIMIT')
+                show({
+                    key: 'world.errors.DESTROY_LIMIT_AT',
+                    values: {
+                        time: d?.retryAt
+                            ? new Date(d.retryAt).toLocaleString(currentLocale(), { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })
+                            : '—',
+                    },
+                    tone: 'bad',
+                });
+            else if (code === 'SIGN_IN_REQUIRED') show({ key: 'world.signIn', tone: 'info', login: true });
+            else show({ key: t(`world.errors.${code}`, { defaultValue: '' }) ? `world.errors.${code}` : 'world.errors.generic', tone: 'bad' });
+            // the map was not what this page thought: catch up
+            if (
+                ['CELL_OCCUPIED', 'STALE_TARGET', 'FOUNDATION_IN_USE', 'NO_ADJACENT_LAND', 'NO_FOUNDATION', 'NO_SUPPORT', 'FIRST_BLOCK_AT_CENTRE'].includes(
+                    code,
+                )
+            )
+                void sync.poll().catch(() => {});
+            if (code === 'PRICE_CHANGED' || code === 'NOT_ENOUGH_POINTS') {
+                const again = ++seq.current.sent;
+                void fetchWorldState()
+                    .then((st) => applyServer(again, st.wallet, st.figures))
+                    .catch(() => {});
+            }
+        } finally {
+            inFlight.current.delete(cell);
+        }
+    };
+
+    const lastHover = useRef<Hover>(null);
+    const shiftRef = useRef(false);
+    const toDestroyRef = useRef<() => void>(() => {});
+    const onHover = useRef<(h: Hover) => void>(() => {});
+    const onClick = useRef<(h: Hover, touch: boolean) => void>(() => {});
+    const onView = useRef<() => void>(() => {});
+    onHover.current = (h) => {
+        lastHover.current = h;
+        if (pending) return;
+        preview(targetOf(h));
+    };
+    onClick.current = (h, touch) => {
+        const target = targetOf(h);
+        if (!target) return;
+        if (touch) {
+            // a tap only chooses; the button below confirms (no accidental change while moving the view)
+            setPending(target);
+            preview(target);
+            return;
+        }
+        void act(target);
+    };
+
+    // the preview follows a change of tool, block or rotation
+    useEffect(() => {
+        if (pending) preview(pending);
+        else onHover.current(lastHover.current);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [mode, typeId, rot, state?.wallet.balance]);
+
+    useEffect(() => {
+        const engine = engineRef.current;
+        if (!engine) return;
+        engine.setQuality(quality);
+        store.set(QUALITY_KEY, quality);
+        engine.onSlow = () => {
+            setQuality('simple');
+            show({ key: 'world.slowSwitched', tone: 'info' });
+        };
+    }, [quality, state, show]);
+
+    useEffect(() => {
+        engineRef.current?.setDragMode(dragRotate ? 'rotate' : 'pan');
+        store.set(DRAG_KEY, dragRotate);
+    }, [dragRotate, state]);
+
+    // the undo button counts down and goes
+    useEffect(() => {
+        if (!undo) return;
+        const timer = setTimeout(() => setUndo((u) => (u && u.actionId === undo.actionId ? (u.left > 1 ? { ...u, left: u.left - 1 } : null) : u)), 1000);
+        return () => clearTimeout(timer);
+    }, [undo]);
+    const takeBack = async () => {
+        const u = undo;
+        const sync = syncRef.current;
+        if (!u || !sync) return;
+        setUndo(null);
+        const stamp = ++seq.current.sent;
+        try {
+            const res = await worldUndo({ requestId: requestId(), actionId: u.actionId });
+            sync.applyOwn(res.change);
+            applyServer(stamp, res.wallet, res.figures);
+            onHover.current(lastHover.current);
+        } catch (e) {
+            const code = e instanceof ApiRequestError ? e.code : 'NETWORK';
+            show({ key: t(`world.errors.${code}`, { defaultValue: '' }) ? `world.errors.${code}` : 'world.errors.generic', tone: 'bad' });
+        }
+    };
+
+    // keys: R turns the block, B and X switch the tool, Escape drops a chosen cell
+    useEffect(() => {
+        // Shift changes the build target to the cell under the block: the preview follows it at once
+        const onShift = (e: KeyboardEvent) => {
+            if (e.key !== 'Shift' || shiftRef.current === (e.type === 'keydown')) return;
+            shiftRef.current = e.type === 'keydown';
+            onHover.current(lastHover.current);
+        };
+        window.addEventListener('keydown', onShift);
+        window.addEventListener('keyup', onShift);
+        const onKey = (e: KeyboardEvent) => {
+            if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.ctrlKey || e.metaKey || e.altKey) return;
+            const k = e.key.toLowerCase();
+            if (k === 'r' && blockType(live.current.typeId)?.rotatable) setRot((v) => (v + 1) % 4);
+            else if (k === 'b') setMode('build');
+            else if (k === 'x') toDestroyRef.current();
+            else if (k === 'escape') {
+                setPending(null);
+                engineRef.current?.setGhost(null);
+            } else return;
+            e.preventDefault();
+        };
+        window.addEventListener('keydown', onKey);
+        return () => {
+            window.removeEventListener('keydown', onKey);
+            window.removeEventListener('keydown', onShift);
+            window.removeEventListener('keyup', onShift);
+        };
+    }, []);
+
+    // ---------- the palette ----------
+
+    const name = useCallback((id: string) => t(`worldBlocks.${id}`), [t]);
+    const shown = useMemo(() => {
+        const q = search.trim().toLowerCase();
+        return BLOCK_TYPES.filter(
+            (b) =>
+                b.sale !== false &&
+                // a secret block shows only for its exact word (the TypeGuru Easter egg)
+                (b.secret ? q === b.secret : q ? name(b.id).toLowerCase().includes(q) || b.id.includes(q) : category === 'all' || b.cat === category),
+        );
+    }, [search, category, name]);
+    const selected = blockType(typeId)!;
+    const wallet = state?.wallet ?? EMPTY_WALLET;
+    const figures = state?.figures;
+
+    // the first switch to destroying explains its price and limit once
+    const toDestroy = () => {
+        setMode('destroy');
+        if (!store.get<boolean>(DESTROY_KEY, false)) setWarnDestroy(true);
+    };
+    toDestroyRef.current = toDestroy;
+    const choose = (id: string) => {
+        setTypeId(id);
+        setMode('build');
+        if (!blockType(id)?.rotatable) setRot(0);
+    };
+
+    const centre = () => engineRef.current?.setView({ x: 0, z: 0 });
+    const coastCount = useRef(0);
+    const coast = async () => {
+        const engine = engineRef.current;
+        const sync = syncRef.current;
+        if (!engine || !sync) return;
+        try {
+            const s = await fetchWorldState(true);
+            await goCoast(engine, sync, s, seedOf() + ++coastCount.current);
+        } catch {
+            show({ key: 'world.errors.NETWORK', tone: 'bad' });
+        }
+    };
+
+    if (failed === 'webgl') {
+        return (
+            <section className="card world-fallback" data-testid="world-no-webgl">
+                <h2>{t('world.title')}</h2>
+                <p className="muted">{t('world.noWebgl')}</p>
+                <p>
+                    <button type="button" className="btn btn-primary" onClick={() => onNavigate('/')}>
+                        {t('world.toPractice')}
+                    </button>
+                </p>
+            </section>
+        );
+    }
+
+    return (
+        <section className="world" data-testid="world">
+            <header className="world-bar">
+                <h1 className="world-title">{t('world.title')}</h1>
+                <dl className="world-figures" aria-label={t('world.figuresLabel')}>
+                    {figures &&
+                        (
+                            [
+                                ['land', 'pi-map'],
+                                ['blocks', 'pi-box'],
+                                ['typed', 'pi-pencil'],
+                                ['builders', 'pi-users'],
+                            ] as const
+                        ).map(([k, icon]) => (
+                            <div key={k} title={t(`world.figureHint.${k}`)}>
+                                <dt>
+                                    <i className={`pi ${icon}`} aria-hidden="true" /> {t(`world.figure.${k}`)}
+                                </dt>
+                                <dd>{fmt(figures[k])}</dd>
+                            </div>
+                        ))}
+                </dl>
+                <div className="world-wallet">
+                    <button type="button" className="btn world-points" onClick={() => setDetails((v) => !v)} aria-expanded={details} title={t('world.detailsShow')}>
+                        <i className="pi pi-star-fill" aria-hidden="true" />
+                        <span>{t('world.yourPoints')}</span>
+                        <strong data-testid="world-balance">{fmt(wallet.balance)}</strong>
+                    </button>
+                    <button type="button" className="btn btn-primary" onClick={() => onNavigate('/')}>
+                        <i className="pi pi-play-circle" aria-hidden="true" /> {t('world.practice')}
+                    </button>
+                </div>
+                {details && (
+                    <dl className="world-details">
+                        {(
+                            [
+                                ['earned', 'pi-wallet'],
+                                ['buildSpent', 'pi-hammer'],
+                                ['destroySpent', 'pi-eraser'],
+                                ['built', 'pi-plus-circle'],
+                                ['destroyed', 'pi-minus-circle'],
+                            ] as const
+                        ).map(([k, icon]) => (
+                            <div key={k}>
+                                <dt>
+                                    <i className={`pi ${icon}`} aria-hidden="true" /> {t(`world.detail.${k}`)}
+                                </dt>
+                                <dd>{fmt(wallet[k])}</dd>
+                            </div>
+                        ))}
+                        {figures && (
+                            <>
+                                <div>
+                                    <dt>
+                                        <i className="pi pi-building" aria-hidden="true" /> {t('world.figure.builtTotal')}
+                                    </dt>
+                                    <dd>{fmt(figures.builtTotal)}</dd>
+                                </div>
+                                <div>
+                                    <dt>
+                                        <i className="pi pi-trash" aria-hidden="true" /> {t('world.figure.destroyedTotal')}
+                                    </dt>
+                                    <dd>{fmt(figures.destroyedTotal)}</dd>
+                                </div>
+                            </>
+                        )}
+                        {/* <p className="muted world-earn">{t("world.earnHint")}</p> */}
+                    </dl>
+                )}
+            </header>
+
+            <div className={`world-main${paletteOpen ? '' : ' world-main-wide'}`}>
+                <aside className="world-palette" aria-label={t('world.paletteLabel')}>
+                    <div className="world-modes" role="radiogroup" aria-label={t('world.modeLabel')}>
+                        <button
+                            type="button"
+                            role="radio"
+                            aria-checked={mode === 'build'}
+                            className={`world-mode${mode === 'build' ? ' on' : ''}`}
+                            onClick={() => setMode('build')}
+                        >
+                            <i className="pi pi-plus" aria-hidden="true" /> {t('world.build')}
+                        </button>
+                        <button
+                            type="button"
+                            role="radio"
+                            aria-checked={mode === 'destroy'}
+                            className={`world-mode world-mode-destroy${mode === 'destroy' ? ' on' : ''}`}
+                            onClick={toDestroy}
+                        >
+                            <i className="pi pi-eraser" aria-hidden="true" /> {t('world.destroy')}
+                        </button>
+                        <button
+                            type="button"
+                            className="world-collapse"
+                            onClick={() => setPaletteOpen((v) => !v)}
+                            aria-expanded={paletteOpen}
+                            aria-label={t('world.togglePalette')}
+                        >
+                            <i className={`pi ${paletteOpen ? 'pi-chevron-up' : 'pi-chevron-down'}`} aria-hidden="true" />
+                        </button>
+                    </div>
+                    {paletteOpen && (
+                        <>
+                            <input
+                                className="world-search"
+                                type="search"
+                                value={search}
+                                onChange={(e) => setSearch(e.target.value)}
+                                placeholder={t('world.search')}
+                                aria-label={t('world.search')}
+                            />
+                            <div className="world-cats">
+                                {(['all', ...BLOCK_CATEGORIES] as const).map((c) => (
+                                    <button
+                                        key={c}
+                                        type="button"
+                                        className={`world-cat${category === c && !search ? ' on' : ''}`}
+                                        onClick={() => {
+                                            setCategory(c);
+                                            setSearch('');
+                                        }}
+                                    >
+                                        <i className={`pi ${CATEGORY_ICONS[c]}`} aria-hidden="true" /> {t(`world.cat.${c}`)}
+                                    </button>
+                                ))}
+                            </div>
+                            {recent.length > 0 && !search && (
+                                <div className="world-recent" aria-label={t('world.recent')}>
+                                    {recent.map((id) => (
+                                        <button
+                                            key={id}
+                                            type="button"
+                                            className={`world-chip${id === typeId && mode === 'build' ? ' on' : ''}`}
+                                            onClick={() => choose(id)}
+                                            title={name(id)}
+                                        >
+                                            {icons[id] ? <img src={icons[id]} alt="" /> : <span className="world-icon-empty" />}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                            <div className="world-grid" role="listbox" aria-label={t('world.blocksLabel')}>
+                                {shown.map((b) => (
+                                    <button
+                                        key={b.id}
+                                        type="button"
+                                        role="option"
+                                        aria-selected={b.id === typeId}
+                                        className={`world-card${b.id === typeId && mode === 'build' ? ' on' : ''}`}
+                                        onClick={() => choose(b.id)}
+                                        data-testid={`block-${b.id}`}
+                                    >
+                                        {icons[b.id] ? <img src={icons[b.id]} alt="" /> : <span className="world-icon-empty" />}
+                                        <span className="world-card-name">{name(b.id)}</span>
+                                        <span className={`world-card-price${wallet.balance < b.cost ? ' short' : ''}`}>{fmt(b.cost)}</span>
+                                    </button>
+                                ))}
+                                {shown.length === 0 && <p className="muted">{t('world.searchEmpty')}</p>}
+                            </div>
+                        </>
+                    )}
+                </aside>
+
+                <div className="world-stage">
+                    <div ref={host} className={`world-view${mode === 'destroy' ? ' destroying' : ''}`} role="application" aria-label={t('world.viewLabel')} />
+                    {!state && !failed && <div className="world-overlay">{t('common.loading')}</div>}
+                    {failed === 'load' && <div className="world-overlay">{t('world.errors.NETWORK')}</div>}
+                    {state && state.figures.land === 0 && <div className="world-empty">{t('world.empty')}</div>}
+                    {state && !state.signedIn && (
+                        <div className="world-guest">
+                            <span>{t('world.guest', { points: fmt(wallet.balance) })}</span>
+                            <button type="button" className="btn btn-primary" onClick={() => onNavigate('/login')}>
+                                {t('common.logIn')}
+                            </button>
+                        </div>
+                    )}
+                    <div className="world-tools">
+                        <button
+                            type="button"
+                            className={`btn world-toggle${dragRotate ? ' on' : ''}`}
+                            aria-pressed={dragRotate}
+                            onClick={() => setDragRotate((v) => !v)}
+                            title={t(dragRotate ? 'world.dragRotateHint' : 'world.dragPanHint')}
+                        >
+                            <i className={`pi ${dragRotate ? 'pi-sync' : 'pi-arrows-alt'}`} aria-hidden="true" /> {t(dragRotate ? 'world.dragRotate' : 'world.dragPan')}
+                        </button>
+                        {mode === 'build' && selected.rotatable && (
+                            <button type="button" className="btn" onClick={() => setRot((v) => (v + 1) % 4)} title={t('world.rotateHint')}>
+                                <i className="pi pi-replay" aria-hidden="true" /> {t('world.rotate')}
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            className={`btn world-toggle${quality === 'beautiful' ? ' on' : ''}`}
+                            aria-pressed={quality === 'beautiful'}
+                            onClick={() => setQuality((q) => (q === 'beautiful' ? 'simple' : 'beautiful'))}
+                            title={t('world.qualityHint')}
+                        >
+                            <i className={`pi ${quality === 'beautiful' ? 'pi-sparkles' : 'pi-image'}`} aria-hidden="true" />{' '}
+                            {t(quality === 'beautiful' ? 'world.qualityBeautiful' : 'world.qualitySimple')}
+                        </button>
+                        <button type="button" className="btn" onClick={centre}>
+                            <i className="pi pi-compass" aria-hidden="true" /> {t('world.centre')}
+                        </button>
+                        <button type="button" className="btn" onClick={() => void coast()}>
+                            <i className="pi pi-map" aria-hidden="true" /> {t('world.coast')}
+                        </button>
+                        <button type="button" className="btn" onClick={() => setHelp((v) => !v)} aria-expanded={help}>
+                            <i className="pi pi-question-circle" aria-hidden="true" /> {t('world.help')}
+                        </button>
+                    </div>
+                    {help && (
+                        <div className="world-help" role="note">
+                            <ul>
+                                {(['click', 'under', 'drag', 'pan', 'zoom', 'keys', 'touch', 'rules'] as const).map((k) => (
+                                    <li key={k}>{t(`world.helpText.${k}`)}</li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
+                    {warnDestroy && (
+                        <div className="world-warn" role="alertdialog" aria-label={t('world.destroyWarnTitle')}>
+                            <strong>{t('world.destroyWarnTitle')}</strong>
+                            <p>{t('world.destroyWarnText', { limit: state?.foreignDestroyLimit ?? 30 })}</p>
+                            <div>
+                                <button
+                                    type="button"
+                                    className="btn btn-danger"
+                                    onClick={() => {
+                                        store.set(DESTROY_KEY, true);
+                                        setWarnDestroy(false);
+                                    }}
+                                >
+                                    {t('world.gotIt')}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="btn"
+                                    onClick={() => {
+                                        setWarnDestroy(false);
+                                        setMode('build');
+                                    }}
+                                >
+                                    {t('common.cancel')}
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                    {undo && (
+                        <div className="world-undo" role="status">
+                            <button type="button" className="btn" onClick={() => void takeBack()}>
+                                <i className="pi pi-undo" aria-hidden="true" /> {t('world.undo', { seconds: undo.left })}
+                            </button>
+                        </div>
+                    )}
+                    {notice && (
+                        <div className={`world-notice ${notice.tone}`} role="status" aria-live="polite">
+                            <span>{t(notice.key, notice.values ?? {})}</span>
+                            {notice.practice && (
+                                <button type="button" className="btn btn-primary" onClick={() => onNavigate('/')}>
+                                    {t('world.practice')}
+                                </button>
+                            )}
+                            {notice.login && (
+                                <button type="button" className="btn btn-primary" onClick={() => onNavigate('/login')}>
+                                    {t('common.logIn')}
+                                </button>
+                            )}
+                            <button type="button" className="world-notice-close" onClick={() => show(null)} aria-label={t('world.close')}>
+                                ×
+                            </button>
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            <footer className="world-status">
+                <span className="world-selected">
+                    {mode === 'build' ? (
+                        <>
+                            {icons[typeId] && <img src={icons[typeId]} alt="" />}
+                            <strong>{name(typeId)}</strong> · {t('world.priceBuild', { price: fmt(buildPrice(selected)) })} ·{' '}
+                            {t('world.priceDestroy', { price: fmt(destroyPrice(selected)) })}
+                            {selected.rotatable && <> · {t('world.rotation', { deg: rot * 90 })}</>}
+                        </>
+                    ) : (
+                        <strong className="world-destroy-label">{t('world.destroyMode')}</strong>
+                    )}
+                </span>
+                {pending ? (
+                    <span className="world-confirm">
+                        <button
+                            type="button"
+                            className={`btn ${pending.kind === 'destroy' ? 'btn-danger' : 'btn-primary'}`}
+                            onClick={() => {
+                                const p = pending;
+                                setPending(null);
+                                void act(p);
+                            }}
+                        >
+                            {t(pending.kind === 'destroy' ? 'world.confirmDestroy' : 'world.confirmBuild')}
+                        </button>
+                        <button
+                            type="button"
+                            className="btn"
+                            onClick={() => {
+                                setPending(null);
+                                engineRef.current?.setGhost(null);
+                            }}
+                        >
+                            {t('common.cancel')}
+                        </button>
+                    </span>
+                ) : (
+                    <span className={`world-hover${hoverLine?.bad ? ' bad' : ''}`}>
+                        {hoverLine ? t(hoverLine.key, hoverLine.values ?? {}) : t(mode === 'build' ? 'world.hintBuild' : 'world.hintDestroy', { drag: t(dragRotate ? 'world.dragTurns' : 'world.dragMoves') })}
+                    </span>
+                )}
+            </footer>
+        </section>
+    );
+}
+
+/** moves the camera to a real coast: the less built side of the centre, a shore cell of a loaded chunk, with water in view */
+async function goCoast(engine: WorldEngine, sync: WorldSync, s: WorldState, seed: number): Promise<void> {
+    const pick = pickCoastChunk(
+        (s.landChunks ?? []).map(([cx, cz, land]) => ({ cx, cz, land })),
+        seed,
+    );
+    if (!pick) {
+        engine.setView({ x: 0, z: 0, zoom: 1.4 });
+        return;
+    }
+    const around: Array<[number, number]> = [];
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) around.push([pick.cx + dx, pick.cz + dz]);
+    await sync.ensure(around, [pick.cx, pick.cz]);
+    const shore = findShore(engine, pick.cx, pick.cz, pick.dir);
+    const x = shore ? shore.x + pick.dir[0] * 5 : pick.cx * WORLD.chunk + 8;
+    const z = shore ? shore.z + pick.dir[1] * 5 : pick.cz * WORLD.chunk + 8;
+    engine.setView({ x, z, zoom: 1.2 });
+}

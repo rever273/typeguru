@@ -29,6 +29,10 @@ export const LIMITS = {
   /** chat (TG_007): socket attempts and history pages per IP (a school shares one) */
   chatConnectPerIp: { scope: "chat-ws-ip", max: 40, windowSeconds: 600 },
   chatHistoryPerIp: { scope: "chat-hist-ip", max: 120, windowSeconds: 600 },
+  /** TypeWorld paid changes per account, refused ones included (the trigger separately allows 8 successful changes per 2 seconds) */
+  worldPerAccount: { scope: "world-account", max: 600, windowSeconds: 300 },
+  /** TypeWorld chunk snapshots per IP (up to 64 chunks each; a page keeps what it read, so it asks only for new ground) */
+  worldChunksPerIp: { scope: "world-chunks-ip", max: 600, windowSeconds: 600 },
 } as const satisfies Record<string, Limit>;
 
 /** counts one hit; true = allowed. A window that has passed starts again at 1. */
