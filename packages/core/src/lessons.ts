@@ -1,4 +1,5 @@
 import type { TypingKeyState, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingKeyToken } from "@typeguru/contracts";
+import { DEFAULT_GOAL_WPM } from "@typeguru/contracts";
 import type { KeyData } from "./data.js";
 import { localDateIn } from "./calendar.js";
 import { accuracyOutlookOf, accuracyScore, confidence, DEFAULT_MIN_ACCURACY, emptyKeyAcc, goalForecast, keyStatsOf, keyTimingCpm, learningRate, lessonKeysOf, minKeyLessons, overallAccuracy, speedToTime, timeToSpeed, type KeyStats, type LessonKey } from "./guided.js";
@@ -19,8 +20,8 @@ import { lessonXpV1, lessonXpV2, xpWordsOf, type XpWords } from "./xp.js";
 export const LESSON_CHARS = 150;
 /** tokens generated before the text is cut to LESSON_CHARS */
 const GENERATED_TOKENS = 80;
-/** the learner's goal (settings, WPM); missing means 55 WPM */
-export const DEFAULT_GOAL_WPM = 55;
+/** the learner's goal (settings, WPM); missing means the shared default */
+export { DEFAULT_GOAL_WPM } from "@typeguru/contracts";
 /**
  * keybr opens keys against one fixed target speed that the learner sets ("Target speed", keybr default 35 WPM) and raises by hand when
  * ready. Here the same: typingKeysTargetWpm (default DEFAULT_TARGET_WPM). Every key is judged on its own speed, so the overall lesson

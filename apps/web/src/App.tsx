@@ -16,18 +16,22 @@ import { Licenses } from "./pages/Licenses";
 import { Privacy, Terms } from "./pages/Legal";
 import { Login } from "./pages/Login";
 import { Practice } from "./pages/Practice";
+import { TypingTest } from "./pages/TypingTest";
 import { Settings } from "./pages/Settings";
 import { Statistics } from "./pages/Statistics";
 import { Top } from "./pages/Top";
+import { Blog, blogPath, parseBlogPath } from "./pages/Blog";
+import { blog } from "./i18n/blog";
 
 // TypeWorld (D126) brings Three.js: its own bundle, loaded only when the page is opened
 const WorldPage = lazy(() => import("./world/WorldPage").then((m) => ({ default: m.WorldPage })));
 
-type Page = "practice" | "world" | "stats" | "top" | "chat" | "settings" | "login" | "licenses" | "privacy" | "terms" | "notfound";
+type Page = "practice" | "test" | "world" | "stats" | "top" | "chat" | "settings" | "login" | "licenses" | "privacy" | "terms" | "blog" | "notfound";
 
 /** the main menu: more items (Top, Chat, Log in) are added here later without changing the layout */
 const NAV: Array<{ id: Page; label: string; icon: string; path: string }> = [
   { id: "practice", label: "nav.practice", icon: "pi-play-circle", path: "/" },
+  { id: "test", label: "nav.test", icon: "pi-stopwatch", path: "/test" },
   { id: "world", label: "nav.world", icon: "pi-globe", path: "/world" },
   { id: "stats", label: "nav.stats", icon: "pi-chart-line", path: "/stats" },
   { id: "top", label: "nav.top", icon: "pi-trophy", path: "/top" },
@@ -37,7 +41,7 @@ const NAV: Array<{ id: Page; label: string; icon: string; path: string }> = [
 const PAGE_PATHS: Array<{ id: Page; path: string }> = [...NAV, { id: "login", path: "/login" }, { id: "licenses", path: "/licenses" }, { id: "privacy", path: "/privacy" }, { id: "terms", path: "/terms" }];
 
 /** every page has its own address, so a reload or a bookmark opens the same page; an unknown address says so */
-const pageAtPath = (pathname: string): Page => isHomePath(pathname) ? "practice" : PAGE_PATHS.find((p) => p.path === pathname.replace(/(.)\/+$/, "$1"))?.id ?? "notfound";
+const pageAtPath = (pathname: string): Page => isHomePath(pathname) ? "practice" : parseBlogPath(pathname) ? "blog" : PAGE_PATHS.find((p) => p.path === pathname.replace(/(.)\/+$/, "$1"))?.id ?? "notfound";
 
 export function App() {
   const { t, i18n } = useTranslation();
@@ -75,7 +79,13 @@ export function App() {
   }, [page]);
   // the legal pages keep their own titles (the ones written into their built files)
   useEffect(() => {
-    document.title = PLAIN_PAGES.find((p) => p.path === `/${page}`)?.title ?? t("meta.title");
+    const selected = parseBlogPath(window.location.pathname);
+    const article = selected && blog[selected.lang].articles.find((item) => item.slug === selected.slug);
+    document.title = selected ? `${article?.title ?? blog[selected.lang].title} | TypeGuru` : PLAIN_PAGES.find((p) => p.path === `/${page}`)?.title ?? t("meta.title");
+    if (selected) {
+      document.documentElement.lang = selected.lang === "zh" ? "zh-CN" : selected.lang;
+      document.querySelector('meta[name="description"]')?.setAttribute("content", article?.description ?? blog[selected.lang].intro);
+    }
   }, [page, t, i18n.language]);
   const link = (path: string) => (e: React.MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
@@ -113,6 +123,8 @@ export function App() {
             <Practice onNavigate={go} />
             <About />
           </>
+        ) : page === "test" ? (
+          <TypingTest onNavigate={go} />
         ) : page === "world" ? (
           <Suspense fallback={<p className="muted">{t("common.loading")}</p>}>
             <WorldPage onNavigate={go} />
@@ -131,6 +143,8 @@ export function App() {
           <Licenses />
         ) : page === "privacy" ? (
           <Privacy />
+        ) : page === "blog" ? (
+          <Blog {...parseBlogPath(window.location.pathname)!} />
         ) : page === "terms" ? (
           <Terms />
         ) : (
@@ -143,6 +157,7 @@ export function App() {
       </main>
       <footer className="site-footer">
         <span>© {new Date().getFullYear()} {SITE_NAME}</span>
+        <a href={blogPath((i18n.language in blog ? i18n.language : "en") as SiteLanguage)}>{t("footer.blog")}</a>
         <a href={SOURCE_URL} target="_blank" rel="noreferrer noopener">{t("footer.source")}</a>
         <a href="/licenses" onClick={link("/licenses")}>{t("footer.licences")}</a>
         <a href="/privacy" onClick={link("/privacy")}>{t("footer.privacy")}</a>
@@ -150,7 +165,7 @@ export function App() {
         {analyticsAvailable() && <button type="button" className="footer-button" onClick={() => window.dispatchEvent(new Event(ASK_EVENT))}>{t("footer.analytics")}</button>}
       </footer>
       <Consent onNavigate={go} />
-      <Toasts />
+      <Toasts onNavigate={go} />
     </div>
   );
 }

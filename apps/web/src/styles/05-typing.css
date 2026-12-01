@@ -28,6 +28,10 @@
     gap: 0.6rem;
     align-items: stretch;
 }
+/* the Test mode: live speed and accuracy only */
+.kbar-grid.kbar-grid-test {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+}
 .kbar-tile {
     display: flex;
     flex-direction: column;
@@ -617,12 +621,14 @@ kbd {
     display: inline-block;
 }
 .keys-token.pseudo .keys-word {
-    color: var(--accent);
-    font-style: italic;
+    color: var(--word-pseudo-color, var(--accent));
+    font-style: var(--word-pseudo-style, italic);
+    font-weight: var(--word-pseudo-weight, 400);
 }
 .keys-token.real .keys-word {
-    color: var(--ok-fg, var(--ok));
-    font-weight: 600;
+    color: var(--word-real-color, var(--ok-fg, var(--ok)));
+    font-style: var(--word-real-style, normal);
+    font-weight: var(--word-real-weight, 600);
 }
 .keys-char {
     border-bottom: 3px solid transparent;
@@ -639,12 +645,46 @@ kbd {
     background: color-mix(in srgb, var(--accent) 15%, transparent);
 }
 .keys-legend.pseudo {
-    color: var(--accent);
-    font-style: italic;
+    color: var(--word-pseudo-color, var(--accent));
+    font-style: var(--word-pseudo-style, italic);
+    font-weight: var(--word-pseudo-weight, 400);
 }
 .keys-legend.real {
-    color: var(--ok-fg, var(--ok));
-    font-weight: 600;
+    color: var(--word-real-color, var(--ok-fg, var(--ok)));
+    font-style: var(--word-real-style, normal);
+    font-weight: var(--word-real-weight, 600);
+}
+/* Settings: the two word looks, one short row each */
+.word-style {
+    display: grid;
+    gap: 0.4rem;
+    margin: 0.5rem 0;
+}
+.word-style-row {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+.word-style-sample {
+    min-width: 9rem;
+    font-family: ui-monospace, Consolas, monospace;
+}
+.word-style-row input[type="color"] {
+    width: 2rem;
+    height: 1.8rem;
+    padding: 0;
+    border: 1px solid var(--border, #8884);
+    border-radius: 6px;
+    background: none;
+    cursor: pointer;
+}
+.word-style-btn {
+    min-width: 2rem;
+    padding: 0.15rem 0.5rem;
+}
+.word-style-btn[aria-pressed="true"] {
+    outline: 2px solid var(--accent);
 }
 @media (max-width: 640px) {
     .keys-word {
@@ -1154,4 +1194,26 @@ body:has(.keys-report-backdrop) .toasts {
     box-shadow:
         0 0 0 2px color-mix(in srgb, var(--accent) 38%, transparent),
         0 0 12px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+/* Settings: a column of controls in the display card */
+.settings-col {
+    display: grid;
+    gap: 0.7rem;
+    align-content: start;
+}
+/* a sortable column header of a small table (the Test report's keys) */
+.table-sort {
+    background: none;
+    border: 0;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    padding: 0;
+}
+.table-sort .pi {
+    font-size: 0.65em;
+}
+.table-sort:hover,
+th[aria-sort] .table-sort {
+    color: var(--accent);
 }

@@ -13,6 +13,7 @@ import { CumulativeCharacters } from "../components/CharacterCharts";
 import { fmtTotalTime } from "../format";
 import { KeyboardSection } from "./TypingKeyboardAnalytics";
 import { KeyChips } from "./KeyBuilder";
+import { StatsSummary } from "../components/StatsSummary";
 
 const fmtDay = (iso: string) => new Date(iso.slice(0, 10) + "T00:00:00").toLocaleDateString(currentLocale(), { day: "numeric", month: "short" });
 
@@ -96,24 +97,7 @@ export function Statistics({ onNavigate }: { onNavigate: (path: string) => void 
         </p>
       )}
 
-      <div className="stat-grid-2">
-        <div className="stat"><span className="stat-num">{fmtTotalTime(s.totalActiveMs / 1000)}</span><span className="stat-label">{t("stats.totalTime")}</span></div>
-        <div className="stat"><span className="stat-num">{s.completed}</span><span className="stat-label">{t("stats.completed")}</span></div>
-        <div className="stat"><span className="stat-num">{s.attempts}</span><span className="stat-label">{t("stats.attempts")}</span></div>
-        <div className="stat"><span className="stat-num">{s.avgWpm === null ? "—" : fmtSpeed(s.avgWpm * 5, speedUnit, false)}</span><span className="stat-label">{t("stats.avgSpeed", { unit: speedUnit.toUpperCase() })}</span></div>
-        <div className="stat"><span className="stat-num">{s.maxWpm === null ? "—" : fmtSpeed(s.maxWpm * 5, speedUnit, false)}</span><span className="stat-label">{t("stats.bestSpeed", { unit: speedUnit.toUpperCase() })}</span></div>
-        <div className="stat"><span className="stat-num">{s.avgAccuracy === null ? "—" : `${Math.round(s.avgAccuracy)}%`}</span><span className="stat-label">{t("stats.avgAccuracy")}</span></div>
-        <div className="stat" title={t("stats.openKeysTitle", { total: kb.keys.length })}><span className="stat-num">{kb.openKeys} / {kb.keys.length}</span><span className="stat-label">{t("stats.openKeys")}</span></div>
-        <div className="stat" title={t("stats.charsTitle")}>
-          <span className="stat-num">{s.totalChars.toLocaleString(locale)}</span><span className="stat-label">{t("stats.chars")}</span>
-        </div>
-        <div className="stat" title={t("stats.streakTitle")}>
-          <span className="stat-num">{s.bestCharStreak ?? "?"}</span><span className="stat-label">{t("stats.streak")}</span>
-        </div>
-        <div className="stat" title={t("stats.currentTitle")}>
-          <span className="stat-num">{fmtSpeed(kb.currentCpm, speedUnit, false)}</span><span className="stat-label">{t("stats.current", { unit: speedUnit.toUpperCase(), goal: fmtSpeed(kb.goalCpm, speedUnit, false) })}</span>
-        </div>
-      </div>
+      <StatsSummary figures={{ ...s, ...kb, totalKeys: kb.keys.length }} unit={speedUnit} />
 
       <p className="muted small" data-testid="keys-summary">
         {t("stats.keysOpen", { open: kb.openKeys, total: kb.keys.length })}{kb.focused ? t("stats.focus", { letter: kb.focused.toUpperCase() }) : ""}{t("stats.summary", { target: fmtSpeed(kb.targetCpm, speedUnit), current: fmtSpeed(kb.currentCpm, speedUnit), goal: fmtSpeed(kb.goalCpm, speedUnit) })}
@@ -213,7 +197,7 @@ function compressSeries<P extends { at: string; value: number | null; status: st
  * target it was judged by, and its accuracy against the limit. A lesson that opened a new letter is the orange point: speed and
  * accuracy usually drop there, because the new key is the slowest and the least accurate one.
  */
-export function KeyBuilderCharts({ series: raw, perDay, speedUnit, letters = 26 }: { series: Stats["series"]["keyProgress"]; perDay: boolean; speedUnit: SpeedUnit; letters?: number }) {
+export function KeyBuilderCharts({ series: raw, perDay, speedUnit, letters = 26, speedOnly = false }: { series: Stats["series"]["keyProgress"]; perDay: boolean; speedUnit: SpeedUnit; letters?: number; speedOnly?: boolean }) {
   const { t } = useTranslation();
   const { items: series, size } = useMemo(() => {
     const groups = chunk(raw, MAX_CHART_POINTS);
@@ -262,7 +246,7 @@ export function KeyBuilderCharts({ series: raw, perDay, speedUnit, letters = 26 
           legend={t("stats.speedLegend") + merged}
         />
       </div>
-      <div>
+      {!speedOnly && <div>
         <h4 className="chart-title">{t("stats.accChart")}</h4>
         <Chart
           ariaLabel={t("stats.accAria")}
@@ -281,7 +265,7 @@ export function KeyBuilderCharts({ series: raw, perDay, speedUnit, letters = 26 
           }))}
           legend={t("stats.accLegend") + merged}
         />
-      </div>
+      </div>}
     </>
   );
 }

@@ -46,6 +46,8 @@ export type PrivacyUpdate = z.infer<typeof PrivacyUpdateSchema>;
 // ---------- settings (typing only) ----------
 
 export const DEFAULT_DAILY_GOAL_MINUTES = 15;
+/** Goal speed used when no value has been saved. */
+export const DEFAULT_GOAL_WPM = 75;
 
 /** the typing layouts: what is typed, independent of the interface language */
 export const TYPING_LANGUAGES = ["en", "ru"] as const;
@@ -56,7 +58,7 @@ export const TypingSettingsSchema = z
   .object({
     /** Key Builder (keybr "Target speed"): every open key must reach this speed, WPM, before the next letter opens. Missing means 40 */
     typingKeysTargetWpm: z.number().int().min(15).max(150).optional(),
-    /** Key Builder: the speed you are working towards, WPM; only the long-range forecast uses it. Missing means 55 */
+    /** Key Builder: the speed you are working towards, WPM. Missing means DEFAULT_GOAL_WPM. */
     typingKeysGoalWpm: z.number().int().min(20).max(150).optional(),
     /** Key Builder: a key counts as reached only with at least this accuracy, percent; missing means 95 */
     typingKeysMinAccuracy: z.number().int().min(80).max(100).optional(),
@@ -347,6 +349,28 @@ export const StatsSchema = z
   .strict();
 export type Stats = z.infer<typeof StatsSchema>;
 
+// ---------- Test mode (D134) ----------
+
+/** a one-minute test: every letter allowed, common real words; nothing of it touches the practice progress */
+export const TypingTestStartResponseSchema = z.object({ testId: z.string(), lang: TypingLanguageSchema, tokens: z.array(TypingKeyTokenSchema) }).strict();
+export type TypingTestStartResponse = z.infer<typeof TypingTestStartResponseSchema>;
+
+/** the server's figures of a finished test (the same request body as a lesson: TypingKeysCompleteRequest) */
+export const TypingTestResultSchema = z
+  .object({
+    testId: z.string(),
+    wpm: z.number(),
+    cpm: z.number().int(),
+    /** 0..1 */
+    accuracy: z.number(),
+    errors: z.number().int(),
+    activeMs: z.number().int(),
+    charsTyped: z.number().int(),
+    bestCharStreak: z.number().int().nullable(),
+  })
+  .strict();
+export type TypingTestResult = z.infer<typeof TypingTestResultSchema>;
+
 // ---------- accounts ----------
 
 /** what the sign-in page may offer; the Turnstile site key is public by design */
@@ -378,7 +402,9 @@ export const DeleteAccountResponseSchema = z.object({ done: z.boolean() }).stric
 
 // ---------- Top (TG_006) ----------
 
-export const TopBoardSchema = z.enum(["level", "speed", "accuracy"]);
+export const TopBoardSchema = z.enum(["level", "speed", "accuracy", "test"]);
+/** the Test board (D135): an account's best single test per layout, counted only at this accuracy or more (percent) */
+export const TEST_TOP_MIN_ACCURACY = 90;
 export type TopBoard = z.infer<typeof TopBoardSchema>;
 /** rows of a board; the caller outside them gets only its own row and the value of the last row (TG_006b, D93: no rank is counted) */
 export const TOP_ROWS = 100;
@@ -421,6 +447,29 @@ export const TopResponseSchema = z
   })
   .strict();
 export type TopResponse = z.infer<typeof TopResponseSchema>;
+
+/** the short public card of a Top row: the totals of its Statistics page, never a letter-level detail; keyed by the public seed only */
+export const TopProfileSchema = z
+  .object({
+    language: TypingLanguageSchema,
+    attempts: z.number().int(),
+    completed: z.number().int(),
+    totalActiveMs: z.number(),
+    totalChars: z.number().int(),
+    bestCharStreak: z.number().int().nullable(),
+    avgWpm: z.number().nullable(),
+    maxWpm: z.number().nullable(),
+    avgAccuracy: z.number().nullable(),
+    openKeys: z.number().int(),
+    totalKeys: z.number().int(),
+    /** speed in characters per minute: where it is now and the goal */
+    currentCpm: z.number(),
+    goalCpm: z.number(),
+    /** the open keys, target and speed of the latest lessons (the "Speed, target and open keys" chart) */
+    keyProgress: StatsSchema.shape.series.shape.keyProgress,
+  })
+  .strict();
+export type TopProfile = z.infer<typeof TopProfileSchema>;
 
 // ---------- chat (TG_007) ----------
 
@@ -569,6 +618,15 @@ export interface WorldChanges {
   more: boolean;
   figures: WorldFigures;
   wallet: WorldWallet;
+}
+/** who put a block there and when (shown when pointing at it; the display name is public like the leaderboard's) */
+export interface WorldBlockInfo {
+  id: number;
+  type: string;
+  createdAt: string;
+  /** null: a block of the starting island, or its author deleted the account */
+  creatorName: string | null;
+  island: boolean;
 }
 export interface WorldActionResult {
   /** the stored outcome of an earlier identical request */

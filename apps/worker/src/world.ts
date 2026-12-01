@@ -1,5 +1,5 @@
 import type { Context, Hono } from "hono";
-import { WorldBuildRequestSchema, WorldDestroyRequestSchema, WorldUndoRequestSchema, type WorldActionResult, type WorldChangeTuple, type WorldChanges, type WorldChunks, type WorldFigures, type WorldMode, type WorldState, type WorldWallet } from "@typeguru/contracts";
+import { WorldBuildRequestSchema, WorldDestroyRequestSchema, WorldUndoRequestSchema, type WorldActionResult, type WorldBlockInfo, type WorldChangeTuple, type WorldChanges, type WorldChunks, type WorldFigures, type WorldMode, type WorldState, type WorldWallet } from "@typeguru/contracts";
 import { blockType, buildPrice, buildShapeError, CATALOG_VERSION, cellKey, chunkOf, destroyPrice, flatError, packChunk, wouldFloat, WORLD, type PlacedBlock } from "@typeguru/core";
 import type { ZodType } from "zod";
 import { ApiError } from "./errors.js";
@@ -231,6 +231,18 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     for (const r of blocks!.results) byChunk.get(`${n(r.cx)}:${n(r.cz)}`)?.push({ id: n(r.id), x: n(r.x), y: n(r.y), z: n(r.z), type: String(r.type), rot: n(r.rot) });
     const out: WorldChunks = { revision, chunks: keys.map(([cx, cz]) => ({ cx, cz, revision, ...packChunk(cx, cz, byChunk.get(`${cx}:${cz}`)!) })) };
     return c.json(out);
+  });
+
+  // who built a block and when: the public display name (as in the leaderboard) and the time; nothing else about the account
+  app.get("/api/v1/world/block/:id", async (c) => {
+    const id = Number(c.req.param("id"));
+    if (!Number.isSafeInteger(id) || id === 0) throw new ApiError(400, "VALIDATION_ERROR", "A block id is needed");
+    const ip = c.req.header("CF-Connecting-IP");
+    if (ip && !(await hit(c.get("store"), LIMITS.worldInfoPerIp, ip, deps.now().getTime(), c.env.BETTER_AUTH_SECRET))) throw ruleError("WORLD_RATE_LIMITED");
+    const row = await c.get("store").prepare('SELECT b.id, b.type, b.created_at, u.name FROM world_blocks b LEFT JOIN "user" u ON u.id = b.creator_id WHERE b.id = ?1', id).first<Record<string, unknown>>();
+    if (!row) throw new ApiError(404, "STALE_TARGET", "This block is gone");
+    const info: WorldBlockInfo = { id, type: String(row.type), createdAt: String(row.created_at), creatorName: row.name == null ? null : String(row.name), island: id < 0 };
+    return c.json(info);
   });
 
   // what happened after `since`: a primary-key range of the action log (nothing read when nothing changed), with the figures and the wallet

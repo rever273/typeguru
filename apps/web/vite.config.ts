@@ -4,11 +4,15 @@ import { fileURLToPath } from "node:url";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import en from "./src/i18n/locales/en.ts";
 import es from "./src/i18n/locales/es.ts";
 import ru from "./src/i18n/locales/ru.ts";
 import zh from "./src/i18n/locales/zh.ts";
 import { HOME_PATHS, homePage, PLAIN_PAGES, plainPage, type SiteLanguage } from "./src/seo/site.ts";
+import { blog } from "./src/i18n/blog.ts";
+import { Blog, blogPath, BLOG_SLUGS } from "./src/pages/Blog.tsx";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -49,6 +53,21 @@ const searchPages = (): Plugin => ({
     }
     // privacy.html is served at /privacy
     for (const page of PLAIN_PAGES) writeFileSync(path.join(out, `${page.path.slice(1)}.html`), plainPage(template, page.path, page.title, page.description));
+    for (const lang of Object.keys(HOME_PATHS) as SiteLanguage[]) {
+      for (const slug of ["", ...BLOG_SLUGS]) {
+        const address = blogPath(lang, slug);
+        const article = blog[lang].articles.find((item) => item.slug === slug);
+        const title = `${article?.title ?? blog[lang].title} | TypeGuru`;
+        const description = article?.description ?? blog[lang].intro;
+        const alternates = (Object.keys(HOME_PATHS) as SiteLanguage[]).map((l) => `<link rel="alternate" hreflang="${l}" href="https://typeguru.org${blogPath(l, slug)}" />`).join("") + `<link rel="alternate" hreflang="x-default" href="https://typeguru.org${blogPath("en", slug)}" />`;
+        const schema = article ? `<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@type": "Article", headline: article.title, description, inLanguage: lang, mainEntityOfPage: `https://typeguru.org${address}`, author: { "@type": "Organization", name: "TypeGuru", url: "https://typeguru.org/" } }).replaceAll("<", "\\u003c")}</script>` : "";
+        const body = renderToStaticMarkup(createElement(Blog, { lang, slug }));
+        const html = plainPage(template, address, title, description).replace(/<html lang="[^"]*">/, `<html lang="${lang === "zh" ? "zh-CN" : lang}">`).replace("</head>", `${alternates}${schema}</head>`).replace('<div id="root"></div>', `<div id="root"><main class="shell">${body}</main></div>`);
+        const dir = path.join(out, address);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(path.join(dir, "index.html"), html);
+      }
+    }
   },
 });
 

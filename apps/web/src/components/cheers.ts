@@ -4,7 +4,7 @@
  */
 import type { TypingKeysResult } from "@typeguru/contracts";
 
-export type CheerKind = "key" | "record" | "accuracy" | "level" | "milestone" | "goal";
+export type CheerKind = "key" | "record" | "accuracy" | "level" | "milestone" | "goal" | "world";
 
 export interface Cheer {
   kind: CheerKind;
@@ -28,8 +28,13 @@ export interface Cheer {
     | "beginnerAccurate"
     | "beginnerQuick"
     | "beginnerFaster"
-    | "beginnerHabit";
+    | "beginnerHabit"
+    | "worldInvite";
   values?: Record<string, string | number>;
+  /** a click on the toast opens this page */
+  to?: string;
+  /** how long it stays, when longer than usual */
+  ms?: number;
 }
 
 export const CHAR_MILESTONES = [1000, 2500, 5000, 10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000] as const;
@@ -48,6 +53,10 @@ const AVERAGE_TYPIST_WPM = 40;
 const BEGINNER_WPM = 20;
 const ACCURATE = 0.95;
 const QUICK_MS = 60_000;
+
+/** the second lesson is the first one that earns points: the moment to say that they build the shared world */
+export const WORLD_INVITE_LESSON = 2;
+const worldInvite: Cheer = { kind: "world", icon: "🌍", text: "worldInvite", to: "/world", ms: 12_000 };
 
 /** the warm words for the first lessons: something true about this lesson is always worth saying */
 function beginnerCheers(r: TypingKeysResult): Cheer[] {
@@ -85,7 +94,8 @@ export function lessonCheers(r: TypingKeysResult): Cheer[] {
   if (TODAY_MILESTONES.includes(r.lessonsToday)) out.push({ kind: "goal", icon: "🔥", text: "today", values: { count: r.lessonsToday } });
   if (r.lessonNumber <= BEGINNER_LESSONS) {
     // they never repeat the ones above: "beginnerAccurate" needs a mistake ("flawless" none), "beginnerFaster" a smaller step than "faster"
-    return [...out, ...beginnerCheers(r)].slice(0, CHEERS_PER_BEGINNER_LESSON);
+    const warm = [...out, ...beginnerCheers(r)].slice(0, CHEERS_PER_BEGINNER_LESSON);
+    return r.lessonNumber === WORLD_INVITE_LESSON ? [...warm, worldInvite] : warm;
   }
   return out.slice(0, CHEERS_PER_LESSON);
 }

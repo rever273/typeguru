@@ -5,10 +5,11 @@ import { errorNote, note as message, type Note } from "../i18n/errors";
 import type { TypingSettings } from "../api";
 import type { TypingLanguage } from "@typeguru/contracts";
 import { TypingSwitch } from "../components/typingLanguages";
-import { checkDisplayName, DEFAULT_DAILY_GOAL_MINUTES, DISPLAY_NAME_MAX, DISPLAY_NAME_MIN } from "@typeguru/contracts";
+import { checkDisplayName, DEFAULT_DAILY_GOAL_MINUTES, DEFAULT_GOAL_WPM, DISPLAY_NAME_MAX, DISPLAY_NAME_MIN } from "@typeguru/contracts";
 import { readShowStats, saveShowStats, ShowStatsToggle } from "./KeyBuilder";
 import { readTypingTextSize, saveTypingTextSize, MIN_TEXT_SIZE, MAX_TEXT_SIZE } from "../components/typingTextSize";
 import { readShowKeyboard, saveShowKeyboard } from "../components/TypingKeyboard";
+import { DEFAULT_WORD_STYLE, readWordStyle, saveWordStyle, THEME_COLORS, type WordLook, type WordStyle } from "../components/typingWordStyle";
 import { Avatar, bumpAvatarVersion } from "../components/Avatar";
 import { stripAvatarMetadata } from "../components/avatarImage";
 
@@ -39,7 +40,7 @@ type Draft = { typingLanguage: TypingLanguage; typingKeysTargetWpm: number; typi
 const pick = (v: TypingSettings): Draft => ({
   typingLanguage: v.typingLanguage ?? "en",
   typingKeysTargetWpm: v.typingKeysTargetWpm ?? 40,
-  typingKeysGoalWpm: v.typingKeysGoalWpm ?? 55,
+  typingKeysGoalWpm: v.typingKeysGoalWpm ?? DEFAULT_GOAL_WPM,
   typingKeysMinAccuracy: v.typingKeysMinAccuracy ?? 95,
   typingKeysWords: v.typingKeysWords ?? 0,
   typingKeysCapitals: v.typingKeysCapitals ?? 0,
@@ -73,6 +74,19 @@ function Slider({ icon, label, help, value, min, max, step = 1, shown, onChange,
   );
 }
 
+/** one word kind in one short row: a sample in its own look, the colour, bold and italic */
+function WordLookRow({ label, look, themeColor, onChange, testId }: { label: string; look: WordLook; themeColor: string; onChange: (look: WordLook) => void; testId: string }) {
+  const { t } = useTranslation();
+  return (
+    <div className="word-style-row" data-testid={testId}>
+      <span className="word-style-sample" style={{ color: look.color ?? themeColor, fontWeight: look.bold ? 600 : 400, fontStyle: look.italic ? "italic" : "normal" }}>{label}</span>
+      <input type="color" value={look.color ?? themeColor} aria-label={`${label}: ${t("settings.styleColor")}`} title={t("settings.styleColor")} onChange={(e) => onChange({ ...look, color: e.target.value })} />
+      <button type="button" className="btn word-style-btn" aria-pressed={look.bold} aria-label={`${label}: ${t("settings.styleBold")}`} title={t("settings.styleBold")} onClick={() => onChange({ ...look, bold: !look.bold })}><b>B</b></button>
+      <button type="button" className="btn word-style-btn" aria-pressed={look.italic} aria-label={`${label}: ${t("settings.styleItalic")}`} title={t("settings.styleItalic")} onClick={() => onChange({ ...look, italic: !look.italic })}><i>I</i></button>
+    </div>
+  );
+}
+
 const Title = ({ icon, text }: { icon: string; text: string }) => <h4 className="settings-title"><i className={`pi ${icon}`} aria-hidden="true" /> {text}</h4>;
 
 /** The typing settings. A guest can change them; every change is saved at once (no Save button). */
@@ -80,6 +94,8 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
   const [showStats, setShowStats] = useState(readShowStats);
   const [showKeyboard, setShowKeyboard] = useState(readShowKeyboard);
   const [textSize, setTextSize] = useState(readTypingTextSize);
+  const [wordStyle, setWordStyle] = useState<WordStyle>(readWordStyle);
+  const changeWordStyle = (next: WordStyle) => { saveWordStyle(next); setWordStyle(next); };
   const [saved, setSaved] = useState<Draft | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [msg, setMsg] = useState<Note | null>(null);
@@ -134,12 +150,25 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
       <div className="card settings-card">
         <Title icon="pi-desktop" text={t("settings.display")} />
         <div className="settings-fields">
-          <Slider icon="pi-calendar-clock" label={t("settings.dailyGoal")} help={t("settings.dailyGoalHelp")} min={0} max={60} step={5} value={draft.typingDailyGoalMinutes} shown={draft.typingDailyGoalMinutes ? t("units.min", { value: draft.typingDailyGoalMinutes }) : t("settings.off")} onChange={(v) => set({ typingDailyGoalMinutes: v })} testId="set-daily-goal" />
-          <Slider icon="pi-align-left" label={t("settings.textSize")} help={t("settings.textSizeHelp")} min={MIN_TEXT_SIZE} max={MAX_TEXT_SIZE} step={5} value={textSize} shown={percent(textSize)} onChange={(v) => { saveTypingTextSize(v); setTextSize(v); }} testId="set-typing-text-size" />
+          <div className="settings-col">
+            <Slider icon="pi-calendar-clock" label={t("settings.dailyGoal")} help={t("settings.dailyGoalHelp")} min={0} max={60} step={5} value={draft.typingDailyGoalMinutes} shown={draft.typingDailyGoalMinutes ? t("units.min", { value: draft.typingDailyGoalMinutes }) : t("settings.off")} onChange={(v) => set({ typingDailyGoalMinutes: v })} testId="set-daily-goal" />
+          <ShowStatsToggle showIcon checked={showStats} onChange={(value) => { saveShowStats(value); setShowStats(value); }} />
+          <label className="check"><input type="checkbox" checked={showKeyboard} onChange={(e) => { saveShowKeyboard(e.target.checked); setShowKeyboard(e.target.checked); }} data-testid="set-show-keyboard" /> <i className="pi pi-th-large" aria-hidden="true" /> {t("settings.keyboard")}</label>
+          <label className="check"><input type="checkbox" checked={draft.typingSoundsEnabled} onChange={(e) => set({ typingSoundsEnabled: e.target.checked })} data-testid="set-typing-sounds" /> <i className="pi pi-volume-up" aria-hidden="true" /> {t("settings.sounds")}</label>
+          </div>
+          <div>
+            <Slider icon="pi-align-left" label={t("settings.textSize")} help={t("settings.textSizeHelp")} min={MIN_TEXT_SIZE} max={MAX_TEXT_SIZE} step={5} value={textSize} shown={percent(textSize)} onChange={(v) => { saveTypingTextSize(v); setTextSize(v); }} testId="set-typing-text-size" />
+          <div className="word-style">
+            <span className="settings-label"><i className="pi pi-palette" aria-hidden="true" /> {t("settings.wordStyle")}</span>
+            <WordLookRow label={t("settings.realWords")} look={wordStyle.real} themeColor={THEME_COLORS.real} onChange={(real) => changeWordStyle({ ...wordStyle, real })} testId="set-style-real" />
+            {wordStyle.markPseudo && <WordLookRow label={t("settings.pseudoWords")} look={wordStyle.pseudo} themeColor={THEME_COLORS.pseudo} onChange={(pseudo) => changeWordStyle({ ...wordStyle, pseudo })} testId="set-style-pseudo" />}
+            <div className="word-style-row">
+              <label className="check"><input type="checkbox" checked={wordStyle.markPseudo} onChange={(e) => changeWordStyle({ ...wordStyle, markPseudo: e.target.checked })} data-testid="set-mark-pseudo" /> {t("settings.pseudoMark")}</label>
+              {JSON.stringify(wordStyle) !== JSON.stringify(DEFAULT_WORD_STYLE) && <button type="button" className="btn word-style-btn" onClick={() => changeWordStyle(DEFAULT_WORD_STYLE)}><i className="pi pi-refresh" aria-hidden="true" /> {t("settings.styleReset")}</button>}
+            </div>
+          </div>
+          </div>
         </div>
-        <ShowStatsToggle showIcon checked={showStats} onChange={(value) => { saveShowStats(value); setShowStats(value); }} />
-        <label className="check"><input type="checkbox" checked={showKeyboard} onChange={(e) => { saveShowKeyboard(e.target.checked); setShowKeyboard(e.target.checked); }} data-testid="set-show-keyboard" /> <i className="pi pi-th-large" aria-hidden="true" /> {t("settings.keyboard")}</label>
-        <label className="check"><input type="checkbox" checked={draft.typingSoundsEnabled} onChange={(e) => set({ typingSoundsEnabled: e.target.checked })} data-testid="set-typing-sounds" /> <i className="pi pi-volume-up" aria-hidden="true" /> {t("settings.sounds")}</label>
       </div>
       <AccountCard onNavigate={onNavigate} />
       {msg && <p className="muted small" role="status">{msg.text()}</p>}

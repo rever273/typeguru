@@ -56,7 +56,7 @@ describe("planLesson", () => {
     expect(plan.open).toHaveLength(6);
     expect(plan.start.lessonNumber).toBe(1);
     expect(plan.start.targetCpm).toBe(200);
-    expect(plan.start.goalCpm).toBe(275);
+    expect(plan.start.goalCpm).toBe(375);
     for (const t of plan.tokens) {
       expect([...t.text].every((c) => plan.open.includes(c))).toBe(true);
       expect(t.kind === "word" || t.kind === "pseudo").toBe(true);

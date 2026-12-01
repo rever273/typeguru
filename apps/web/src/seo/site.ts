@@ -61,6 +61,7 @@ export const FAQ = [["q1", "a1"], ["q2", "a2"], ["q3", "a3"], ["q4", "a4"], ["q5
 export interface PageTexts {
   meta: { title: string; description: string };
   about: AboutTexts;
+  footer: { blog: string };
 }
 
 const escape = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -113,7 +114,8 @@ export function homePage(template: string, lang: SiteLanguage, texts: PageTexts)
   let html = head(template, texts.meta.title, texts.meta.description, HOME_PATHS[lang]);
   html = put(html, /<html lang="[^"]*">/, `<html lang="${HTML_LANG[lang]}">`);
   html = put(html, /<\/head>/, `${alternates}${structuredData(lang, texts)}</head>`);
-  return put(html, /<div id="root"><\/div>/, `<div id="root">${aboutHtml(texts.about)}</div>`);
+  const blogLink = `${lang === "en" ? "" : `/${lang}`}/blog/`;
+  return put(html, /<div id="root"><\/div>/, `<div id="root">${aboutHtml(texts.about)}<footer class="site-footer"><a href="${blogLink}">${escape(texts.footer.blog)}</a></footer></div>`);
 }
 
 /** a page with its own title and address but no prerendered text (privacy, terms, licences) */
@@ -124,6 +126,7 @@ export function plainPage(template: string, path: string, title: string, descrip
 export const PLAIN_PAGES = [
   { path: "/privacy", title: "Privacy Policy — TypeGuru", description: "What TypeGuru stores about learners and visitors, and your choices." },
   { path: "/terms", title: "Terms of use and chat rules — TypeGuru", description: "The terms of using the TypeGuru typing trainer and the rules of its chat." },
+  { path: "/test", title: "Typing speed test — one minute, free | TypeGuru", description: "A free one-minute typing speed test with common words: see your WPM, accuracy and the speed of every key. No sign-up." },
   { path: "/world", title: "TypeWorld — a typing game: build a 3D world | TypeGuru", description: "A free typing game: every character you type in TypeGuru lessons earns points to build a shared 3D island with other learners." },
   { path: "/licenses", title: "Licences and source code — TypeGuru", description: "TypeGuru is free software under AGPL-3.0: its source code, data and the licences of what it uses." },
 ] as const;

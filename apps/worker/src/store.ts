@@ -1,4 +1,4 @@
-import { KEY_FACTS_VERSION, TYPING_KEYS_RULES_VERSION, TYPING_KEYS_STATE_RULES_VERSION, TypingSettingsSchema, type TopBoard, type TypingLanguage, type TypingSettings } from "@typeguru/contracts";
+import { KEY_FACTS_VERSION, TEST_TOP_MIN_ACCURACY, TYPING_KEYS_RULES_VERSION, TYPING_KEYS_STATE_RULES_VERSION, TypingSettingsSchema, type TopBoard, type TypingLanguage, type TypingSettings } from "@typeguru/contracts";
 import { deserializeState, emptyState, scalarsOf, serializeState, STATE_FORMAT_VERSION, type ActiveLesson, type DailyRow, type LessonRecord, type LetterFact, type OwnerState, type PairFact } from "@typeguru/core";
 import type { Env } from "./env.js";
 import { decodeKeys, decodeLetters, decodePairs, encodeKeys, encodeLetters, encodePairs } from "./factsCodec.js";
@@ -84,10 +84,10 @@ export const practisedStatement = (s: Store, owner: string): D1PreparedStatement
  * The latest finished lessons (completed and interrupted) of an owner, newest first, with their letter facts but not the pair facts
  * (the pair totals are in the state). Walks key_lessons_owner_finished: no sort, no other owner's rows.
  */
-export const latestFinishedSql = (lang: string): string => `SELECT ${LESSON_COLUMNS} FROM key_lessons WHERE owner_id = ?1 AND lang = ${lang} AND status <> 'active' ORDER BY ended_at DESC, id DESC LIMIT ?2`;
-export const latestFinishedStatement = (s: Store, owner: string, ref: LangRef, limit = STATS_LESSONS): D1PreparedStatement => {
+export const latestFinishedSql = (lang: string, completedOnly = false): string => `SELECT ${LESSON_COLUMNS} FROM key_lessons WHERE owner_id = ?1 AND lang = ${lang} AND status ${completedOnly ? "= 'completed'" : "<> 'active'"} ORDER BY ended_at DESC, id DESC LIMIT ?2`;
+export const latestFinishedStatement = (s: Store, owner: string, ref: LangRef, limit = STATS_LESSONS, completedOnly = false): D1PreparedStatement => {
   const l = langSql(ref, 3);
-  return s.prepare(latestFinishedSql(l.sql), owner, limit, ...l.params);
+  return s.prepare(latestFinishedSql(l.sql, completedOnly), owner, limit, ...l.params);
 };
 
 /**
@@ -575,6 +575,8 @@ const BOARDS: Record<TopBoard, { from: string; select: string; where: string; or
   level: { from: "leaderboard", select: "xp_total AS xp, xp_reached_at AS at, langs, speed_wpm AS wpm, speed_acc AS acc, speed_open AS open", where: "hidden = 0 AND xp_total > 0", order: "xp_total DESC, xp_reached_at ASC, seed ASC" },
   speed: { from: "leaderboard_lang", select: "xp_total AS xp, speed_at AS at, speed_wpm AS wpm, speed_acc AS acc, speed_open AS open, lang AS langs", where: "hidden = 0 AND speed_wpm IS NOT NULL", order: "speed_wpm DESC, speed_acc DESC, seed ASC" },
   accuracy: { from: "leaderboard_lang", select: "xp_total AS xp, acc_at AS at, acc_wpm AS wpm, acc_acc AS acc, acc_open AS open, lang AS langs", where: "hidden = 0 AND acc_acc IS NOT NULL", order: "acc_acc DESC, acc_wpm DESC, seed ASC" },
+  // the Test board walks its own index; the XP comes from the account's Level row, and an account hidden there is hidden here too
+  test: { from: "leaderboard_test", select: "COALESCE((SELECT l.xp_total FROM leaderboard l WHERE l.user_id = leaderboard_test.user_id), 0) AS xp, at, wpm, acc, NULL AS open, lang AS langs", where: "NOT EXISTS (SELECT 1 FROM leaderboard l WHERE l.user_id = leaderboard_test.user_id AND l.hidden = 1)", order: "wpm DESC, acc DESC, seed ASC" },
 };
 
 const PROFILE_JOIN = `JOIN "user" u ON u.id = t.user_id LEFT JOIN user_profile p ON p.user_id = t.user_id`;
@@ -598,10 +600,43 @@ export const topStatement = (s: Store, board: TopBoard, limit: number, hideGuest
 export function ownRowSql(board: TopBoard): string {
   const b = BOARDS[board];
   // the best of the (at most two) rows of an account: SQLite takes the other columns from the row of the MAX, with no sort
-  const best = board === "level" ? "" : `, MAX(${board === "speed" ? "speed_wpm" : "acc_acc"}) AS best`;
+  const best = board === "level" ? "" : `, MAX(${board === "speed" ? "speed_wpm" : board === "test" ? "wpm" : "acc_acc"}) AS best`;
   return joined(`SELECT user_id, seed, ${b.select}${best} FROM ${b.from} WHERE user_id = ?1 AND ${b.where}`, board);
 }
 export const ownRowStatement = (s: Store, board: TopBoard, userId: string): D1PreparedStatement => s.prepare(ownRowSql(board), userId);
+
+/**
+ * The Test board row of an account (D135): per layout its best completed test (speed, then accuracy) with at least TEST_TOP_MIN_ACCURACY.
+ * After a test only that one test is compared with the row (primary-key reads); a guest merge recomputes from all the account's tests once.
+ */
+export const testBoardFromTestStatement = (s: Store, userId: string, seed: string, testId: string, nowIso: string): D1PreparedStatement =>
+  s.prepare(
+    `INSERT INTO leaderboard_test(user_id, lang, seed, wpm, acc, at, updated_at)
+     SELECT ?1, lang, ?2, wpm, accuracy * 100, ended_at, ?3 FROM typing_tests
+     WHERE id = ?5 AND owner_id = ?1 AND status = 'completed' AND plausible = 1 AND accuracy * 100 >= ?4
+       AND EXISTS (SELECT 1 FROM owners WHERE id = ?1 AND kind = 'user' AND deleting_at IS NULL)
+     ON CONFLICT(user_id, lang) DO UPDATE SET seed = excluded.seed, wpm = excluded.wpm, acc = excluded.acc, at = excluded.at, updated_at = excluded.updated_at
+       WHERE excluded.wpm > leaderboard_test.wpm OR (excluded.wpm = leaderboard_test.wpm AND excluded.acc > leaderboard_test.acc)`,
+    userId,
+    seed,
+    nowIso,
+    TEST_TOP_MIN_ACCURACY,
+    testId,
+  );
+export const upsertTestBoardStatement = (s: Store, userId: string, seed: string, nowIso: string): D1PreparedStatement =>
+  s.prepare(
+    `INSERT INTO leaderboard_test(user_id, lang, seed, wpm, acc, at, updated_at)
+     SELECT ?1, lang, ?2, wpm, acc, ended_at, ?3 FROM (
+       SELECT lang, wpm, accuracy * 100 AS acc, ended_at, ROW_NUMBER() OVER (PARTITION BY lang ORDER BY wpm DESC, accuracy DESC, ended_at ASC) AS n
+       FROM typing_tests WHERE owner_id = ?1 AND status = 'completed' AND plausible = 1 AND accuracy * 100 >= ?4
+     ) WHERE n = 1 AND EXISTS (SELECT 1 FROM owners WHERE id = ?1 AND kind = 'user' AND deleting_at IS NULL)
+     ON CONFLICT(user_id, lang) DO UPDATE SET seed = excluded.seed, wpm = excluded.wpm, acc = excluded.acc, at = excluded.at, updated_at = excluded.updated_at
+       WHERE leaderboard_test.wpm IS NOT excluded.wpm OR leaderboard_test.acc IS NOT excluded.acc OR leaderboard_test.seed IS NOT excluded.seed`,
+    userId,
+    seed,
+    nowIso,
+    TEST_TOP_MIN_ACCURACY,
+  );
 
 /** the profile settings of an account (the country of its latest sign-in and whether Top shows it) */
 export const profileStatement = (s: Store, userId: string): D1PreparedStatement => s.prepare("SELECT country, show_country FROM user_profile WHERE user_id = ?1", userId);

@@ -25,6 +25,8 @@ describe("guest identity", () => {
     const app = makeApp(start());
     const r = await call(app, "POST", "/api/v1/keys/start", { body: {} });
     expect(r.status).toBe(201);
+    expect(r.body.goalCpm).toBe(375);
+    expect((await call(app, "GET", "/api/v1/settings", { cookie: r.cookie })).body.values.typingKeysGoalWpm).toBeUndefined();
     TypingKeysStartResponseSchema.parse(r.body);
     const set = r.headers.get("Set-Cookie")!;
     expect(r.cookie).toMatch(/^[0-9a-f]{64}$/);
@@ -45,6 +47,17 @@ describe("guest identity", () => {
     const second = await call(app, "POST", "/api/v1/keys/start", { cookie: first.cookie, body: {} });
     expect(second.cookie).toBe(first.cookie);
     expect(await count("owners")).toBe(1);
+  });
+
+  it("uses the new default for existing owners without a saved goal and respects an explicit goal", async () => {
+    const app = makeApp(start());
+    const first = await call(app, "POST", "/api/v1/keys/start", { body: {} });
+    const next = await call(app, "POST", "/api/v1/keys/start", { cookie: first.cookie, body: {} });
+    expect(next.body.goalCpm).toBe(375);
+    await call(app, "PUT", "/api/v1/settings", { cookie: first.cookie, body: { typingKeysGoalWpm: 55 } });
+    expect((await call(app, "POST", "/api/v1/keys/start", { cookie: first.cookie, body: {} })).body.goalCpm).toBe(275);
+    await call(app, "PUT", "/api/v1/settings", { cookie: first.cookie, body: { typingKeysGoalWpm: 90 } });
+    expect((await call(app, "POST", "/api/v1/keys/start", { cookie: first.cookie, body: {} })).body.goalCpm).toBe(450);
   });
 
   it("a malformed cookie is not an identity", async () => {
@@ -115,7 +128,7 @@ describe("lessons, XP and idempotence", () => {
     expect(open).toHaveLength(6);
     expect(r.body.lessonNumber).toBe(1);
     expect(r.body.targetCpm).toBe(200);
-    expect(r.body.goalCpm).toBe(275);
+    expect(r.body.goalCpm).toBe(375);
     for (const t of r.body.tokens) {
       expect([...t.text].every((c) => open.includes(c))).toBe(true);
       expect(Object.keys(t).sort()).toEqual(["kind", "text"]);

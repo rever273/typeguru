@@ -1,8 +1,8 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { googleAvatar } from "./avatar.js";
-import { checkDisplayName, DeleteAccountRequestSchema, ProfileUpdateSchema, StatsDaysSchema, TypingAbortRequestSchema, TypingKeysCompleteRequestSchema, TypingSettingsSchema, TYPING_KEYS_STATE_RULES_VERSION, TYPING_KEYS_XP_VERSION, type TypingKeysResult, type TypingLanguage, TypingLanguageSchema } from "@typeguru/contracts";
-import { abortCounters, completeLessonFrom, lessonText, dailyDelta, emptyState, filterReportKeySpeeds, isValidTimeZone, keysOverviewFrom, LessonRuleError, levelFromTotal, planLessonFrom, STATE_FORMAT_VERSION, statsFrom, STATS_LESSONS, windowStart } from "@typeguru/core";
+import { checkDisplayName, DeleteAccountRequestSchema, ProfileUpdateSchema, StatsDaysSchema, TypingAbortRequestSchema, TypingKeysCompleteRequestSchema, TypingSettingsSchema, TYPING_KEYS_STATE_RULES_VERSION, TYPING_KEYS_XP_VERSION, type TypingKeysResult, type TypingKeyToken, type TypingLanguage, TypingLanguageSchema, type TypingTestResult, type TypingTestStartResponse } from "@typeguru/contracts";
+import { abortCounters, completeLessonFrom, completeTest, planTestTokens, lessonText, dailyDelta, emptyState, filterReportKeySpeeds, isValidTimeZone, keysOverviewFrom, LessonRuleError, levelFromTotal, planLessonFrom, STATE_FORMAT_VERSION, statsFrom, STATS_LESSONS, windowStart } from "@typeguru/core";
 import type { ZodType } from "zod";
 import { ApiError } from "./errors.js";
 import { getAuth } from "./auth.js";
@@ -48,6 +48,7 @@ import {
   stateStatement,
   Store,
   upsertLeaderboardStatements,
+  testBoardFromTestStatement,
   upsertGuestLevelStatement,
   xpStatement,
 } from "./store.js";
@@ -161,7 +162,7 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
   app.use("/api/v1/*", async (c, next) => {
     const path = new URL(c.req.url).pathname;
     // not on the lesson's own writes (they are correct meanwhile), not on the deletion (which cancels the merge), not for anonymous config, not on the public Top read and avatars (one page asks for many)
-    if (!path.startsWith("/api/v1/avatars/") && path !== "/api/v1/auth/config" && path !== "/api/v1/account/delete" && path !== "/api/v1/top" && path !== "/api/v1/world/changes" && path !== "/api/v1/world/chunks" && !(path.startsWith("/api/v1/keys/") && (path.endsWith("/complete") || path.endsWith("/abort")))) {
+    if (!path.startsWith("/api/v1/avatars/") && path !== "/api/v1/auth/config" && path !== "/api/v1/account/delete" && path !== "/api/v1/top" && path !== "/api/v1/top/profile" && path !== "/api/v1/world/changes" && path !== "/api/v1/world/chunks" && !path.startsWith("/api/v1/world/block/") && !(path.startsWith("/api/v1/keys/") && (path.endsWith("/complete") || path.endsWith("/abort")))) {
       const account = await accountOf(c);
       if (account) {
         try {
@@ -365,6 +366,64 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
       const remind = bit && results[results.length - 1]!.meta.changes === 1 ? (bit === 1 ? 5 : 10) : undefined;
       return c.json(remind ? { ...done.result, remind } : done.result);
     }
+  });
+
+  // ---------- Test mode (D134): one minute of real words, stored apart; never XP, state, statistics, Top or world points ----------
+
+  app.post("/api/v1/tests/start", async (c) => {
+    const s = c.get("store");
+    const now = deps.now().toISOString();
+    const lang = "COALESCE((SELECT json_extract(json, '$.typingLanguage') FROM owner_settings WHERE owner_id = ?1), 'en')";
+    const { owner: { id: owner, kind }, results: [settings, speed] } = await writeBatch(c, (o) => [settingsStatement(s, o), s.prepare(`SELECT chars_correct_total, active_ms_total FROM owner_state WHERE owner_id = ?1 AND lang = ${lang}`, o)]);
+    const values = parseSettings(settings!.results);
+    const language: TypingLanguage = values.typingLanguage ?? "en";
+    const sp = speed!.results[0];
+    // the owner's average practice speed sizes the text to about a minute; nothing else of the progress is read
+    const avgCpm = sp && Number(sp.active_ms_total) > 0 ? (60000 * Number(sp.chars_correct_total)) / Number(sp.active_ms_total) : null;
+    const tokens = planTestTokens(keyData(language), values, avgCpm, deps.random);
+    const id = deps.newId();
+    const written = await s.batch([
+      ensureOwnerStatement(s, owner, now, kind),
+      // an unfinished test has no value: the new one replaces it
+      s.prepare("DELETE FROM typing_tests WHERE owner_id = ?1 AND status = 'active'", owner),
+      s.prepare("INSERT INTO typing_tests(id, owner_id, lang, status, started_at, text_json) SELECT ?1, ?2, ?3, 'active', ?4, ?5 WHERE EXISTS (SELECT 1 FROM owners WHERE id = ?2 AND deleting_at IS NULL AND merged_into IS NULL)", id, owner, language, now, JSON.stringify(tokens)),
+    ]);
+    // the owner is being deleted or merged at this very moment: no test row was written
+    if (!written[2]!.meta.changes) throw new ApiError(409, "OWNER_UNAVAILABLE", "Try again in a moment");
+    return c.json({ testId: id, lang: language, tokens } satisfies TypingTestStartResponse, 201);
+  });
+
+  app.post("/api/v1/tests/:id/complete", async (c) => {
+    const s = c.get("store");
+    const id = c.req.param("id");
+    const req = await bodyOf(c, TypingKeysCompleteRequestSchema);
+    const read = (o: string) => s.prepare("SELECT status, started_at, text_json, active_ms, chars_typed, errors, best_char_streak, cpm, wpm, accuracy FROM typing_tests WHERE id = ?1 AND owner_id = ?2", id, o);
+    const stored = (row: Record<string, unknown>): TypingTestResult => ({ testId: id, wpm: Number(row.wpm), cpm: Number(row.cpm), accuracy: Number(row.accuracy), errors: Number(row.errors), activeMs: Number(row.active_ms), charsTyped: Number(row.chars_typed), bestCharStreak: row.best_char_streak == null ? null : Number(row.best_char_streak) });
+    // the owner comes from the session only; another owner's test is simply not found
+    const { owner, results: [found] } = await readBatch(c, (o) => [read(o)]);
+    const row = found?.results[0];
+    if (!owner || !row) throw new ApiError(404, "TEST_NOT_FOUND", "Unknown test");
+    // a repeated request (a retry after a lost answer) gets the same result
+    if (row.status === "completed") return c.json(stored(row));
+    const nowDate = deps.now();
+    const done = rules(() => completeTest(JSON.parse(String(row.text_json)) as TypingKeyToken[], String(row.started_at), req, nowDate.getTime()));
+    // an ACCOUNT's best test goes to the Test board in the same batch (a guest is not on it)
+    const seed = (await accountOf(c)) ? await s.publicSeed(owner) : null;
+    const [res] = await s.batch([
+      s.prepare(
+        "UPDATE typing_tests SET status = 'completed', ended_at = ?3, active_ms = ?4, chars_typed = ?5, errors = ?6, best_char_streak = ?7, cpm = ?8, wpm = ?9, accuracy = ?10, keys_json = ?11, plausible = ?12 WHERE id = ?1 AND owner_id = ?2 AND status = 'active'",
+        id, owner, nowDate.toISOString(), done.activeMs, done.charsTyped, done.errors, done.bestCharStreak, done.cpm, done.wpm, done.accuracy, JSON.stringify(done.letters), done.plausible ? 1 : 0,
+      ),
+      ...(seed ? [testBoardFromTestStatement(s, owner, seed, id, nowDate.toISOString())] : []),
+    ]);
+    if (!res!.meta.changes) {
+      // finished meanwhile by a concurrent request, or replaced by a newer test
+      const again = (await s.batch([read(owner)]))[0]!.results[0];
+      if (again?.status === "completed") return c.json(stored(again));
+      throw new ApiError(404, "TEST_NOT_FOUND", "Unknown test");
+    }
+    const result: TypingTestResult = { testId: id, wpm: done.wpm, cpm: done.cpm, accuracy: done.accuracy, errors: done.errors, activeMs: done.activeMs, charsTyped: done.charsTyped, bestCharStreak: done.bestCharStreak };
+    return c.json(result);
   });
 
   // ---------- accounts ----------

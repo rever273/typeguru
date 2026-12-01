@@ -60,6 +60,7 @@ const world = {
     "coast": "Explore coast",
     "help": "Controls",
     "helpText": {
+      "look": "Click the chosen block on the left again to put it down: then the cursor only looks, and pointing at a block shows who built it and when.",
       "click": "Click: build or destroy at the highlighted cell.",
       "under": "Shift + click: build under the block you point at (under a canopy or an arch).",
       "drag": "Drag: moves the view, or turns it while Rotate is on.",
@@ -128,7 +129,15 @@ const world = {
     "qualityBeautiful": "Shadows",
     "qualitySimple": "Simple",
     "qualityHint": "Shadows and surface relief. Turn off on a slow device.",
-    "slowSwitched": "This device draws slowly, so the simple graphics are on. You can turn shadows back on below."
+    "slowSwitched": "This device draws slowly, so the simple graphics are on. You can turn shadows back on below.",
+    "info": {
+      "by": "Built by {{name}}",
+      "island": "Part of the starting island",
+      "unknown": "Builder unknown (the account was deleted)",
+      "gone": "This block is gone"
+    },
+    "lookingAround": "Looking around: choose a block on the left to build",
+    "hintLook": "Point at a block to see who built it · click a block on the left to build · drag to move the view"
   },
   "worldBlocks": {
     "grass": "Grass",

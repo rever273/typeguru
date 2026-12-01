@@ -56,8 +56,8 @@ describe("golden: math", () => {
 /** replays a recorded scenario through the pure core: same seed, same typist requests, same clock */
 function replay(name: string) {
   const sc = fixture(`scenario-${name}.json`);
-  // Preserve the original v4 golden scenarios while the production policy advances to v5.
-  sc.settings = { ...sc.settings, guidedRule: "keys-guided-v4" };
+  // Replay historical fixtures with their original v4 rules and 55 WPM default.
+  sc.settings = { ...sc.settings, typingKeysGoalWpm: sc.settings.typingKeysGoalWpm ?? 55, guidedRule: "keys-guided-v4" };
   const rng = seeded(sc.seed);
   const records: LessonRecord[] = [];
   let xp = 0;

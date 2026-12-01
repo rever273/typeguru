@@ -479,3 +479,25 @@
 .world-cat.on .pi {
     color: inherit;
 }
+
+/* looking around (no block chosen): a small game cursor, a cube with a marker */
+.world-view.looking {
+    cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><path d='M11 4l11 6v12l-11 6L0 22V10z' transform='translate(5 0)' fill='%23fff' stroke='%231b2a41' stroke-width='2' stroke-linejoin='round'/><path d='M16 4v12M16 16L5 10M16 16l11-6' fill='none' stroke='%231b2a41' stroke-width='1.6' transform='translate(0 2)'/><circle cx='16' cy='17' r='3' fill='%23ffd666' stroke='%231b2a41' stroke-width='1.5'/></svg>") 16 16, pointer;
+}
+.world-tip {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 9rem;
+    max-width: 15rem;
+    padding: 0.4rem 0.65rem;
+    border-radius: 0.5rem;
+    background: rgba(15, 18, 24, 0.92);
+    border: 1px solid var(--border);
+    font-size: 0.85rem;
+    pointer-events: none;
+}

@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { resources } from "../src/i18n";
 import { canonicalAddress, HOME_PATHS, homePage, isHomePath, pathLanguage, PLAIN_PAGES, plainPage, type SiteLanguage } from "../src/seo/site";
+import { blog } from "../src/i18n/blog";
+import { blogPath, BLOG_SLUGS, grossWpm, parseBlogPath } from "../src/pages/Blog";
 
 const web = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const template = readFileSync(path.join(web, "index.html"), "utf8");
@@ -44,5 +46,26 @@ describe("search pages", () => {
       expect(sitemap).toContain(`<loc>https://typeguru.org${p.path}</loc>`);
     }
     for (const lang of languages) expect(sitemap).toContain(`<loc>https://typeguru.org${HOME_PATHS[lang]}</loc>`);
+  });
+
+  it("gives each translated guide a linked, canonical address in the sitemap", () => {
+    const sitemap = readFileSync(path.join(web, "public", "sitemap.xml"), "utf8");
+    for (const lang of languages) {
+      const html = homePage(template, lang, resources[lang].translation);
+      expect(html).toContain(`href="${blogPath(lang)}"`);
+      for (const slug of ["", ...BLOG_SLUGS]) {
+        const address = blogPath(lang, slug);
+        expect(sitemap).toContain(`<loc>https://typeguru.org${address}</loc>`);
+        expect(parseBlogPath(address)).toEqual({ lang, slug });
+        if (slug) expect(blog[lang].articles.some((article) => article.slug === slug)).toBe(true);
+      }
+    }
+  });
+
+  it("calculates gross WPM and rejects invalid input", () => {
+    expect(grossWpm("250", "60")).toBe(50);
+    expect(grossWpm("100", "30")).toBe(40);
+    expect(grossWpm("0", "30")).toBe(0);
+    for (const [chars, seconds] of [["", "30"], ["5", "0"], ["-1", "10"], ["1", "Infinity"]]) expect(grossWpm(chars!, seconds!)).toBeNull();
   });
 });
