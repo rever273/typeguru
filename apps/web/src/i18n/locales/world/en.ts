@@ -70,14 +70,14 @@ const world = {
       "touch": "Touch: one finger moves the view, two fingers zoom and turn; a tap chooses a cell and the button below confirms.",
       "rules": "New land must touch existing land on a side. Anything above sea level needs land under it in the same column and must touch another block. Up to 25 blocks high. Nothing stands on a road, a floor or a slab, and a block that holds others up cannot be removed."
     },
-    "destroyWarnTitle": "Destroying costs three times the price",
-    "destroyWarnText": "You can remove any block, including other people's, but it costs 3× its price and gives nothing back. Other people's blocks: at most {{limit}} a day. Someone took time to build them.",
+    "destroyWarnTitle": "Removing blocks costs points",
+    "destroyWarnText": "Removing your own block costs half its price and has no daily limit, so you can rebuild freely. Removing someone else's costs 3× its price and gives nothing back, at most {{limit}} a day. Someone took time to build them.",
     "gotIt": "I understand",
     "close": "Close",
     "priceBuild": "build {{price}}",
-    "priceDestroy": "destroy {{price}}",
+    "priceDestroy": "remove {{own}} yours · {{price}} others",
     "rotation": "turned {{deg}}°",
-    "destroyMode": "Destroy: click a block to remove it (3× its price)",
+    "destroyMode": "Remove: click a block (yours: half its price, others': 3×)",
     "hintBuild": "Click to build · {{drag}} · right-drag for the other · wheel to zoom",
     "hintDestroy": "Click a block to destroy it · {{drag}} · wheel to zoom",
     "hover": {

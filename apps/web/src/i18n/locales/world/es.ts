@@ -70,14 +70,14 @@ const world = {
       "touch": "Táctil: un dedo mueve la vista, dos dedos hacen zoom y giran; un toque elige una celda y el botón de abajo confirma.",
       "rules": "La tierra nueva debe tocar tierra existente por un lado. Todo lo que está sobre el nivel del mar necesita tierra debajo en la misma columna y debe tocar otro bloque. Hasta 25 bloques de altura. Nada se apoya en una calle, un suelo o una losa, y no se puede quitar un bloque que sostiene a otros."
     },
-    "destroyWarnTitle": "Destruir cuesta el triple",
-    "destroyWarnText": "Puedes quitar cualquier bloque, también de otras personas, pero cuesta 3× su precio y no devuelve nada. Bloques ajenos: como máximo {{limit}} al día. Alguien dedicó tiempo a construirlos.",
+    "destroyWarnTitle": "Quitar bloques cuesta puntos",
+    "destroyWarnText": "Quitar un bloque tuyo cuesta la mitad de su precio y no tiene límite diario, así puedes reconstruir con libertad. Quitar el de otra persona cuesta 3× su precio y no devuelve nada, como máximo {{limit}} al día. Alguien dedicó tiempo a construirlos.",
     "gotIt": "Entendido",
     "close": "Cerrar",
     "priceBuild": "construir {{price}}",
-    "priceDestroy": "destruir {{price}}",
+    "priceDestroy": "quitar: tuyo {{own}} · ajeno {{price}}",
     "rotation": "girado {{deg}}°",
-    "destroyMode": "Destruir: haz clic en un bloque para quitarlo (3× su precio)",
+    "destroyMode": "Destruir: haz clic en un bloque (tuyo: la mitad del precio, ajeno: 3×)",
     "hintBuild": "Clic para construir · {{drag}} · botón derecho para lo otro · rueda para zoom",
     "hintDestroy": "Clic en un bloque para destruirlo · {{drag}} · rueda para zoom",
     "hover": {

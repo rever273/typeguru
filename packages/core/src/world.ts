@@ -11,8 +11,10 @@ export const WORLD = {
   maxY: 25,
   /** the safe horizontal bound (float32 precision in the renderer; land is contiguous from (0,0), so it is never reached in practice) */
   maxXZ: 100_000,
-  /** destroy costs this many times the build price */
+  /** destroying somebody else's block costs this many times the build price */
   destroyFactor: 3,
+  /** destroying one's OWN block costs the build price divided by this, rounded up (D140); no daily limit applies to it */
+  ownDestroyDivisor: 2,
 } as const;
 
 export type BlockCategory = "terrain" | "stone" | "wood" | "construction" | "colors" | "roads" | "architecture" | "nature" | "letters";
@@ -93,7 +95,7 @@ export interface BlockType {
   id: string;
   cat: BlockCategory;
   shape: BlockShape;
-  /** build price in points (an integer); destroying costs WORLD.destroyFactor × this */
+  /** build price in points (an integer); destroying someone else's block costs WORLD.destroyFactor × this, one's own 1/WORLD.ownDestroyDivisor of it (rounded up) */
   cost: number;
   /** may sit at y = 0 and carry blocks above it */
   terrain: boolean;
@@ -311,7 +313,8 @@ export const CATALOG_VERSION: string = (() => {
 })();
 
 export const buildPrice = (t: BlockType): number => t.cost;
-export const destroyPrice = (t: BlockType): number => t.cost * WORLD.destroyFactor;
+/** `own`: the person who destroys is the one who built the block (a block of the starting island, or of a deleted account, is nobody's own) */
+export const destroyPrice = (t: BlockType, own = false): number => (own ? Math.ceil(t.cost / WORLD.ownDestroyDivisor) : t.cost * WORLD.destroyFactor);
 
 /** floor division into chunk coordinates (correct for negative cells) */
 export const chunkOf = (n: number): number => Math.floor(n / WORLD.chunk);
