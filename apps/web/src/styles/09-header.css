@@ -131,56 +131,28 @@
     margin: 0 0 0.4rem;
 }
 
-/* the level badge: its colour is the stage of the title, its shape grows with the level (XpBadge.tsx SHAPES) */
-.xp-badge,
-.topbar .xp-badge {
-    --shape: circle(50%);
-    position: relative;
+.xp-emblem {
+    display: block;
     width: 2rem;
     height: 2rem;
-    border-radius: 0;
-    background: none;
-    box-shadow: none;
+    flex: none;
     filter: drop-shadow(0 1px 2px rgb(0 0 0 / 45%));
 }
-.xp-badge::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    clip-path: var(--shape);
-    background: radial-gradient(circle at 32% 28%, color-mix(in srgb, var(--tier) 65%, #fff), var(--tier) 58%, color-mix(in srgb, var(--tier) 55%, #000));
+.top-level .xp-emblem {
+    margin-inline: auto;
 }
-.xp-badge .xp-level,
-.topbar .xp-badge .xp-level {
-    display: inline;
-    position: relative;
-    font-size: 0.8rem;
+.xp-emblem text {
+    fill: #fff;
     font-weight: 800;
-    color: #18212e;
     font-variant-numeric: tabular-nums;
 }
-.xp-badge.xp-shape-shield {
-    --shape: polygon(50% 0, 96% 14%, 90% 62%, 50% 100%, 10% 62%, 4% 14%);
-}
-.xp-badge.xp-shape-hex {
-    --shape: polygon(25% 4%, 75% 4%, 100% 50%, 75% 96%, 25% 96%, 0 50%);
-}
-.xp-badge.xp-shape-star,
-.xp-badge.xp-shape-crown {
-    --shape: polygon(50% 0%, 60.9% 9.4%, 75% 6.7%, 79.7% 20.3%, 93.3% 25%, 90.6% 39.1%, 100% 50%, 90.6% 60.9%, 93.3% 75%, 79.7% 79.7%, 75% 93.3%, 60.9% 90.6%, 50% 100%, 39.1% 90.6%, 25% 93.3%, 20.3% 79.7%, 6.7% 75%, 9.4% 60.9%, 0% 50%, 9.4% 39.1%, 6.7% 25%, 20.3% 20.3%, 25% 6.7%, 39.1% 9.4%);
-}
-.xp-badge.xp-shape-crown {
-    filter: drop-shadow(0 0 4px var(--tier)) drop-shadow(0 1px 2px rgb(0 0 0 / 45%));
-}
-.xp-badge.xp-shape-crown::after {
-    content: '♛';
-    position: absolute;
-    top: -0.62rem;
-    left: 50%;
-    transform: translateX(-50%);
-    font-size: 0.7rem;
-    line-height: 1;
-    color: #ffd666;
+@media (prefers-reduced-motion: no-preference) {
+    .xp-levelup .xp-emblem {
+        animation: xp-emblem-glow 1.2s ease-in-out 2;
+    }
+    @keyframes xp-emblem-glow {
+        50% { filter: drop-shadow(0 0 5px var(--tier)); }
+    }
 }
 
 /* language and account menus */

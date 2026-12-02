@@ -450,7 +450,10 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
       const candidate = !resolved.rebuilding && !c.get("mergeBusy") && c.env.TRAINING_RECOMMENDATIONS !== "0"
         && values.trainingRecommendations !== false && (values.typingLanguage ?? "en") === lang && sameConfiguration >= TRAINING_POLICY.initial
         && (sameConfiguration <= 5 || evidence.count % TRAINING_POLICY.periodic === 0)
-        ? recommendTraining(samples, settings, configuration, { lang, alphabet: keyData(lang).lettersByFrequency, complete: done.result.nextKey.letter === null }, id) : null;
+        ? recommendTraining(samples, settings, configuration, {
+          lang, alphabet: keyData(lang).lettersByFrequency, complete: done.result.nextKey.letter === null,
+          unlockBestCpm: Object.fromEntries(done.result.nextKey.keys.map((key) => [key.letter, key.bestCpm])),
+        }, id) : null;
       const claimed = candidate ? claimRecommendation(s, owner, settingsRows!.results[0], candidate, now) : null;
       if (claimed) statements.push(claimed.statement);
       let results: Awaited<ReturnType<Store["batch"]>>;

@@ -50,17 +50,41 @@ describe("adaptive training", () => {
       const done = await call(app, "POST", `/api/v1/keys/${lessonId}/complete`, { cookie, body: completion, vars: { LOG_DB_META: "1" } });
       expect(done.status).toBe(200);
       if (i < 2) expect(done.body.recommendation).toBeUndefined();
-      else expect(done.body.recommendation?.changes).toEqual([{ field: "typingKeysTargetWpm", current: 40, proposed: 11 }]);
+      else expect(done.body.recommendation?.changes).toEqual([
+        { field: "typingKeysTargetWpm", current: 40, proposed: 11 },
+        { field: "typingKeysGoalWpm", current: 75, proposed: 25, options: [25, 30, 35] },
+      ]);
     }
     const replay = await call(app, "POST", `/api/v1/keys/${lessonId}/complete`, { cookie, body: completion });
     expect(replay.body.recommendation).toBeUndefined();
     const path = "/api/v1/settings/recommendation";
     expect((await call(app, "POST", path, { cookie: "12".repeat(32), body: { lessonId, action: "apply", fields: ["typingKeysTargetWpm"] } })).status).toBe(409);
     expect((await call(app, "POST", path, { cookie, body: { lessonId, action: "apply", fields: ["typingKeysGoalWpm"] } })).status).toBe(409);
+    expect((await call(app, "POST", path, { cookie, body: { lessonId, action: "apply", fields: ["typingKeysTargetWpm", "typingKeysGoalWpm"], goalWpm: 99 } })).status).toBe(409);
     expect((await call(app, "POST", path, { cookie, body: { lessonId, action: "apply", fields: ["typingKeysTargetWpm"] } })).status).toBe(200);
     const next = await call(app, "POST", "/api/v1/keys/start", { cookie, body: {} });
     expect(next.body.targetCpm).toBe(55);
     expect(next.body.goalCpm).toBe(375);
+  });
+
+  it("applies a learner's selected goal together with the linked unlock threshold", async () => {
+    const cookie = "f5".repeat(32);
+    const clock = { ms: DAY0 };
+    const app = makeApp(clock);
+    let offerLesson = "";
+    for (let i = 0; i < 3; i++) {
+      const start = await call(app, "POST", "/api/v1/keys/start", { cookie, body: {} });
+      const done = await call(app, "POST", `/api/v1/keys/${start.body.lessonId}/complete`, { cookie, body: typed(clock, start.body, 1150) });
+      if (done.body.recommendation) offerLesson = start.body.lessonId;
+    }
+    expect(offerLesson).not.toBe("");
+    const applied = await call(app, "POST", "/api/v1/settings/recommendation", { cookie, body: {
+      lessonId: offerLesson, action: "apply", fields: ["typingKeysTargetWpm", "typingKeysGoalWpm"], goalWpm: 35,
+    } });
+    expect(applied.status).toBe(200);
+    const next = await call(app, "POST", "/api/v1/keys/start", { cookie, body: {} });
+    expect(next.body.targetCpm).toBe(55);
+    expect(next.body.goalCpm).toBe(175);
   });
 
   it("records a dismissal and keeps the manual unlock setting", async () => {

@@ -162,8 +162,8 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
           {!complete && <Slider icon="pi-gauge" label={t("settings.target")} help={t("settings.targetHelp")} min={MIN_UNLOCK_WPM} max={MAX_TRAINING_WPM} value={targets.typingKeysTargetWpm} shown={speed(targets.typingKeysTargetWpm)} onChange={(v) => setTargets({ typingKeysTargetWpm: v })} testId="set-typing-keys-target" />}
           <Slider icon="pi-flag" label={t("settings.goal")} help={t("settings.goalHelp")} min={20} max={MAX_TRAINING_WPM} value={targets.typingKeysGoalWpm} shown={speed(targets.typingKeysGoalWpm)} onChange={(v) => setTargets({ typingKeysGoalWpm: v })} testId="set-typing-keys-goal" />
           <Slider icon="pi-bullseye" label={t("settings.accuracy")} help={t("settings.accuracyHelp")} min={80} max={100} value={targets.typingKeysMinAccuracy} shown={percent(targets.typingKeysMinAccuracy)} onChange={(v) => setTargets({ typingKeysMinAccuracy: v })} testId="set-typing-keys-accuracy" />
-          <label className="check"><input type="checkbox" checked={draft.trainingRecommendations} onChange={(event) => set({ trainingRecommendations: event.target.checked })} /> {t("training.title")}</label>
         </div>
+        <label className="check"><input type="checkbox" checked={draft.trainingRecommendations} onChange={(event) => set({ trainingRecommendations: event.target.checked })} data-testid="set-training-recommendations" /> <i className="pi pi-lightbulb" aria-hidden="true" /> {t("training.title")}</label>
         {help && <TrainingHelp complete={complete} close={() => setHelp(false)} />}
       </div>
       <div className="card settings-card">

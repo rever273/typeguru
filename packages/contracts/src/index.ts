@@ -51,6 +51,15 @@ export const DEFAULT_GOAL_WPM = 75;
 export const MIN_UNLOCK_WPM = 10;
 export const MAX_TRAINING_WPM = 150;
 
+/** Illustrative ranges shared by Settings help and the recommendation policy. */
+export const TRAINING_SPEED_GUIDE = [
+  { label: "starting", speed: [10, 20], unlock: [MIN_UNLOCK_WPM, 23], goal: [20, 35] },
+  { label: "learning", speed: [20, 35], unlock: [23, 40], goal: [35, 55] },
+  { label: "intermediate", speed: [35, 55], unlock: [40, 63], goal: [55, 80] },
+  { label: "experienced", speed: [55, 80], unlock: [63, 92], goal: [80, 110] },
+  { label: "advanced", speed: [80, null], unlock: [90, MAX_TRAINING_WPM], goal: [105, MAX_TRAINING_WPM] },
+] as const;
+
 /** the typing layouts: what is typed, independent of the interface language */
 export const TYPING_LANGUAGES = ["en", "ru"] as const;
 export const TypingLanguageSchema = z.enum(TYPING_LANGUAGES);
@@ -98,6 +107,7 @@ export const RecommendationActionSchema = z.object({
   lessonId: z.string().min(1).max(64),
   action: z.enum(["apply", "dismiss", "disable"]),
   fields: z.array(z.enum(TRAINING_TARGET_FIELDS)).max(3).optional(),
+  goalWpm: TrainingTargetsSchema.shape.typingKeysGoalWpm,
 }).strict();
 export type RecommendationAction = z.infer<typeof RecommendationActionSchema>;
 export interface TrainingRecommendation {
@@ -106,7 +116,8 @@ export interface TrainingRecommendation {
   policy: number;
   wpm: number;
   accuracy: number;
-  changes: Array<{ field: TrainingTargetField; current: number; proposed: number }>;
+  unlockWpm?: number;
+  changes: Array<{ field: TrainingTargetField; current: number; proposed: number; options?: number[]; practiceLetters?: string[] }>;
 }
 
 /** Legacy targets remain the fallback for layouts that have not saved a separate value. */
@@ -268,8 +279,8 @@ export const TypingKeysResultSchema = z
     highlights: z.object({ speedRecord: z.boolean(), accuracyRecord: z.boolean(), charsBefore: z.number().int(), charsTotal: z.number().int() }).strict().optional(),
     /** a guest after the 5th or 10th completed lesson: show the sign-in notice once (never set for accounts or on a repeated request) */
     remind: z.union([z.literal(5), z.literal(10)]).optional(),
-    recommendation: z.object({ lang: TypingLanguageSchema, lessonId: z.string(), policy: z.number(), wpm: z.number(), accuracy: z.number(),
-      changes: z.array(z.object({ field: z.enum(TRAINING_TARGET_FIELDS), current: z.number(), proposed: z.number() }).strict()) }).strict().optional(),
+    recommendation: z.object({ lang: TypingLanguageSchema, lessonId: z.string(), policy: z.number(), wpm: z.number(), accuracy: z.number(), unlockWpm: z.number().optional(),
+      changes: z.array(z.object({ field: z.enum(TRAINING_TARGET_FIELDS), current: z.number(), proposed: z.number(), options: z.array(z.number().int()).min(1).max(3).optional(), practiceLetters: z.array(z.string()).max(4).optional() }).strict()) }).strict().optional(),
   })
   .strict();
 export type TypingKeysResult = z.infer<typeof TypingKeysResultSchema>;

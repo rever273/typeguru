@@ -8,6 +8,7 @@ import { errorNote, type Note } from '../i18n/errors';
 import type { TopBoard, TopResponse, TopRow } from '../api';
 import { Avatar } from '../components/Avatar';
 import { Flag } from '../components/Flag';
+import { LevelEmblem } from '../components/XpBadge';
 import { TYPING, TypingSwitch } from '../components/typingLanguages';
 import type { TypingLanguage } from '@typeguru/contracts';
 import { StatsSummary } from '../components/StatsSummary';
@@ -84,6 +85,7 @@ function TopCard({ row, board, onClose }: { row: TopRow; board: TopBoard; onClos
                     <strong>
                         {row.name}
                     </strong>
+                    <LevelEmblem level={row.level} />
                     <span className="muted small">
                         {t('common.level')} {row.level} · {row.xp} XP
                     </span>
@@ -189,7 +191,10 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
                     ))}
                 </span>
             </td>
-            <td>{r.level}</td>
+            <td className="top-level">
+                <LevelEmblem level={r.level} />
+                <span className="visually-hidden">{r.level}</span>
+            </td>
             {board === 'level' && <td>{r.xp}</td>}
             <td>{fmtNum(r.wpm)}</td>
             <td>{r.accuracy === null ? '—' : `${r.accuracy.toFixed(1)}%`}</td>

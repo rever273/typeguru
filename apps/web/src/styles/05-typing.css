@@ -1219,9 +1219,19 @@ body:has(.keys-report-backdrop) .toasts {
 .training-dialog h3 { margin: 0 2rem .65rem 0; }
 .training-dialog .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .8rem 0; }
 .training-changes { display: grid; gap: .5rem; margin: .75rem 0; }
-.training-table { overflow-x: auto; }
-.training-table table { width: 100%; border-collapse: collapse; }
-.training-table th, .training-table td { padding: .4rem; text-align: start; }
+.training-help-list { list-style: none; margin: .25rem 0 .75rem; padding: 0; display: grid; gap: .6rem; }
+.training-help-list li { display: grid; grid-template-columns: 1.6rem 1fr; gap: .5rem; align-items: start; line-height: 1.4; }
+.training-help-list i { color: var(--accent, #7aa2ff); font-size: 1.05rem; margin-top: .15rem; text-align: center; }
+.training-dialog .small { margin: 0 0 .6rem; }
+.training-table { overflow-x: auto; margin-top: .25rem; }
+.training-table .data-table th { text-transform: none; letter-spacing: 0; font-size: .82rem; line-height: 1.25; padding: .6rem .5rem; }
+.training-table .data-table th small { display: block; margin-top: .15rem; font-weight: 400; opacity: .75; }
+.training-table .data-table th i { margin-inline-end: .2rem; }
+.training-table .data-table td { padding: .6rem .5rem; font-variant-numeric: tabular-nums; }
+.training-table .data-table th.training-level { text-align: start; white-space: nowrap; }
+.training-table .data-table tbody th { background: transparent; color: inherit; font-size: .9rem; font-weight: 600; border-bottom: 1px solid var(--border); }
+.training-table .data-table tbody th i { color: var(--accent, #7aa2ff); width: 1.2rem; display: inline-block; text-align: center; }
+.training-table .data-table tbody tr:last-child th { border-bottom: 0; }
 .test-stats {
     margin: 0 0 1rem;
 }

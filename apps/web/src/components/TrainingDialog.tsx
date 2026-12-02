@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { RecommendationAction, TrainingRecommendation, TrainingTargetField } from "@typeguru/contracts";
-import { MIN_UNLOCK_WPM, MAX_TRAINING_WPM } from "@typeguru/contracts";
+import { TRAINING_SPEED_GUIDE } from "@typeguru/contracts";
 import { answerTrainingRecommendation, ApiRequestError } from "../api";
 
 export function TrainingDialog({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
@@ -28,20 +28,27 @@ const fieldLabels = { typingKeysTargetWpm: "settings.target", typingKeysGoalWpm:
 export function RecommendationDialog({ offer, continuePractice, customize }: { offer: TrainingRecommendation; continuePractice: () => void; customize: () => void }) {
   const { t, i18n } = useTranslation();
   const [selected, setSelected] = useState<TrainingTargetField[]>(() => offer.changes.map((change) => change.field));
+  const goal = offer.changes.find((change) => change.field === "typingKeysGoalWpm");
+  const unlock = offer.changes.find((change) => change.field === "typingKeysTargetWpm");
+  const [goalWpm, setGoalWpm] = useState(goal?.proposed);
+  const applyGoal = selected.includes("typingKeysGoalWpm");
+  const applyUnlock = selected.includes("typingKeysTargetWpm");
+  const incompatible = goal && unlock && (applyGoal || applyUnlock)
+    && (applyUnlock ? unlock.proposed : unlock.current) >= (applyGoal ? goalWpm ?? goal.proposed : goal.current);
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
   const [error, setError] = useState(false);
   const num = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 });
   const reason = offer.changes.some((c) => c.field === "typingKeysTargetWpm" && c.proposed < c.current) ? "training.lowerReason"
     : offer.changes.some((c) => c.field === "typingKeysTargetWpm") ? "training.higherReason"
-    : offer.changes.some((c) => c.field === "typingKeysGoalWpm") ? "training.goalReason" : "training.accuracyReason";
+    : goal ? (goal.proposed < goal.current ? "training.lowerGoalReason" : "training.goalReason") : "training.accuracyReason";
   async function respond(action: RecommendationAction["action"], afterwards = continuePractice) {
     if (working.current) return;
     working.current = true;
     setBusy(true);
     setError(false);
     try {
-      await answerTrainingRecommendation({ lessonId: offer.lessonId, action, ...(action === "apply" ? { fields: selected } : {}) });
+      await answerTrainingRecommendation({ lessonId: offer.lessonId, action, ...(action === "apply" ? { fields: selected, ...(applyGoal && goal?.options?.length ? { goalWpm } : {}) } : {}) });
       afterwards();
     } catch (e) {
       if (action === "dismiss") afterwards();
@@ -55,19 +62,28 @@ export function RecommendationDialog({ offer, continuePractice, customize }: { o
   return <TrainingDialog title={t("training.title")} close={() => void respond("dismiss")}>
     <p>{t(reason)}</p>
     <p className="muted">{t("training.observed", { speed: num.format(offer.wpm), accuracy: num.format(offer.accuracy) })}</p>
+    {unlock?.practiceLetters?.length ? <p>{t("training.practiceLetters", { letters: unlock.practiceLetters.map((letter) => letter.toUpperCase()).join(", ") })}</p> : null}
+    {unlock && unlock.proposed < unlock.current && <p className="muted">{t("training.revisitUnlock")}</p>}
     <fieldset className="training-changes" disabled={busy}>
       <legend>{t("training.select")}</legend>
       {offer.changes.map((change) => {
         const unit = change.field === "typingKeysMinAccuracy" ? "%" : " WPM";
-        return <label key={change.field} className="check">
-          <input type="checkbox" checked={selected.includes(change.field)} onChange={(event) => setSelected(event.target.checked ? [...selected, change.field] : selected.filter((field) => field !== change.field))} />
-          {t(fieldLabels[change.field])} <strong>{num.format(change.current)} → {num.format(change.proposed)}{unit}</strong>
-        </label>;
+        const choosing = change.field === "typingKeysGoalWpm" && change.options && change.options.length > 1;
+        return <div key={change.field}>
+          <label className="check">
+            <input type="checkbox" checked={selected.includes(change.field)} onChange={(event) => setSelected(event.target.checked ? [...selected, change.field] : selected.filter((field) => field !== change.field))} />
+            {t(fieldLabels[change.field])} <strong>{num.format(change.current)} → {num.format(choosing ? goalWpm ?? change.proposed : change.proposed)}{unit}</strong>
+          </label>
+          {choosing && <select aria-label={t("training.chooseGoal")} value={goalWpm} disabled={!applyGoal} onChange={(event) => setGoalWpm(Number(event.target.value))}>
+            {change.options?.map((value) => <option key={value} value={value}>{num.format(value)} WPM</option>)}
+          </select>}
+        </div>;
       })}
     </fieldset>
+    {incompatible && <p role="status">{t("training.speedDependency")}</p>}
     {error && <p role="alert">{t("training.saveFailed")}</p>}
     <div className="actions">
-      <button type="button" className="btn btn-primary" disabled={busy || !selected.length} onClick={() => void respond("apply")}>{t("training.apply")}</button>
+      <button type="button" className="btn btn-primary" disabled={busy || !selected.length || Boolean(incompatible)} onClick={() => void respond("apply")}>{t("training.apply")}</button>
       <button type="button" className="btn" disabled={busy} onClick={() => void respond("dismiss")}>{t("practice.notNow")}</button>
       <button type="button" className="btn" disabled={busy} onClick={() => void respond("dismiss", customize)}>{t("training.customize")}</button>
     </div>
@@ -75,26 +91,28 @@ export function RecommendationDialog({ offer, continuePractice, customize }: { o
   </TrainingDialog>;
 }
 
-const examples = [
-  { label: "starting", speed: "10–20", unlock: `${MIN_UNLOCK_WPM}–23`, goal: "20–35" },
-  { label: "learning", speed: "20–35", unlock: "23–40", goal: "35–55" },
-  { label: "intermediate", speed: "35–55", unlock: "40–63", goal: "55–80" },
-  { label: "experienced", speed: "55–80", unlock: "63–92", goal: "80–110" },
-  { label: "advanced", speed: "80+", unlock: `90–${MAX_TRAINING_WPM}`, goal: `105–${MAX_TRAINING_WPM}` },
-] as const;
+const levelIcons = { starting: "pi-play", learning: "pi-book", intermediate: "pi-chart-line", experienced: "pi-star", advanced: "pi-trophy" } as const;
+
+const range = ([from, to]: readonly [number, number | null]) => to === null ? `${from}+` : `${from}–${to}`;
 
 export function TrainingHelp({ complete, close }: { complete: boolean; close: () => void }) {
   const { t } = useTranslation();
   return <TrainingDialog title={t("training.helpTitle")} close={close}>
-    <p>{t(complete ? "training.fullHelp" : "training.unlockHelp")}</p>
-    <p>{t("training.goalHelp")}</p>
-    <p>{t("training.accuracyHelp")}</p>
-    <p>{t("training.exampleHelp")}</p>
+    <ul className="training-help-list">
+      <li><i className={`pi ${complete ? "pi-check-circle" : "pi-gauge"}`} aria-hidden="true" /><span>{t(complete ? "training.fullHelp" : "training.unlockHelp")}</span></li>
+      <li><i className="pi pi-flag" aria-hidden="true" /><span>{t("training.goalHelp")}</span></li>
+      <li><i className="pi pi-bullseye" aria-hidden="true" /><span>{t("training.accuracyHelp")}</span></li>
+    </ul>
+    <p className="muted small">{t("training.exampleHelp")}</p>
     <div className="training-table">
-      <table><thead><tr><th scope="col">{t("training.level")}</th><th scope="col">{t("report.yourSpeed")} (WPM)</th>
-        {!complete && <th scope="col">{t("settings.target")} (WPM)</th>}<th scope="col">{t("settings.goal")} (WPM)</th></tr></thead>
-        <tbody>{examples.map((example) => <tr key={example.label}><th scope="row">{t(`training.${example.label}`)}</th><td>{example.speed}</td>
-          {!complete && <td>{example.unlock}</td>}<td>{example.goal}</td></tr>)}</tbody></table>
+      <table className="data-table"><thead><tr>
+        <th scope="col" className="training-level"><i className="pi pi-user" aria-hidden="true" /> {t("training.level")}</th>
+        <th scope="col"><i className="pi pi-bolt" aria-hidden="true" /> {t("report.yourSpeed")}<small>WPM</small></th>
+        {!complete && <th scope="col"><i className="pi pi-gauge" aria-hidden="true" /> {t("settings.target")}<small>WPM</small></th>}
+        <th scope="col"><i className="pi pi-flag" aria-hidden="true" /> {t("settings.goal")}<small>WPM</small></th></tr></thead>
+        <tbody>{TRAINING_SPEED_GUIDE.map((example) => <tr key={example.label}>
+          <th scope="row" className="training-level"><i className={`pi ${levelIcons[example.label]}`} aria-hidden="true" /> {t(`training.${example.label}`)}</th>
+          <td className="c">{range(example.speed)}</td>{!complete && <td className="c">{range(example.unlock)}</td>}<td className="c">{range(example.goal)}</td></tr>)}</tbody></table>
     </div>
   </TrainingDialog>;
 }
