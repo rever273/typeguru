@@ -160,7 +160,7 @@ describe("Quora conversion: one per person, only with a click id", () => {
     expect(call!.url).toBe(QUORA_ENDPOINT);
     expect(call!.headers.authorization).toBe(`Bearer ${TOKEN}`);
     const done = new Date(clock.ms - 60_000).toISOString();
-    expect(call!.body).toEqual({ account_id: 123456789, conversion: { event_name: "GenerateLead", event_id: expect.stringMatching(/^[0-9a-f-]{36}$/), timestamp: Date.parse(done) * 1000, click_id: QCLID }, user: {} });
+    expect(call!.body).toEqual({ account_id: 123456789, conversion: { event_name: "GenerateLead", event_id: expect.stringMatching(/^[0-9a-f-]{36}$/), timestamp: Date.parse(done) * 1000, click_id: QCLID }, user: {}, device: {} });
     expect(JSON.stringify(call!.body)).not.toMatch(/ip|email|agent|text|key/i);
     expect(await conversion(owner)).toMatchObject({ status: "sent", attempts: 1, last_http: 200, event_id: call!.body.conversion.event_id, click_id: QCLID });
     // later lessons, a second start, a replayed complete: nothing more is sent

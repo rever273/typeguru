@@ -18,7 +18,7 @@ export function TrainingDialog({ title, children, close }: { title: string; chil
   }, []);
   return <dialog ref={dialog} className="card training-dialog" aria-label={title} onCancel={(event) => { event.preventDefault(); close(); }}>
     <button type="button" className="keys-report-x" onClick={close} aria-label={t("report.close")} autoFocus><i className="pi pi-times" aria-hidden="true" /></button>
-    <h3>{title}</h3>
+    <h3><i className="pi pi-lightbulb training-title-icon" aria-hidden="true" /> {title}</h3>
     {children}
   </dialog>;
 }
@@ -83,11 +83,11 @@ export function RecommendationDialog({ offer, continuePractice, customize }: { o
     {incompatible && <p role="status">{t("training.speedDependency")}</p>}
     {error && <p role="alert">{t("training.saveFailed")}</p>}
     <div className="actions">
-      <button type="button" className="btn btn-primary" disabled={busy || !selected.length || Boolean(incompatible)} onClick={() => void respond("apply")}>{t("training.apply")}</button>
-      <button type="button" className="btn" disabled={busy} onClick={() => void respond("dismiss")}>{t("practice.notNow")}</button>
-      <button type="button" className="btn" disabled={busy} onClick={() => void respond("dismiss", customize)}>{t("training.customize")}</button>
+      <button type="button" className="btn btn-primary" disabled={busy || !selected.length || Boolean(incompatible)} onClick={() => void respond("apply")}><i className="pi pi-check" aria-hidden="true" /> {t("training.apply")}</button>
+      <button type="button" className="btn" disabled={busy} onClick={() => void respond("dismiss")}><i className="pi pi-clock" aria-hidden="true" /> {t("practice.notNow")}</button>
+      <button type="button" className="btn" disabled={busy} onClick={() => void respond("dismiss", customize)}><i className="pi pi-cog" aria-hidden="true" /> {t("training.customize")}</button>
     </div>
-    <button type="button" className="btn" disabled={busy} onClick={() => void respond("disable")}>{t("training.disable")}</button>
+    <button type="button" className="btn" disabled={busy} onClick={() => void respond("disable")}><i className="pi pi-bell-slash" aria-hidden="true" /> {t("training.disable")}</button>
   </TrainingDialog>;
 }
 

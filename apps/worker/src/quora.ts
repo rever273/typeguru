@@ -42,6 +42,8 @@ async function post(env: Env, fetchFn: typeof fetch, row: Claimed): Promise<{ ou
     account_id: Number(env.QUORA_ACCOUNT_ID),
     conversion: { event_name: QUORA_EVENT_NAME, event_id: row.event_id, timestamp: Date.parse(row.occurred_at) * 1000, click_id: row.click_id },
     user: {},
+    // Quora answers 400 "device: Field required" without it (checked against the live API on 2026-12-02); empty on purpose: no user agent, language or device id
+    device: {},
   };
   try {
     const res = await fetchFn(QUORA_ENDPOINT, {
