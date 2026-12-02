@@ -194,11 +194,13 @@ export interface StateParts {
   pairs: boolean;
   /** the stored report of the latest completed lesson (only a repeated `complete` wants it) */
   report?: boolean;
+  /** Load the report only for a pre-training-history state that may need legacy open keys. */
+  legacyReport?: boolean;
 }
 
 export const STATE_HEAD = "lang, state_version, rules_version, rebuild_cursor, seq, last_lesson_id, last_ended_at, xp_total, lessons_done, interrupted, active_ms_total, chars_total, chars_correct_total, errors_total, best_wpm, best_accuracy, best_streak, state_json, legacy_open";
 
-export const stateSql = (parts: StateParts, lang: string): string => `SELECT ${STATE_HEAD}${parts.rings ? ", rings_json" : ""}${parts.pairs ? ", pairs_json" : ""}${parts.report ? ", last_report_lesson, last_report_json" : ""} FROM owner_state WHERE owner_id = ?1 AND lang = ${lang}`;
+export const stateSql = (parts: StateParts, lang: string): string => `SELECT ${STATE_HEAD}${parts.rings ? ", rings_json" : ""}${parts.pairs ? ", pairs_json" : ""}${parts.report ? ", last_report_lesson, last_report_json" : parts.legacyReport ? ", last_report_lesson, CASE WHEN json_type(state_json, '$.q') IS NULL THEN last_report_json END AS last_report_json" : ""} FROM owner_state WHERE owner_id = ?1 AND lang = ${lang}`;
 export const stateStatement = (s: Store, owner: string, ref: LangRef, parts: StateParts): D1PreparedStatement => {
   const l = langSql(ref, 2);
   return s.prepare(stateSql(parts, l.sql), owner, ...l.params);

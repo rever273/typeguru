@@ -135,6 +135,7 @@ export interface KeysNow {
   lessons: number;
   state: OwnerState;
   minimumLessons: number;
+  recoverKeys: boolean;
 }
 
 /** the figures of one key from the owner's state */
@@ -149,14 +150,14 @@ export function currentKeysOf(data: KeyData, settings: KeySettings, state: Owner
   // keys opened by earlier lessons stay open, also after the learner raises the target
   const alreadyOpen = new Set(state.openEver);
   const stats = (letter: string) => keyStatsFrom(state, letter);
-  const opts = { targetCpm: unlock, alreadyOpen, minAccuracy, legacyMinimum: settings.guidedRule === "keys-guided-v4" };
+  const opts = { targetCpm: unlock, alreadyOpen, minAccuracy, legacyMinimum: settings.guidedRule === "keys-guided-v4", recoverKeys: settings.guidedRule !== "keys-guided-v4" };
   const acquiring = lessonKeysOf(data.lettersByFrequency, stats, opts);
   const complete = !opts.legacyMinimum && acquiring.every((key) => key.included);
   const target = complete ? goal : unlock;
   const keys = complete
     ? lessonKeysOf(data.lettersByFrequency, stats, { ...opts, targetCpm: goal, alreadyOpen: new Set(data.lettersByFrequency), focusLetterAccuracy: true })
     : acquiring;
-  return { keys, target, goal, current, minAccuracy, lessons: state.lessonsDone, state, minimumLessons: settings.guidedRule === "keys-guided-v4" ? 3 : minKeyLessons(keys.filter((key) => key.included).length) };
+  return { keys, target, goal, current, minAccuracy, lessons: state.lessonsDone, state, recoverKeys: opts.recoverKeys, minimumLessons: settings.guidedRule === "keys-guided-v4" ? 3 : minKeyLessons(keys.filter((key) => key.included).length) };
 }
 
 const round2 = (v: number | null): number | null => (v == null ? null : Math.round(v * 100) / 100);
@@ -172,7 +173,10 @@ export function keyState(k: LessonKey, goalCpm?: number, minAccuracy = DEFAULT_M
     lessons: k.stats.sampleCount,
     errorRate: k.stats.errorRate == null ? null : Math.round(k.stats.errorRate * 1000) / 1000,
     readiness: round2(k.readiness) ?? 0,
-    ...(goalCpm === undefined ? {} : { goalReadiness: round2(Math.min(confidence(k.stats.bestTimeToType, goalCpm) ?? 0, accuracyScore(k.stats.errorBound, minAccuracy))) ?? 0 }),
+    ...(goalCpm === undefined ? {} : {
+      speedReady: k.readiness >= 1,
+      goalReadiness: round2(Math.min(confidence(k.stats.timeToType, goalCpm) ?? 0, accuracyScore(k.stats.errorBound, minAccuracy))) ?? 0,
+    }),
   };
 }
 
@@ -439,6 +443,7 @@ function foldAndReport(data: KeyData, settings: KeySettings, state: OwnerState, 
   const lr = focusKey ? learningRate(focusKey.stats.samples, record.targetCpm) : null;
   const cpm = lessonCpm(record.charsTyped, record.errors, record.activeMs);
   return {
+    ...(settings.guidedRule === "keys-guided-v4" ? {} : { progressPolicy: "recover-current-v1" as const }),
     lessonId: record.id,
     lessonNumber: after.lessons,
     targetCpm: after.target,
@@ -478,7 +483,7 @@ export function lessonResult(data: KeyData, settings: KeySettings, records: read
 const lessonTextLengthOf = (r: Pick<LessonRecord, "charsTyped" | "errors">): number => r.charsTyped - r.errors;
 
 /**
- * What stands between the learner and the next letter: every open key's best speed and smoothed accuracy against the stage target,
+ * What stands between the learner and the next letter: every open key's current speed and smoothed accuracy against the stage target,
  * this lesson's own numbers for the key, and a rough count of lessons until it is reached (speed by keybr's learning rate, accuracy by
  * running the error smoothing forward). Explanation only; the open keys are decided by lessonKeys.
  */
@@ -493,7 +498,7 @@ function nextKeyOutlook(now: KeysNow, lesson: readonly LetterFact[]): TypingKeys
       const acc = accuracyOutlookOf(now.state.keys[k.letter] ?? emptyKeyAcc(), k.stats, now.minAccuracy);
       const speedLessons = speedReached ? 0 : (learningRate(k.stats.samples, now.target)?.remainingLessons ?? null);
       const l = thisLesson.get(k.letter);
-      const speedProgress = Math.min(1, k.bestConfidence ?? 0);
+      const speedProgress = Math.min(1, (now.recoverKeys ? k.confidence : k.bestConfidence) ?? 0);
       const accuracyProgress = Math.max(0, Math.min(1, accuracyScore(k.stats.errorBound, now.minAccuracy)));
       return {
         letter: k.letter,

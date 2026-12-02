@@ -335,13 +335,14 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
 
   app.get("/api/v1/keys/overview", async (c) => {
     const s = c.get("store");
-    const parts = { rings: false, pairs: false };
+    const parts = { rings: false, pairs: false, legacyReport: true };
     const { owner, results } = await readBatch(c, (o) => [settingsStatement(s, o), stateStatement(s, o, { pick: "settings" }, parts)]);
     if (!owner) return c.json(keysOverviewFrom(keyData(), {}, emptyState()));
     const [settings, stateRows] = results;
     const values = parseSettings(settings!.results);
     const lang = (stateRows!.results[0]?.lang as TypingLanguage | undefined) ?? values.typingLanguage ?? "en";
     const { state } = await resolveState(s, owner, lang, stateRows!.results[0], parts, deps.now().toISOString(), deps.rebuild);
+    await recoverReportedOpen(state, stateRows!.results[0]);
     return c.json(keysOverviewFrom(keyData(lang), settingsForLayout(values, lang), state));
   });
 
@@ -452,7 +453,7 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
         && (sameConfiguration <= 5 || evidence.count % TRAINING_POLICY.periodic === 0)
         ? recommendTraining(samples, settings, configuration, {
           lang, alphabet: keyData(lang).lettersByFrequency, complete: done.result.nextKey.letter === null,
-          unlockBestCpm: Object.fromEntries(done.result.nextKey.keys.map((key) => [key.letter, key.bestCpm])),
+          unlockBestCpm: Object.fromEntries(done.result.nextKey.keys.map((key) => [key.letter, key.cpm])),
         }, id) : null;
       const claimed = candidate ? claimRecommendation(s, owner, settingsRows!.results[0], candidate, now) : null;
       if (claimed) statements.push(claimed.statement);
@@ -629,7 +630,7 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
     const q = statsQuery(c);
     const now = deps.now();
     const input = { days: q.days, timezone: q.timezone, now };
-    const parts = { rings: true, pairs: true };
+    const parts = { rings: true, pairs: true, legacyReport: true };
     const from = windowStart(q.days, q.timezone, now);
     const asked = TypingLanguageSchema.safeParse(c.req.query("lang"));
     const wanted = asked.success ? asked.data : null;
@@ -641,6 +642,7 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
     const language: TypingLanguage = wanted ?? languages[0] ?? "en";
     const resolved = await resolveState(s, owner, language, stateRows!.results[0], parts, now.toISOString(), deps.rebuild);
     const { state } = resolved;
+    await recoverReportedOpen(state, stateRows!.results[0]);
     let daily: Array<Record<string, unknown>> | null = state.lessonsDone + state.interrupted > STATS_LESSONS ? dailyRows!.results : null;
     // the state was rebuilt a step further just now: the daily rows read before are not in step with it
     if (resolved.changed && daily) daily = (await s.batch([dailyWindowStatement(s, owner, language, from)]))[0]!.results;

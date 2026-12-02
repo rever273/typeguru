@@ -3,7 +3,7 @@ import { keyTimingCpm, MIN_KEYS } from "./guided.js";
 import { implausibleKeys, TOP_MAX_WPM } from "./leaderboard.js";
 import type { KeySettings, LessonRecord } from "./lessons.js";
 
-export const TRAINING_POLICY = { version: 3, window: 24, initial: 3, chars: 400, periodic: 10, plateau: 20, accepted: 10, dismissed: 30, minChange: 5, accuracyGap: 5 } as const;
+export const TRAINING_POLICY = { version: 4, window: 24, initial: 3, chars: 400, periodic: 10, plateau: 20, accepted: 10, dismissed: 30, minChange: 5, accuracyGap: 5 } as const;
 
 export function trainingConfiguration(settings: KeySettings): string {
   return [settings.typingKeysTargetWpm ?? 40, settings.typingKeysGoalWpm ?? DEFAULT_GOAL_WPM, settings.typingKeysMinAccuracy ?? 95,

@@ -92,8 +92,8 @@ function keyboardAnalytics(data: KeyData, settings: KeySettings, state: OwnerSta
       hits: st.hits,
       misses: st.misses,
       errorRate: st.hits + st.misses > 0 ? Math.round((st.misses / (st.hits + st.misses)) * 1000) / 1000 : null,
-      /** best speed against the goal and recent accuracy together (as Key Builder judges keys): 1 = reached */
-      readiness: Math.round(Math.min(best ?? 0, accuracyScore(st.errorBound, minAccuracy)) * 100) / 100,
+      /** Current speed against the goal and recent accuracy together: 1 = reached. */
+      readiness: Math.round(Math.min((settings.guidedRule === "keys-guided-v4" ? best : conf) ?? 0, accuracyScore(st.errorBound, minAccuracy)) * 100) / 100,
       curve: st.samples.slice(-CURVE_POINTS).flatMap((p) => {
         const cpm = keyTimingCpm(p.timeToType);
         const smoothed = keyTimingCpm(p.filteredTimeToType);

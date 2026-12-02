@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { abortCounters, buildStats, completeLesson, lessonResult, lessonsToNextKey, lessonText, LessonRuleError, offlineLessonTokens, planLesson, stateOf, statsFrom, validateCompletion, type ActiveLesson, type LessonRecord } from "../src/index.js";
+import { abortCounters, buildStats, completeLesson, currentKeysOf, emptyKeyAcc, emptyState, foldKey, lessonResult, lessonsToNextKey, lessonText, LessonRuleError, offlineLessonTokens, planLesson, stateOf, statsFrom, validateCompletion, type ActiveLesson, type LessonRecord } from "../src/index.js";
 import { loadData, seeded } from "./helpers.js";
 
 const data = loadData();
@@ -17,10 +17,29 @@ function setup(ms = 300) {
 }
 
 describe("planLesson", () => {
+  it("revisits a previously fast key when its current speed drops, without closing unlocked keys", () => {
+    const state = emptyState();
+    state.openEver = data.lettersByFrequency.slice(0, 6);
+    state.mostOpen = 6;
+    for (const [index, letter] of state.openEver.entries()) {
+      const key = state.keys[letter] = emptyKeyAcc();
+      for (let i = 0; i < 13; i++) foldKey(key, { lessonIndex: i, at: T0 + i * 60000, open: 6, hits: 20, misses: 0, meanMs: index === 0 && i >= 3 ? 800 : 100 });
+    }
+    const now = currentKeysOf(data, {}, state);
+    expect(now.keys.filter((key) => key.included).map((key) => key.letter)).toEqual(state.openEver);
+    expect(now.keys.find((key) => key.focused)?.letter).toBe(state.openEver[0]);
+    expect(now.keys[0]!.bestConfidence).toBeGreaterThan(1);
+    expect(now.keys[0]!.confidence).toBeLessThan(1);
+    const analytics = statsFrom(data, {}, { state, recent: [], daily: null, rebuilding: false }, { days: null, timezone: "UTC", now: new Date(T0) });
+    expect(analytics.keyboard.keys[0]!.readiness).toBeLessThan(1);
+    expect(analytics.keyboard.keys[0]!.bestConfidence).toBeGreaterThan(1);
+  });
+
   it("tells where the learner stands: nothing typed yet before the first lesson, figures from the history after it", () => {
     const { plan, active, req, now } = setup();
     expect(plan.start.outlook).toEqual({ currentCpm: null, minAccuracy: 0.95, errorRate: null, accuracyReached: true, lessonsToNext: null, lessonsToGoal: null });
     const done = completeLesson(data, {}, [], active, req, now, "UTC");
+    expect(done.result.progressPolicy).toBe("recover-current-v1");
     const after = planLesson(data, {}, [done.record], seeded(6)).start.outlook!;
     expect(after.currentCpm).toBe(done.result.cpm);
     expect(after.errorRate).toBe(0);
