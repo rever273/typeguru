@@ -29,7 +29,7 @@ For a visitor who has not turned statistics off (the footer "Analytics choice"; 
 
 - Trigger: the **first completed lesson** of an owner that has a `qclid` (the latest one is used, as Quora asks). Nothing is sent without a click id.
 - Request: `POST https://api.quora.com/ads/v0/conversion` with `Authorization: Bearer <token>` and the body
-  `{ account_id, conversion: { event_name: "GenerateLead", event_id, timestamp (µs), click_id }, user: {} }`.
+  `{ account_id, conversion: { event_name: "GenerateLead", event_id, timestamp (µs), click_id }, user: {}, device: {} }`.
   No name, email, IP address, user agent, typed text or keystrokes are sent.
 - Event type: `GenerateLead` (Quora's own event names; internal names such as `first_practice_completed` are not accepted by Quora).
   Change `QUORA_EVENT_NAME` in `apps/worker/src/quora.ts` if the account's conversion is set up with another type.

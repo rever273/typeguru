@@ -1214,10 +1214,11 @@ body:has(.keys-report-backdrop) .toasts {
 }
 .training-heading { display: flex; align-items: center; gap: .5rem; }
 .training-heading .settings-title { margin: 0; }
-.training-dialog { position: fixed; width: min(36rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); margin: auto; padding: 1.25rem; overflow: auto; color: inherit; }
-.training-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.training-dialog { position: fixed; width: min(40rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); margin: auto; padding: 1.25rem; overflow: auto; color: inherit; }
+.training-dialog::backdrop { background: rgb(0 0 0 / 30%); }
 .training-dialog h3 { margin: 0 2rem .65rem 0; }
-.training-dialog .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .8rem 0; }
+.training-title-icon { color: var(--accent, #7aa2ff); margin-inline-end: .3rem; }
+.training-dialog .actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; margin: .8rem 0; }
 .training-changes { display: grid; gap: .5rem; margin: .75rem 0; }
 .training-help-list { list-style: none; margin: .25rem 0 .75rem; padding: 0; display: grid; gap: .6rem; }
 .training-help-list li { display: grid; grid-template-columns: 1.6rem 1fr; gap: .5rem; align-items: start; line-height: 1.4; }
