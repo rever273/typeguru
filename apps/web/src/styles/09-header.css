@@ -1,0 +1,384 @@
+/* ---------- the header (D136): one sticky row — logos, the main menu, then level, language and account ---------- */
+:root {
+    --topbar-h: 4.25rem;
+}
+.topbar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    padding: 0 1rem;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+}
+.topbar-inner {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    max-width: 86rem;
+    min-height: var(--topbar-h);
+    margin: 0 auto;
+}
+
+/* logos */
+.topbar .brand {
+    flex: none;
+    gap: 0.15rem;
+}
+.topbar .brand-mark {
+    width: 2.5rem;
+    height: 2.5rem;
+    object-fit: contain;
+}
+.topbar .brand-wordmark {
+    width: 7.5rem;
+    height: auto;
+    margin-top: 0.45rem;
+    object-fit: contain;
+}
+
+/* the main menu: the same tabs, icons and active line as before, with a soft hover */
+.topbar nav {
+    flex: 1 1 auto;
+    display: flex;
+    justify-content: center;
+    min-width: 0;
+    margin: 0;
+}
+.topbar .tab-group {
+    flex-wrap: nowrap;
+    gap: 0.1rem;
+    padding: 0.15rem 0.3rem;
+}
+.topbar .tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.45rem 0.6rem;
+    border-radius: 0.55rem 0.55rem 0.3rem 0.3rem;
+    white-space: nowrap;
+    transition:
+        background-color 0.18s ease,
+        color 0.18s ease,
+        border-color 0.18s ease;
+}
+.topbar .tab .pi {
+    transition:
+        color 0.18s ease,
+        transform 0.18s ease;
+}
+.topbar .tab:hover {
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    color: var(--text);
+}
+.topbar .tab:hover .pi {
+    color: var(--accent);
+    transform: translateY(-1px);
+}
+.topbar .tab-on:hover {
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+/* the right side */
+.topbar-side {
+    flex: none;
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+/* level: a badge, "Level N" and the bar; everything else is in the popover */
+.topbar .xp-tracks {
+    flex-wrap: nowrap;
+}
+.topbar .xp-track {
+    min-width: 0;
+    width: 9.5rem;
+    gap: 0.5rem;
+    padding: 0.3rem 0.7rem 0.3rem 0.35rem;
+    cursor: default;
+    transition: border-color 0.18s ease;
+}
+.topbar .xp-track:hover,
+.topbar .xp-track:focus-visible {
+    border-color: var(--tier);
+}
+.topbar .xp-body {
+    gap: 0.25rem;
+}
+.topbar .xp-lv {
+    margin: 0;
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--tier);
+    white-space: nowrap;
+}
+.topbar .xp-bar > span {
+    background: linear-gradient(90deg, color-mix(in srgb, var(--tier) 70%, #000), var(--tier));
+}
+.topbar .xp-tip {
+    width: 18rem;
+    line-height: 1.5;
+}
+.xp-tip-head {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-bottom: 0.45rem;
+}
+.xp-tip .xp-bar {
+    margin: 0 0 0.4rem;
+}
+
+/* the level badge: its colour is the stage of the title, its shape grows with the level (XpBadge.tsx SHAPES) */
+.xp-badge,
+.topbar .xp-badge {
+    --shape: circle(50%);
+    position: relative;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    filter: drop-shadow(0 1px 2px rgb(0 0 0 / 45%));
+}
+.xp-badge::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    clip-path: var(--shape);
+    background: radial-gradient(circle at 32% 28%, color-mix(in srgb, var(--tier) 65%, #fff), var(--tier) 58%, color-mix(in srgb, var(--tier) 55%, #000));
+}
+.xp-badge .xp-level,
+.topbar .xp-badge .xp-level {
+    display: inline;
+    position: relative;
+    font-size: 0.8rem;
+    font-weight: 800;
+    color: #18212e;
+    font-variant-numeric: tabular-nums;
+}
+.xp-badge.xp-shape-shield {
+    --shape: polygon(50% 0, 96% 14%, 90% 62%, 50% 100%, 10% 62%, 4% 14%);
+}
+.xp-badge.xp-shape-hex {
+    --shape: polygon(25% 4%, 75% 4%, 100% 50%, 75% 96%, 25% 96%, 0 50%);
+}
+.xp-badge.xp-shape-star,
+.xp-badge.xp-shape-crown {
+    --shape: polygon(50% 0%, 60.9% 9.4%, 75% 6.7%, 79.7% 20.3%, 93.3% 25%, 90.6% 39.1%, 100% 50%, 90.6% 60.9%, 93.3% 75%, 79.7% 79.7%, 75% 93.3%, 60.9% 90.6%, 50% 100%, 39.1% 90.6%, 25% 93.3%, 20.3% 79.7%, 6.7% 75%, 9.4% 60.9%, 0% 50%, 9.4% 39.1%, 6.7% 25%, 20.3% 20.3%, 25% 6.7%, 39.1% 9.4%);
+}
+.xp-badge.xp-shape-crown {
+    filter: drop-shadow(0 0 4px var(--tier)) drop-shadow(0 1px 2px rgb(0 0 0 / 45%));
+}
+.xp-badge.xp-shape-crown::after {
+    content: '♛';
+    position: absolute;
+    top: -0.62rem;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 0.7rem;
+    line-height: 1;
+    color: #ffd666;
+}
+
+/* language and account menus */
+.hdr-menu {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+}
+.topbar .lang-switch {
+    margin-left: 0;
+}
+.hdr-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 2.3rem;
+    padding: 0.35rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 0.55rem;
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+    transition:
+        border-color 0.18s ease,
+        background-color 0.18s ease;
+}
+.hdr-button:hover,
+.hdr-button[aria-expanded='true'] {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+}
+.hdr-button .flag {
+    display: block;
+}
+.hdr-caret {
+    font-size: 0.65rem;
+    color: var(--muted);
+    transition: transform 0.18s ease;
+}
+.hdr-button[aria-expanded='true'] .hdr-caret {
+    transform: rotate(180deg);
+}
+.hdr-caret-only {
+    min-height: 2rem;
+    padding: 0.35rem;
+    border-color: transparent;
+    background: none;
+}
+.hdr-dropdown {
+    position: absolute;
+    top: calc(100% + 0.4rem);
+    right: 0;
+    z-index: 50;
+    min-width: 11rem;
+    margin: 0;
+    padding: 0.3rem;
+    list-style: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 0.6rem;
+    box-shadow: 0 10px 28px rgb(0 0 0 / 45%);
+}
+.hdr-dropdown button {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    width: 100%;
+    padding: 0.45rem 0.6rem;
+    border: 0;
+    border-radius: 0.4rem;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+}
+.hdr-dropdown button:hover,
+.hdr-dropdown button:focus-visible {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.hdr-dropdown button.on {
+    font-weight: 600;
+}
+.hdr-dropdown .pi-check {
+    margin-left: auto;
+    color: var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+    .hdr-dropdown {
+        animation: hdr-pop 0.14s ease-out;
+    }
+}
+@keyframes hdr-pop {
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+}
+
+/* account: avatar and name open Settings, the arrow opens the menu with Log out */
+.topbar .account-bar {
+    gap: 0.1rem;
+}
+.topbar .account-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    max-width: 11rem;
+    padding: 0.25rem 0.55rem 0.25rem 0.25rem;
+    border-radius: 2rem;
+    color: var(--text);
+    text-decoration: none;
+    transition: background-color 0.18s ease;
+}
+.topbar .account-name:hover {
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    text-decoration: none;
+}
+.account-name-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+}
+.topbar .hdr-login {
+    padding: 0.45rem 0.8rem;
+    white-space: nowrap;
+}
+
+/* narrower screens: the active tab keeps its name, the others show their icons (the name is the tooltip) */
+@media (max-width: 1300px) {
+    .topbar .tab:not(.tab-on) .tab-label {
+        display: none;
+    }
+}
+@media (max-width: 980px) {
+    .topbar .brand-wordmark {
+        display: none;
+    }
+    .topbar .account-name-text {
+        display: none;
+    }
+    .topbar .account-name {
+        padding-right: 0.25rem;
+    }
+}
+/* phones: icons only, a small level badge; the menu takes its own line on very narrow screens and the header scrolls away */
+@media (max-width: 640px) {
+    :root {
+        --topbar-h: 3.25rem;
+    }
+    .topbar {
+        position: static;
+        padding: 0 0.5rem;
+    }
+    .topbar-inner {
+        flex-wrap: wrap;
+        gap: 0.35rem 0.5rem;
+        padding: 0.3rem 0;
+    }
+    .topbar .brand-mark {
+        width: 2rem;
+        height: 2rem;
+    }
+    .topbar .tab .tab-label {
+        display: none;
+    }
+    .topbar .tab {
+        padding: 0.45rem 0.4rem;
+    }
+    .topbar .tab .pi {
+        font-size: 1.1rem;
+    }
+    .topbar .xp-track {
+        width: auto;
+        padding: 0.2rem;
+        border-radius: 50%;
+    }
+    .topbar .xp-body {
+        display: none;
+    }
+    .topbar .hdr-login span {
+        display: none;
+    }
+    .topbar-side {
+        margin-left: auto;
+    }
+}
+@media (max-width: 520px) {
+    .topbar nav {
+        order: 3;
+        flex-basis: 100%;
+    }
+    .topbar .tab-group {
+        width: 100%;
+        justify-content: space-between;
+    }
+}

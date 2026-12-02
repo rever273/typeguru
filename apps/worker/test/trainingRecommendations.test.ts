@@ -1,0 +1,97 @@
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
+import { guestOwnerId } from "../src/guest.js";
+import { call, makeApp, typed } from "./helpers.js";
+import { DAY0 } from "./seed.js";
+
+describe("adaptive training", () => {
+  it("keeps manual thresholds separate, validates the new floor and rejects a stale save", async () => {
+    const cookie = "f".repeat(64);
+    const app = makeApp({ ms: DAY0 });
+    await call(app, "PUT", "/api/v1/settings", { cookie, body: { typingKeysTargetWpm: 44 } });
+    const initial = await call(app, "GET", "/api/v1/settings/practice", { cookie });
+    const save = (values: unknown) => call(app, "PUT", "/api/v1/settings/practice", { cookie, body: { revision: initial.body.revision, values } });
+    expect((await save({ trainingTargets: { ru: { typingKeysTargetWpm: 9 } } })).status).toBe(400);
+    expect((await save({ typingLanguage: "ru", trainingRecommendations: false, trainingTargets: { ru: { typingKeysTargetWpm: 10 } } })).status).toBe(200);
+    expect((await save({ typingKeysWords: 25 })).status).toBe(409);
+    const ru = await call(app, "POST", "/api/v1/keys/start", { cookie, body: {} });
+    expect(ru.body.targetCpm).toBe(50);
+    await call(app, "PUT", "/api/v1/settings", { cookie, body: { typingSoundsEnabled: false } });
+    const current = await call(app, "GET", "/api/v1/settings/practice", { cookie });
+    expect(current.body.values.trainingRecommendations).toBe(false);
+    expect(current.body.values.trainingTargets.ru.typingKeysTargetWpm).toBe(10);
+    await call(app, "PUT", "/api/v1/settings/practice", { cookie, body: { revision: current.body.revision, values: { typingLanguage: "en" } } });
+    const en = await call(app, "POST", "/api/v1/keys/start", { cookie, body: {} });
+    expect(en.body.targetCpm).toBe(220);
+  });
+
+  it("uses the issued threshold when another tab edits settings during the lesson", async () => {
+    const cookie = "f3".repeat(32);
+    const clock = { ms: DAY0 };
+    const app = makeApp(clock);
+    const start = await call(app, "POST", "/api/v1/keys/start", { cookie, body: {} });
+    await call(app, "PUT", "/api/v1/settings", { cookie, body: { typingKeysTargetWpm: 10 } });
+    const done = await call(app, "POST", `/api/v1/keys/${start.body.lessonId}/complete`, { cookie, body: typed(clock, start.body, 750) });
+    expect(done.status).toBe(200);
+    expect(done.body.newKeys).toEqual([]);
+    expect(done.body.targetCpm).toBe(200);
+  });
+
+  it("claims a slow-learner offer once and applies only the accepted change", async () => {
+    const cookie = "f1".repeat(32);
+    const clock = { ms: DAY0 };
+    const app = makeApp(clock);
+    let lessonId = "";
+    let completion = {};
+    for (let i = 0; i < 3; i++) {
+      const start = await call(app, "POST", "/api/v1/keys/start", { cookie, body: {} });
+      lessonId = start.body.lessonId;
+      completion = typed(clock, start.body, 1150);
+      const done = await call(app, "POST", `/api/v1/keys/${lessonId}/complete`, { cookie, body: completion, vars: { LOG_DB_META: "1" } });
+      expect(done.status).toBe(200);
+      if (i < 2) expect(done.body.recommendation).toBeUndefined();
+      else expect(done.body.recommendation?.changes).toEqual([{ field: "typingKeysTargetWpm", current: 40, proposed: 11 }]);
+    }
+    const replay = await call(app, "POST", `/api/v1/keys/${lessonId}/complete`, { cookie, body: completion });
+    expect(replay.body.recommendation).toBeUndefined();
+    const path = "/api/v1/settings/recommendation";
+    expect((await call(app, "POST", path, { cookie: "12".repeat(32), body: { lessonId, action: "apply", fields: ["typingKeysTargetWpm"] } })).status).toBe(409);
+    expect((await call(app, "POST", path, { cookie, body: { lessonId, action: "apply", fields: ["typingKeysGoalWpm"] } })).status).toBe(409);
+    expect((await call(app, "POST", path, { cookie, body: { lessonId, action: "apply", fields: ["typingKeysTargetWpm"] } })).status).toBe(200);
+    const next = await call(app, "POST", "/api/v1/keys/start", { cookie, body: {} });
+    expect(next.body.targetCpm).toBe(55);
+    expect(next.body.goalCpm).toBe(375);
+  });
+
+  it("records a dismissal and keeps the manual unlock setting", async () => {
+    const cookie = "f4".repeat(32);
+    const clock = { ms: DAY0 };
+    const app = makeApp(clock);
+    const complete = async () => {
+      const start = await call(app, "POST", "/api/v1/keys/start", { cookie, body: {} });
+      return call(app, "POST", `/api/v1/keys/${start.body.lessonId}/complete`, { cookie, body: typed(clock, start.body, 1150) });
+    };
+    await complete();
+    await complete();
+    const third = await complete();
+    expect(third.body.recommendation).toBeDefined();
+    expect((await call(app, "POST", "/api/v1/settings/recommendation", { cookie, body: { lessonId: third.body.lessonId, action: "dismiss" } })).status).toBe(200);
+    for (let i = 0; i < 10; i++) expect((await complete()).body.recommendation).toBeUndefined();
+    const next = await call(app, "POST", "/api/v1/keys/start", { cookie, body: {} });
+    expect(next.body.targetCpm).toBe(200);
+  });
+
+  it("keeps a newly opened letter after raising the threshold and rebuilding the state", async () => {
+    const cookie = "f2".repeat(32);
+    const clock = { ms: DAY0 };
+    const app = makeApp(clock);
+    const start = await call(app, "POST", "/api/v1/keys/start", { cookie, body: {} });
+    const done = await call(app, "POST", `/api/v1/keys/${start.body.lessonId}/complete`, { cookie, body: typed(clock, start.body, 170) });
+    expect(done.body.newKeys).toHaveLength(1);
+    const initial = await call(app, "GET", "/api/v1/settings/practice", { cookie });
+    await call(app, "PUT", "/api/v1/settings/practice", { cookie, body: { revision: initial.body.revision, values: { trainingTargets: { en: { typingKeysTargetWpm: 150 } } } } });
+    await env.DB.prepare("DELETE FROM owner_state WHERE owner_id = ?1").bind(await guestOwnerId(cookie)).run();
+    const next = await call(app, "POST", "/api/v1/keys/start", { cookie, body: {} });
+    expect(next.body.keys.find((key: { letter: string }) => key.letter === done.body.newKeys[0]).included).toBe(true);
+  });
+});

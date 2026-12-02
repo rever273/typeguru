@@ -58,9 +58,9 @@ describe("D1 rows per route", () => {
 
     const small = results[1]!;
     const big = results[2000]!;
-    // completing a lesson also keeps a guest's row of the Level board (measured 18 reads);
+    // completing a lesson also keeps a guest's row of the Level board (measured 18 reads); +1 read on start and complete for the acquisition probe (one primary-key miss on acq_attribution for a person who is not measured, D139);
     // the design table (docs/internal/data-design.md section 4) with a small margin; +1 read on every guest request: the merged_into check of its owner row (TG_005, D58)
-    for (const [route, readMax, writeMax] of [["me", 2, 0], ["overview", 3, 0], ["start", 8, 9], ["complete", 20, 9], ["complete again", 6, 0], ["start (2nd)", 8, 13], ["abort", 8, 6]] as const) {
+    for (const [route, readMax, writeMax] of [["me", 2, 0], ["overview", 3, 0], ["start", 8, 9], ["complete", 21, 9], ["complete again", 6, 0], ["start (2nd)", 8, 13], ["abort", 8, 6]] as const) {
       for (const r of [small, big]) {
         expect(r[route]!.read, `${route} reads`).toBeLessThanOrEqual(readMax);
         expect(r[route]!.written, `${route} writes`).toBeLessThanOrEqual(writeMax);

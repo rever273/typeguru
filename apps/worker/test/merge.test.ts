@@ -6,6 +6,7 @@ import { Store } from "../src/store.js";
 import { Jar, raw, signInByEmail } from "./authHelpers.js";
 import { count, makeApp, typed, type App, type Clock } from "./helpers.js";
 import { seedLessons } from "./seed.js";
+import { keyData } from "../src/keyData.js";
 
 const start = (): Clock => ({ ms: Date.parse("2026-03-02T12:00:00Z") });
 const SMALL: MergeTuning = { pageSize: 2, pages: 3 };
@@ -30,6 +31,33 @@ const stateOf = (owner: string) => env.DB.prepare("SELECT xp_total, lessons_done
 const mergeRow = (g: string) => env.DB.prepare("SELECT * FROM merges WHERE guest_id = ?1").bind(g).first<Record<string, any>>();
 
 describe("merge on sign-in", () => {
+  it("retains a legacy report opening and explicit guest settings even if the account only has offer state", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    await signInByEmail(app, clock, "legacy@example.test");
+    const account = await userIdOf("legacy@example.test");
+    const jar = new Jar();
+    const cookie = "a9".repeat(32);
+    jar.set("tg_guest", cookie);
+    const owner = await guestOwnerId(cookie);
+    const now = new Date(clock.ms).toISOString();
+    await seedLessons(1, cookie, { prefix: "legacy", start: clock.ms });
+    await raw(app, "GET", "/api/v1/stats", { jar });
+    const letter = keyData().lettersByFrequency[6]!;
+    await env.DB.batch([
+      env.DB.prepare("UPDATE owner_state SET rebuild_cursor = '', last_report_lesson = last_lesson_id, last_report_json = ?1 WHERE owner_id = ?2").bind(JSON.stringify({ keys: [{ letter, included: true }] }), owner),
+      env.DB.prepare("UPDATE owner_state SET rebuild_cursor = NULL WHERE owner_id = ?1").bind(owner),
+      env.DB.prepare("INSERT INTO owner_settings(owner_id, json, updated_at, recommendation_json) VALUES (?1, '{}', ?2, '{\"at\":3}')").bind(account, now),
+    ]);
+    await raw(app, "PUT", "/api/v1/settings", { jar, body: { trainingRecommendations: false, trainingTargets: { en: { typingKeysTargetWpm: 150 } } } });
+    await signInByEmail(app, clock, "legacy@example.test", jar);
+    const settings = await raw(app, "GET", "/api/v1/settings/practice", { jar });
+    expect(settings.body.values.trainingRecommendations).toBe(false);
+    const next = await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} });
+    expect(next.body.targetCpm).toBe(750);
+    expect(next.body.keys.find((key: { letter: string }) => key.letter === letter).included).toBe(true);
+  });
+
   it("a guest with history signs in to a new account: the facts move, nothing is copied, the guest cookie ends", async () => {
     const clock = start();
     const app = makeApp(clock);

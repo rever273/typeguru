@@ -2,6 +2,7 @@ import { emptyKeyAcc, foldKey, FORECAST_LESSONS, type KeyAcc } from "./guided.js
 import type { LessonRecord } from "./lessons.js";
 import { emptyTop, foldTop, type TopState } from "./leaderboard.js";
 import { lessonXpV1 } from "./xp.js";
+import { trainingSample, TRAINING_POLICY, type TrainingSample } from "./recommendations.js";
 
 /**
  * The derived state of ONE owner, updated one finished lesson at a time (foldLesson). The raw lessons stay the source of truth:
@@ -51,6 +52,7 @@ export interface OwnerState {
   keys: Record<string, KeyAcc>;
   /** cpm and active ms of the latest FORECAST_LESSONS lessons, oldest first */
   forecast: Array<{ cpm: number; activeMs: number }>;
+  training: { count: number; recent: TrainingSample[] };
   /** per letter pair [count, total ms, errors] over all completed lessons */
   pairs: Record<string, [number, number, number]>;
   /** [the learner's calendar day of the latest lesson, completed lessons on that day] */
@@ -80,6 +82,7 @@ export function emptyState(): OwnerState {
     openEver: [],
     keys: {},
     forecast: [],
+    training: { count: 0, recent: [] },
     pairs: {},
     today: null,
     top: emptyTop(),
@@ -95,6 +98,7 @@ export function foldLesson(state: OwnerState, r: LessonRecord, localDay: string,
   const open = r.open.length;
   state.mostOpen = Math.max(state.mostOpen, open);
   for (const l of r.open) if (!state.openEver.includes(l)) state.openEver.push(l);
+  for (const l of r.opened ?? []) if (!state.openEver.includes(l)) state.openEver.push(l);
   for (const f of r.letters) foldKey((state.keys[f.letter] ??= emptyKeyAcc()), { lessonIndex, at, open, hits: f.hits, misses: f.misses, meanMs: f.meanMs });
   for (const p of r.pairs) {
     const s = (state.pairs[p.pair] ??= [0, 0, 0]);
@@ -113,6 +117,12 @@ export function foldLesson(state: OwnerState, r: LessonRecord, localDay: string,
   state.charsCorrectTotal += Math.max(0, r.charsTyped - r.errors);
   state.errorsTotal += r.errors;
   const wpm = lessonWpm(r);
+  const sample = trainingSample(r, wpm);
+  if (sample) {
+    state.training.count++;
+    state.training.recent.push(sample);
+    if (state.training.recent.length > TRAINING_POLICY.window) state.training.recent.shift();
+  }
   state.bestWpm = state.bestWpm == null ? wpm : Math.max(state.bestWpm, wpm);
   const acc = lessonAccuracyPct(r);
   if (acc != null) state.bestAccuracy = state.bestAccuracy == null ? acc : Math.max(state.bestAccuracy, acc);
@@ -227,8 +237,8 @@ export function serializeState(s: OwnerState): StoredState {
     recent[letter] = a.recent;
   }
   return {
-    core: JSON.stringify({ m: s.mostOpen, o: s.openEver, t: s.today, k, l: s.top }),
-    rings: JSON.stringify({ s: samples, r: recent, f: s.forecast.map((f) => [f.cpm, f.activeMs]) }),
+    core: JSON.stringify({ m: s.mostOpen, o: s.openEver, t: s.today, k, l: s.top, ...(s.training.count ? { q: s.training.count } : {}) }),
+    rings: JSON.stringify({ s: samples, r: recent, f: s.forecast.map((f) => [f.cpm, f.activeMs]), ...(s.training.recent.length ? { e: s.training.recent } : {}) }),
     pairs: JSON.stringify(s.pairs),
   };
 }
@@ -254,15 +264,17 @@ export const scalarsOf = (s: OwnerState): StateScalars => ({
 
 /** the inverse of serializeState; a part that is not given stays empty and is marked as not loaded (such a state is never folded) */
 export function deserializeState(scalars: StateScalars, parts: { core: string; rings?: string | null; pairs?: string | null }): OwnerState {
-  const core = JSON.parse(parts.core) as { m: number; o: string[]; t: [string, number] | null; l: TopState; k: Record<string, [number, number | null, number | null, number, number, number, number]> };
+  const core = JSON.parse(parts.core) as { m: number; o: string[]; t: [string, number] | null; l: TopState; q?: number; k: Record<string, [number, number | null, number | null, number, number, number, number]> };
   const s: OwnerState = { ...emptyState(), ...scalars, mostOpen: core.m, openEver: core.o, today: core.t, top: core.l };
   for (const [letter, [n, filtered, best, um, up, hits, misses]] of Object.entries(core.k)) s.keys[letter] = { n, filtered, best, um, up, hits, misses, samples: [], recent: [] };
   s.loaded = { rings: parts.rings != null, pairs: parts.pairs != null };
+  s.training.count = core.q ?? 0;
   if (parts.rings != null) {
-    const rings = JSON.parse(parts.rings) as { s: Record<string, number[][]>; r: Record<string, Array<[number, number]>>; f: Array<[number, number]> };
+    const rings = JSON.parse(parts.rings) as { s: Record<string, number[][]>; r: Record<string, Array<[number, number]>>; f: Array<[number, number]>; e?: TrainingSample[] };
     for (const [letter, list] of Object.entries(rings.s)) (s.keys[letter] ??= emptyKeyAcc()).samples = list.map(([index, at, timeToType, filteredTimeToType]) => ({ index: index!, at: at!, timeToType: timeToType!, filteredTimeToType: filteredTimeToType! }));
     for (const [letter, list] of Object.entries(rings.r)) (s.keys[letter] ??= emptyKeyAcc()).recent = list;
     s.forecast = rings.f.map(([cpm, activeMs]) => ({ cpm, activeMs }));
+    s.training.recent = rings.e ?? [];
   }
   if (parts.pairs != null) s.pairs = JSON.parse(parts.pairs) as OwnerState["pairs"];
   return s;

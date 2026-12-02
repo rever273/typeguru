@@ -487,6 +487,7 @@ details summary {
 }
 .top-person-button {
     display: inline-flex;
+    vertical-align: middle;
     align-items: center;
     gap: 0.35rem;
     background: none;
@@ -516,6 +517,18 @@ details summary {
     max-height: 90vh;
     overflow-y: auto;
 }
+/* the card is a scrolling column: its parts keep their height (the layout switch was squeezed to nothing on short screens) */
+.top-card > * {
+    flex-shrink: 0;
+}
+.top-card .typing-switch {
+    align-self: flex-start;
+    max-width: 100%;
+    margin: 0 0 0.5rem;
+}
+.top-card .typing-switch label {
+    white-space: nowrap;
+}
 .top-card-head {
     display: flex;
     align-items: center;
@@ -531,3 +544,9 @@ details summary {
 }
 
 .top-filter { display: flex; align-items: center; justify-content: flex-end; gap: 0.4rem; margin: 0.6rem 0; }
+
+/* the flag and the "you" badge sit on the middle line of the name button, not on its baseline */
+.top-table .top-person .flag,
+.top-table .top-person .top-you {
+    vertical-align: middle;
+}

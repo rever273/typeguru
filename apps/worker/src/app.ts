@@ -1,7 +1,9 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
+import { PracticeSettingsUpdateSchema, RecommendationActionSchema, settingsForLayout } from "@typeguru/contracts";
+import { currentKeysOf, issuedTrainingTargets, recommendTraining, trainingConfiguration, TRAINING_POLICY, type OwnerState } from "@typeguru/core";
 import { googleAvatar } from "./avatar.js";
-import { checkDisplayName, DeleteAccountRequestSchema, ProfileUpdateSchema, StatsDaysSchema, TypingAbortRequestSchema, TypingKeysCompleteRequestSchema, TypingSettingsSchema, TYPING_KEYS_STATE_RULES_VERSION, TYPING_KEYS_XP_VERSION, type TypingKeysResult, type TypingKeyToken, type TypingLanguage, TypingLanguageSchema, type TypingTestResult, type TypingTestStartResponse } from "@typeguru/contracts";
+import { AcquisitionQuerySchema, AttributionRequestSchema, checkDisplayName, DeleteAccountRequestSchema, ProfileUpdateSchema, StatsDaysSchema, TypingAbortRequestSchema, TypingKeysCompleteRequestSchema, TypingSettingsSchema, TYPING_KEYS_STATE_RULES_VERSION, TYPING_KEYS_XP_VERSION, type TypingKeysResult, type TypingKeyToken, type TypingLanguage, TypingLanguageSchema, type TypingTestResult, type TypingTestStartResponse } from "@typeguru/contracts";
 import { abortCounters, completeLessonFrom, completeTest, planTestTokens, lessonText, dailyDelta, emptyState, filterReportKeySpeeds, isValidTimeZone, keysOverviewFrom, LessonRuleError, levelFromTotal, planLessonFrom, STATE_FORMAT_VERSION, statsFrom, STATS_LESSONS, windowStart } from "@typeguru/core";
 import type { ZodType } from "zod";
 import { ApiError } from "./errors.js";
@@ -12,6 +14,8 @@ import { chatRoutes, CHAT_WS_PATH } from "./chatRoutes.js";
 import { worldAwardStatements, worldRoutes } from "./world.js";
 import { deleteAccount } from "./accountDelete.js";
 import { hit, LIMITS } from "./limits.js";
+import { acquisitionReport, cleanTouch, completionStatements, forgetStatements, isAdmin, milestoneStatement, touchStatements } from "./acquisition.js";
+import { deliverConversion, QUORA_REQUEST_DELAYS_MS, quoraEnabled } from "./quora.js";
 import { advanceMerges, defaultMerge, ownerTag } from "./merge.js";
 import { guestOwner, issueGuest } from "./guest.js";
 import { accountOf, liveGuest, mergedGuard, readBatch, readOwner, writeOwner as resolveWriteOwner, type Owner } from "./owner.js";
@@ -19,8 +23,9 @@ import { isDevEnv } from "./env.js";
 import { mailSink, outsideFetch } from "./mail.js";
 import type { AppEnv, Deps } from "./types.js";
 import { keyData } from "./keyData.js";
-import { packReport, unpackReport } from "./packReport.js";
+import { legacyOpenedLetters, packReport, unpackReport } from "./packReport.js";
 import { defaultRebuild, loadState, resolveState, type RebuildOptions } from "./ownerState.js";
+import { answerRecommendation, claimRecommendation, mergeSettings, settingsRevision, trainingFreshAfter, updatePracticeSettings } from "./trainingSettings.js";
 import {
   abortLessonStatement,
   activeOf,
@@ -46,6 +51,7 @@ import {
   saveStateStatement,
   settingsStatement,
   stateStatement,
+  stateOfRow,
   Store,
   upsertLeaderboardStatements,
   testBoardFromTestStatement,
@@ -97,6 +103,11 @@ function rules<T>(fn: () => T): T {
     if (e instanceof LessonRuleError) throw new ApiError(400, e.code, e.message);
     throw e;
   }
+}
+
+async function recoverReportedOpen(state: OwnerState, row: Record<string, unknown> | undefined): Promise<void> {
+  if (state.training.count || !state.lastLessonId || row?.last_lesson_id !== state.lastLessonId) return;
+  for (const key of await legacyOpenedLetters(row)) if (!state.openEver.includes(key)) state.openEver.push(key);
 }
 
 export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
@@ -162,7 +173,7 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
   app.use("/api/v1/*", async (c, next) => {
     const path = new URL(c.req.url).pathname;
     // not on the lesson's own writes (they are correct meanwhile), not on the deletion (which cancels the merge), not for anonymous config, not on the public Top read and avatars (one page asks for many)
-    if (!path.startsWith("/api/v1/avatars/") && path !== "/api/v1/auth/config" && path !== "/api/v1/account/delete" && path !== "/api/v1/top" && path !== "/api/v1/top/profile" && path !== "/api/v1/world/changes" && path !== "/api/v1/world/chunks" && !path.startsWith("/api/v1/world/block/") && !(path.startsWith("/api/v1/keys/") && (path.endsWith("/complete") || path.endsWith("/abort")))) {
+    if (!path.startsWith("/api/v1/avatars/") && path !== "/api/v1/auth/config" && path !== "/api/v1/attribution" && path !== "/api/v1/account/delete" && path !== "/api/v1/top" && path !== "/api/v1/top/profile" && path !== "/api/v1/world/changes" && path !== "/api/v1/world/chunks" && !path.startsWith("/api/v1/world/block/") && !(path.startsWith("/api/v1/keys/") && (path.endsWith("/complete") || path.endsWith("/abort")))) {
       const account = await accountOf(c);
       if (account) {
         try {
@@ -231,6 +242,38 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
     return c.json({ guest: false, xp, user: { name: account.name, email: account.email, avatarSeed: await s.publicSeed(account.id), hasAvatar: Boolean(account.image), country, showCountry }, ownerTag: tag, mergedTags });
   });
 
+  // ---------- acquisition (D139): where a person came from, only for those who allow statistics ----------
+
+  // the page sends the first arrival (and the latest marked one) once per browser; the owner is the session's, never a body field. A new guest is limited per IP like any other.
+  app.post("/api/v1/attribution", async (c) => {
+    const s = c.get("store");
+    const body = await bodyOf(c, AttributionRequestSchema);
+    const host = new URL(c.req.url).host;
+    const owner = await writeOwner(c);
+    const now = deps.now().toISOString();
+    await s.batch([ensureOwnerStatement(s, owner.id, now, owner.kind), ...touchStatements(s, owner.id, cleanTouch(body.first, host), body.last ? cleanTouch(body.last, host) : null, now)]);
+    return c.json({ ok: true });
+  });
+
+  // statistics turned off in the browser: the owner's source and milestones are deleted and a conversion not yet sent never will be
+  app.delete("/api/v1/attribution", async (c) => {
+    const s = c.get("store");
+    const owner = await readOwner(c);
+    if (owner) await s.batch(forgetStatements(s, owner));
+    return c.json({ ok: true });
+  });
+
+  // the sources report; for accounts with the role 'admin' only, and everybody else gets the same answer as for a route that does not exist
+  app.get("/api/v1/admin/acquisition", async (c) => {
+    const s = c.get("store");
+    const account = await accountOf(c);
+    if (!account || !(await isAdmin(s, account.id))) throw new ApiError(404, "NOT_FOUND", "Unknown API route");
+    const q = AcquisitionQuerySchema.safeParse(c.req.query());
+    const day = (v: string): number => Date.parse(`${v}T00:00:00.000Z`);
+    if (!q.success || Number.isNaN(day(q.data.from)) || Number.isNaN(day(q.data.to)) || day(q.data.from) > day(q.data.to) || day(q.data.to) - day(q.data.from) > 366 * 86_400_000) throw new ApiError(400, "VALIDATION_ERROR", "from and to must be dates (YYYY-MM-DD), at most 367 days apart");
+    return c.json(await acquisitionReport(s, q.data.from, q.data.to, quoraEnabled(c.env)));
+  });
+
   // ---------- settings ----------
 
   app.get("/api/v1/settings", async (c) => {
@@ -248,6 +291,46 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
     return c.json({ values });
   });
 
+  app.get("/api/v1/settings/practice", async (c) => {
+    const s = c.get("store");
+    const parts = { rings: false, pairs: false, report: true };
+    const { results } = await readBatch(c, (o) => [settingsStatement(s, o), stateStatement(s, o, "en", parts), stateStatement(s, o, "ru", parts)]);
+    const values = parseSettings(results[0]?.results ?? []);
+    const complete = async (lang: TypingLanguage, index: number) => {
+      const row = results[index]?.results[0];
+      if (!row) return false;
+      const resolved = stateOfRow(row, parts);
+      await recoverReportedOpen(resolved.state, row);
+      return resolved.current && resolved.rebuildCursor === null && currentKeysOf(keyData(lang), settingsForLayout(values, lang), resolved.state).keys.every((key) => key.included);
+    };
+    const [en, ru] = await Promise.all([complete("en", 1), complete("ru", 2)]);
+    return c.json({ values, revision: settingsRevision(results[0]?.results[0]), alphabetComplete: { en, ru } });
+  });
+
+  app.put("/api/v1/settings/practice", async (c) => {
+    const s = c.get("store");
+    const patch = await bodyOf(c, PracticeSettingsUpdateSchema);
+    const { owner: { id, kind }, results: [found] } = await writeBatch(c, (o) => [settingsStatement(s, o)]);
+    const row = found!.results[0];
+    if (settingsRevision(row) !== patch.revision) throw new ApiError(409, "SETTINGS_CHANGED", "Settings changed in another tab");
+    const now = deps.now().toISOString();
+    const current = parseSettings(found!.results);
+    const values = mergeSettings(current, patch.values);
+    const [, written] = await s.batch([ensureOwnerStatement(s, id, now, kind), updatePracticeSettings(s, id, current, values, row, now)]);
+    if (!written!.meta.changes) throw new ApiError(409, "SETTINGS_CHANGED", "Settings changed in another tab");
+    return c.json({ values, revision: String(row ? Number(row.revision) + 1 : 0) });
+  });
+
+  app.post("/api/v1/settings/recommendation", async (c) => {
+    const request = await bodyOf(c, RecommendationActionSchema);
+    if (request.action === "apply" && c.env.TRAINING_RECOMMENDATIONS === "0") throw new ApiError(409, "SETTINGS_CHANGED", "This recommendation no longer applies");
+    const s = c.get("store");
+    const { owner, results: [found] } = await readBatch(c, (o) => [settingsStatement(s, o)]);
+    const statement = owner && answerRecommendation(s, owner, found!.results[0], parseSettings(found!.results), request, deps.now().toISOString());
+    if (!statement || !(await s.batch([statement]))[0]!.meta.changes) throw new ApiError(409, "SETTINGS_CHANGED", "This recommendation no longer applies");
+    return c.json({ applied: true });
+  });
+
   // ---------- Key Builder ----------
 
   app.get("/api/v1/keys/overview", async (c) => {
@@ -259,22 +342,24 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
     const values = parseSettings(settings!.results);
     const lang = (stateRows!.results[0]?.lang as TypingLanguage | undefined) ?? values.typingLanguage ?? "en";
     const { state } = await resolveState(s, owner, lang, stateRows!.results[0], parts, deps.now().toISOString(), deps.rebuild);
-    return c.json(keysOverviewFrom(keyData(lang), values, state));
+    return c.json(keysOverviewFrom(keyData(lang), settingsForLayout(values, lang), state));
   });
 
   app.post("/api/v1/keys/start", async (c) => {
     const s = c.get("store");
     // the rings (speed samples, recent errors, lesson speeds) feed only the plan's outlook; the same one row is read either way
-    const parts = { rings: true, pairs: false };
+    const parts = { rings: true, pairs: false, report: true };
     const now = deps.now().toISOString();
     const { owner: { id: owner, kind }, results: [settings, stateRows, latest] } = await writeBatch(c, (o) => [settingsStatement(s, o), stateStatement(s, o, { pick: "settings" }, parts), latestCompletedStatement(s, o, { pick: "settings" })]);
     const values = parseSettings(settings!.results);
     const lang = (stateRows!.results[0]?.lang as TypingLanguage | undefined) ?? values.typingLanguage ?? "en";
     const { state } = await resolveState(s, owner, lang, stateRows!.results[0], parts, now, deps.rebuild, latest!.results[0] ? String(latest!.results[0].id) : null);
-    const plan = planLessonFrom(keyData(lang), values, state, deps.random);
+    await recoverReportedOpen(state, stateRows!.results[0]);
+    const effective = settingsForLayout(values, lang);
+    const plan = planLessonFrom(keyData(lang), effective, state, deps.random);
     const id = deps.newId();
     // a new owner gets its (empty) state with the owner row; an existing one is left alone
-    await s.batch([ensureOwnerStatement(s, owner, now, kind), newStateStatement(s, owner, lang, emptyState(), now), interruptActiveStatement(s, owner, now), insertLessonStatement(s, owner, { id, lang, targetCpm: plan.targetCpm, open: plan.open, focused: plan.focused, tokens: plan.tokens, startedAt: now })]);
+    await s.batch([ensureOwnerStatement(s, owner, now, kind), milestoneStatement(s, owner, "practice_started", now.slice(0, 10), now), newStateStatement(s, owner, lang, emptyState(), now), interruptActiveStatement(s, owner, now), insertLessonStatement(s, owner, { id, lang, targetCpm: plan.targetCpm, open: plan.open, focused: plan.focused, tokens: plan.tokens, startedAt: now, practiceConfig: trainingConfiguration(effective) })]);
     return c.json({ lessonId: id, ...plan.start, lang, ownerTag: (await ownerTag(c.env, owner)) ?? undefined }, 201);
   });
 
@@ -327,7 +412,11 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
       const resolved = await resolveState(s, owner, lang, stateRows!.results[0], parts, now, deps.rebuild, latest!.results[0] ? String(latest!.results[0].id) : null);
       const active = activeOf(row);
       c.set("lessonSaveStage", "validation");
-      const done = rules(() => completeLessonFrom(keyData(lang), parseSettings(settingsRows!.results), resolved.state, active, req, nowDate.getTime(), timeZone));
+      const values = parseSettings(settingsRows!.results);
+      const settings = settingsForLayout(values, lang);
+      await recoverReportedOpen(resolved.state, stateRows!.results[0]);
+      const issued = { ...settings, ...issuedTrainingTargets(active.practiceConfig) };
+      const done = rules(() => completeLessonFrom(keyData(lang), issued, resolved.state, active, req, nowDate.getTime(), timeZone));
       c.set("lessonSaveStage", "report");
       // TypeWorld points (D126): the issued text's length, in the same atomic batch as the XP row, so a replay never pays twice
       const statements = [completeLessonStatement(s, owner, done.record, done.localDay), insertXpStatement(s, owner, deps.newId(), id, done.xp, done.record.endedAt, TYPING_KEYS_XP_VERSION), ...worldAwardStatements(s, owner, lessonText(active.tokens).length, now)];
@@ -346,8 +435,24 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
       }
       // the sign-in reminder (SPEC 6.2): a GUEST reaching its 5th or 10th completed lesson, once; the shown bit is set in the same batch and
       // only the batch that changed it carries "remind" (an account never matches, a rebuild under way counts nothing, a replay returns the stored report)
+      // where this person came from and how far they got (D139): milestones, and the Quora conversion queued by the FIRST completed lesson of a Quora click
+      const acq = completionStatements(s, owner, id, now, done.localDay, quoraEnabled(c.env) ? { eventId: crypto.randomUUID() } : null);
+      const acqAt = statements.length;
+      statements.push(...acq.statements);
       const bit = resolved.rebuilding ? null : resolved.state.lessonsDone === 5 ? 1 : resolved.state.lessonsDone === 10 ? 2 : null;
+      const reminderIndex = statements.length;
       if (bit) statements.push(reminderStatement(s, owner, bit));
+      const evidence = resolved.state.training;
+      const configuration = trainingConfiguration(settings);
+      const since = trainingFreshAfter(settingsRows!.results[0], lang);
+      const samples = evidence.recent.filter((sample) => (sample.startedAt ?? "") >= since);
+      const sameConfiguration = samples.slice(samples.findLastIndex((sample) => sample.configuration !== configuration) + 1).length;
+      const candidate = !resolved.rebuilding && !c.get("mergeBusy") && c.env.TRAINING_RECOMMENDATIONS !== "0"
+        && values.trainingRecommendations !== false && (values.typingLanguage ?? "en") === lang && sameConfiguration >= TRAINING_POLICY.initial
+        && (sameConfiguration <= 5 || evidence.count % TRAINING_POLICY.periodic === 0)
+        ? recommendTraining(samples, settings, configuration, { lang, alphabet: keyData(lang).lettersByFrequency, complete: done.result.nextKey.letter === null }, id) : null;
+      const claimed = candidate ? claimRecommendation(s, owner, settingsRows!.results[0], candidate, now) : null;
+      if (claimed) statements.push(claimed.statement);
       let results: Awaited<ReturnType<Store["batch"]>>;
       try {
         c.set("lessonSaveStage", "write");
@@ -363,8 +468,18 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
         if (status !== "completed") throw new ApiError(409, "LESSON_NOT_ACTIVE", "The lesson is already finished");
         return c.json(await replay(st!.results[0]));
       }
-      const remind = bit && results[results.length - 1]!.meta.changes === 1 ? (bit === 1 ? 5 : 10) : undefined;
-      return c.json(remind ? { ...done.result, remind } : done.result);
+      // the lesson is saved and answered whatever happens to the conversion: it goes out after the response (waitUntil) and its failures stay in its queue row
+      if (acq.queueAt >= 0 && results[acqAt + acq.queueAt]!.meta.changes === 1) {
+        const task = deliverConversion(c.env, s, deps.fetch, owner, deps.now, deps.quoraDelaysMs ?? QUORA_REQUEST_DELAYS_MS).catch(() => undefined);
+        try {
+          c.executionCtx.waitUntil(task);
+        } catch {
+          // no execution context (the tests call the app directly): wait for it here
+          await task;
+        }
+      }
+      const remind = bit && results[reminderIndex]!.meta.changes === 1 ? (bit === 1 ? 5 : 10) : undefined;
+      return c.json({ ...done.result, ...(remind ? { remind } : {}), ...(claimed && results.at(-1)!.meta.changes ? { recommendation: claimed.offer } : {}) });
     }
   });
 
@@ -527,7 +642,7 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
     // the state was rebuilt a step further just now: the daily rows read before are not in step with it
     if (resolved.changed && daily) daily = (await s.batch([dailyWindowStatement(s, owner, language, from)]))[0]!.results;
     const recent = latest!.results.map(recordOf).reverse();
-    return c.json({ ...statsFrom(keyData(language), parseSettings(settings!.results), { state, recent, daily: daily ? daily.map(dailyOf) : null, rebuilding: resolved.rebuilding || c.get("mergeBusy") === true }, input), language, languages });
+    return c.json({ ...statsFrom(keyData(language), settingsForLayout(parseSettings(settings!.results), language), { state, recent, daily: daily ? daily.map(dailyOf) : null, rebuilding: resolved.rebuilding || c.get("mergeBusy") === true }, input), language, languages });
   });
 
   return app;

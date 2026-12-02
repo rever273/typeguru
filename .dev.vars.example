@@ -19,5 +19,9 @@
 # 1x0000000000000000000000000000000AA), which work on any host.
 # TURNSTILE_SITE_KEY=
 # TURNSTILE_SECRET_KEY=
+# Quora Conversion API (docs/quora-ads.md): leave empty locally; tests never contact Quora.
+# QUORA_CONVERSION_API_TOKEN=
+# QUORA_ACCOUNT_ID=
+# QUORA_CONVERSIONS=0 switches the integration off
 # Set to 1 to log the D1 rows read and written by every API route (and add an X-Db-Rows header).
 # LOG_DB_META=1

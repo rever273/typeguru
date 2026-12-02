@@ -3,7 +3,7 @@ import { Trans, useTranslation } from "react-i18next";
 import * as api from "../api";
 import { errorNote, note as message, type Note } from "../i18n/errors";
 import type { TypingSettings } from "../api";
-import type { TypingLanguage } from "@typeguru/contracts";
+import { MAX_TRAINING_WPM, MIN_UNLOCK_WPM, settingsForLayout, TRAINING_TARGET_FIELDS, type TrainingTargets, type TypingLanguage } from "@typeguru/contracts";
 import { TypingSwitch } from "../components/typingLanguages";
 import { checkDisplayName, DEFAULT_DAILY_GOAL_MINUTES, DEFAULT_GOAL_WPM, DISPLAY_NAME_MAX, DISPLAY_NAME_MIN } from "@typeguru/contracts";
 import { readShowStats, saveShowStats, ShowStatsToggle } from "./KeyBuilder";
@@ -12,6 +12,7 @@ import { readShowKeyboard, saveShowKeyboard } from "../components/TypingKeyboard
 import { DEFAULT_WORD_STYLE, readWordStyle, saveWordStyle, THEME_COLORS, type WordLook, type WordStyle } from "../components/typingWordStyle";
 import { Avatar, bumpAvatarVersion } from "../components/Avatar";
 import { stripAvatarMetadata } from "../components/avatarImage";
+import { TrainingHelp } from "../components/TrainingDialog";
 
 /** Resize locally, discard metadata, and store a small JPEG without an editing step. */
 async function avatarImage(file: File): Promise<string> {
@@ -35,13 +36,18 @@ async function avatarImage(file: File): Promise<string> {
   } finally { bitmap.close(); }
 }
 
-type Draft = { typingLanguage: TypingLanguage; typingKeysTargetWpm: number; typingKeysGoalWpm: number; typingKeysMinAccuracy: number; typingKeysWords: number; typingKeysCapitals: number; typingKeysPunctuation: number; typingDailyGoalMinutes: number; typingSoundsEnabled: boolean };
+type Draft = { typingLanguage: TypingLanguage; trainingTargets: Record<TypingLanguage, Required<TrainingTargets>>; trainingRecommendations: boolean; typingKeysWords: number; typingKeysCapitals: number; typingKeysPunctuation: number; typingDailyGoalMinutes: number; typingSoundsEnabled: boolean };
 
-const pick = (v: TypingSettings): Draft => ({
-  typingLanguage: v.typingLanguage ?? "en",
+const targetsOf = (v: TypingSettings): Required<TrainingTargets> => ({
   typingKeysTargetWpm: v.typingKeysTargetWpm ?? 40,
   typingKeysGoalWpm: v.typingKeysGoalWpm ?? DEFAULT_GOAL_WPM,
   typingKeysMinAccuracy: v.typingKeysMinAccuracy ?? 95,
+});
+
+const pick = (v: TypingSettings): Draft => ({
+  typingLanguage: v.typingLanguage ?? "en",
+  trainingTargets: { en: targetsOf(settingsForLayout(v, "en")), ru: targetsOf(settingsForLayout(v, "ru")) },
+  trainingRecommendations: v.trainingRecommendations ?? true,
   typingKeysWords: v.typingKeysWords ?? 0,
   typingKeysCapitals: v.typingKeysCapitals ?? 0,
   typingKeysPunctuation: v.typingKeysPunctuation ?? 0,
@@ -49,14 +55,13 @@ const pick = (v: TypingSettings): Draft => ({
   typingSoundsEnabled: v.typingSoundsEnabled ?? true,
 });
 
-/** what is saved: a newer field at its default is left out, so the row of someone who never changed it stays readable by an older version */
-const stored = (d: Draft): TypingSettings => {
-  const out: TypingSettings = { ...d };
-  if (d.typingLanguage === "en") delete out.typingLanguage;
-  if (!d.typingKeysWords) delete out.typingKeysWords;
-  if (!d.typingKeysCapitals) delete out.typingKeysCapitals;
-  if (!d.typingKeysPunctuation) delete out.typingKeysPunctuation;
-  if (d.typingDailyGoalMinutes === DEFAULT_DAILY_GOAL_MINUTES) delete out.typingDailyGoalMinutes;
+const differences = (saved: Draft, draft: Draft): TypingSettings => {
+  const { trainingTargets, ...common } = draft;
+  const out: TypingSettings = Object.fromEntries(Object.entries(common).filter(([field, value]) => saved[field as keyof typeof common] !== value));
+  for (const lang of ["en", "ru"] as const) {
+    const changed = TRAINING_TARGET_FIELDS.filter((field) => saved.trainingTargets[lang][field] !== trainingTargets[lang][field]);
+    if (changed.length) (out.trainingTargets ??= {})[lang] = Object.fromEntries(changed.map((field) => [field, trainingTargets[lang][field]]));
+  }
   return out;
 };
 
@@ -98,29 +103,47 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
   const changeWordStyle = (next: WordStyle) => { saveWordStyle(next); setWordStyle(next); };
   const [saved, setSaved] = useState<Draft | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [revision, setRevision] = useState<string | null>(null);
+  const [alphabet, setAlphabet] = useState({ en: false, ru: false });
+  const [saving, setSaving] = useState(false);
+  const [help, setHelp] = useState(false);
   const [msg, setMsg] = useState<Note | null>(null);
   const { t } = useTranslation();
 
   useEffect(() => {
-    api.fetchSettings()
-      .then((s) => { setSaved(pick(s.values)); setDraft(pick(s.values)); })
+    api.fetchPracticeSettings()
+      .then((s) => { const values = pick(s.values); setSaved(values); setDraft(values); setRevision(s.revision ?? null); if (s.alphabetComplete) setAlphabet(s.alphabetComplete); })
       .catch((e) => setMsg(errorNote(e)));
   }, []);
 
   // a short pause lets a dragged slider settle first
   useEffect(() => {
-    if (!draft || !saved || JSON.stringify(draft) === JSON.stringify(saved)) return;
+    if (!draft || !saved || saving) return;
+    const patch = differences(saved, draft);
+    if (!Object.keys(patch).length) return;
     const timer = window.setTimeout(() => {
-      api.saveSettings(stored(draft))
-        // a change made while this one was on its way stays on screen (and is saved next)
-        .then((s) => { setSaved(pick(s.values)); setDraft((now) => (now === draft ? pick(s.values) : now)); setMsg(message("settings.saved")); })
-        .catch((e) => setMsg(errorNote(e)));
+      setSaving(true);
+      api.savePracticeSettings(revision, patch)
+        .then((s) => { const values = pick(s.values); setRevision(s.revision ?? null); setSaved(values); setDraft((now) => now === draft ? values : now); setMsg(message("settings.saved")); })
+        .catch(async (e) => {
+          setDraft((now) => now === draft ? saved : now);
+          setMsg(errorNote(e));
+          if (!(e instanceof api.ApiRequestError) || e.status !== 409) return;
+          const current = await api.fetchPracticeSettings().catch(() => null);
+          if (!current) return;
+          const values = pick(current.values);
+          setRevision(current.revision ?? null); setSaved(values); setDraft(values);
+          if (current.alphabetComplete) setAlphabet(current.alphabetComplete);
+        }).finally(() => setSaving(false));
     }, 500);
     return () => window.clearTimeout(timer);
-  }, [draft, saved]);
+  }, [draft, saved, revision, saving]);
 
   if (!draft) return <section className="card">{msg?.text() ?? t("settings.loading")}</section>;
   const set = (change: Partial<Draft>) => setDraft((d) => d && { ...d, ...change });
+  const setTargets = (change: TrainingTargets) => setDraft((d) => d && { ...d, trainingTargets: { ...d.trainingTargets, [d.typingLanguage]: { ...d.trainingTargets[d.typingLanguage], ...change } } });
+  const targets = draft.trainingTargets[draft.typingLanguage];
+  const complete = alphabet[draft.typingLanguage];
   const speed = (wpm: number) => `${wpm} WPM · ${wpm * 5} CPM`;
   const percent = (value: number) => `${value}%`;
 
@@ -132,12 +155,16 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
         <p className="muted small">{t("settings.layoutHelp")}</p>
       </div>
       <div className="card settings-card">
-        <Title icon="pi-chart-line" text={t("settings.goals")} />
-        <div className="settings-fields">
-          <Slider icon="pi-gauge" label={t("settings.target")} help={t("settings.targetHelp")} min={15} max={150} value={draft.typingKeysTargetWpm} shown={speed(draft.typingKeysTargetWpm)} onChange={(v) => set({ typingKeysTargetWpm: v })} testId="set-typing-keys-target" />
-          <Slider icon="pi-flag" label={t("settings.goal")} help={t("settings.goalHelp")} min={20} max={150} value={draft.typingKeysGoalWpm} shown={speed(draft.typingKeysGoalWpm)} onChange={(v) => set({ typingKeysGoalWpm: v })} testId="set-typing-keys-goal" />
-          <Slider icon="pi-bullseye" label={t("settings.accuracy")} help={t("settings.accuracyHelp")} min={80} max={100} value={draft.typingKeysMinAccuracy} shown={percent(draft.typingKeysMinAccuracy)} onChange={(v) => set({ typingKeysMinAccuracy: v })} testId="set-typing-keys-accuracy" />
+        <div className="training-heading"><Title icon="pi-chart-line" text={t("settings.goals")} />
+          <button type="button" className="btn" aria-label={t("training.helpTitle")} title={t("training.helpTitle")} onClick={() => setHelp(true)}><i className="pi pi-info-circle" aria-hidden="true" /></button>
         </div>
+        <div className="settings-fields">
+          {!complete && <Slider icon="pi-gauge" label={t("settings.target")} help={t("settings.targetHelp")} min={MIN_UNLOCK_WPM} max={MAX_TRAINING_WPM} value={targets.typingKeysTargetWpm} shown={speed(targets.typingKeysTargetWpm)} onChange={(v) => setTargets({ typingKeysTargetWpm: v })} testId="set-typing-keys-target" />}
+          <Slider icon="pi-flag" label={t("settings.goal")} help={t("settings.goalHelp")} min={20} max={MAX_TRAINING_WPM} value={targets.typingKeysGoalWpm} shown={speed(targets.typingKeysGoalWpm)} onChange={(v) => setTargets({ typingKeysGoalWpm: v })} testId="set-typing-keys-goal" />
+          <Slider icon="pi-bullseye" label={t("settings.accuracy")} help={t("settings.accuracyHelp")} min={80} max={100} value={targets.typingKeysMinAccuracy} shown={percent(targets.typingKeysMinAccuracy)} onChange={(v) => setTargets({ typingKeysMinAccuracy: v })} testId="set-typing-keys-accuracy" />
+          <label className="check"><input type="checkbox" checked={draft.trainingRecommendations} onChange={(event) => set({ trainingRecommendations: event.target.checked })} /> {t("training.title")}</label>
+        </div>
+        {help && <TrainingHelp complete={complete} close={() => setHelp(false)} />}
       </div>
       <div className="card settings-card">
         <Title icon="pi-file-edit" text={t("settings.text")} />

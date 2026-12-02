@@ -10,7 +10,9 @@ import { TouchInput } from "../components/touchTyping";
 import { LessonTimeline } from "../components/LessonTimeline";
 import { useEnterContinue } from "../components/hotkeys";
 import { fmtSpeed, readUnit, saveUnit, type SpeedUnit } from "../components/KeyMeters";
-import { KeyPressChart, KeysGame, Stat, type TestRun } from "./KeyBuilder";
+import { KeysGame, Stat, type TestRun } from "./KeyBuilder";
+import { Chart } from "../components/Chart";
+import { speedValue } from "../components/statsSpeed";
 
 type Screen = { kind: "loading" } | { kind: "test"; plan: TypingKeysStartResponse } | { kind: "report"; run: TestRun };
 
@@ -80,7 +82,21 @@ function readLastTest(): TestRun | null {
 // signing in or out forgets it, so it is never shown to somebody else
 if (typeof window !== "undefined") window.addEventListener("tg:auth", () => { try { sessionStorage.removeItem(LAST_KEY); } catch { /* unavailable */ } });
 
-type KeySort = { column: "letter" | "speed" | "wrong"; ascending: boolean };
+/** the peak speed: the fastest run of PEAK_CHARS characters in a row without a pause, characters per minute */
+const PEAK_CHARS = 20;
+function peakCpm(timeline: ReadonlyArray<{ ms: number | null }>): number | null {
+  let best: number | null = null;
+  let sum = 0;
+  let run: number[] = [];
+  for (const p of timeline) {
+    if (p.ms == null) { run = []; sum = 0; continue; }
+    run.push(p.ms);
+    sum += p.ms;
+    if (run.length > PEAK_CHARS) sum -= run.shift()!;
+    if (run.length === PEAK_CHARS && sum > 0) best = Math.max(best ?? 0, (PEAK_CHARS * 60000) / sum);
+  }
+  return best;
+}
 
 /**
  * The report of one test: its figures, its timeline and its keys; nothing from earlier lessons or tests.
@@ -90,47 +106,32 @@ function TestReport({ run, onNext, onDone }: { run: TestRun; onNext: (() => void
   const { t } = useTranslation();
   useEnterContinue(onNext);
   const [unit, setUnit] = useState<SpeedUnit>(readUnit);
-  const [openKey, setOpenKey] = useState<string | null>(null);
-  const [sort, setSort] = useState<KeySort>({ column: "letter", ascending: true });
   const r = run.result;
   const text = run.tokens.map((token) => token.text).join(" ");
+  // per letter of this test, in the order of the alphabet: the fastest and the mean timed press, the right and the wrong presses
   const keys = Object.entries(run.presses)
     .map(([letter, presses]) => {
-      const timed = presses.filter((p) => !p.miss && p.ms != null && isKeyTiming(p.ms));
-      const mean = timed.length > 0 ? timed.reduce((a, p) => a + p.ms!, 0) / timed.length : null;
-      const misses = presses.filter((p) => p.miss).length;
-      const cpm = mean == null ? null : keyTimingCpm(mean);
-      return { letter, cpm: cpm == null ? null : Math.round(cpm), misses, total: presses.length, rate: presses.length > 0 ? misses / presses.length : null };
+      const timed = presses.filter((p) => !p.miss && p.ms != null && isKeyTiming(p.ms)).map((p) => p.ms!);
+      const mean = timed.length > 0 ? timed.reduce((a, ms) => a + ms, 0) / timed.length : null;
+      return {
+        letter,
+        best: timed.length > 0 ? keyTimingCpm(Math.min(...timed)) : null,
+        mean: mean == null ? null : keyTimingCpm(mean),
+        hits: presses.filter((p) => !p.miss).length,
+        misses: presses.filter((p) => p.miss).length,
+      };
     })
-    .sort((a, b) => {
-      // a key without a figure goes last whichever way; equal figures keep the alphabet
-      const value = (k: typeof a) => (sort.column === "speed" ? k.cpm : sort.column === "wrong" ? k.rate : null);
-      const av = value(a);
-      const bv = value(b);
-      if (sort.column !== "letter" && av !== bv) {
-        if (av == null) return 1;
-        if (bv == null) return -1;
-        return (av - bv) * (sort.ascending ? 1 : -1);
-      }
-      return a.letter.localeCompare(b.letter, currentLocale()) * (sort.column === "letter" && !sort.ascending ? -1 : 1);
-    });
-  const header = (column: KeySort["column"], label: string) => {
-    const active = sort.column === column;
-    // the first click on speed shows the slowest first, on errors the most wrong first
-    const ascending = active ? !sort.ascending : column !== "wrong";
-    return (
-      <th aria-sort={active ? (sort.ascending ? "ascending" : "descending") : undefined}>
-        <button type="button" className="table-sort" onClick={() => setSort({ column, ascending })}>
-          {label} <i className={`pi ${active ? (sort.ascending ? "pi-sort-up" : "pi-sort-down") : "pi-sort-alt"}`} aria-hidden="true" />
-        </button>
-      </th>
-    );
-  };
+    .sort((a, b) => a.letter.localeCompare(b.letter, currentLocale()));
+  const speed = (cpm: number) => fmtSpeed(cpm, unit, false);
+  const peak = peakCpm(run.timeline ?? []);
+  // two rows filled column by column: speed over peak, accuracy over errors, time over words, characters over streak
   const stats = [
     { label: unit.toUpperCase(), value: unit === "wpm" ? String(Math.round(r.wpm)) : String(r.cpm), tip: t(unit === "wpm" ? "report.tips.wpm" : "report.tips.cpm") },
+    { label: t("test.peak", { unit: unit.toUpperCase() }), value: peak == null ? "—" : speed(peak), tip: t("test.peakTip", { chars: PEAK_CHARS }) },
     { label: t("common.accuracy"), value: `${Math.round(r.accuracy * 1000) / 10}%`, tip: t("report.tips.accuracy") },
     { label: t("common.errors"), value: String(r.errors), tip: t("report.tips.errors") },
     { label: t("common.time"), value: fmtDuration(r.activeMs), tip: t("report.tips.time") },
+    { label: t("test.words"), value: String(run.tokens.length), tip: t("test.wordsTip") },
     { label: t("test.chars"), value: (r.charsTyped - r.errors).toLocaleString(currentLocale()), tip: t("test.charsTip") },
     { label: t("test.streak"), value: String(r.bestCharStreak ?? "—"), tip: t("stats.streakTitle") },
   ];
@@ -140,40 +141,58 @@ function TestReport({ run, onNext, onDone }: { run: TestRun; onNext: (() => void
       <button type="button" className="keys-report-x" onClick={onNext ?? onDone} aria-label={t("report.close")} title={t("report.closeTitle")}>
         <i className="pi pi-times" aria-hidden="true" />
       </button>
-      <div className="keys-report-heading">
-        <h2>{t("test.reportTitle")}</h2>
-        <p className="muted">{t("test.reportNote")}</p>
-      </div>
-      <div className="keys-report-overview">
-        <div className="stat-grid">{stats.map((st) => <Stat key={st.label} label={st.label} value={st.value} tip={st.tip} />)}</div>
-        <div className="actions keys-unit-switch" role="group" aria-label={t("common.speedUnit")}>
-          {(["cpm", "wpm"] as const).map((u) => (
-            <button key={u} type="button" className={`btn${unit === u ? " btn-primary" : ""}`} aria-pressed={unit === u} onClick={() => changeUnit(u)}>{u.toUpperCase()}</button>
+      <div className="keys-report-heading test-report-heading">
+        <div>
+          <h2>{t("test.reportTitle")}</h2>
+          <p className="muted">{t("test.reportNote")}</p>
+        </div>
+        <div className="segmented test-unit-switch" role="radiogroup" aria-label={t("common.speedUnit")}>
+          {(["wpm", "cpm"] as const).map((u) => (
+            <label key={u} className={unit === u ? "on" : ""}>
+              <input type="radio" name="test-unit" checked={unit === u} onChange={() => changeUnit(u)} /> {u.toUpperCase()}
+            </label>
           ))}
         </div>
       </div>
+      <div className="stat-grid-2 test-stats">{stats.map((st) => <Stat key={st.label} label={st.label} value={st.value} tip={st.tip} />)}</div>
       <LessonTimeline positions={run.timeline} text={text} unit={unit} />
-      <div className="keys-next">
-        <h3>{t("test.keysTitle")}</h3>
-        <div className="table-wrap">
-          <table className="data-table small keys-next-table">
-            <thead><tr>{header("letter", t("next.key"))}{header("speed", t("next.speed"))}{header("wrong", t("next.wrong"))}</tr></thead>
-            <tbody>
-              {keys.flatMap((k) => {
-                const row = (
-                  <tr key={k.letter} className={`keys-row-click${openKey === k.letter ? " open" : ""}`} onClick={() => setOpenKey(openKey === k.letter ? null : k.letter)} title={t("next.rowTitle")}>
-                    <td><button type="button" className="keys-letter keys-key-toggle" aria-expanded={openKey === k.letter} onClick={(e) => { e.stopPropagation(); setOpenKey(openKey === k.letter ? null : k.letter); }}>{k.letter.toUpperCase()}</button></td>
-                    <td>{k.cpm == null ? "—" : fmtSpeed(k.cpm, unit)}</td>
-                    <td>{t("next.missesOf", { misses: k.misses, total: k.total })}{k.rate != null && ` (${Math.round(k.rate * 1000) / 10}%)`}</td>
-                  </tr>
-                );
-                return openKey === k.letter
-                  ? [row, <tr key={`${k.letter}-chart`} className="keys-press-row"><td colSpan={3}><KeyPressChart letter={k.letter} presses={run.presses[k.letter] ?? []} targetCpm={r.cpm} unit={unit} /></td></tr>]
-                  : [row];
-              })}
-            </tbody>
-          </table>
-        </div>
+      <div>
+        <h4 className="chart-title">{t("test.speedChart")}</h4>
+        <Chart
+          ariaLabel={t("test.speedChart")}
+          bars={{ color: "#6ab7ff", format: (v) => `${Math.round(v)} ${unit.toUpperCase()}` }}
+          bars2={{ color: "#f3c94d", format: (v) => `${Math.round(v)} ${unit.toUpperCase()}` }}
+          line2={{ color: "#c9d4e5", format: (v) => `${Math.round(v)} ${unit.toUpperCase()}`, behind: true }}
+          labelWidth={18}
+          points={keys.map((k) => ({
+            key: k.letter,
+            label: k.letter.toUpperCase(),
+            bar: k.best == null ? null : speedValue(k.best, unit),
+            bar2: k.mean == null ? null : speedValue(k.mean, unit),
+            line2: speedValue(r.cpm, unit),
+            tip: [k.letter.toUpperCase(), t("test.tipBest", { value: k.best == null ? "—" : fmtSpeed(k.best, unit) }), t("test.tipMean", { value: k.mean == null ? "—" : fmtSpeed(k.mean, unit) }), t("test.tipOverall", { value: fmtSpeed(r.cpm, unit) })],
+          }))}
+          legend={t("test.speedLegend")}
+        />
+      </div>
+      <div>
+        <h4 className="chart-title">{t("test.accChart")}</h4>
+        <Chart
+          ariaLabel={t("test.accChart")}
+          bars={{ color: "#51b788", format: (v) => String(Math.round(v)) }}
+          bars2={{ color: "#ef7777", format: (v) => String(Math.round(v)) }}
+          line={{ color: "#c9a7ff", format: (v) => `${Math.round(v)}%`, max: 100 }}
+          labelWidth={18}
+          points={keys.map((k) => ({
+            key: k.letter,
+            label: k.letter.toUpperCase(),
+            bar: k.hits,
+            bar2: k.misses,
+            line: k.hits + k.misses > 0 ? Math.round((k.hits / (k.hits + k.misses)) * 1000) / 10 : null,
+            tip: [k.letter.toUpperCase(), t("test.tipPresses", { value: k.hits }), t("test.tipWrong", { value: k.misses, percent: k.hits + k.misses > 0 ? Math.round((k.misses / (k.hits + k.misses)) * 1000) / 10 : 0 })],
+          }))}
+          legend={t("test.accLegend")}
+        />
       </div>
       <div className="actions">
         {onNext ? (

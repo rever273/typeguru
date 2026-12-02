@@ -49,6 +49,8 @@ function TopCard({ row, board, onClose }: { row: TopRow; board: TopBoard; onClos
     const [failed, setFailed] = useState(false);
     // one layout at a time, like Statistics: the row's own on Speed and Accuracy, else English when practised
     const [lang, setLang] = useState<TypingLanguage>(board === 'level' && row.langs.includes('en') ? 'en' : (row.langs[0] ?? 'en'));
+    // the layouts the person practises, as the server last said (the switch stays while another layout loads)
+    const [layouts, setLayouts] = useState<TypingLanguage[]>(row.langs);
     const unit = readStatsUnit();
     const closeRef = useRef<HTMLButtonElement>(null);
     useEffect(() => {
@@ -57,7 +59,7 @@ function TopCard({ row, board, onClose }: { row: TopRow; board: TopBoard; onClos
         setFailed(false);
         api.fetchTopProfile(row.seed, lang)
             .then((p) => {
-                if (!off) setProfile(p);
+                if (!off) { setProfile(p); setLayouts(p.languages); }
             })
             .catch(() => {
                 if (!off) setFailed(true);
@@ -89,7 +91,7 @@ function TopCard({ row, board, onClose }: { row: TopRow; board: TopBoard; onClos
                         <i className="pi pi-times" aria-hidden="true" />
                     </button>
                 </div>
-                {row.langs.length > 1 && <TypingSwitch value={lang} onChange={setLang} label={t('settings.layout')} group="top-card-lang" />}
+                {layouts.length > 1 && <TypingSwitch value={lang} onChange={setLang} label={t('settings.layout')} group="top-card-lang" />}
                 {!profile && !failed && <p className="muted">{t('common.loading')}</p>}
                 {failed && <p className="muted">{t('top.cardUnavailable')}</p>}
                 {profile && (

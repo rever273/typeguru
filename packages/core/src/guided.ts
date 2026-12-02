@@ -274,6 +274,8 @@ export interface GuidedOptions {
   minAccuracy?: number;
   /** Historical replay only; missing uses the current stage-based rule. */
   legacyMinimum?: boolean;
+  /** During full-layout practice, sustained problems on one well-observed key can attract focus. */
+  focusLetterAccuracy?: boolean;
 }
 
 /**
@@ -310,7 +312,9 @@ export function lessonKeysOf(lettersByFrequency: readonly string[], statsOf: (le
   // Focus is separate from the opening gate: 80% best speed against target, 20% smoothed accuracy.
   // Cap speed at the target so exceptional speed cannot hide poor accuracy; unknown accuracy is neutral.
   const focusScore = (k: LessonKey): number => 0.8 * Math.min(1, judged(k)) + 0.2 * (1 - (k.stats.errorRate ?? 0));
-  const needsPractice = open.some((k) => judged(k) < 1) || !accuracyOk(open);
+  const accuracyProblem = (k: LessonKey): boolean => opts.focusLetterAccuracy === true && k.stats.sampleCount >= 2
+    && (k.stats.errorBound ?? 0) > 1 - (opts.minAccuracy ?? DEFAULT_MIN_ACCURACY) + 1e-9;
+  const needsPractice = open.some((k) => judged(k) < 1 || accuracyProblem(k)) || !accuracyOk(open);
   const weakest = needsPractice ? [...open].sort((a, b) => focusScore(a) - focusScore(b))[0] : undefined;
   if (weakest) weakest.focused = true;
   return keys;

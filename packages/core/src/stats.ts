@@ -4,6 +4,7 @@ import { localDateIn } from "./calendar.js";
 import { accuracyScore, confidence, DEFAULT_MIN_ACCURACY, goalForecast, keyTimingCpm } from "./guided.js";
 import { currentKeysOf, DEFAULT_GOAL_WPM, keyState, keyStatsFrom, stateOf, type KeySettings, type LessonRecord } from "./lessons.js";
 import { byEnd, dailyOfRecords, lessonAccuracyPct, lessonWpm, type DailyRow, type OwnerState } from "./state.js";
+import { issuedTrainingTargets } from "./recommendations.js";
 
 /**
  * Statistics of Key Builder: the per-key view of keybr.com (each key's time per press smoothed over lessons, its confidence against the
@@ -133,7 +134,8 @@ function keyProgressSeries(settings: KeySettings, rows: readonly Row[], inWindow
     const open = r.rec.open;
     const newKeys = before.size === 0 ? [] : open.filter((l) => !before.has(l));
     before = new Set([...before, ...open]);
-    if (inWindow(r)) out.push({ at: r.at, open: open.length, targetCpm: r.rec.targetCpm, wpm: Math.round(r.wpm * 10) / 10, accuracy: r.accuracy === null ? null : Math.round(r.accuracy * 10) / 10, accuracyLimit: limit, newKeys });
+    const accuracyLimit = issuedTrainingTargets(r.rec.practiceConfig).typingKeysMinAccuracy ?? limit;
+    if (inWindow(r)) out.push({ at: r.at, open: open.length, targetCpm: r.rec.targetCpm, wpm: Math.round(r.wpm * 10) / 10, accuracy: r.accuracy === null ? null : Math.round(r.accuracy * 10) / 10, accuracyLimit, newKeys });
   }
   return out;
 }

@@ -1,3 +1,5 @@
+import type { TypingKeysResult } from "@typeguru/contracts";
+
 /**
  * The stored report of an owner's latest lesson (owner_state.last_report_json, kept so a repeated `complete` answers exactly the same) is 6-11 KB of
  * repetitive JSON, the biggest part of the state of a guest with a few lessons. It is stored deflated (deflate-raw, then base64) as a JSON STRING, so the
@@ -25,4 +27,16 @@ export async function unpackReport<T>(stored: string): Promise<T> {
   if (typeof parsed !== "string") return parsed as T;
   const bytes = Uint8Array.from(atob(parsed), (c) => c.charCodeAt(0));
   return JSON.parse(new TextDecoder().decode(await run(bytes, new DecompressionStream("deflate-raw")))) as T;
+}
+
+
+/** A pre-migration report can be the only record of a letter that was shown as newly open. */
+export async function legacyOpenedLetters(row: Record<string, unknown> | undefined): Promise<string[]> {
+  if (!row?.last_lesson_id || row.last_report_lesson !== row.last_lesson_id || typeof row.last_report_json !== "string") return [];
+  try {
+    const report = await unpackReport<TypingKeysResult>(row.last_report_json);
+    return report.keys.filter((key) => key.included && /^[a-zа-я]$/u.test(key.letter)).map((key) => key.letter);
+  } catch {
+    return [];
+  }
 }

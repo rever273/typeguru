@@ -36,6 +36,8 @@ export interface ChartSeries {
    * from 0 would squash the whole line against the top)
    */
   floating?: boolean;
+  /** line2 only: drawn behind the bars (a reference such as the overall average) */
+  behind?: boolean;
 }
 
 /** the chart is drawn at the width it is shown at, so the text is the same size in every chart whatever its width */
@@ -82,7 +84,7 @@ function axisOf(values: Array<number | null | undefined>, s: ChartSeries): Axis 
   return niceTicks(Math.max(1, ...present));
 }
 
-export function Chart({ points, bars, bars2, line, line2, ariaLabel, legend, secondary, connectGaps, height = DEFAULT_H, line3, zone, inspectWithArrows }: { zone?: { from: number; color: string; label?: string }; line3?: { color: string; behind?: boolean; width?: number; dash?: string }; height?: number; connectGaps?: boolean; points: ChartPoint[]; bars?: ChartSeries; bars2?: ChartSeries; line?: ChartSeries; line2?: ChartSeries; ariaLabel: string; legend?: string; secondary?: { factor: number; color: string; format: (v: number) => string }; inspectWithArrows?: boolean }) {
+export function Chart({ points, bars, bars2, line, line2, ariaLabel, legend, secondary, connectGaps, height = DEFAULT_H, line3, zone, inspectWithArrows, labelWidth = 72 }: { labelWidth?: number; zone?: { from: number; color: string; label?: string }; line3?: { color: string; behind?: boolean; width?: number; dash?: string }; height?: number; connectGaps?: boolean; points: ChartPoint[]; bars?: ChartSeries; bars2?: ChartSeries; line?: ChartSeries; line2?: ChartSeries; ariaLabel: string; legend?: string; secondary?: { factor: number; color: string; format: (v: number) => string }; inspectWithArrows?: boolean }) {
   const id = useId().replace(/:/g, "");
   const [hover, setHover] = useState<number | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -145,8 +147,10 @@ export function Chart({ points, bars, bars2, line, line2, ariaLabel, legend, sec
     <path d={path(avg)} fill="none" stroke={line3.color} strokeWidth={line3.width ?? 2.6} strokeDasharray={line3.dash} strokeLinejoin="round" strokeLinecap="round" />
   );
   const base = PAD_T + plotH;
+  const referenceLine = line2 && ref.length > 1 && <path d={ref.map((q, i) => (i === 0 ? `M${q.x.toFixed(1)},${q.y.toFixed(1)}` : `L${q.x.toFixed(1)},${ref[i - 1]!.y.toFixed(1)} L${q.x.toFixed(1)},${q.y.toFixed(1)}`)).join(" ")} fill="none" stroke={line2.color} strokeWidth={1.8} strokeDasharray="6 4" strokeLinejoin="round" opacity={0.9} />;
 
-  const every = Math.max(1, Math.ceil(n / Math.max(3, Math.floor(W / 72))));
+  // at most one x label per `labelWidth` pixels (short labels such as letters can all be shown)
+  const every = Math.max(1, Math.ceil(n / Math.max(3, Math.floor(W / labelWidth))));
   const hovered = hover !== null ? points[hover] : null;
   const tipLeft = hover !== null ? Math.min(82, Math.max(18, (x(hover) / W) * 100)) : 0;
 
@@ -210,13 +214,14 @@ export function Chart({ points, bars, bars2, line, line2, ariaLabel, legend, sec
           {hover !== null && (inspectWithArrows
             ? <line className="chart2-cursor" x1={x(hover)} x2={x(hover)} y1={PAD_T} y2={base} />
             : <rect className="chart2-hover" x={padL + slot * hover} y={PAD_T} width={slot} height={plotH} rx={4} />)}
+          {line2?.behind && ref.length > 1 && referenceLine}
           {bars && barAxis && points.map((p, i) => typeof p.bar === "number" && (
             <rect key={p.key} x={x(i) - bw / 2} y={yOf(p.bar, barAxis)} width={bars2 ? bw / 2 : bw} height={Math.max(1.5, base - yOf(p.bar, barAxis))} rx={Math.min(4, bw / 2)} fill={`url(#${id}b)`} opacity={p.muted ? 0.4 : hover === i ? 1 : 0.88} />
           ))}
           {bars2 && barAxis && points.map((p, i) => typeof p.bar2 === "number" && (
             <rect key={`b2-${p.key}`} x={x(i)} y={yOf(p.bar2, barAxis)} width={bw / 2} height={Math.max(1.5, base - yOf(p.bar2, barAxis))} rx={Math.min(3, bw / 4)} fill={bars2.color} opacity={p.muted ? 0.4 : 0.88} />
           ))}
-          {line2 && ref.length > 1 && <path d={ref.map((q, i) => (i === 0 ? `M${q.x.toFixed(1)},${q.y.toFixed(1)}` : `L${q.x.toFixed(1)},${ref[i - 1]!.y.toFixed(1)} L${q.x.toFixed(1)},${q.y.toFixed(1)}`)).join(" ")} fill="none" stroke={line2.color} strokeWidth={1.8} strokeDasharray="6 4" strokeLinejoin="round" opacity={0.9} />}
+          {line2 && !line2.behind && ref.length > 1 && referenceLine}
           {line3?.behind && averageLine}
           {line && lineAxis && runs.map((run, i) => (
             <g key={i}>

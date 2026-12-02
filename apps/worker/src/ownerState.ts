@@ -1,6 +1,7 @@
 import type { TypingLanguage } from "@typeguru/contracts";
 import { addDaily, dailyDelta, emptyState, foldInterrupted, foldLesson, interruptedDelta, lessonXpV1, type DailyRow, type OwnerState } from "@typeguru/core";
 import { addDailyStatement, latestCompletedStatement, rebuildPageStatement, rebuildWriteStatements, recordOf, resetStateStatements, stateOfRow, stateStatement, upsertLeaderboardStatements, upsertGuestLevelStatement, type StateParts, type StateRow, type Store } from "./store.js";
+import { legacyOpenedLetters } from "./packReport.js";
 
 /**
  * The per-owner state is derived from the raw lessons and can always be rebuilt from them. A rebuild replays the finished lessons in
@@ -47,6 +48,8 @@ export async function resolveState(s: Store, owner: string, lang: TypingLanguage
   } else {
     // missing, or another format / rules version: start again from nothing (the old derived rows are not trusted)
     state = emptyState();
+    const inherited = typeof row?.legacy_open === "string" ? [...row.legacy_open] : [];
+    state.openEver = [...new Set([...inherited, ...await legacyOpenedLetters(row)])];
     cursor = "";
     const written = await s.batch(resetStateStatements(s, owner, lang, state, nowIso, undefined, row ?? null));
     if ((written[0]!.meta?.changes ?? 0) === 0) {

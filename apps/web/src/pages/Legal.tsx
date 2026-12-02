@@ -72,10 +72,20 @@ export function Privacy() {
         You can turn them off at any time with "Analytics choice" at the bottom of the page: neither is then loaded, and the cookies they set on
         this site are removed. A browser that sends Global Privacy Control has them off.
       </p>
+      <h3>Where you came from</h3>
+      <p>
+        While visit statistics are on, we keep, on our own server, the page or advertisement that brought you (the UTM labels of the link, the click
+        identifier an advertisement adds, and the website you came from, without its query), the time of that first visit, and which steps you reached: first lesson started and
+        finished, five minutes of typing, registration, and coming back on the next day or on the seventh day. This is linked to your guest or account number, not to your name or email address, and is
+        used only to see which advertising and links bring people who practise. If you arrived from a Quora advertisement, we tell Quora once, from our server, that
+        someone with that click identifier finished a first lesson; we send no name, email address, IP address, browser details, typed text or keystrokes. Turning statistics off at the bottom
+        of the page (or Global Privacy Control) deletes this record and any report to Quora that has not been sent yet; deleting your account deletes it too. Click identifiers and referring pages are removed after 90 days; the rest of the record of a
+        guest that never signed in is kept without any link to a person after the guest is cleaned up.
+      </p>
       <h3>Service providers</h3>
       <p>
         Cloudflare hosts the site and protects it (including Turnstile, which checks that a visitor is not a bot). Google takes part if you choose
-        Google sign-in. Resend delivers sign-in codes by email. They may process technical data such as your IP address under their own policies.
+        Google sign-in. Resend delivers sign-in codes by email. Quora receives the single report described above if you came from its advertisement. They may process technical data such as your IP address under their own policies.
         We keep short-lived hashed counters of requests to limit abuse.
       </p>
       <h3>Your choices</h3>

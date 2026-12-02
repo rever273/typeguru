@@ -1,5 +1,7 @@
 import { rememberKeys } from "./offline/lastKeys";
-import type { WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldChunks, WorldDestroyRequest, WorldState, WorldUndoRequest, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, KeysOverview, TopBoard, TopProfile, TopResponse, TypingLanguage, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
+import { sendFirstTouch } from "./attribution";
+import type { RecommendationAction } from "@typeguru/contracts";
+import type { AcquisitionReport, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldChunks, WorldDestroyRequest, WorldState, WorldUndoRequest, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, KeysOverview, TopBoard, TopProfile, TopResponse, TypingLanguage, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
 
 /** The API client: same-origin JSON calls; the guest cookie is sent by the browser and never touched here. */
 
@@ -56,10 +58,13 @@ export const fetchMe = () =>
   });
 export const fetchSettings = () => send<SettingsView>("GET", "/api/v1/settings");
 export const saveSettings = (values: TypingSettings) => send<SettingsView>("PUT", "/api/v1/settings", values);
+export const fetchPracticeSettings = () => send<SettingsView>("GET", "/api/v1/settings/practice");
+export const savePracticeSettings = (revision: string | null, values: TypingSettings) => send<SettingsView>("PUT", "/api/v1/settings/practice", { revision, values });
+export const answerTrainingRecommendation = (action: RecommendationAction) => send<{ applied: boolean }>("POST", "/api/v1/settings/recommendation", action);
 
 export const fetchKeysOverview = () => send<KeysOverview>("GET", "/api/v1/keys/overview");
 export const startTypingKeys = () =>
-  send<TypingKeysStartResponse>("POST", "/api/v1/keys/start", {}).then((plan) => {
+  sendFirstTouch().then(() => send<TypingKeysStartResponse>("POST", "/api/v1/keys/start", {})).then((plan) => {
     rememberKeys(plan);
     return plan;
   });
@@ -94,6 +99,7 @@ export const announceAuth = (): void => {
 export const startTest = () => send<TypingTestStartResponse>("POST", "/api/v1/tests/start", {});
 export const sendTestComplete = (testId: string, body: TypingKeysCompleteRequest) => send<TypingTestResult>("POST", `/api/v1/tests/${encodeURIComponent(testId)}/complete`, body);
 export const fetchTopProfile = (seed: string, lang?: TypingLanguage) => send<TopProfile>("GET", `/api/v1/top/profile?seed=${encodeURIComponent(seed)}${lang ? `&lang=${lang}` : ""}`);
+export const fetchAcquisition = (from: string, to: string) => send<AcquisitionReport>("GET", `/api/v1/admin/acquisition?from=${from}&to=${to}`);
 export const fetchTop = (board: TopBoard, hideGuests = false) => send<TopResponse>("GET", `/api/v1/top?board=${board}${hideGuests ? "&hideGuests=1" : ""}`);
 export const saveShowCountry = (showCountry: boolean) => send<{ showCountry: boolean }>("PUT", "/api/v1/profile/privacy", { showCountry });
 

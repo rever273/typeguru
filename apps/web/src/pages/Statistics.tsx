@@ -100,7 +100,7 @@ export function Statistics({ onNavigate }: { onNavigate: (path: string) => void 
       <StatsSummary figures={{ ...s, ...kb, totalKeys: kb.keys.length }} unit={speedUnit} />
 
       <p className="muted small" data-testid="keys-summary">
-        {t("stats.keysOpen", { open: kb.openKeys, total: kb.keys.length })}{kb.focused ? t("stats.focus", { letter: kb.focused.toUpperCase() }) : ""}{t("stats.summary", { target: fmtSpeed(kb.targetCpm, speedUnit), current: fmtSpeed(kb.currentCpm, speedUnit), goal: fmtSpeed(kb.goalCpm, speedUnit) })}
+        {t("stats.keysOpen", { open: kb.openKeys, total: kb.keys.length })}{kb.focused ? t("stats.focus", { letter: kb.focused.toUpperCase() }) : ""}{kb.openKeys < kb.keys.length && t("stats.summary", { target: fmtSpeed(kb.targetCpm, speedUnit), current: fmtSpeed(kb.currentCpm, speedUnit), goal: fmtSpeed(kb.goalCpm, speedUnit) })}
       </p>
 
       {data.rebuilding && (
@@ -209,7 +209,7 @@ export function KeyBuilderCharts({ series: raw, perDay, speedUnit, letters = 26,
       at: g[0]!.at,
       count: g.length,
       open: g[g.length - 1]!.open,
-      targetCpm: Math.round(avg(g.map((p) => p.targetCpm)) ?? 0),
+      targetCpm: avg(g.map((p) => p.open < letters ? p.targetCpm : null)),
       wpm: Math.round((avg(g.map((p) => p.wpm)) ?? 0) * 10) / 10,
       accuracy: (() => {
         const a = avg(g.map((p) => p.accuracy));
@@ -219,7 +219,7 @@ export function KeyBuilderCharts({ series: raw, perDay, speedUnit, letters = 26,
       newKeys: g.flatMap((p) => p.newKeys),
     }));
     return { items, size: Math.ceil(raw.length / Math.max(items.length, 1)) };
-  }, [raw]);
+  }, [raw, letters]);
   if (series.length === 0) return <p className="muted small">{t("stats.noLessonsPeriod")}</p>;
   const merged = (perDay ? t("stats.perDayNote") : "") + (size > 1 ? t(perDay ? "stats.compressedDays" : "stats.compressedLessons", { size }) : "");
   const averageOf = (n: number) => t(perDay ? "stats.averageOfDays" : "stats.averageOfLessons", { value: n });
@@ -239,9 +239,9 @@ export function KeyBuilderCharts({ series: raw, perDay, speedUnit, letters = 26,
             label: fmtDay(p.at),
             bar: p.open,
             line: speedValue(p.wpm * 5, speedUnit),
-            line2: speedValue(p.targetCpm, speedUnit),
+            line2: p.targetCpm == null ? null : speedValue(p.targetCpm, speedUnit),
             highlight: p.newKeys.length > 0,
-            tip: [fmtDay(p.at), ...(p.count > 1 ? [averageOf(p.count)] : []), t("stats.tipSpeed", { value: fmtSpeed(p.wpm * 5, speedUnit) }), t("stats.tipTarget", { value: fmtSpeed(p.targetCpm, speedUnit) }), t("stats.tipOpen", { value: p.open, total: letters }), ...opened(p)],
+            tip: [fmtDay(p.at), ...(p.count > 1 ? [averageOf(p.count)] : []), t("stats.tipSpeed", { value: fmtSpeed(p.wpm * 5, speedUnit) }), ...(p.targetCpm == null ? [] : [t("stats.tipTarget", { value: fmtSpeed(p.targetCpm, speedUnit) })]), t("stats.tipOpen", { value: p.open, total: letters }), ...opened(p)],
           }))}
           legend={t("stats.speedLegend") + merged}
         />

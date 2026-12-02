@@ -17,6 +17,20 @@ const rankOf = (level: number) => {
   return { name, color: palette[stage]!, icon: icons[stage]! };
 };
 
+/**
+ * The shape of the level badge grows with the level (D136): a coin, then a shield, a hexagon, a star and a crowned star. The colour still
+ * follows the stage of the title (every 20 levels), so higher levels look different in two ways.
+ */
+const SHAPES = [
+  { from: 1, shape: "coin" },
+  { from: 10, shape: "shield" },
+  { from: 25, shape: "hex" },
+  { from: 50, shape: "star" },
+  { from: 100, shape: "crown" },
+] as const;
+const shapeOf = (level: number) => [...SHAPES].reverse().find((s) => level >= s.from)!.shape;
+const nextShapeAt = (level: number): number | null => SHAPES.find((s) => s.from > level)?.from ?? null;
+
 const BURSTS = [
   { x: "12%", y: "20%", delay: 0, hue: 45 },
   { x: "58%", y: "-10%", delay: 0.35, hue: 200 },
@@ -85,24 +99,33 @@ export function XpBadge() {
   const tier = rankOf(p.level);
   const pct = Math.round((p.withinLevel / p.threshold) * 100);
   const label = t("xp.label", { level: p.level, rank: tier.name, within: p.withinLevel, threshold: p.threshold, total: p.total });
+  const nextBadge = nextShapeAt(p.level);
   return (
     <div className="xp-tracks" aria-label={t("xp.yourLevel")}>
       <div className={`xp-track xp-typing${fx?.levelUp ? " xp-levelup" : ""}`} style={{ "--tier": tier.color } as React.CSSProperties} tabIndex={0} aria-label={label} data-testid="xp-typing">
-        <span className="xp-badge" aria-hidden="true">
-          <i className={`pi ${tier.icon}`} />
+        <span className={`xp-badge xp-shape-${shapeOf(p.level)}`} aria-hidden="true">
           <span className="xp-level">{p.level}</span>
         </span>
         <span className="xp-body" aria-hidden="true">
-          <span className="xp-name">{tier.name} <span className="xp-lv">{t("xp.levelShort", { level: p.level })}</span></span>
+          <span className="xp-lv">{t("xp.levelShort", { level: p.level })}</span>
           <span className="xp-bar"><span style={{ width: `${pct}%` }} /></span>
-          <span className="xp-num">{p.withinLevel} / {p.threshold} XP</span>
         </span>
         {fx && fx.gained > 0 && <span className="xp-gain" key={p.total} aria-hidden="true">+{fx.gained} XP</span>}
         {fx?.levelUp && <Fireworks key={`fw${p.level}`} />}
         <span className="xp-tip" role="tooltip">
-          <strong>{tier.name} · {t("xp.levelShort", { level: p.level })}</strong>
-          <br />
+          <span className="xp-tip-head">
+            <span className={`xp-badge xp-shape-${shapeOf(p.level)}`} aria-hidden="true"><span className="xp-level">{p.level}</span></span>
+            <span>
+              <strong>{tier.name}</strong>
+              <br />
+              <span className="muted"><i className={`pi ${tier.icon}`} aria-hidden="true" /> {t("xp.levelShort", { level: p.level })}</span>
+            </span>
+          </span>
+          <span className="xp-bar"><span style={{ width: `${pct}%` }} /></span>
           {t("xp.toNext", { within: p.withinLevel, threshold: p.threshold, next: p.level + 1, total: p.total })}
+          <br />
+          {t("xp.progress", { percent: pct, left: Math.max(0, p.threshold - p.withinLevel), next: p.level + 1 })}
+          {nextBadge != null && <><br />{t("xp.nextBadge", { level: nextBadge })}</>}
           <br />
           <span className="muted">{t("xp.rule")}</span>
         </span>

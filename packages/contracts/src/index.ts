@@ -48,20 +48,33 @@ export type PrivacyUpdate = z.infer<typeof PrivacyUpdateSchema>;
 export const DEFAULT_DAILY_GOAL_MINUTES = 15;
 /** Goal speed used when no value has been saved. */
 export const DEFAULT_GOAL_WPM = 75;
+export const MIN_UNLOCK_WPM = 10;
+export const MAX_TRAINING_WPM = 150;
 
 /** the typing layouts: what is typed, independent of the interface language */
 export const TYPING_LANGUAGES = ["en", "ru"] as const;
 export const TypingLanguageSchema = z.enum(TYPING_LANGUAGES);
 export type TypingLanguage = z.infer<typeof TypingLanguageSchema>;
 
+export const TrainingTargetsSchema = z.object({
+  typingKeysTargetWpm: z.number().int().min(MIN_UNLOCK_WPM).max(MAX_TRAINING_WPM).optional(),
+  typingKeysGoalWpm: z.number().int().min(20).max(MAX_TRAINING_WPM).optional(),
+  typingKeysMinAccuracy: z.number().int().min(80).max(100).optional(),
+}).strict();
+export type TrainingTargets = z.infer<typeof TrainingTargetsSchema>;
+export const TRAINING_TARGET_FIELDS = ["typingKeysTargetWpm", "typingKeysGoalWpm", "typingKeysMinAccuracy"] as const;
+export type TrainingTargetField = typeof TRAINING_TARGET_FIELDS[number];
+
 export const TypingSettingsSchema = z
   .object({
     /** Key Builder (keybr "Target speed"): every open key must reach this speed, WPM, before the next letter opens. Missing means 40 */
-    typingKeysTargetWpm: z.number().int().min(15).max(150).optional(),
+    typingKeysTargetWpm: TrainingTargetsSchema.shape.typingKeysTargetWpm,
     /** Key Builder: the speed you are working towards, WPM. Missing means DEFAULT_GOAL_WPM. */
-    typingKeysGoalWpm: z.number().int().min(20).max(150).optional(),
+    typingKeysGoalWpm: TrainingTargetsSchema.shape.typingKeysGoalWpm,
     /** Key Builder: a key counts as reached only with at least this accuracy, percent; missing means 95 */
-    typingKeysMinAccuracy: z.number().int().min(80).max(100).optional(),
+    typingKeysMinAccuracy: TrainingTargetsSchema.shape.typingKeysMinAccuracy,
+    trainingTargets: z.object({ en: TrainingTargetsSchema.optional(), ru: TrainingTargetsSchema.optional() }).strict().optional(),
+    trainingRecommendations: z.boolean().optional(),
     /** key and completion sounds; missing means enabled */
     typingSoundsEnabled: z.boolean().optional(),
     /** the share of words (percent) with a capital letter / a punctuation character; missing means 0 */
@@ -77,8 +90,29 @@ export const TypingSettingsSchema = z
   .strict();
 export type TypingSettings = z.infer<typeof TypingSettingsSchema>;
 
-export const SettingsViewSchema = z.object({ values: TypingSettingsSchema }).strict();
+export const SettingsViewSchema = z.object({ values: TypingSettingsSchema, revision: z.string().nullable().optional(), alphabetComplete: z.object({ en: z.boolean(), ru: z.boolean() }).optional() }).strict();
 export type SettingsView = z.infer<typeof SettingsViewSchema>;
+
+export const PracticeSettingsUpdateSchema = z.object({ revision: z.string().nullable(), values: TypingSettingsSchema }).strict();
+export const RecommendationActionSchema = z.object({
+  lessonId: z.string().min(1).max(64),
+  action: z.enum(["apply", "dismiss", "disable"]),
+  fields: z.array(z.enum(TRAINING_TARGET_FIELDS)).max(3).optional(),
+}).strict();
+export type RecommendationAction = z.infer<typeof RecommendationActionSchema>;
+export interface TrainingRecommendation {
+  lang: TypingLanguage;
+  lessonId: string;
+  policy: number;
+  wpm: number;
+  accuracy: number;
+  changes: Array<{ field: TrainingTargetField; current: number; proposed: number }>;
+}
+
+/** Legacy targets remain the fallback for layouts that have not saved a separate value. */
+export function settingsForLayout(settings: TypingSettings, lang: TypingLanguage): TypingSettings {
+  return { ...settings, ...settings.trainingTargets?.[lang] };
+}
 
 // ---------- Key Builder ----------
 
@@ -234,6 +268,8 @@ export const TypingKeysResultSchema = z
     highlights: z.object({ speedRecord: z.boolean(), accuracyRecord: z.boolean(), charsBefore: z.number().int(), charsTotal: z.number().int() }).strict().optional(),
     /** a guest after the 5th or 10th completed lesson: show the sign-in notice once (never set for accounts or on a repeated request) */
     remind: z.union([z.literal(5), z.literal(10)]).optional(),
+    recommendation: z.object({ lang: TypingLanguageSchema, lessonId: z.string(), policy: z.number(), wpm: z.number(), accuracy: z.number(),
+      changes: z.array(z.object({ field: z.enum(TRAINING_TARGET_FIELDS), current: z.number(), proposed: z.number() }).strict()) }).strict().optional(),
   })
   .strict();
 export type TypingKeysResult = z.infer<typeof TypingKeysResultSchema>;
@@ -452,6 +488,8 @@ export type TopResponse = z.infer<typeof TopResponseSchema>;
 export const TopProfileSchema = z
   .object({
     language: TypingLanguageSchema,
+    /** every layout the person practises (a switch is offered when there are two) */
+    languages: z.array(TypingLanguageSchema),
     attempts: z.number().int(),
     completed: z.number().int(),
     totalActiveMs: z.number(),
@@ -634,4 +672,50 @@ export interface WorldActionResult {
   change: WorldChangeTuple;
   wallet: WorldWallet;
   figures: WorldFigures;
+}
+
+// ---------- Acquisition: where practising people came from (D139, docs/quora-ads.md) ----------
+
+/** what the page knew about one arrival: the Quora click id, the UTM parameters and the referring page. Every value is optional, short and validated again by the server. */
+export const AttributionTouchSchema = z
+  .object({
+    qclid: z.string().max(200).optional(),
+    utmSource: z.string().max(100).optional(),
+    utmMedium: z.string().max(100).optional(),
+    utmCampaign: z.string().max(150).optional(),
+    utmContent: z.string().max(150).optional(),
+    utmTerm: z.string().max(150).optional(),
+    referrer: z.string().max(300).optional(),
+  })
+  .strict();
+export type AttributionTouch = z.infer<typeof AttributionTouchSchema>;
+
+/** the first arrival (kept for good) and, when this visit came through a link, the latest one */
+export const AttributionRequestSchema = z.object({ first: AttributionTouchSchema, last: AttributionTouchSchema.optional() }).strict();
+export type AttributionRequest = z.infer<typeof AttributionRequestSchema>;
+
+export const AcquisitionQuerySchema = z.object({
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+});
+
+export interface AcquisitionRow {
+  source: string;
+  medium: string;
+  campaign: string;
+  visitors: number;
+  started: number;
+  firstCompleted: number;
+  fiveMinutes: number;
+  registered: number;
+  day1: number;
+  day7: number;
+}
+
+export interface AcquisitionReport {
+  from: string;
+  to: string;
+  rows: AcquisitionRow[];
+  /** Quora conversions in the same period by status (the queue of apps/worker/src/quora.ts) */
+  quora: { enabled: boolean; pending: number; sent: number; failed: number };
 }
