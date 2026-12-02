@@ -54,10 +54,24 @@ function settingKey(change: TrainingRecommendation["changes"][number]): string {
 /** Part of the completion batch. Only the writer that claims the proposal exposes it to the browser. */
 export function claimRecommendation(s: Store, owner: string, row: SettingsRow, recommendation: TrainingRecommendation, now: string) {
   const state = recommendationState(row);
-  const changes = recommendation.changes.filter((change) => {
+  let changes = recommendation.changes.filter((change) => {
     const rejected = state.suppressed?.[recommendation.lang]?.[settingKey(change)];
     return rejected === undefined || (change.field !== "typingKeysMinAccuracy" && Math.abs(rejected - change.proposed) >= TRAINING_POLICY.minChange);
   });
+  if (recommendation.unlockWpm !== undefined) {
+    const originalGoal = recommendation.changes.find((change) => change.field === "typingKeysGoalWpm");
+    const target = changes.find((change) => change.field === "typingKeysTargetWpm");
+    if (!changes.some((change) => change.field === "typingKeysGoalWpm")) {
+      if (target && originalGoal && target.proposed >= originalGoal.current) changes = changes.filter((change) => change !== target);
+    } else if (!target) {
+      const unlock = recommendation.unlockWpm;
+      changes = changes.flatMap((change) => {
+        if (change.field !== "typingKeysGoalWpm") return [change];
+        const options = (change.options ?? [change.proposed]).filter((value) => value > unlock);
+        return options.length ? [{ ...change, proposed: options[0]!, options }] : [];
+      });
+    }
+  }
   if (!changes.length) return null;
   const offer = { ...recommendation, changes };
   const next: RecommendationState = { offer, revision: settingsRevision(row) ?? "0", suppressed: state.suppressed, freshAfter: state.freshAfter };
@@ -81,12 +95,15 @@ export function answerRecommendation(s: Store, owner: string, row: SettingsRow, 
   const selected = input.action === "apply" ? new Set(input.fields) : new Set<string>();
   const changes = offer.changes.filter((change) => selected.has(change.field));
   if (input.action === "apply" && (selected.size === 0 || changes.length !== selected.size || current.trainingRecommendations === false)) return null;
+  const goalChange = changes.find((change) => change.field === "typingKeysGoalWpm");
+  if (input.goalWpm !== undefined && !goalChange?.options?.includes(input.goalWpm)) return null;
   const patch: TrainingTargets = {};
-  for (const change of changes) patch[change.field] = change.proposed;
+  for (const change of changes) patch[change.field] = change.field === "typingKeysGoalWpm" ? input.goalWpm ?? change.proposed : change.proposed;
   const settings = input.action === "disable" ? { ...current, trainingRecommendations: false }
     : input.action === "apply" ? mergeSettings(current, { trainingTargets: { [offer.lang]: patch } }) : current;
   const effective = settingsForLayout(settings, offer.lang);
-  if (patch.typingKeysTargetWpm !== undefined && patch.typingKeysTargetWpm >= (effective.typingKeysGoalWpm ?? DEFAULT_GOAL_WPM)) return null;
+  if (offer.unlockWpm !== undefined && (patch.typingKeysTargetWpm !== undefined || patch.typingKeysGoalWpm !== undefined)
+    && (effective.typingKeysTargetWpm ?? 40) >= (effective.typingKeysGoalWpm ?? DEFAULT_GOAL_WPM)) return null;
   const suppressed = { ...state.suppressed?.[offer.lang] };
   for (const change of offer.changes) if (!selected.has(change.field)) suppressed[settingKey(change)] = change.proposed;
   const next: RecommendationState = { ...state, answer: input.action, suppressed: { ...state.suppressed, [offer.lang]: Object.fromEntries(Object.entries(suppressed).slice(-40)) },

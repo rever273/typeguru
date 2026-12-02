@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { fetchMe, type Me } from "../api";
 import i18n from "../i18n";
@@ -8,13 +8,16 @@ import { cheer, levelCheer } from "./cheers";
 // 10 stages × 20 names; the words are in the locales (xp.stages, xp.names)
 const STAGES = 10;
 const NAMES = 20;
+const PALETTE = ["#df9d66", "#b0becb", "#efc55d", "#7dc9b1", "#76b8f0", "#a995ef", "#e689c7", "#eb8c87", "#edb65f", "#bca6ff"] as const;
+const rankIndex = (level: number) => Math.min(Math.max(level - 1, 0), STAGES * NAMES - 1);
+const stageOf = (index: number) => Math.floor(index / NAMES);
+
 const rankOf = (level: number) => {
-  const index = Math.min(Math.max(level - 1, 0), STAGES * NAMES - 1);
-  const palette = ["#df9d66", "#b0becb", "#efc55d", "#7dc9b1", "#76b8f0", "#a995ef", "#e689c7", "#eb8c87", "#edb65f", "#bca6ff"];
+  const index = rankIndex(level);
   const icons = ["pi-star", "pi-compass", "pi-bolt", "pi-heart", "pi-key", "pi-sparkles", "pi-sun", "pi-trophy", "pi-star-fill", "pi-crown"];
-  const stage = Math.floor(index / NAMES);
+  const stage = stageOf(index);
   const name = i18n.t("xp.rank", { stage: i18n.t(`xp.stages.${stage}`), name: i18n.t(`xp.names.${index % NAMES}`) });
-  return { name, color: palette[stage]!, icon: icons[stage]! };
+  return { name, color: PALETTE[stage]!, icon: icons[stage]! };
 };
 
 /**
@@ -28,8 +31,76 @@ const SHAPES = [
   { from: 50, shape: "star" },
   { from: 100, shape: "crown" },
 ] as const;
-const shapeOf = (level: number) => [...SHAPES].reverse().find((s) => level >= s.from)!.shape;
+const shapeOf = (level: number) => [...SHAPES].reverse().find((s) => level >= s.from)?.shape ?? SHAPES[0].shape;
 const nextShapeAt = (level: number): number | null => SHAPES.find((s) => s.from > level)?.from ?? null;
+
+const BADGE_ART = {
+  coin: {
+    outline: "M20 2 A18 18 0 1 1 20 38 A18 18 0 1 1 20 2Z",
+    inset: "M20 7 A13 13 0 1 1 20 33 A13 13 0 1 1 20 7Z",
+    facets: "M4 16 A16.5 16.5 0 0 1 24 4 L23 6 A14 14 0 0 0 7 16Z",
+    center: 20,
+  },
+  shield: {
+    outline: "M20 2 35 7 33 25 20 38 7 25 5 7Z",
+    inset: "M20 7 30 10.5 29 23 20 33 11 23 10 10.5Z",
+    facets: "M5 7 20 2 20 7 10 10.5 11 23 7 25Z",
+    center: 18.5,
+  },
+  hex: {
+    outline: "M10 3 30 3 39 20 30 37 10 37 1 20Z",
+    inset: "M13 8 27 8 33 20 27 32 13 32 7 20Z",
+    facets: "M1 20 10 3 30 3 27 8 13 8 7 20Z M33 20 39 20 30 37 27 32Z",
+    center: 20,
+  },
+  star: {
+    outline: "M20 2 26 7 36 6 33 14 38 18 33 28 26 31 20 38 14 31 7 28 2 18 7 14 4 6 14 7Z",
+    inset: "M20 7 26 12 32 12 29 17 33 19 29 25 24 27 20 32 16 27 11 25 7 19 11 17 8 12 14 12Z",
+    facets: "M2 18 7 14 11 17 7 19 11 25 14 31 7 28Z M38 18 33 14 29 17 33 19 29 25 26 31 33 28Z M14 7 20 2 26 7 26 12 20 7 14 12Z",
+    center: 18.5,
+  },
+  crown: {
+    outline: "M5 5 13 9 20 1 27 9 35 5 33 16 39 21 33 32 20 39 7 32 1 21 7 16Z",
+    inset: "M20 12 29 16 33 22 28 29 20 34 12 29 7 22 11 16Z",
+    facets: "M5 5 13 9 20 1 27 9 35 5 33 16 29 16 30 11 26 13 20 7 14 13 10 11 11 16 7 16Z",
+    center: 22,
+  },
+} as const;
+
+export function LevelEmblem({ level }: { level: number }) {
+  const art = BADGE_ART[shapeOf(level)];
+  const id = useId();
+  const number = String(level);
+  const fontSize = number.length <= 2 ? 14 : number.length === 3 ? 11 : 9;
+  return (
+    <svg className="xp-emblem" style={{ "--tier": PALETTE[stageOf(rankIndex(level))] } as React.CSSProperties} viewBox="0 0 40 40" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id={`${id}-rim`} x2=".75" y2="1">
+          <stop stopColor="color-mix(in srgb, var(--tier), #fff 63%)" />
+          <stop offset=".46" stopColor="var(--tier)" />
+          <stop offset="1" stopColor="color-mix(in srgb, var(--tier), #000 52%)" />
+        </linearGradient>
+        <linearGradient id={`${id}-face`} x2="0" y2="1">
+          <stop stopColor="color-mix(in srgb, var(--tier), #12172a 60%)" />
+          <stop offset="1" stopColor="color-mix(in srgb, var(--tier), #090e1b 82%)" />
+        </linearGradient>
+      </defs>
+      <path d={art.outline} fill={`url(#${id}-rim)`} stroke="#0c1020" strokeWidth=".8" strokeLinejoin="round" />
+      <path d={art.facets} fill="#fff" opacity=".3" />
+      <path d={art.inset} fill={`url(#${id}-face)`} stroke="var(--tier)" strokeOpacity=".55" strokeWidth=".85" />
+      <text
+        x="20"
+        y={art.center + fontSize * 0.36}
+        textAnchor="middle"
+        fontSize={fontSize}
+        textLength={number.length >= 3 ? 17 : undefined}
+        lengthAdjust="spacingAndGlyphs"
+      >
+        {number}
+      </text>
+    </svg>
+  );
+}
 
 const BURSTS = [
   { x: "12%", y: "20%", delay: 0, hue: 45 },
@@ -103,9 +174,7 @@ export function XpBadge() {
   return (
     <div className="xp-tracks" aria-label={t("xp.yourLevel")}>
       <div className={`xp-track xp-typing${fx?.levelUp ? " xp-levelup" : ""}`} style={{ "--tier": tier.color } as React.CSSProperties} tabIndex={0} aria-label={label} data-testid="xp-typing">
-        <span className={`xp-badge xp-shape-${shapeOf(p.level)}`} aria-hidden="true">
-          <span className="xp-level">{p.level}</span>
-        </span>
+        <LevelEmblem level={p.level} />
         <span className="xp-body" aria-hidden="true">
           <span className="xp-lv">{t("xp.levelShort", { level: p.level })}</span>
           <span className="xp-bar"><span style={{ width: `${pct}%` }} /></span>
@@ -114,7 +183,7 @@ export function XpBadge() {
         {fx?.levelUp && <Fireworks key={`fw${p.level}`} />}
         <span className="xp-tip" role="tooltip">
           <span className="xp-tip-head">
-            <span className={`xp-badge xp-shape-${shapeOf(p.level)}`} aria-hidden="true"><span className="xp-level">{p.level}</span></span>
+            <LevelEmblem level={p.level} />
             <span>
               <strong>{tier.name}</strong>
               <br />
