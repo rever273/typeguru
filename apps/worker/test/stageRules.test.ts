@@ -6,6 +6,28 @@ import { call, makeApp, typed } from "./helpers.js";
 import { DAY0, seedLessons } from "./seed.js";
 
 describe("stage-based opening rule upgrade", () => {
+  it("keeps a pre-0024 opened letter visible in overview, stats and the next lesson", async () => {
+    const clock = { ms: DAY0 };
+    const app = makeApp(clock);
+    const start = await call(app, "POST", "/api/v1/keys/start", { body: {} });
+    const body = typed(clock, start.body, 500);
+    const complete = await call(app, "POST", `/api/v1/keys/${start.body.lessonId}/complete`, { cookie: start.cookie, body });
+    expect(complete.status).toBe(200);
+    const owner = await guestOwnerId(start.cookie!);
+    const nextKey = complete.body.keys.find((key: { included: boolean }) => !key.included);
+    expect(nextKey).toBeDefined();
+    nextKey.included = true;
+    await env.DB.prepare("UPDATE owner_state SET state_json = json_remove(state_json, '$.q'), last_report_json = ?2 WHERE owner_id = ?1")
+      .bind(owner, JSON.stringify(complete.body)).run();
+    const reported = complete.body.keys.filter((key: { included: boolean }) => key.included).length;
+    const overview = await call(app, "GET", "/api/v1/keys/overview", { cookie: start.cookie });
+    const stats = await call(app, "GET", "/api/v1/stats", { cookie: start.cookie });
+    const next = await call(app, "POST", "/api/v1/keys/start", { cookie: start.cookie, body: {} });
+    expect(overview.body.openKeys).toBe(reported);
+    expect(stats.body.summary.keyBuilder.openKeys).toBe(reported);
+    expect(next.body.keys.find((key: { letter: string }) => key.letter === nextKey.letter).included).toBe(true);
+  });
+
   it("uses compatible v4 state without rebuilding a long history or clearing the last report", async () => {
     const cookie = "e".repeat(64);
     const owner = await guestOwnerId(cookie);

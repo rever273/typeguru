@@ -6,7 +6,7 @@ import { z } from "zod";
  */
 
 /** Key Builder (keybr.com guided lessons): letters open one by one as the open ones reach the target speed */
-export const TYPING_KEYS_RULES_VERSION = "keys-guided-v5";
+export const TYPING_KEYS_RULES_VERSION = "keys-guided-v6";
 /** Top v2 replays historical lessons with the lower qualification threshold. The key-opening gate is independent. */
 export const TYPING_KEYS_STATE_RULES_VERSION = "keys-guided-v4/top-v2";
 /** typing-keys-xp-v2 (TG_006): per word of the text +3 without a wrong key, +1 with one, -1 with two or more; a lesson never pays less than 0. v1 rows stay in the ledger */
@@ -152,6 +152,8 @@ export const TypingKeyStateSchema = z
     errorRate: z.number().nullable(),
     /** speed and accuracy together: 1 or more = the key has reached the target */
     readiness: z.number(),
+    /** Whether the unrounded speed meets the target with enough timed lessons. */
+    speedReady: z.boolean().optional(),
     /** Same goal-speed and accuracy readiness as the analytics heatmap; absent in older cached plans. */
     goalReadiness: z.number().optional(),
   })
@@ -206,6 +208,8 @@ export const TypingKeysGoalForecastSchema = z.object({ cpmPerLesson: z.number(),
 
 export const TypingKeysResultSchema = z
   .object({
+    /** Absent in historical reports that used the previous opening policy. */
+    progressPolicy: z.literal("recover-current-v1").optional(),
     lessonId: z.string(),
     lessonNumber: z.number().int(),
     targetCpm: z.number().int(),

@@ -266,7 +266,7 @@ export function accuracyScore(errorRate: number | null, minAccuracy: number): nu
 
 export interface GuidedOptions {
   targetCpm: number;
-  /** keybr recoverKeys: judge keys by their current speed instead of the best they ever reached */
+  /** Judge by current speed; defaults to true. False is retained for historical replay. */
   recoverKeys?: boolean;
   /** keys opened by earlier lessons stay open even when the target has risen since (the target here follows the learner's speed) */
   alreadyOpen?: ReadonlySet<string>;
@@ -294,7 +294,7 @@ export function lessonKeysOf(lettersByFrequency: readonly string[], statsOf: (le
     const stats = statsOf(letter);
     const conf = confidence(stats.timeToType, opts.targetCpm);
     const best = confidence(stats.bestTimeToType, opts.targetCpm);
-    const raw = opts.recoverKeys ? (conf ?? 0) : (best ?? 0);
+    const raw = opts.recoverKeys !== false ? (conf ?? 0) : (best ?? 0);
     const speed = raw;
     // a key's own readiness is its speed: a few wrong presses on a rarely met key say little (10-40 presses a lesson); accuracy is judged over all open keys together
     return { letter, stats, confidence: conf, bestConfidence: best, readiness: speed, included: false, focused: false };
@@ -309,7 +309,7 @@ export function lessonKeysOf(lettersByFrequency: readonly string[], statsOf: (le
   const open = keys.filter((k) => k.included);
   for (const key of keys) key.readiness = judgedAt(key, open.length);
   const judged = (k: LessonKey): number => k.readiness;
-  // Focus is separate from the opening gate: 80% best speed against target, 20% smoothed accuracy.
+  // Focus is separate from the opening gate: 80% judged speed against target, 20% smoothed accuracy.
   // Cap speed at the target so exceptional speed cannot hide poor accuracy; unknown accuracy is neutral.
   const focusScore = (k: LessonKey): number => 0.8 * Math.min(1, judged(k)) + 0.2 * (1 - (k.stats.errorRate ?? 0));
   const accuracyProblem = (k: LessonKey): boolean => opts.focusLetterAccuracy === true && k.stats.sampleCount >= 2

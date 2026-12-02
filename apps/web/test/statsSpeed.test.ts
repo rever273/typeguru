@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { readStatsUnit, saveStatsUnit, speedValue } from "../src/components/statsSpeed";
 import { KeyboardSection } from "../src/pages/TypingKeyboardAnalytics";
 import type { TypingKeyboardAnalytics } from "@typeguru/contracts";
+import { keyState, lessonKeys } from "@typeguru/core";
 
 // Exercise the real charts with the reviewed synthetic fixture, without a browser or a Worker.
 const fixture = JSON.parse(readFileSync(new URL("../../../packages/core/test/fixtures/scenario-default.json", import.meta.url), "utf8"));
@@ -13,6 +14,16 @@ Object.assign(globalThis, { React });
 afterEach(() => vi.unstubAllGlobals());
 
 describe("statistics speed units", () => {
+  it("shows that a key still needs speed when rounding makes it look on target", async () => {
+    vi.stubGlobal("window", { addEventListener() {}, removeEventListener() {} });
+    const { KeyChips } = await import("../src/pages/KeyBuilder");
+    const [key] = lessonKeys(["e"], [{ letter: "e", lessonIndex: 0, at: 0, hits: 20, misses: 0, meanMs: 60_000 / 199.6 }], { targetCpm: 200 });
+    const state = keyState(key!, 375);
+    expect(state).toMatchObject({ cpm: 200, readiness: 1, speedReady: false });
+    const html = renderToStaticMarkup(React.createElement(KeyChips, { keys: [state], targetCpm: 200, goalCpm: 375 }));
+    expect(html).toContain("needs speed");
+    expect(html).not.toContain(" · reached");
+  });
   it("defaults to WPM, persists a CPM choice, and handles unavailable storage", () => {
     const store = new Map<string, string>();
     vi.stubGlobal("localStorage", { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value) });

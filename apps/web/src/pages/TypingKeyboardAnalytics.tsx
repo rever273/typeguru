@@ -8,7 +8,7 @@ import { speedValue } from "../components/statsSpeed";
 import { keyFillStyle } from "../components/keyFillStyle";
 
 /**
- * keybr.com's per-key view, a keyboard coloured by each key's best speed against the goal, the speed and
+ * keybr.com's per-key view, a keyboard coloured by each key's current speed against the goal, the speed and
  * error rate of every key, one key's learning curve, and the forecast to the goal.
  */
 
@@ -26,7 +26,7 @@ function KeyHeatmap({ keys, goalCpm, selected, onSelect, unit, lang }: { lang: T
         <div key={row} className="keys-heatmap-row">
           {[...row].map((l) => {
             const k = by.get(l);
-            const tip = !k || k.cpm === null ? t("keyboard.chipNoData", { letter: l.toUpperCase() }) : t("keyboard.chipTip", { letter: l.toUpperCase(), now: fmtSpeed(k.cpm, unit), best: k.bestCpm === null ? "—" : fmtSpeed(k.bestCpm, unit), percent: Math.round((k.bestConfidence ?? 0) * 100), goal: fmtSpeed(goalCpm, unit), wrong: k.errorRate === null ? "—" : t("keyboard.wrongShare", { value: Math.round(k.errorRate * 1000) / 10 }), lessons: k.lessons });
+            const tip = !k || k.cpm === null ? t("keyboard.chipNoData", { letter: l.toUpperCase() }) : t("keyboard.chipTip", { letter: l.toUpperCase(), now: fmtSpeed(k.cpm, unit), percent: Math.round((k.confidence ?? 0) * 100), goal: fmtSpeed(goalCpm, unit), wrong: k.errorRate === null ? "—" : t("keyboard.wrongShare", { value: Math.round(k.errorRate * 1000) / 10 }), lessons: k.lessons });
             return (
               <button key={l} type="button" className={`keys-chip keys-heat-key${!k || k.cpm === null ? " off" : ""}${selected === l ? " focused" : ""}`} style={k && k.cpm !== null ? keyFillStyle(k.readiness) : undefined} title={tip} aria-label={tip} onClick={onSelect ? () => onSelect(l) : undefined} disabled={!onSelect}>
                 {l}
@@ -99,7 +99,7 @@ export function KeyboardSection({ data, unit, lang = "en" }: { data: TypingKeybo
   const selected = picked ?? slowest;
   const key = data.keys.find((k) => k.letter === selected) ?? null;
   const goal = data.goalCpm;
-  const top = speedValue(Math.max(goal, ...known.map((k) => k.bestCpm ?? 0)) * 1.1, unit);
+  const top = speedValue(Math.max(goal, ...known.map((k) => k.cpm ?? 0)) * 1.1, unit);
   const f = data.forecast;
   const speedLabel = (v: number) => `${Math.round(v * 10) / 10} ${unit.toUpperCase()}`;
   const trendLabel = (cpm: number) => `${Math.round(speedValue(cpm, unit) * 100) / 100} ${unit.toUpperCase()}`;
@@ -139,17 +139,15 @@ export function KeyboardSection({ data, unit, lang = "en" }: { data: TypingKeybo
               <Chart
                 ariaLabel={t("keyboard.againstGoalAria")}
                 bars={{ color: "#6ab7ff", format: speedLabel, max: top }}
-                bars2={{ color: "#51b788", format: speedLabel, max: top }}
                 line={{ color: "#f3c94d", format: speedLabel, max: top }}
                 connectGaps
                 points={known.map((k) => ({
                   key: k.letter,
                   label: k.letter.toUpperCase(),
                   bar: k.cpm === null ? null : speedValue(k.cpm, unit),
-                  bar2: k.bestCpm === null ? null : speedValue(k.bestCpm, unit),
                   line: speedValue(goal, unit),
                   highlight: k.letter === selected,
-                  tip: [k.letter.toUpperCase(), t("keyboard.tipNow", { value: k.cpm === null ? "—" : fmtSpeed(k.cpm, unit) }), t("keyboard.tipBest", { value: k.bestCpm === null ? "—" : fmtSpeed(k.bestCpm, unit) }), t("keyboard.tipGoal", { value: fmtSpeed(goal, unit) }), t("keyboard.tipLessons", { value: k.lessons })],
+                  tip: [k.letter.toUpperCase(), t("keyboard.tipNow", { value: k.cpm === null ? "—" : fmtSpeed(k.cpm, unit) }), t("keyboard.tipGoal", { value: fmtSpeed(goal, unit) }), t("keyboard.tipLessons", { value: k.lessons })],
                 }))}
                 legend={t("keyboard.againstGoalLegend")}
               />

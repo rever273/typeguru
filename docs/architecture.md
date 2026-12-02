@@ -39,7 +39,7 @@ HTTP status and error code. An unsuccessful D1 write can be tried again while th
 
 ## Opening letters
 
-The guided progression rule `keys-guided-v5` requires each open key to have a valid timed sample from at least one lesson when 6–8 keys are open, two lessons when 9–10 are open, and three lessons from 11 open keys onward. Every open key must also meet the speed target and the combined accuracy requirement must pass. Previously opened keys remain open. The v5 rule changes only how current aggregates are interpreted: compatible v4 state is reused without rebuilding or clearing saved reports. Existing lesson records and XP ledger entries retain their versions and values.
+The guided progression rule `keys-guided-v6` requires each open key to have a valid timed sample from at least one lesson when 6–8 keys are open, two lessons when 9–10 are open, and three lessons from 11 open keys onward. Every open key's current smoothed speed must also meet the speed target and the combined accuracy requirement must pass. Previously opened keys remain open; a key whose current speed falls can again become the focus. The rule interprets existing aggregates without rebuilding or clearing saved reports. Reports saved before v6 are identified as historical instead of showing an unlocking decision made under the old rule. Existing lesson records and XP ledger entries retain their versions and values.
 
 ## Data model
 

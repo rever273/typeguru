@@ -98,19 +98,22 @@ export function KeyChips({
     unit?: SpeedUnit;
 }) {
     const { t } = useTranslation();
+    const minimumLessons = minKeyLessons(keys.filter((key) => key.included).length);
     return (
         <div className={`keys-chips${numbered ? ' keys-chips-row' : ''}`} style={{ '--n': keys.length } as CSSProperties} aria-label={t('chips.label')}>
             {keys.map((k, idx) => {
-                // readiness = best speed against the target and recent accuracy together; 1 = the key has reached the target
-                const c = k.readiness;
-                const speedOk = (k.bestConfidence ?? 0) >= 1;
                 const acc = k.errorRate == null ? null : Math.round((1 - k.errorRate) * 1000) / 10;
-                const why = !k.included ? '' : c >= 1 ? t('chips.reached') : !speedOk ? t('chips.needsSpeed') : t('chips.needsAccuracy');
+                let why = '';
+                if (k.included && k.speedReady !== undefined) {
+                    if (k.speedReady) why = t('chips.reached');
+                    else if (k.lessons < minimumLessons) why = ` · ${t('next.moreNeeded', { count: minimumLessons - k.lessons })}`;
+                    else why = t('chips.needsSpeed');
+                }
                 const title = k.included
-                    ? `${t('chips.title', { letter: k.letter.toUpperCase(), speed: k.cpm == null ? t('chips.noData') : t('chips.speedBest', { speed: fmtSpeed(k.cpm, unit), best: fmtSpeed((k.bestConfidence ?? 0) * targetCpm, unit) }), accuracy: acc == null ? '—' : `${acc}%`, target: fmtSpeed(targetCpm, unit) })}${why}${k.focused ? t('chips.focused') : ''}`
+                    ? `${t('chips.title', { letter: k.letter.toUpperCase(), speed: k.cpm == null ? t('chips.noData') : fmtSpeed(k.cpm, unit), accuracy: acc == null ? '—' : `${acc}%`, target: fmtSpeed(targetCpm, unit) })}${why}${k.focused ? t('chips.focused') : ''}`
                     : t('chips.later', { letter: k.letter.toUpperCase() });
                 // Match the analytics heatmap's goal-speed and accuracy readiness.
-                const style = k.included && k.cpm !== null ? keyFillStyle(k.goalReadiness ?? ((k.bestConfidence ?? 0) * targetCpm) / goalCpm) : undefined;
+                const style = k.included && k.cpm !== null ? keyFillStyle(k.goalReadiness ?? ((k.confidence ?? 0) * targetCpm) / goalCpm) : undefined;
                 const chip = (
                     <span
                         className={`keys-chip keys-heat-key${k.included && k.cpm !== null ? '' : ' off'}${k.focused ? ' focused' : ''}`}
@@ -733,7 +736,7 @@ function barStats(plan: TypingKeysStartResponse, report: TypingKeysResult | null
     if (o) {
         return { avgCpm: o.currentCpm, errorRate: o.errorRate, accuracyReached: o.accuracyReached, limit: 1 - o.minAccuracy, nextLetter, lessonsToNext: o.lessonsToNext, lessonsToGoal: o.lessonsToGoal };
     }
-    const same = report != null && report.keys.length === plan.keys.length && report.keys.every((k, i) => k.letter === plan.keys[i]?.letter);
+    const same = report != null && report.progressPolicy === 'recover-current-v1' && report.keys.length === plan.keys.length && report.keys.every((k, i) => k.letter === plan.keys[i]?.letter);
     const next = same ? report.nextKey : null;
     return {
         avgCpm: same ? report.currentCpm : null,
@@ -761,6 +764,7 @@ const exceedsErrorLimit = (rate: number | null, limit: number): boolean => rate 
 function UnlockSummary({ next, unit }: { next: TypingKeysResult['nextKey']; unit: SpeedUnit }) {
     const { t } = useTranslation();
     if (next.letter == null) return <section className="keys-unlock"><h3>{t('lessonReport.allOpen')}</h3></section>;
+    // At the rounded boundary use the server's unrounded decision; otherwise current speed also corrects older cached reports.
     const waiting = next.keys.filter((k) => !k.speedReached);
     const { accuracy } = next;
     const limit = 1 - next.minAccuracy;
@@ -784,9 +788,9 @@ function UnlockSummary({ next, unit }: { next: TypingKeysResult['nextKey']; unit
                         <ul>{waiting.map((k) => <li key={k.letter}>
                             <b>{k.letter.toUpperCase()}</b>{' '}
                             {k.lessonsNeeded > 0 && t('next.moreNeeded', { count: k.lessonsNeeded })}
-                            {k.lessonsNeeded > 0 && k.bestCpm != null && k.bestCpm < next.targetCpm && ' · '}
-                            {(k.lessonsNeeded === 0 || (k.bestCpm != null && k.bestCpm < next.targetCpm)) && t('lessonReport.keyPace', {
-                                speed: k.bestCpm == null ? '—' : fmtSpeed(k.bestCpm, unit, false), target,
+                            {k.lessonsNeeded > 0 && k.cpm != null && k.cpm < next.targetCpm && ' · '}
+                            {(k.lessonsNeeded === 0 || (k.cpm != null && k.cpm < next.targetCpm)) && t('lessonReport.keyPace', {
+                                speed: k.cpm == null ? '—' : fmtSpeed(k.cpm, unit, false), target,
                             })}
                         </li>)}</ul>
                     )}
@@ -876,11 +880,13 @@ function NextKeyPanel({
     presses,
     goalCpm,
     unit,
+    currentPolicy,
 }: {
     next: TypingKeysResult['nextKey'];
     presses: KeyPresses;
     goalCpm: number;
     unit: SpeedUnit;
+    currentPolicy: boolean;
 }) {
     const { t } = useTranslation();
     const [openKey, setOpenKey] = useState<string | null>(null);
@@ -890,7 +896,7 @@ function NextKeyPanel({
     const lessonRateOf = (k: (typeof next.keys)[number]) =>
         k.lesson && k.lesson.hits + k.lesson.misses > 0 ? k.lesson.misses / (k.lesson.hits + k.lesson.misses) : null;
     // one scale for all the speed bars, and one for each kind of error bars: the biggest value of the table fills its bar
-    const speedMax = Math.max(goalCpm, ...next.keys.flatMap((k) => [k.bestCpm ?? 0, k.lesson?.cpm ?? 0]));
+    const speedMax = Math.max(goalCpm, ...next.keys.flatMap((k) => [k.cpm ?? 0, k.lesson?.cpm ?? 0]));
     const judgedErrMax = Math.max(limit, ...next.keys.map((k) => k.errorRate ?? 0));
     const lessonErrMax = Math.max(limit, ...next.keys.map((k) => lessonRateOf(k) ?? 0));
     return (
@@ -920,7 +926,7 @@ function NextKeyPanel({
                             const l = k.lesson;
                             const lessonRate = lessonRateOf(k);
                             const accuracyBelowTarget = exceedsErrorLimit(k.errorRate, limit);
-                            const speedBelowTarget = k.bestCpm != null && k.bestCpm < target;
+                            const speedBelowTarget = k.cpm != null && (k.cpm === target ? currentPolicy && !k.speedReached && k.lessonsNeeded === 0 : k.cpm < target);
                             const keyColour = speedBelowTarget && accuracyBelowTarget ? ' keys-key-critical'
                                 : speedBelowTarget || accuracyBelowTarget ? ' keys-key-warning' : '';
                             const historyWarning = !next.accuracy.reached && accuracyBelowTarget;
@@ -973,11 +979,10 @@ function NextKeyPanel({
                                         )}
                                     </td>
                                     <td>
-                                        {k.bestCpm == null ? '—' : fmtSpeed(k.bestCpm, unit, false)}
-                                        {k.cpm != null && <span className="keys-sub">{t('next.averageNow', { speed: fmtSpeed(k.cpm, unit, false) })}</span>}
-                                        {k.bestCpm != null && (
+                                        <strong>{k.cpm == null ? '—' : fmtSpeed(k.cpm, unit)}</strong>
+                                        {k.cpm != null && (
                                             <SpeedMeter
-                                                cpm={k.bestCpm}
+                                                cpm={k.cpm}
                                                 targetCpm={target}
                                                 goalCpm={goalCpm}
                                                 max={speedMax}
@@ -1009,6 +1014,7 @@ function NextKeyPanel({
                     </tbody>
                 </table>
             </div>
+            {currentPolicy && next.letter !== null && <p className="muted small">{t('next.speedExplanation')}</p>}
         </div>
     );
 }
@@ -1110,7 +1116,9 @@ export function KeysResultView({
             {result.newKeys.length > 0 && (
                 <p className="keys-report-new" data-testid="keys-new">✓ {t('lessonReport.unlocked', { keys: result.newKeys.map((k) => k.toUpperCase()).join(', ') })}</p>
             )}
-            <UnlockSummary next={result.nextKey} unit={unit} />
+            {result.progressPolicy === 'recover-current-v1'
+                ? <UnlockSummary next={result.nextKey} unit={unit} />
+                : <p className="muted small">{t('lessonReport.legacyPolicy')}</p>}
             <div className="keys-report-overview">
                 <div className="stat-grid">
                     {stats.map((st) => <Stat key={st.label} label={st.label} value={st.value} tip={st.tip} />)}
@@ -1137,7 +1145,7 @@ export function KeysResultView({
                 </div>
             </div>
             <LessonTimeline positions={timeline} text={tokens.map((token) => token.text).join(' ')} unit={unit} />
-            <NextKeyPanel next={result.nextKey} presses={presses} goalCpm={result.goalCpm} unit={unit} />
+            <NextKeyPanel next={result.nextKey} presses={presses} goalCpm={result.goalCpm} unit={unit} currentPolicy={result.progressPolicy === 'recover-current-v1'} />
             <details className="keys-report-details">
                 <summary>{t('lessonReport.details')}</summary>
                 <div className="keys-report-detail-body">
@@ -1152,7 +1160,7 @@ export function KeysResultView({
                           : t('report.noTrend')}</p>}
                     {result.nextKey.accuracy.errorRate != null && <p>{t('lessonReport.measuredRate', { value: pct(result.nextKey.accuracy.errorRate) })}</p>}
                     <MeterLegend />
-                    {result.nextKey.letter !== null && <p className="muted small">{t('next.explanation', { limit: pct(1 - result.nextKey.minAccuracy), min: minKeyLessons(open) })}</p>}
+                    {result.progressPolicy === 'recover-current-v1' && result.nextKey.letter !== null && <p className="muted small">{t('next.explanation', { limit: pct(1 - result.nextKey.minAccuracy), min: minKeyLessons(open) })}</p>}
                     <p className="muted small">{t('lessonReport.timelineHelp')}</p>
                 </div>
             </details>
