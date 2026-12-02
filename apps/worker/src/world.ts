@@ -239,9 +239,11 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!Number.isSafeInteger(id) || id === 0) throw new ApiError(400, "VALIDATION_ERROR", "A block id is needed");
     const ip = c.req.header("CF-Connecting-IP");
     if (ip && !(await hit(c.get("store"), LIMITS.worldInfoPerIp, ip, deps.now().getTime(), c.env.BETTER_AUTH_SECRET))) throw ruleError("WORLD_RATE_LIMITED");
-    const row = await c.get("store").prepare('SELECT b.id, b.type, b.created_at, u.name FROM world_blocks b LEFT JOIN "user" u ON u.id = b.creator_id WHERE b.id = ?1', id).first<Record<string, unknown>>();
+    const row = await c.get("store").prepare('SELECT b.id, b.type, b.created_at, b.creator_id, u.name FROM world_blocks b LEFT JOIN "user" u ON u.id = b.creator_id WHERE b.id = ?1', id).first<Record<string, unknown>>();
     if (!row) throw new ApiError(404, "STALE_TARGET", "This block is gone");
-    const info: WorldBlockInfo = { id, type: String(row.type), createdAt: String(row.created_at), creatorName: row.name == null ? null : String(row.name), island: id < 0 };
+    // `mine` lets the page show the price of removing it (D140); a guest, or somebody else, is never the creator
+    const account = await accountOf(c);
+    const info: WorldBlockInfo = { id, type: String(row.type), createdAt: String(row.created_at), creatorName: row.name == null ? null : String(row.name), island: id < 0, mine: Boolean(account && row.creator_id != null && String(row.creator_id) === account.id) };
     return c.json(info);
   });
 
@@ -375,8 +377,9 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const type = target ? blockType(String(target.type)) : undefined;
     // a stored block of a type this catalog does not know is never priced by the client
     if (target && !type) throw ruleError("STALE_TARGET");
-    const price = type ? destroyPrice(type) : body.price;
     const creator = target?.creator_id == null ? null : String(target.creator_id);
+    // one's own block is cheap to take down (D140), somebody else's (or nobody's) costs the full rate
+    const price = type ? destroyPrice(type, creator === owner) : body.price;
     const now = deps.now();
     const result = await act(c, owner, body.requestId, same, () =>
       s.prepare(

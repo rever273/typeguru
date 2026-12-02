@@ -96,6 +96,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const tipPos = useRef({ x: 0, y: 0 });
     const tipEl = useRef<HTMLDivElement | null>(null);
     const [infos, setInfos] = useState<Record<number, WorldBlockInfo | 'gone'>>({});
+    const infosRef = useRef(infos);
+    infosRef.current = infos;
     const stage = useRef<HTMLDivElement>(null);
     const asked = useRef(new Set<number>());
     const [rot, setRot] = useState(0);
@@ -263,7 +265,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const priceOf = (target: Target): number => {
         if (target.kind === 'destroy') {
             const bt = blockType(target.block.type);
-            return bt ? destroyPrice(bt) : 0;
+            const known = infosRef.current[target.block.id];
+            return bt ? destroyPrice(bt, Boolean(known && known !== 'gone' && known.mine)) : 0;
         }
         const bt = live.current.typeId ? blockType(live.current.typeId) : undefined;
         return bt ? buildPrice(bt) : 0;
@@ -316,6 +319,18 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         }
         const why = refusal(target);
         if (why) return show({ key: `world.errors.${why}`, tone: 'bad' });
+        // the price of removing depends on who built the block: ask once if the hover has not (it usually has)
+        if (target.kind === 'destroy' && !infosRef.current[target.block.id]) {
+            const id = target.block.id;
+            try {
+                const info = await fetchWorldBlock(id);
+                infosRef.current = { ...infosRef.current, [id]: info };
+                setInfos(infosRef.current);
+            } catch (e) {
+                if (e instanceof ApiRequestError && e.status === 404) return show({ key: 'world.errors.STALE_TARGET', tone: 'bad' });
+                // not known: the server answers with the real price if this one was wrong
+            }
+        }
         const price = priceOf(target);
         if (s.wallet.balance < price)
             return show({
@@ -456,7 +471,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         if (pending) preview(pending);
         else onHover.current(lastHover.current);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [mode, typeId, rot, state?.wallet.balance]);
+    }, [mode, typeId, rot, state?.wallet.balance, infos]);
 
     useEffect(() => {
         const engine = engineRef.current;
@@ -894,7 +909,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         <>
                             {icons[typeId] && <img src={icons[typeId]} alt="" />}
                             <strong>{name(typeId)}</strong> · {t('world.priceBuild', { price: fmt(buildPrice(selected)) })} ·{' '}
-                            {t('world.priceDestroy', { price: fmt(destroyPrice(selected)) })}
+                            {t('world.priceDestroy', { own: fmt(destroyPrice(selected, true)), price: fmt(destroyPrice(selected)) })}
                             {selected.rotatable && <> · {t('world.rotation', { deg: rot * 90 })}</>}
                         </>
                     ) : mode === 'build' ? (

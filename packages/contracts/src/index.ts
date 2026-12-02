@@ -676,6 +676,8 @@ export interface WorldBlockInfo {
   /** null: a block of the starting island, or its author deleted the account */
   creatorName: string | null;
   island: boolean;
+  /** the signed-in person built it: removing it costs half its price (D140) */
+  mine: boolean;
 }
 export interface WorldActionResult {
   /** the stored outcome of an earlier identical request */

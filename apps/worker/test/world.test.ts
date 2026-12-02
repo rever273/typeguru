@@ -33,7 +33,9 @@ async function build(app: App, clock: Clock, p: Player, x: number, y: number, z:
 }
 async function destroy(app: App, clock: Clock, p: Player, blockId: number, x: number, y: number, z: number, type: string, extra: Record<string, unknown> = {}) {
   clock.ms += 300;
-  return raw(app, "POST", "/api/v1/world/destroy", { jar: p.jar, body: { requestId: nextId(), blockId, x, y, z, price: destroyPrice(blockType(type)!), ...extra } });
+  // the price follows who built the block (D140): half for one's own, 3x for anybody else's
+  const creator = (await db.prepare("SELECT creator_id FROM world_blocks WHERE id = ?1").bind(blockId).first<{ creator_id: string | null }>())?.creator_id;
+  return raw(app, "POST", "/api/v1/world/destroy", { jar: p.jar, body: { requestId: nextId(), blockId, x, y, z, price: destroyPrice(blockType(type)!, creator === p.id), ...extra } });
 }
 const blockAt = (x: number, y: number, z: number) => db.prepare("SELECT * FROM world_blocks WHERE x = ?1 AND y = ?2 AND z = ?3").bind(x, y, z).first<Record<string, any>>();
 
@@ -327,7 +329,7 @@ describe("TypeWorld map rules", () => {
     expect((await wallet(a.id))!.balance).toBe(before);
   });
 
-  it("destroying costs 3x for own and foreign blocks, and foreign destroys are limited per day", async () => {
+  it("destroying costs half for one's own blocks (no limit) and 3x for other people's (limited per day)", async () => {
     const clock = start();
     const app = makeApp(clock);
     await db.prepare("UPDATE world_meta SET foreign_destroy_limit = 2 WHERE id = 1").run();
@@ -341,18 +343,61 @@ describe("TypeWorld map rules", () => {
     expect((await destroy(app, clock, b, own, 0, 5, 0, "red_brick")).status).toBe(201);
     const r1 = await destroy(app, clock, b, ids[3]!, 0, 4, 0, "red_brick");
     expect(r1.status).toBe(201);
-    expect(r1.body.wallet.balance).toBe(1000 - 15 - 45 - 45);
+    // own: 15 to build, 8 (half of 15, rounded up) to remove; somebody else's: 45
+    expect(r1.body.wallet.balance).toBe(1000 - 15 - 8 - 45);
     expect((await destroy(app, clock, b, ids[2]!, 0, 3, 0, "red_brick")).status).toBe(201);
     const third = await destroy(app, clock, b, ids[1]!, 0, 2, 0, "red_brick");
     expect(third.status).toBe(429);
     expect(third.body.error.code).toBe("DESTROY_LIMIT");
     expect(third.body.error.details.retryAt).toBeTruthy();
-    expect((await wallet(b.id))!.balance).toBe(1000 - 15 - 45 * 3);
+    expect((await wallet(b.id))!.balance).toBe(1000 - 15 - 8 - 45 * 2);
     // a day later the limit is free again
     clock.ms += 86_400_000;
     expect((await destroy(app, clock, b, ids[1]!, 0, 2, 0, "red_brick")).status).toBe(201);
     // the author is untouched (no refund, no reward)
     expect((await wallet(a.id))!.balance).toBe(1000 - 10 - 4 * 15);
+  });
+
+  it("one's own blocks can be taken down without any limit, for half their price; the price of a block built by somebody else is refused at the own rate", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    await db.prepare("UPDATE world_meta SET foreign_destroy_limit = 1 WHERE id = 1").run();
+    const a = await player(app, clock, "a@example.test", 1000);
+    const b = await player(app, clock, "b@example.test", 1000);
+    await build(app, clock, a, 0, 0, 0);
+    const ids: number[] = [];
+    for (let y = 1; y <= 6; y++) ids.push((await build(app, clock, a, 0, y, 0)).body.change[7]);
+    const before = (await wallet(a.id))!.balance;
+    // a whole house of one's own: six removals with a limit of one for others
+    for (let y = 6; y >= 1; y--) {
+      const r = await destroy(app, clock, a, ids[y - 1]!, 0, y, 0, "red_brick");
+      expect(r.status).toBe(201);
+    }
+    expect(before - (await wallet(a.id))!.balance).toBe(6 * 8);
+    expect((await db.prepare("SELECT COUNT(*) AS c FROM world_actions WHERE kind = 'destroy' AND foreign_destroy = 1").first<{ c: number }>())!.c).toBe(0);
+    // a block of 10 points costs 5 to remove, 30 for somebody else
+    const grass = (await build(app, clock, a, 1, 0, 0)).body.change[7];
+    const wrong = await destroy(app, clock, b, grass, 1, 0, 0, "grass", { price: 5 });
+    expect(wrong.body.error.code).toBe("PRICE_CHANGED");
+    expect(wrong.body.error.details.price).toBe(30);
+    const own = await destroy(app, clock, a, grass, 1, 0, 0, "grass");
+    expect(own.status).toBe(201);
+    expect(own.body.wallet.balance).toBe(before - 6 * 8 - 10 - 5);
+  });
+
+  it("the block info says whether the block is yours; the starting island and guests never are", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 100);
+    const b = await player(app, clock, "b@example.test", 100);
+    const id = (await build(app, clock, a, 0, 0, 0)).body.change[7];
+    expect((await raw(app, "GET", `/api/v1/world/block/${id}`, { jar: a.jar })).body.mine).toBe(true);
+    expect((await raw(app, "GET", `/api/v1/world/block/${id}`, { jar: b.jar })).body.mine).toBe(false);
+    expect((await raw(app, "GET", `/api/v1/world/block/${id}`, {})).body.mine).toBe(false);
+    await db.prepare("INSERT INTO world_blocks(id, x, y, z, cx, cz, type, rot, creator_id, created_at) VALUES (-5, 3, 0, 0, 0, 0, 'grass', 0, NULL, 'x')").run();
+    expect((await raw(app, "GET", "/api/v1/world/block/-5", { jar: a.jar })).body.mine).toBe(false);
+    // a block of nobody (the island) costs the full rate for everyone
+    expect((await destroy(app, clock, a, -5, 3, 0, 0, "grass", { price: 5 })).body.error.code).toBe("PRICE_CHANGED");
   });
 
   it("parallel requests: two players on one cell, two tabs on one balance, foundation removal against a build above", async () => {
