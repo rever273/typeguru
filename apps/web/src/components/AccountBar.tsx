@@ -3,11 +3,16 @@ import { useTranslation } from "react-i18next";
 import * as api from "../api";
 import type { Me } from "../api";
 import { Avatar } from "./Avatar";
+import { usePopover } from "./usePopover";
 
-/** The account corner of the header: "Log in" for a guest, the name and "Log out" for a signed-in account. */
+/**
+ * The account corner of the header: "Log in" for a guest; for an account its avatar and name (they open Settings) and an arrow
+ * whose menu holds "Log out".
+ */
 export function AccountBar({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [me, setMe] = useState<Me | null>(null);
   const [busy, setBusy] = useState(false);
+  const { open, setOpen, toggle, root } = usePopover();
   const { t } = useTranslation();
 
   useEffect(() => {
@@ -30,12 +35,13 @@ export function AccountBar({ onNavigate }: { onNavigate: (path: string) => void 
   if (!me.user) {
     return (
       <div className="account-bar">
-        <a className="btn btn-primary" href="/login" onClick={go("/login")} data-testid="log-in"><i className="pi pi-sign-in" aria-hidden="true" /> {t("common.logIn")}</a>
+        <a className="btn btn-primary hdr-login" href="/login" onClick={go("/login")} data-testid="log-in"><i className="pi pi-sign-in" aria-hidden="true" /> <span>{t("common.logIn")}</span></a>
       </div>
     );
   }
   const logOut = () => {
     setBusy(true);
+    setOpen(false);
     api.signOut()
       .catch(() => undefined)
       .finally(() => {
@@ -45,11 +51,21 @@ export function AccountBar({ onNavigate }: { onNavigate: (path: string) => void 
       });
   };
   return (
-    <div className="account-bar ym-hide-content">
+    <div className="account-bar hdr-menu ym-hide-content" ref={root}>
       <a className="account-name" href="/settings" onClick={go("/settings")} title={t("account.settingsTitle")} data-testid="account-name">
-        {me.user.avatarSeed ? <Avatar seed={me.user.avatarSeed} size={24} hasAvatar={me.user.hasAvatar} /> : <i className="pi pi-user" aria-hidden="true" />} {me.user.name}
+        {me.user.avatarSeed ? <Avatar seed={me.user.avatarSeed} size={28} hasAvatar={me.user.hasAvatar} /> : <i className="pi pi-user" aria-hidden="true" />}
+        <span className="account-name-text">{me.user.name}</span>
       </a>
-      <button type="button" className="btn" onClick={logOut} disabled={busy} data-testid="log-out"><i className="pi pi-sign-out" aria-hidden="true" /> {t("common.logOut")}</button>
+      <button type="button" className="hdr-button hdr-caret-only" aria-haspopup="menu" aria-expanded={open} aria-label={t("account.menu")} title={t("account.menu")} onClick={toggle} data-testid="account-menu">
+        <i className="pi pi-chevron-down hdr-caret" aria-hidden="true" />
+      </button>
+      {open && (
+        <ul className="hdr-dropdown" role="menu" aria-label={t("account.menu")}>
+          <li role="none">
+            <button type="button" role="menuitem" onClick={logOut} disabled={busy} data-testid="log-out"><i className="pi pi-sign-out" aria-hidden="true" /> {t("common.logOut")}</button>
+          </li>
+        </ul>
+      )}
     </div>
   );
 }

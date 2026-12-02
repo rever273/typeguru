@@ -206,3 +206,9 @@ A shared 3D building world on the second menu item (`/world`), loaded as its own
 - **Operations.** `UPDATE world_meta SET mode = 'read_only' | 'no_destroy' | 'open'`; `INSERT INTO world_blocked(owner_id, created_at)`;
   `foreign_destroy_limit` (default 30 per 24 h). Account deletion deletes the wallet and anonymises blocks and audit rows. `scripts/world-seed.mjs`
   builds synthetic scenes in the local database only.
+
+## Acquisition and Quora conversions (migration 0025)
+
+Where a practising person came from and how far they got is kept in three tables (`acq_attribution`, `acq_events`, `quora_conversions`), written by statements
+that ride inside the existing lesson batches (`apps/worker/src/acquisition.ts`) and by `POST /api/v1/attribution`; the one Quora conversion is sent after the
+lesson response (`apps/worker/src/quora.ts`). Details, privacy and set-up: [quora-ads.md](quora-ads.md).

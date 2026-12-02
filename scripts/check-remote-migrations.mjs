@@ -1,5 +1,5 @@
 // Fail closed if the production schema does not have every migration from this commit.
-import { readdir } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { checkBaselinePresence, checkMigrationHistory, checkOperatorSchema } from "./migration-integrity.mjs";
 const operatorDigest = "856bb6117454e62e63736166eeb6fb2f74b3c20b008762e3d9db758c13b1d07d";
@@ -16,6 +16,11 @@ const hasBaseline = checkMigrationHistory(expected, applied, operatorDigest);
 checkBaselinePresence(hasBaseline, process.env.TYPEGURU_OPERATOR_BASELINE || "required");
 if (hasBaseline) {
   const rows = query("SELECT type,name,sql FROM sqlite_master WHERE type='trigger' OR (type='table' AND name='user')");
-  checkOperatorSchema(rows, schemaDigest);
+  const trainingMigration = await readFile("migrations/0024_training_recommendations.sql", "utf8");
+  const trainingTrigger = rows.find((row) => row.type === "trigger" && row.name === "training_lesson_facts");
+  const normalize = (sql) => sql.replaceAll(/\s+/g, " ").trim().replace(/;$/, "");
+  const wanted = trainingMigration.slice(trainingMigration.indexOf("CREATE TRIGGER training_lesson_facts"));
+  if (!trainingTrigger || normalize(trainingTrigger.sql) !== normalize(wanted)) throw new Error("Production training lesson trigger does not match the approved migration; deploy stopped");
+  checkOperatorSchema(rows.filter((row) => row !== trainingTrigger), schemaDigest);
 }
 console.log("Production migrations match this commit.");

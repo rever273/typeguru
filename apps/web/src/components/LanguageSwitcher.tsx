@@ -3,6 +3,7 @@ import { LANGUAGES, setLanguage } from "../i18n";
 import { Flag } from "./Flag";
 import { HOME_PATHS, isHomePath } from "../seo/site";
 import { blogPath, parseBlogPath } from "../pages/Blog";
+import { usePopover } from "./usePopover";
 
 /** on the home page the address follows the language, so what is bookmarked or shared opens the same one */
 function choose(code: keyof typeof HOME_PATHS): void {
@@ -12,16 +13,37 @@ function choose(code: keyof typeof HOME_PATHS): void {
   if (isHomePath(window.location.pathname)) window.history.replaceState(null, "", HOME_PATHS[code] + window.location.search);
 }
 
-/** Compact native language selector next to the main menu. */
+/** The interface language in the header: the current flag and an arrow; the menu lists every language with its flag and name. */
 export function LanguageSwitcher() {
   const { t, i18n } = useTranslation();
+  const { open, setOpen, toggle, root } = usePopover();
   const selected = LANGUAGES.find((language) => language.code === i18n.language) ?? LANGUAGES[0];
   return (
-    <div className="lang-switch">
-      <span className="lang-switch-flag" aria-hidden="true"><Flag code={selected.flag} decorative /></span>
-      <select aria-label={t("language.label")} value={selected.code} onChange={(event) => choose(event.target.value as keyof typeof HOME_PATHS)} data-testid="language-select">
-        {LANGUAGES.map((language) => <option key={language.code} value={language.code} lang={language.code}>{language.name}</option>)}
-      </select>
+    <div className="lang-switch hdr-menu" ref={root}>
+      <button type="button" className="hdr-button" aria-haspopup="menu" aria-expanded={open} aria-label={`${t("language.label")}: ${selected.name}`} title={t("language.label")} onClick={toggle} data-testid="language-select">
+        <Flag code={selected.flag} decorative />
+        <i className="pi pi-chevron-down hdr-caret" aria-hidden="true" />
+      </button>
+      {open && (
+        <ul className="hdr-dropdown" role="menu" aria-label={t("language.label")}>
+          {LANGUAGES.map((language) => (
+            <li key={language.code} role="none">
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={language.code === selected.code}
+                lang={language.code}
+                className={language.code === selected.code ? "on" : undefined}
+                onClick={() => { setOpen(false); choose(language.code); }}
+                data-testid={`language-${language.code}`}
+              >
+                <Flag code={language.flag} decorative /> {language.name}
+                {language.code === selected.code && <i className="pi pi-check" aria-hidden="true" />}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

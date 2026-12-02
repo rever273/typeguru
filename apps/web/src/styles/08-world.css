@@ -100,7 +100,7 @@
     border: 1px solid var(--border);
     border-radius: 0.75rem;
     padding: 0.6rem;
-    height: calc(100vh - 17rem);
+    height: calc(100vh - var(--topbar-h, 4.25rem) - 8.75rem);
     min-height: 26rem;
 }
 .world-modes {
@@ -245,7 +245,7 @@
     border-radius: 0.75rem;
     overflow: hidden;
     border: 1px solid var(--border);
-    height: calc(100vh - 17rem);
+    height: calc(100vh - var(--topbar-h, 4.25rem) - 8.75rem);
     min-height: 26rem;
     background: #a9dcf2;
 }

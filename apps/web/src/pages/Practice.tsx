@@ -12,10 +12,13 @@ import { pathLanguage } from "../seo/site";
 import { cheer, lessonCheers } from "../components/cheers";
 import { TouchInput } from "../components/touchTyping";
 import { readLastReport, saveLastReport } from "../components/lastReport";
+import { RecommendationDialog } from "../components/TrainingDialog";
+import type { TrainingRecommendation } from "@typeguru/contracts";
 
 type Screen =
   | { kind: "overview" }
   | { kind: "keys"; plan: TypingKeysStartResponse; offline?: boolean }
+  | { kind: "recommendation"; offer: TrainingRecommendation }
   | { kind: "local"; summary: LocalSummary; mode: LocalMode };
 
 /** the server cannot be reached (or is failing): the honest message offers practice that does not need it */
@@ -55,6 +58,32 @@ function startLesson(setScreen: (s: Screen) => void, setError: (e: Note | null) 
   });
 }
 
+/**
+ * When a guest is warned that the progress lives only in this browser (D137): after 5, 10, 15, 21, 28, 36 … lessons (the step grows by one
+ * after 10), and from GUEST_RISK_DAILY_FROM lessons on also at the first lesson of every new day.
+ */
+export const GUEST_RISK_DAILY_FROM = 15;
+const RISK_DAY_KEY = "tg_guest_risk_day";
+
+export function isGuestRiskLesson(lessons: number): boolean {
+  let at = 5;
+  let step = 5;
+  while (at < lessons) {
+    at += step;
+    if (at > 10) step++;
+  }
+  return at === lessons;
+}
+
+export function shouldWarnGuest(lessons: number, today = new Date().toDateString()): boolean {
+  let last: string | null = null;
+  try { last = localStorage.getItem(RISK_DAY_KEY); } catch { /* unavailable */ }
+  const newDay = lessons >= GUEST_RISK_DAILY_FROM && last !== today;
+  if (!newDay && !isGuestRiskLesson(lessons)) return false;
+  try { localStorage.setItem(RISK_DAY_KEY, today); } catch { /* unavailable */ }
+  return true;
+}
+
 /** Practice: the Key Builder start card, the lesson and its report. A guest practises without signing in; the server keeps the progress. */
 export function Practice({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [screen, setScreen] = useState<Screen>({ kind: "overview" });
@@ -74,7 +103,22 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
   const [failedReport, setFailedReport] = useState(false);
   // the server says "remind" once, after a guest's 5th and 10th lesson; the notice stays until it is answered
   const [remind, setRemind] = useState<5 | 10 | null>(null);
-  const reminder = remind && (
+  // a guest with a solid history is told plainly, at most once a day, that it lives only in this browser (D137)
+  const [risk, setRisk] = useState<number | null>(null);
+  const guest = useRef(false);
+  useEffect(() => {
+    const load = () => api.fetchMe().then((m) => { guest.current = m.guest; if (!m.guest) setRisk(null); }).catch(() => undefined);
+    void load();
+    window.addEventListener("tg:auth", load);
+    return () => window.removeEventListener("tg:auth", load);
+  }, []);
+  const reminder = risk != null ? (
+    <div className="notice notice-warning small sign-in-reminder" role="status" data-testid="guest-risk">
+      <span><i className="pi pi-exclamation-triangle" aria-hidden="true" /> {t("practice.riskReminder", { count: risk })}</span>{" "}
+      <a className="btn btn-primary" href="/login" onClick={(e) => { e.preventDefault(); onNavigate("/login"); }}>{t("common.logIn")}</a>{" "}
+      <button type="button" className="btn" onClick={() => setRisk(null)}>{t("practice.notNow")}</button>
+    </div>
+  ) : remind && (
     <div className="notice notice-info small sign-in-reminder" role="status" data-testid="sign-in-reminder">
       <span>{t("practice.reminder")}</span>{" "}
       <a className="btn btn-primary" href="/login" onClick={(e) => { e.preventDefault(); onNavigate("/login"); }}>{t("common.logIn")}</a>{" "}
@@ -85,6 +129,10 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
 
   useEffect(() => { void start(); }, [start]);
   const toOverview = useCallback(() => { setScreen({ kind: "overview" }); }, []);
+  const nextAfterResult = () => {
+    setAutoReport(showStatsRef.current);
+    void start().then((ok) => { if (!ok) { toOverview(); if (showStatsRef.current) setFailedReport(true); } });
+  };
   useEffect(() => {
     if (!failedReport) return;
     const close = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); setFailedReport(false); } };
@@ -100,6 +148,8 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
   return (
     <section className="typing-page" aria-label={t("nav.practice")}>
       <TouchInput label={t("game.textLabel")} />
+      {screen.kind === "recommendation" && <RecommendationDialog offer={screen.offer}
+        continuePractice={() => { toOverview(); nextAfterResult(); }} customize={() => onNavigate("/settings")} />}
       {screen.kind === "overview" && (
         <>
           {reminder}
@@ -126,14 +176,17 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
           autoReport={autoReport}
           onExit={() => { setError(note("practice.saveFailed")); toOverview(); }}
           onResult={(report) => {
-            const { result } = report;
+            const { recommendation, ...result } = report.result;
+            report = { ...report, result };
             setLastReport(report);
             saveLastReport(report);
             cheer(...lessonCheers(result));
             if (result.lessonNumber === 1 && !showStatsRef.current) setHighlightReport(true);
-            if (result.remind) setRemind(result.remind);
-            setAutoReport(showStatsRef.current);
-            void start().then((ok) => { if (!ok) { toOverview(); if (showStatsRef.current) setFailedReport(true); } });
+            // the plain warning about losing a guest's progress takes the place of the softer 5th/10th-lesson reminder
+            if (guest.current && shouldWarnGuest(result.lessonNumber)) setRisk(result.lessonNumber);
+            else if (result.remind) setRemind(result.remind);
+            if (recommendation) setScreen({ kind: "recommendation", offer: recommendation });
+            else nextAfterResult();
           }}
         />
         </>

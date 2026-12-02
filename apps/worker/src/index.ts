@@ -4,6 +4,9 @@ import { getAuth } from "./auth.js";
 import { runCleanup } from "./cleanup.js";
 import type { Env } from "./env.js";
 import { outsideFetch } from "./mail.js";
+import { runQuoraRetries } from "./quora.js";
+import { sweepAcquisition } from "./acquisition.js";
+import { Store } from "./store.js";
 
 // The Worker: /api/* is served here (the static assets and the SPA fallback are served by Workers Static Assets, see wrangler.jsonc)
 const app = createApp();
@@ -22,6 +25,13 @@ export default {
   // the daily Cron Trigger (wrangler.jsonc triggers.crons): the guest clean-up and the sweep of expired rows (cleanup.ts)
   async scheduled(_controller: ScheduledController, e: Env): Promise<void> {
     await runCleanup(e, new Date());
+    // Quora conversions that could not be sent yet (D139); a failure here never affects the clean-up above
+    try {
+      await runQuoraRetries(e, outsideFetch, new Date());
+      await sweepAcquisition(new Store(e.DB, e), new Date());
+    } catch {
+      console.error(JSON.stringify({ quora: "retry run failed" }));
+    }
   },
 } satisfies ExportedHandler<Env>;
 // the Durable Object class of the chat room (wrangler.jsonc: durable_objects and migrations)

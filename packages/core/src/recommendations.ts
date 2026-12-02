@@ -1,0 +1,132 @@
+import { DEFAULT_GOAL_WPM, MAX_TRAINING_WPM, MIN_UNLOCK_WPM, type TrainingRecommendation, type TrainingTargets, type TypingLanguage } from "@typeguru/contracts";
+import { keyTimingCpm, MIN_KEYS } from "./guided.js";
+import { implausibleKeys, TOP_MAX_WPM } from "./leaderboard.js";
+import type { KeySettings, LessonRecord } from "./lessons.js";
+
+export const TRAINING_POLICY = { version: 1, window: 24, initial: 3, chars: 400, periodic: 10, plateau: 20, accepted: 10, dismissed: 30, minChange: 5 } as const;
+
+export function trainingConfiguration(settings: KeySettings): string {
+  return [settings.typingKeysTargetWpm ?? 40, settings.typingKeysGoalWpm ?? DEFAULT_GOAL_WPM, settings.typingKeysMinAccuracy ?? 95,
+    settings.typingKeysWords ?? 0, settings.typingKeysCapitals ?? 0, settings.typingKeysPunctuation ?? 0].join(":");
+}
+
+export function issuedTrainingTargets(configuration?: string): TrainingTargets {
+  if (!configuration || !/^\d+:\d+:\d+:\d+:\d+:\d+$/.test(configuration)) return {};
+  const [typingKeysTargetWpm, typingKeysGoalWpm, typingKeysMinAccuracy] = configuration.split(":").map(Number);
+  return { typingKeysTargetWpm, typingKeysGoalWpm, typingKeysMinAccuracy };
+}
+
+export interface TrainingSample {
+  id: string;
+  startedAt?: string;
+  configuration: string;
+  open: string;
+  wpm: number;
+  chars: number;
+  errors: number;
+  letters: Array<[letter: string, cpm: number | null]>;
+}
+
+export function trainingSample(record: LessonRecord, wpm: number): TrainingSample | null {
+  const chars = record.charsTyped - record.errors;
+  if (!record.practiceConfig || record.status !== "completed" || chars < 100 || wpm <= 0 || wpm > TOP_MAX_WPM || implausibleKeys(record.letters)) return null;
+  return { id: record.id, startedAt: record.startedAt, configuration: record.practiceConfig, open: record.open.join(""), wpm, chars, errors: record.errors,
+    letters: record.letters.filter((key) => key.hits > 0).map((key) => [key.letter, keyTimingCpm(key.meanMs)]) };
+}
+
+const median = (numbers: number[]): number => {
+  const sorted = [...numbers].sort((a, b) => a - b);
+  return (sorted[Math.floor((sorted.length - 1) / 2)]! + sorted[Math.floor(sorted.length / 2)]!) / 2;
+};
+const pooled = (samples: TrainingSample[]): number => {
+  const chars = samples.reduce((sum, s) => sum + s.chars, 0);
+  return 100 * chars / (chars + samples.reduce((sum, s) => sum + s.errors, 0));
+};
+const speed = (samples: TrainingSample[]): number => median(samples.map((s) => s.wpm));
+const overallChars = (samples: TrainingSample[]): number => samples.reduce((sum, s) => sum + s.chars, 0);
+const enough = (samples: TrainingSample[]): boolean => samples.length >= TRAINING_POLICY.initial && overallChars(samples) >= TRAINING_POLICY.chars;
+
+function improving(samples: TrainingSample[]): boolean {
+  const midpoint = Math.floor(samples.length / 2);
+  const before = speed(samples.slice(0, midpoint));
+  return speed(samples.slice(midpoint)) - before >= Math.max(2, before * 0.1);
+}
+
+function observations(samples: TrainingSample[], letter: string): Array<number | null> {
+  return samples.flatMap((s) => s.letters.filter(([key]) => key === letter).map(([, cpm]) => cpm));
+}
+
+function letterSpeeds(samples: TrainingSample[], letters: Iterable<string>): number[] {
+  return [...letters].flatMap((letter) => {
+    const times = observations(samples, letter).filter((time): time is number => time !== null);
+    return times.length >= 2 ? [median(times) / 5] : [];
+  });
+}
+
+/** Adjacent expansion still gives repeated observations of the preceding open letters. */
+function adjacent(previous: string, next: string): boolean {
+  return next.length - previous.length <= 1 && [...previous].every((letter) => next.includes(letter));
+}
+
+export function recommendTraining(recent: TrainingSample[], settings: TrainingTargets, configuration: string,
+  layout: { lang: TypingLanguage; alphabet: readonly string[]; complete: boolean }, lessonId: string): TrainingRecommendation | null {
+  const last = recent.at(-1);
+  if (!last || last.configuration !== configuration || last.id !== lessonId) return null;
+  const compatible = recent.slice(recent.findLastIndex((s) => s.configuration !== configuration) + 1);
+  const stable = compatible.slice(compatible.findLastIndex((s) => s.open !== last.open) + 1);
+  let comparable = [last];
+  for (let i = compatible.length - 2; i >= 0 && comparable.length < TRAINING_POLICY.periodic; i--) {
+    const sample = compatible[i]!;
+    if (!adjacent(sample.open, comparable[0]!.open)) break;
+    comparable.unshift(sample);
+  }
+  const samples = layout.complete ? stable : comparable;
+  if (!enough(samples)) return null;
+  const unlock = settings.typingKeysTargetWpm ?? 40;
+  const goal = settings.typingKeysGoalWpm ?? DEFAULT_GOAL_WPM;
+  const accuracy = settings.typingKeysMinAccuracy ?? 95;
+  const observedAccuracy = pooled(samples);
+  const observedSpeed = speed(samples);
+  const changes: TrainingRecommendation["changes"] = [];
+  const add = (field: TrainingRecommendation["changes"][number]["field"], current: number, proposed: number) => {
+    if (Math.abs(proposed - current) >= TRAINING_POLICY.minChange) changes.push({ field, current, proposed });
+  };
+
+  if (!layout.complete) {
+    if (observedSpeed >= unlock * 1.25 && observedAccuracy >= Math.max(accuracy, 95)
+      && samples.filter((s) => s.wpm >= unlock * 1.2 && pooled([s]) >= Math.max(accuracy, 95)).length >= Math.ceil(samples.length * 0.75)) {
+      const keys = letterSpeeds(samples, samples[0]!.open).sort((a, b) => a - b);
+      if (keys.length >= Math.ceil(samples[0]!.open.length * 0.75)) {
+        const reachable = keys[Math.floor((keys.length - 1) * 0.25)]!;
+        add("typingKeysTargetWpm", unlock, Math.max(unlock, Math.min(goal - 1, MAX_TRAINING_WPM, Math.round(observedSpeed * 1.15), Math.round(reachable * 1.03))));
+      }
+    } else if (enough(stable)) {
+      const early = last.open.length === MIN_KEYS && speed(stable) <= unlock * 0.4;
+      const plateau = stable.length >= TRAINING_POLICY.plateau && speed(stable) < unlock * 0.8;
+      if ((early || plateau) && pooled(stable) >= accuracy && !improving(stable)) {
+        const keys = letterSpeeds(stable, last.open);
+        if (keys.length === last.open.length) {
+          const reachable = Math.round(Math.min(speed(stable) * 1.15, Math.min(...keys) * 1.08));
+          if (reachable >= MIN_UNLOCK_WPM && reachable < goal && reachable < unlock) add("typingKeysTargetWpm", unlock, reachable);
+        }
+      }
+    }
+  } else if (samples.length >= TRAINING_POLICY.periodic && last.open.length === layout.alphabet.length) {
+    const coverage = layout.alphabet.map((letter) => observations(samples, letter).length);
+    const atGoal = samples.filter((sample) => sample.wpm >= goal && pooled([sample]) >= Math.max(accuracy, 95)).length;
+    if (coverage.every((count) => count > 0) && coverage.filter((count) => count >= 2).length >= Math.ceil(coverage.length * 0.9)
+      && atGoal >= Math.ceil(samples.length * 0.8) && observedAccuracy >= Math.max(accuracy, 95)) {
+      add("typingKeysGoalWpm", goal, Math.min(MAX_TRAINING_WPM, Math.round(Math.max(goal, observedSpeed) * 1.1)));
+    }
+  }
+  if (accuracy < 95 && observedAccuracy >= 95 && observedAccuracy - accuracy >= 5) {
+    changes.push({ field: "typingKeysMinAccuracy", current: accuracy, proposed: 95 });
+  }
+  else if (accuracy >= 98 && stable.length >= TRAINING_POLICY.plateau && pooled(stable) >= 95 && pooled(stable) < accuracy
+    && pooled(stable.slice(-10)) - pooled(stable.slice(0, 10)) < 0.5) {
+    const proposed = Math.max(95, Math.min(97, Math.floor(pooled(stable))));
+    changes.push({ field: "typingKeysMinAccuracy", current: accuracy, proposed });
+  }
+  return changes.length ? { lang: layout.lang, lessonId, policy: TRAINING_POLICY.version, wpm: Math.round(observedSpeed * 10) / 10,
+    accuracy: Math.round(observedAccuracy * 10) / 10, changes } : null;
+}

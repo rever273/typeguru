@@ -52,13 +52,13 @@ export class Store {
 
 // ---------- reading ----------
 
-const LESSON_COLUMNS = "id, lang, status, started_at, ended_at, target_cpm, keys_json, active_ms, chars_typed, errors, best_char_streak, facts_json";
+const LESSON_COLUMNS = "id, lang, status, started_at, ended_at, target_cpm, keys_json, active_ms, chars_typed, errors, best_char_streak, facts_json, practice_config, opened_json";
 
 /** the number of latest finished lessons the statistics read */
 export const STATS_LESSONS = 300;
 
 /** the statement that reads an owner's typing settings */
-export const settingsStatement = (s: Store, owner: string): D1PreparedStatement => s.prepare("SELECT json FROM owner_settings WHERE owner_id = ?1", owner);
+export const settingsStatement = (s: Store, owner: string): D1PreparedStatement => s.prepare("SELECT json, revision, recommendation_json FROM owner_settings WHERE owner_id = ?1", owner);
 
 // ---------- which typing language a query is about ----------
 
@@ -122,7 +122,7 @@ export function dailyOf(row: Record<string, unknown>): DailyRow {
 /** (the issued text, text_json, is read only while the lesson is active: a finished lesson keeps '[]', D99) */
 /** the statement that reads one lesson of an owner (any status); another owner's lesson is simply not found */
 export const lessonStatement = (s: Store, owner: string, id: string): D1PreparedStatement =>
-  s.prepare("SELECT id, lang, status, started_at, ended_at, target_cpm, keys_json, text_json, active_ms, chars_typed, errors, best_char_streak, facts_json FROM key_lessons WHERE id = ?1 AND owner_id = ?2", id, owner);
+  s.prepare(`SELECT ${LESSON_COLUMNS}, text_json FROM key_lessons WHERE id = ?1 AND owner_id = ?2`, id, owner);
 
 export function parseSettings(rows: ReadonlyArray<Record<string, unknown>>): TypingSettings {
   const row = rows[0];
@@ -165,6 +165,8 @@ export function recordOf(row: Record<string, unknown>): LessonRecord {
     bestCharStreak: row.best_char_streak == null ? null : Number(row.best_char_streak),
     letters: lettersOf(row.facts_json),
     pairs: pairsOf(row.pairs_json),
+    ...(typeof row.practice_config === "string" ? { practiceConfig: row.practice_config } : {}),
+    ...(row.opened_json != null ? { opened: parseJson<string[]>(row.opened_json, []) } : {}),
   };
 }
 
@@ -180,6 +182,7 @@ export function activeOf(row: Record<string, unknown>): ActiveLesson {
     activeMs: Number(row.active_ms),
     charsTyped: Number(row.chars_typed),
     errors: Number(row.errors),
+    ...(typeof row.practice_config === "string" ? { practiceConfig: row.practice_config } : {}),
   };
 }
 
@@ -193,7 +196,7 @@ export interface StateParts {
   report?: boolean;
 }
 
-export const STATE_HEAD = "lang, state_version, rules_version, rebuild_cursor, seq, last_lesson_id, last_ended_at, xp_total, lessons_done, interrupted, active_ms_total, chars_total, chars_correct_total, errors_total, best_wpm, best_accuracy, best_streak, state_json";
+export const STATE_HEAD = "lang, state_version, rules_version, rebuild_cursor, seq, last_lesson_id, last_ended_at, xp_total, lessons_done, interrupted, active_ms_total, chars_total, chars_correct_total, errors_total, best_wpm, best_accuracy, best_streak, state_json, legacy_open";
 
 export const stateSql = (parts: StateParts, lang: string): string => `SELECT ${STATE_HEAD}${parts.rings ? ", rings_json" : ""}${parts.pairs ? ", pairs_json" : ""}${parts.report ? ", last_report_lesson, last_report_json" : ""} FROM owner_state WHERE owner_id = ?1 AND lang = ${lang}`;
 export const stateStatement = (s: Store, owner: string, ref: LangRef, parts: StateParts): D1PreparedStatement => {
@@ -440,15 +443,16 @@ export const reminderStatement = (s: Store, owner: string, bit: 1 | 2): D1Prepar
   s.prepare("UPDATE owners SET reminders_shown = reminders_shown | ?2 WHERE id = ?1 AND kind = 'guest' AND reminders_shown & ?2 = 0", owner, bit);
 
 export const saveSettingsStatement = (s: Store, owner: string, settings: TypingSettings, nowIso: string): D1PreparedStatement =>
-  s.prepare("INSERT INTO owner_settings(owner_id, json, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(owner_id) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at", owner, JSON.stringify(settings), nowIso);
+  s.prepare(`INSERT INTO owner_settings(owner_id, json, updated_at) VALUES (?1, ?2, ?3)
+    ON CONFLICT(owner_id) DO UPDATE SET json = json_patch(owner_settings.json, excluded.json), updated_at = excluded.updated_at, revision = owner_settings.revision + 1`, owner, JSON.stringify(settings), nowIso);
 
 /** an unfinished lesson is left as interrupted: its counters stay, its keys are never counted (a trigger counts it in the state and the day) */
 export const interruptActiveStatement = (s: Store, owner: string, nowIso: string): D1PreparedStatement =>
   s.prepare("UPDATE key_lessons SET status = 'interrupted', ended_at = ?2, local_day = substr(?2, 1, 10), text_json = '[]' WHERE owner_id = ?1 AND status = 'active'", owner, nowIso);
 
-export const insertLessonStatement = (s: Store, owner: string, lesson: { id: string; lang: TypingLanguage; targetCpm: number; open: string[]; focused: string | null; tokens: unknown[]; startedAt: string }): D1PreparedStatement =>
+export const insertLessonStatement = (s: Store, owner: string, lesson: { id: string; lang: TypingLanguage; targetCpm: number; open: string[]; focused: string | null; tokens: unknown[]; startedAt: string; practiceConfig?: string }): D1PreparedStatement =>
   s.prepare(
-    "INSERT INTO key_lessons(id, owner_id, status, rules_version, target_cpm, keys_json, text_json, started_at, facts_version, lang) VALUES (?1, ?2, 'active', ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+    "INSERT INTO key_lessons(id, owner_id, status, rules_version, target_cpm, keys_json, text_json, started_at, facts_version, lang, practice_config) VALUES (?1, ?2, 'active', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
     lesson.id,
     owner,
     TYPING_KEYS_RULES_VERSION,
@@ -458,6 +462,7 @@ export const insertLessonStatement = (s: Store, owner: string, lesson: { id: str
     lesson.startedAt,
     KEY_FACTS_VERSION,
     lesson.lang,
+    lesson.practiceConfig ?? null,
   );
 
 export const abortLessonStatement = (s: Store, owner: string, id: string, endedAt: string, c: { activeMs: number; charsTyped: number; errors: number }): D1PreparedStatement =>
@@ -465,7 +470,7 @@ export const abortLessonStatement = (s: Store, owner: string, id: string, endedA
 
 export const completeLessonStatement = (s: Store, owner: string, r: LessonRecord, localDay: string): D1PreparedStatement =>
   s.prepare(
-    "UPDATE key_lessons SET status = 'completed', ended_at = ?3, active_ms = ?4, chars_typed = ?5, errors = ?6, best_char_streak = ?7, facts_version = ?8, facts_json = ?9, pairs_json = ?10, local_day = ?11, text_json = '[]' WHERE id = ?1 AND owner_id = ?2 AND status = 'active'",
+    "UPDATE key_lessons SET status = 'completed', ended_at = ?3, active_ms = ?4, chars_typed = ?5, errors = ?6, best_char_streak = ?7, facts_version = ?8, facts_json = ?9, pairs_json = ?10, local_day = ?11, text_json = '[]', opened_json = ?12 WHERE id = ?1 AND owner_id = ?2 AND status = 'active'",
     r.id,
     owner,
     r.endedAt,
@@ -477,6 +482,7 @@ export const completeLessonStatement = (s: Store, owner: string, r: LessonRecord
     encodeLetters(r.letters),
     encodePairs(r.pairs),
     localDay,
+    r.opened?.length ? JSON.stringify(r.opened) : null,
   );
 
 /** one row per lesson (UNIQUE lesson_id): a second insert fails and rolls the whole batch back, so XP is never paid twice */

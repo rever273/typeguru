@@ -121,7 +121,7 @@ describe("migrations 0008 and 0009", () => {
 
   it("0008 keeps the XP rows that exist before it and leaves exactly the XP triggers of 0006", async () => {
     await resetDb();
-    for (const t of ["leaderboard_test", "typing_tests", "world_actions", "world_blocks", "world_chunks", "world_wallet", "world_blocked", "world_meta", "merges", "leaderboard_lang", "leaderboard", "user_profile", "user_roles", "rate_limits", "verification", "account", "session", "user", "owner_daily", "owner_state", "xp_events", "key_lessons", "owner_settings", "owners", "top_cache_epoch", "d1_migrations"]) await env.DB.prepare(`DROP TABLE IF EXISTS ${t}`).run();
+    for (const t of ["quora_conversions", "acq_events", "acq_attribution", "leaderboard_test", "typing_tests", "world_actions", "world_blocks", "world_chunks", "world_wallet", "world_blocked", "world_meta", "merges", "leaderboard_lang", "leaderboard", "user_profile", "user_roles", "rate_limits", "verification", "account", "session", "user", "owner_daily", "owner_state", "xp_events", "key_lessons", "owner_settings", "owners", "top_cache_epoch", "d1_migrations"]) await env.DB.prepare(`DROP TABLE IF EXISTS ${t}`).run();
     await applyD1Migrations(env.DB, migrations.filter((m) => m.name < "0008"));
     await seedLessons(5, "4".repeat(64), { start: DAY0 });
     const sql = "SELECT id, owner_id, lesson_id, amount, rule_version, created_at FROM xp_events ORDER BY id";

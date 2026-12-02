@@ -1,6 +1,6 @@
 import type { Context, Hono } from "hono";
 import { levelFromTotal, statsFrom } from "@typeguru/core";
-import { PrivacyUpdateSchema, TopBoardSchema, TOP_ROWS, TypingLanguageSchema, type TopBoard, type TopProfile, type TopResponse, type TopRow, type TypingLanguage } from "@typeguru/contracts";
+import { PrivacyUpdateSchema, settingsForLayout, TopBoardSchema, TOP_ROWS, TypingLanguageSchema, type TopBoard, type TopProfile, type TopResponse, type TopRow, type TypingLanguage } from "@typeguru/contracts";
 import { ApiError } from "./errors.js";
 import { accountOf, mergedGuard } from "./owner.js";
 import { guestOwner } from "./guest.js";
@@ -116,10 +116,10 @@ export function topRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const resolved = row ? stateOfRow(row, parts) : null;
     // a state of an older format is rebuilt on its owner's own next request; until then there is no card
     if (!resolved?.current || resolved.rebuildCursor !== null) throw new ApiError(404, "NOT_FOUND", "This person is not on the board");
-    const settings = parseSettings(settingsRows!.results);
+    const settings = settingsForLayout(parseSettings(settingsRows!.results), language);
     const stats = statsFrom(keyData(language), settings, { state: resolved.state, recent: latest!.results.map(recordOf).reverse(), daily: null, rebuilding: false }, { days: null, timezone: "UTC", now: deps.now() });
     const sm = stats.summary;
-    const body: TopProfile = { language, attempts: sm.attempts, completed: sm.completed, totalActiveMs: sm.totalActiveMs, totalChars: sm.totalChars, bestCharStreak: sm.bestCharStreak, avgWpm: sm.avgWpm, maxWpm: sm.maxWpm, avgAccuracy: sm.avgAccuracy, openKeys: sm.keyBuilder.openKeys, totalKeys: sm.keyBuilder.keys.length, currentCpm: sm.keyBuilder.currentCpm, goalCpm: sm.keyBuilder.goalCpm, keyProgress: stats.series.keyProgress };
+    const body: TopProfile = { language, languages: used!.results.map((r) => r.lang as TypingLanguage), attempts: sm.attempts, completed: sm.completed, totalActiveMs: sm.totalActiveMs, totalChars: sm.totalChars, bestCharStreak: sm.bestCharStreak, avgWpm: sm.avgWpm, maxWpm: sm.maxWpm, avgAccuracy: sm.avgAccuracy, openKeys: sm.keyBuilder.openKeys, totalKeys: sm.keyBuilder.keys.length, currentCpm: sm.keyBuilder.currentCpm, goalCpm: sm.keyBuilder.goalCpm, keyProgress: stats.series.keyProgress };
     return c.json(body, 200, { "Cache-Control": "public, max-age=60" });
   });
 

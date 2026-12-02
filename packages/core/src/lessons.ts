@@ -84,6 +84,8 @@ export interface LessonRecord {
   bestCharStreak: number | null;
   letters: LetterFact[];
   pairs: PairFact[];
+  practiceConfig?: string;
+  opened?: string[];
 }
 
 /** the lesson that is being typed: what the server issued and the counters it has so far */
@@ -97,6 +99,7 @@ export interface ActiveLesson {
   activeMs: number;
   charsTyped: number;
   errors: number;
+  practiceConfig?: string;
 }
 
 /** a rule of the lesson was broken; `code` becomes the API error code */
@@ -142,9 +145,17 @@ export function currentKeysOf(data: KeyData, settings: KeySettings, state: Owner
   const minAccuracy = (settings.typingKeysMinAccuracy ?? DEFAULT_MIN_ACCURACY * 100) / 100;
   const recent = state.forecast.slice(-RECENT_LESSONS).map((l) => l.cpm);
   const current = Math.round(recent.length >= MIN_RECENT ? median(recent) : BASELINE_WPM * 5);
-  const target = Math.round((settings.typingKeysTargetWpm ?? DEFAULT_TARGET_WPM) * 5);
+  const unlock = Math.round((settings.typingKeysTargetWpm ?? DEFAULT_TARGET_WPM) * 5);
   // keys opened by earlier lessons stay open, also after the learner raises the target
-  const keys = lessonKeysOf(data.lettersByFrequency, (letter) => keyStatsFrom(state, letter), { targetCpm: target, alreadyOpen: new Set(state.openEver), minAccuracy, legacyMinimum: settings.guidedRule === "keys-guided-v4" });
+  const alreadyOpen = new Set(state.openEver);
+  const stats = (letter: string) => keyStatsFrom(state, letter);
+  const opts = { targetCpm: unlock, alreadyOpen, minAccuracy, legacyMinimum: settings.guidedRule === "keys-guided-v4" };
+  const acquiring = lessonKeysOf(data.lettersByFrequency, stats, opts);
+  const complete = !opts.legacyMinimum && acquiring.every((key) => key.included);
+  const target = complete ? goal : unlock;
+  const keys = complete
+    ? lessonKeysOf(data.lettersByFrequency, stats, { ...opts, targetCpm: goal, alreadyOpen: new Set(data.lettersByFrequency), focusLetterAccuracy: true })
+    : acquiring;
   return { keys, target, goal, current, minAccuracy, lessons: state.lessonsDone, state, minimumLessons: settings.guidedRule === "keys-guided-v4" ? 3 : minKeyLessons(keys.filter((key) => key.included).length) };
 }
 
@@ -392,6 +403,7 @@ export function completeLessonFrom(data: KeyData, settings: KeySettings, state: 
     bestCharStreak: req.bestCharStreak ?? null,
     letters: req.keys.filter((k) => k.hits > 0 || k.misses > 0),
     pairs: (req.keyStats ?? []).filter((p) => p.count > 0 || p.errors > 0),
+    ...(active.practiceConfig ? { practiceConfig: active.practiceConfig } : {}),
   };
   const localDay = localDateIn(timeZone, new Date(nowMs));
   // the server computes the XP; a number sent by the client is never read
@@ -418,6 +430,10 @@ function foldAndReport(data: KeyData, settings: KeySettings, state: OwnerState, 
     charsTotal: state.charsCorrectTotal,
   };
   const after = currentKeysOf(data, settings, state);
+  if (record.practiceConfig) {
+    record.opened = after.keys.filter((key) => key.included && !state.openEver.includes(key.letter)).map((key) => key.letter);
+    state.openEver.push(...record.opened);
+  }
   const openBefore = new Set(before.keys.filter((k) => k.included).map((k) => k.letter));
   const focusKey = after.keys.find((k) => k.letter === record.focused);
   const lr = focusKey ? learningRate(focusKey.stats.samples, record.targetCpm) : null;

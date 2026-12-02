@@ -8,6 +8,7 @@ export interface Env {
   LOG_DB_META?: string;
   /** "development" or "test" turns on the mail sink; anything else (including unset) is production: real mail, no sink */
   APP_ENV?: string;
+  TRAINING_RECOMMENDATIONS?: string;
   /** the public origin of the app, e.g. https://typeguru.org: base of the auth callbacks and the only trusted origin */
   APP_URL?: string;
   /** signs the session cookies (32+ random bytes) */
@@ -19,6 +20,12 @@ export interface Env {
   EMAIL_FROM?: string;
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;
+  /** Quora Conversion API (docs/quora-ads.md): a Workers secret, never sent to the browser or logged. Without it (or the account id) nothing is sent. */
+  QUORA_CONVERSION_API_TOKEN?: string;
+  /** the numeric Quora Ads account id (not secret, but kept out of the repository) */
+  QUORA_ACCOUNT_ID?: string;
+  /** "0" switches the Quora integration off without removing the secrets */
+  QUORA_CONVERSIONS?: string;
 }
 
 /** the mail sink and other development helpers exist only when the environment is explicitly a development one */

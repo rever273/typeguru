@@ -288,7 +288,7 @@ describe("settings", () => {
   it("are saved per guest within bounds and change the lessons", async () => {
     const app = makeApp(start());
     const put = (body: unknown, cookie: string | null = null) => call(app, "PUT", "/api/v1/settings", { cookie, body });
-    for (const bad of [{ typingKeysTargetWpm: 14 }, { typingKeysTargetWpm: 151 }, { typingKeysTargetWpm: 40.5 }, { typingKeysGoalWpm: 19 }, { typingKeysGoalWpm: 151 }, { typingKeysMinAccuracy: 79 }, { typingKeysMinAccuracy: 101 }, { typingSoundsEnabled: "yes" }, { unknown: 1 }]) {
+    for (const bad of [{ typingKeysTargetWpm: 9 }, { typingKeysTargetWpm: 151 }, { typingKeysTargetWpm: 40.5 }, { typingKeysGoalWpm: 19 }, { typingKeysGoalWpm: 151 }, { typingKeysMinAccuracy: 79 }, { typingKeysMinAccuracy: 101 }, { typingSoundsEnabled: "yes" }, { unknown: 1 }]) {
       expect((await put(bad)).status).toBe(400);
     }
     expect(await count("owners")).toBe(0); // a refused write creates no guest

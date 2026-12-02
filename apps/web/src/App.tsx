@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LanguageSwitcher } from "./components/LanguageSwitcher";
 import "./i18n";
@@ -20,13 +20,14 @@ import { TypingTest } from "./pages/TypingTest";
 import { Settings } from "./pages/Settings";
 import { Statistics } from "./pages/Statistics";
 import { Top } from "./pages/Top";
+import { Acquisition } from "./pages/Acquisition";
 import { Blog, blogPath, parseBlogPath } from "./pages/Blog";
 import { blog } from "./i18n/blog";
 
 // TypeWorld (D126) brings Three.js: its own bundle, loaded only when the page is opened
 const WorldPage = lazy(() => import("./world/WorldPage").then((m) => ({ default: m.WorldPage })));
 
-type Page = "practice" | "test" | "world" | "stats" | "top" | "chat" | "settings" | "login" | "licenses" | "privacy" | "terms" | "blog" | "notfound";
+type Page = "practice" | "test" | "world" | "stats" | "top" | "chat" | "settings" | "login" | "licenses" | "privacy" | "terms" | "blog" | "acquisition" | "notfound";
 
 /** the main menu: more items (Top, Chat, Log in) are added here later without changing the layout */
 const NAV: Array<{ id: Page; label: string; icon: string; path: string }> = [
@@ -38,7 +39,7 @@ const NAV: Array<{ id: Page; label: string; icon: string; path: string }> = [
   { id: "chat", label: "nav.chat", icon: "pi-comments", path: "/chat" },
   { id: "settings", label: "nav.settings", icon: "pi-cog", path: "/settings" },
 ];
-const PAGE_PATHS: Array<{ id: Page; path: string }> = [...NAV, { id: "login", path: "/login" }, { id: "licenses", path: "/licenses" }, { id: "privacy", path: "/privacy" }, { id: "terms", path: "/terms" }];
+const PAGE_PATHS: Array<{ id: Page; path: string }> = [...NAV, { id: "login", path: "/login" }, { id: "licenses", path: "/licenses" }, { id: "privacy", path: "/privacy" }, { id: "terms", path: "/terms" }, { id: "acquisition", path: "/admin/acquisition" }];
 
 /** every page has its own address, so a reload or a bookmark opens the same page; an unknown address says so */
 const pageAtPath = (pathname: string): Page => isHomePath(pathname) ? "practice" : parseBlogPath(pathname) ? "blog" : PAGE_PATHS.find((p) => p.path === pathname.replace(/(.)\/+$/, "$1"))?.id ?? "notfound";
@@ -59,21 +60,9 @@ export function App() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
   useEffect(() => trackPage(), [page]);
-  // scrolling down, the logo row slides away and only the main menu stays pinned: the header sticks at minus the height above the menu
-  const header = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const el = header.current;
-    const nav = el?.querySelector("nav");
-    if (!el || !nav) return;
-    const measure = () => el.style.setProperty("--topbar-hide", `${Math.max(0, nav.getBoundingClientRect().top - el.getBoundingClientRect().top - 6)}px`);
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    measure();
-    return () => observer.disconnect();
-  }, []);
   // an unknown address is answered with the app (status 200): tell search engines not to keep it
   useEffect(() => {
-    if (page !== "notfound") return;
+    if (page !== "notfound" && page !== "acquisition") return;
     const meta = document.head.appendChild(Object.assign(document.createElement("meta"), { name: "robots", content: "noindex" }));
     return () => meta.remove();
   }, [page]);
@@ -94,28 +83,29 @@ export function App() {
   };
   return (
     <div className="app">
-      <header className="topbar" ref={header}>
-        <div className="topbar-row">
+      {/* one sticky row (D136): logos, the main menu, then level, language and account */}
+      <header className="topbar">
+        <div className="topbar-inner">
           <a className="brand" href={home} onClick={link(home)} aria-label={t("nav.home", { site: SITE_NAME })}>
             <img className="brand-mark" src="/brand/logo.webp" alt="" />
             <img className="brand-wordmark" src="/brand/logo-text.webp" alt="TypeGuru" />
           </a>
-          <XpBadge />
-          <div className="topbar-side">  
+          <nav aria-label={t("nav.main")}>
+            <div className="tab-group">
+              {NAV.map((p) => ({ ...p, path: p.id === "practice" ? home : p.path })).map((p) => (
+                <a key={p.id} href={p.path} className={`tab${page === p.id ? " tab-on" : ""}`} aria-current={page === p.id ? "page" : undefined} onClick={link(p.path)} title={t(p.label)}>
+                  <i className={`pi ${p.icon}`} aria-hidden="true" />
+                  <span className="tab-label">{t(p.label)}</span>
+                </a>
+              ))}
+            </div>
+          </nav>
+          <div className="topbar-side">
+            <XpBadge />
+            <LanguageSwitcher />
             <AccountBar onNavigate={go} />
           </div>
         </div>
-        <nav aria-label={t("nav.main")}>
-          <div className="tab-group">
-            {NAV.map((p) => ({ ...p, path: p.id === "practice" ? home : p.path })).map((p) => (
-              <a key={p.id} href={p.path} className={`tab${page === p.id ? " tab-on" : ""}`} aria-current={page === p.id ? "page" : undefined} onClick={link(p.path)}>
-                <i className={`pi ${p.icon}`} aria-hidden="true" />
-                {t(p.label)}
-              </a>
-            ))}
-          </div>
-          <LanguageSwitcher />
-        </nav>
       </header>
       <main className={`shell${page === "world" ? " shell-wide" : ""}`}>
         {page === "practice" ? (
@@ -147,6 +137,8 @@ export function App() {
           <Blog {...parseBlogPath(window.location.pathname)!} />
         ) : page === "terms" ? (
           <Terms />
+        ) : page === "acquisition" ? (
+          <Acquisition onNavigate={go} />
         ) : (
           <section className="card" data-testid="not-found">
             <h2>{t("notFound.title")}</h2>

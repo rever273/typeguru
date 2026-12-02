@@ -578,9 +578,9 @@ export function KeysGame({
                         <span className={`kbar-value${bar.avgCpm != null && bar.avgCpm >= plan.targetCpm ? ' ok' : ''}`}>
                             {bar.avgCpm == null ? <small>{t('game.noLessonsYet')}</small> : sp(bar.avgCpm)}
                         </span>
-                        <SpeedMeter cpm={bar.avgCpm ?? 0} targetCpm={plan.targetCpm} goalCpm={plan.goalCpm} max={plan.goalCpm} unit={unit} label={t('game.avgSpeed')} />
+                        <SpeedMeter cpm={bar.avgCpm ?? 0} targetCpm={plan.targetCpm} goalCpm={plan.goalCpm} max={plan.goalCpm} unit={unit} label={t('game.avgSpeed')} showTarget={bar.nextLetter != null} />
                         <span className="kbar-sub">
-                            <i className="kmeter-key target" /> {t('game.targetShort', { speed: sp(plan.targetCpm) })} <i className="kmeter-key goal" />{' '}
+                            {bar.nextLetter != null && <><i className="kmeter-key target" /> {t('game.targetShort', { speed: sp(plan.targetCpm) })} </>}<i className="kmeter-key goal" />{' '}
                             {t('game.goalShort', { speed: sp(plan.goalCpm) })}
                         </span>
                         <span className="kbar-sub typing-live">{t('game.thisLesson', { value: cpm === null ? '—' : sp(cpm) })}</span>
@@ -1144,7 +1144,7 @@ export function KeysResultView({
                     <dl>{details.map((stat) => <div key={stat.label} title={stat.tip}><dt>{stat.label}</dt><dd>{stat.value}</dd></div>)}</dl>
                     {focus && <p>{t('lessonReport.focus', { key: focus.toUpperCase() })}</p>}
                     {diff != null && <p>{t('report.compare', { diff: diff >= 0 ? `+${diff}` : diff })}</p>}
-                    <p>{t('lessonReport.targets', { target: fmtSpeed(result.targetCpm, unit), goal: fmtSpeed(result.goalCpm, unit) })}</p>
+                    <p>{result.nextKey.letter === null ? t('game.goalShort', { speed: fmtSpeed(result.goalCpm, unit) }) : t('lessonReport.targets', { target: fmtSpeed(result.targetCpm, unit), goal: fmtSpeed(result.goalCpm, unit) })}</p>
                     {g && <p>{g.lessonsToGoal === 0
                         ? t('report.goalReached')
                         : g.lessonsToGoal != null
@@ -1152,7 +1152,7 @@ export function KeysResultView({
                           : t('report.noTrend')}</p>}
                     {result.nextKey.accuracy.errorRate != null && <p>{t('lessonReport.measuredRate', { value: pct(result.nextKey.accuracy.errorRate) })}</p>}
                     <MeterLegend />
-                    <p className="muted small">{t('next.explanation', { limit: pct(1 - result.nextKey.minAccuracy), min: minKeyLessons(open) })}</p>
+                    {result.nextKey.letter !== null && <p className="muted small">{t('next.explanation', { limit: pct(1 - result.nextKey.minAccuracy), min: minKeyLessons(open) })}</p>}
                     <p className="muted small">{t('lessonReport.timelineHelp')}</p>
                 </div>
             </details>

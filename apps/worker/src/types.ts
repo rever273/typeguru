@@ -23,6 +23,8 @@ export interface Deps {
   deletion?: { chunk: number; rounds: number };
   /** page size and pages per request of a guest -> account merge (tests make them small) */
   merge?: MergeTuning;
+  /** pauses between the tries a Quora conversion gets in the request that queued it (tests use none) */
+  quoraDelaysMs?: readonly number[];
   /** the cache of the Top boards (default: the Cache API) */
   topCache?: TopCache;
 }

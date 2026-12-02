@@ -56,7 +56,7 @@ function Meter({ max, fills, marks, label }: { max: number; fills: Array<{ from:
 }
 
 /** `max` = the scale of the bar, at least the goal; the fill goes from red (half the target) to green (the target) */
-export function SpeedMeter({ cpm, targetCpm, goalCpm, max, unit, label }: { cpm: number; targetCpm: number; goalCpm: number; max: number; unit: SpeedUnit; label: string }) {
+export function SpeedMeter({ cpm, targetCpm, goalCpm, max, unit, label, showTarget = true }: { cpm: number; targetCpm: number; goalCpm: number; max: number; unit: SpeedUnit; label: string; showTarget?: boolean }) {
   // red for a slow key, yellow when it is close, green only once the target is reached
   const r = cpm / targetCpm;
   const hue = r >= 1 ? 125 : Math.round(clamp01((r - 0.5) / 0.5) * 55);
@@ -66,10 +66,10 @@ export function SpeedMeter({ cpm, targetCpm, goalCpm, max, unit, label }: { cpm:
       max={scale}
       fills={[{ from: 0, to: cpm, color: `hsl(${hue} 65% 45%)` }]}
       marks={[
-        { at: targetCpm, kind: "target", title: i18n.t("meters.target", { speed: fmtSpeed(targetCpm, unit) }) },
+        ...(showTarget ? [{ at: targetCpm, kind: "target" as const, title: i18n.t("meters.target", { speed: fmtSpeed(targetCpm, unit) }) }] : []),
         { at: goalCpm, kind: "goal", title: i18n.t("meters.goal", { speed: fmtSpeed(goalCpm, unit) }) },
       ]}
-      label={i18n.t("meters.speedLabel", { label, speed: fmtSpeed(cpm, unit), target: fmtSpeed(targetCpm, unit), goal: fmtSpeed(goalCpm, unit) })}
+      label={showTarget ? i18n.t("meters.speedLabel", { label, speed: fmtSpeed(cpm, unit), target: fmtSpeed(targetCpm, unit), goal: fmtSpeed(goalCpm, unit) }) : `${label}: ${fmtSpeed(cpm, unit)}. ${i18n.t("meters.goal", { speed: fmtSpeed(goalCpm, unit) })}`}
     />
   );
 }

@@ -22,6 +22,8 @@ public contact address of the site is therefore an ordinary mailbox (`CONTACT_EM
 
 Set with `wrangler secret put`: `BETTER_AUTH_SECRET` (a new random value of 32 characters or more), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
 `RESEND_API_KEY`, `EMAIL_FROM`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`. Never set `APP_ENV` in production.
+Optional, for Quora ad conversions: `QUORA_CONVERSION_API_TOKEN` and `QUORA_ACCOUNT_ID` (see [quora-ads.md](quora-ads.md); `QUORA_CONVERSIONS=0` switches it off).
+Migration 0025 must be applied before the Worker that uses it: the lesson routes write to its tables.
 
 Page security headers (CSP and others) are in `apps/web/public/_headers`; a new external script or image host must be added there.
 

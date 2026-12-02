@@ -8,6 +8,7 @@ import { accountOf } from "./owner.js";
 import { hit, LIMITS, type Limit } from "./limits.js";
 import { advanceMerges, beginMerge, defaultMerge } from "./merge.js";
 import { saveCountryStatement } from "./store.js";
+import { signInStatements } from "./acquisition.js";
 import { countryOf } from "./topRoutes.js";
 import { verifyTurnstile } from "./turnstile.js";
 import { takeGooglePicture } from "./oauthPictures.js";
@@ -137,12 +138,18 @@ async function mergeGuestOnSignIn(c: Context<AppEnv>, deps: Deps, sessionCookie:
     const nowMs = deps.now().getTime();
     const guest = (await guestOwner(c)) ?? (callback ? await guestOfMergeCookie(c, c.env.BETTER_AUTH_SECRET!, nowMs) : null);
     if (callback) out.headers.append("Set-Cookie", mergeCookieExpired(c));
-    if (!guest) return;
     const session = await c.var.auth().api.getSession({ headers: new Headers({ cookie: sessionCookie }) });
     const userId = session?.user?.id;
     if (!userId) return;
     const s = c.get("store");
     const now = new Date(nowMs).toISOString();
+    // where the person came from follows them to the account, and a new account is a registration (D139); a failure never breaks the sign-in or the merge
+    try {
+      await s.batch(signInStatements(s, guest, userId, now, new Date(nowMs - 10 * 60_000).toISOString()));
+    } catch {
+      console.error(JSON.stringify({ acquisition: "sign-in failed" }));
+    }
+    if (!guest) return;
     if (!(await beginMerge(s, guest, userId, now))) return;
     out.headers.append("Set-Cookie", guestCookieExpired(c));
     await advanceMerges(s, userId, now, deps.merge ?? defaultMerge, deps.rebuild);

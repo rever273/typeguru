@@ -1201,19 +1201,32 @@ body:has(.keys-report-backdrop) .toasts {
     gap: 0.7rem;
     align-content: start;
 }
-/* a sortable column header of a small table (the Test report's keys) */
-.table-sort {
-    background: none;
-    border: 0;
-    color: inherit;
-    cursor: pointer;
-    font: inherit;
-    padding: 0;
+/* the Test report: the unit switch beside the title, the figures across the whole width */
+.test-report-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
 }
-.table-sort .pi {
-    font-size: 0.65em;
+.test-unit-switch {
+    margin: 0.2rem 0 0;
 }
-.table-sort:hover,
-th[aria-sort] .table-sort {
-    color: var(--accent);
+.training-heading { display: flex; align-items: center; gap: .5rem; }
+.training-heading .settings-title { margin: 0; }
+.training-dialog { position: fixed; width: min(36rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); margin: auto; padding: 1.25rem; overflow: auto; color: inherit; }
+.training-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.training-dialog h3 { margin: 0 2rem .65rem 0; }
+.training-dialog .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .8rem 0; }
+.training-changes { display: grid; gap: .5rem; margin: .75rem 0; }
+.training-table { overflow-x: auto; }
+.training-table table { width: 100%; border-collapse: collapse; }
+.training-table th, .training-table td { padding: .4rem; text-align: start; }
+.test-stats {
+    margin: 0 0 1rem;
+}
+@media (max-width: 640px) {
+    .test-stats {
+        grid-template-rows: repeat(4, auto);
+    }
 }
