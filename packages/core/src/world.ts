@@ -17,8 +17,8 @@ export const WORLD = {
   ownDestroyDivisor: 2,
 } as const;
 
-export type BlockCategory = "terrain" | "stone" | "wood" | "construction" | "colors" | "roads" | "architecture" | "nature" | "letters";
-export const BLOCK_CATEGORIES: readonly BlockCategory[] = ["terrain", "roads", "construction", "architecture", "stone", "wood", "colors", "nature", "letters"];
+export type BlockCategory = "terrain" | "stone" | "wood" | "construction" | "colors" | "roads" | "architecture" | "decor" | "nature" | "letters";
+export const BLOCK_CATEGORIES: readonly BlockCategory[] = ["terrain", "roads", "construction", "architecture", "decor", "stone", "wood", "colors", "nature", "letters"];
 
 export type BlockShape =
   | "cube"
@@ -41,7 +41,23 @@ export type BlockShape =
   | "lamp"
   | "bench"
   | "letter"
-  | "keyboard";
+  | "keyboard"
+  // wall decor (D143): hung on the face of the wall block behind the cell (local -z), facing out (+z)
+  | "wallPainting"
+  | "wallLamp"
+  | "planter"
+  | "ivy"
+  | "awning"
+  | "clock"
+  | "banner"
+  | "acUnit"
+  | "sign"
+  | "balcony"
+  | "cornice"
+  | "drainpipe"
+  | "garland"
+  | "shelf"
+  | "shutters";
 
 /** a procedural surface: pattern, base colour, accent colour */
 export type Pattern =
@@ -82,7 +98,8 @@ export type Pattern =
   | "herring"
   | "halfTimber"
   | "bamboo"
-  | "light";
+  | "light"
+  | "painting";
 
 export interface Face {
   p: Pattern;
@@ -109,11 +126,13 @@ export interface BlockType {
   secret?: string;
   /** false: no longer offered, still drawn and destroyable */
   sale?: boolean;
+  /** wall decor (D144): for a facade or for a room; the palette groups them so */
+  place?: "outdoor" | "indoor";
 }
 
 const f = (p: Pattern, c: string, a?: string): Face => (a ? { p, c, a } : { p, c });
 /** build prices (D127: a tenth of the spec's defaults, so one lesson of about 150 characters buys about ten blocks) */
-const COST: Record<BlockCategory, number> = { terrain: 10, roads: 10, colors: 10, wood: 12, stone: 15, construction: 15, architecture: 15, nature: 20, letters: 25 };
+const COST: Record<BlockCategory, number> = { terrain: 10, roads: 10, colors: 10, wood: 12, stone: 15, construction: 15, architecture: 15, decor: 15, nature: 20, letters: 25 };
 
 const list: BlockType[] = [];
 // every block may be turned (D128): sides, grain, markings and decorations differ by direction
@@ -269,6 +288,42 @@ arch("arch_brick", "arch", [BRICK]);
 arch("fence_wood", "fence", [f("planks", "#a8794a", "#8a6238")]);
 arch("fence_iron", "fence", [f("metal", "#3a3d42", "#2a2d31")]);
 
+// ---- wall decor (26, D143): pieces hung on a wall; each fills the cell in front of the wall it hangs on ----
+const dec = (id: string, shape: BlockShape, faces: Face[], place: "outdoor" | "indoor") => {
+  add(id, "decor", shape, faces);
+  list[list.length - 1]!.place = place;
+};
+const IRON = f("metal", "#3a3d42", "#2a2d31");
+const BRASS = f("metal", "#c9a043", "#a8842f");
+// for the facade
+dec("wall_lantern", "wallLamp", [IRON, f("light", "#fff1b8", "#ffd86a")], "outdoor");
+dec("wall_lantern_brass", "wallLamp", [BRASS, f("light", "#fff1b8", "#ffd86a")], "outdoor");
+dec("planter_red", "planter", [f("plaster", "#c9714a", "#a85c3a"), f("leaves", "#3f9a3f", "#5fb85a"), f("plain", "#e8453c")], "outdoor");
+dec("planter_yellow", "planter", [f("planks", "#a8794a", "#8a6238"), f("leaves", "#3f9a3f", "#5fb85a"), f("plain", "#f7d03b")], "outdoor");
+dec("ivy", "ivy", [f("leaves", "#2f8a3a", "#4caa4c")], "outdoor");
+dec("awning_red", "awning", [f("zebra", "#f4f1ea", "#d2453a"), IRON], "outdoor");
+dec("awning_green", "awning", [f("zebra", "#f4f1ea", "#3f8a55"), IRON], "outdoor");
+dec("awning_blue", "awning", [f("zebra", "#f4f1ea", "#3b6fd6"), IRON], "outdoor");
+dec("air_conditioner", "acUnit", [f("panel", "#e8e8e4", "#cfcfca"), f("metal", "#5a5e64", "#45484d")], "outdoor");
+dec("shop_sign", "sign", [f("planks", "#b07a45", "#8f6238"), IRON], "outdoor");
+dec("balcony_iron", "balcony", [f("panel", "#b5b5b0", "#9a9a95"), IRON], "outdoor");
+dec("balcony_wood", "balcony", [f("planks", "#c49a63", "#a37a48"), f("planks", "#a8794a", "#8a6238")], "outdoor");
+dec("cornice_white", "cornice", [f("marble", "#f1eee6", "#d2cfc6")], "outdoor");
+dec("cornice_stone", "cornice", [f("stone", "#a5a5a0", "#8a8a85")], "outdoor");
+dec("drainpipe", "drainpipe", [f("metal", "#8a9096", "#6f757b")], "outdoor");
+dec("drainpipe_copper", "drainpipe", [f("metal", "#c27a48", "#a3633a")], "outdoor");
+dec("shutters_green", "shutters", [f("planks", "#3f7a5a", "#2f6248")], "outdoor");
+dec("shutters_blue", "shutters", [f("planks", "#4f7fb0", "#3f6a96")], "outdoor");
+// for a room
+dec("painting_landscape", "wallPainting", [f("planks", "#5e3f26", "#47301c"), f("painting", "#7cc4ec", "#5aa046")], "indoor");
+dec("painting_sunset", "wallPainting", [BRASS, f("painting", "#f2a65a", "#6a4a7e")], "indoor");
+dec("wall_clock", "clock", [f("plain", "#f6f4ee"), IRON], "indoor");
+dec("banner_red", "banner", [f("plain", "#c23a35"), BRASS], "indoor");
+dec("banner_blue", "banner", [f("plain", "#2f5aa8"), BRASS], "indoor");
+dec("banner_green", "banner", [f("plain", "#2f7a4a"), BRASS], "indoor");
+dec("string_lights", "garland", [f("plain", "#2b2d31"), f("light", "#fff1b8", "#ffb84a")], "indoor");
+dec("bookshelf", "shelf", [f("planks", "#8a5a3b", "#6e4630"), f("plain", "#b8403a"), f("plain", "#2f5aa8")], "indoor");
+
 // ---- nature & decoration (12) ----
 const nat = (id: string, shape: BlockShape, faces: Face[], rotatable = false) => add(id, "nature", shape, faces, rotatable);
 nat("oak_tree", "treeOak", [f("bark", "#6b4a2b", "#523820"), f("leaves", "#4caa3f", "#6cc552")]);
@@ -334,6 +389,8 @@ export type WorldRuleCode =
   | "FOUNDATION_IN_USE"
   | "ON_FLAT"
   | "FLAT_UNDER_BLOCK"
+  | "NO_WALL"
+  | "HOLDS_DECOR"
   | "WOULD_FLOAT";
 
 /** thin shapes: nothing stands on them (it would hang in the air above their top) */
@@ -341,6 +398,33 @@ export const isFlat = (typeId: string | undefined): boolean => {
   const t = typeId ? byId.get(typeId) : undefined;
   return !!t && (t.shape === "floor" || t.shape === "slab");
 };
+
+/** D143: wall decor hangs on the wall block behind its cell (local -z turned by `rot` quarter turns) */
+export const isWallDecor = (typeId: string | undefined): boolean => {
+  const t = typeId ? byId.get(typeId) : undefined;
+  return !!t && t.cat === "decor";
+};
+/** the cell offset of the wall a decoration with this turn hangs on */
+export const wallBehind = (rot: number): readonly [number, number] => ([[0, -1], [-1, 0], [0, 1], [1, 0]] as const)[rot & 3]!;
+/** the turn that makes a decoration face away from a wall whose face points along (nx, nz); null for a top or bottom face */
+export const wallRot = (nx: number, nz: number): number | null => (nz > 0 ? 0 : nx > 0 ? 1 : nz < 0 ? 2 : nx < 0 ? 3 : null);
+/** what a decoration may hang on: a full block or an arch (not a thin, round or open shape) */
+export const isWallSurface = (typeId: string | undefined): boolean => {
+  const t = typeId ? byId.get(typeId) : undefined;
+  return !!t && (t.shape === "cube" || t.shape === "arch");
+};
+/** NO_WALL when a decoration would hang on nothing; without `typeAt` only the presence of a block is checked */
+export function wallError(map: Pick<MapView, "has" | "typeAt">, typeId: string, x: number, y: number, z: number, rot: number): WorldRuleCode | null {
+  if (!isWallDecor(typeId)) return null;
+  const [dx, dz] = wallBehind(rot);
+  if (map.typeAt) return isWallSurface(map.typeAt(x + dx, y, z + dz)) ? null : "NO_WALL";
+  return map.has(x + dx, y, z + dz) ? null : "NO_WALL";
+}
+/** a decoration's turn for a cell: the preferred one if a wall is behind it there, else the first turn that has a wall */
+export function wallRotAt(map: Pick<MapView, "has" | "typeAt">, x: number, y: number, z: number, preferred: number): number {
+  for (const r of [preferred, 0, 1, 2, 3]) if (!wallError(map, "ivy", x, y, z, r)) return r;
+  return preferred;
+}
 
 /** the checks that need no map: known type on sale, bounds, integer cell, rotation, ground level only for terrain */
 export function buildShapeError(typeId: string, x: number, y: number, z: number, rot: number): WorldRuleCode | null {
@@ -357,6 +441,8 @@ export interface MapView {
   has(x: number, y: number, z: number): boolean;
   /** the type standing in a cell (for the rules about thin shapes); without it those rules are not checked */
   typeAt?(x: number, y: number, z: number): string | undefined;
+  /** the turn of the block in a cell (for wall decor hanging on a block); without it that rule is not checked */
+  rotAt?(x: number, y: number, z: number): number | undefined;
   /** foundation blocks in the whole world (y = 0) */
   land: number;
 }
@@ -371,14 +457,16 @@ export function placementError(map: MapView, typeId: string, x: number, y: numbe
   if (!map.has(x, 0, z)) return "NO_FOUNDATION";
   const touches = map.has(x, y - 1, z) || map.has(x, y + 1, z) || map.has(x + 1, y, z) || map.has(x - 1, y, z) || map.has(x, y, z + 1) || map.has(x, y, z - 1);
   if (!touches) return "NO_SUPPORT";
-  return flatError(map, typeId, x, y, z);
+  return wallError(map, typeId, x, y, z, rot) ?? flatError(map, typeId, x, y, z);
 }
 
 /** D129: nothing stands on a road, a floor or a slab, and those are not put under a block (either would leave a gap in the air) */
 export function flatError(map: Pick<MapView, "typeAt">, typeId: string, x: number, y: number, z: number): WorldRuleCode | null {
   if (!map.typeAt || y < 1) return null;
-  if (y > 1 && isFlat(map.typeAt(x, y - 1, z))) return "ON_FLAT";
-  if (isFlat(typeId) && map.typeAt(x, y + 1, z) !== undefined) return "FLAT_UNDER_BLOCK";
+  // D143: a decoration hangs on its wall, so a floor below it or under it leaves no gap
+  if (y > 1 && !isWallDecor(typeId) && isFlat(map.typeAt(x, y - 1, z))) return "ON_FLAT";
+  const above = map.typeAt(x, y + 1, z);
+  if (isFlat(typeId) && above !== undefined && !isWallDecor(above)) return "FLAT_UNDER_BLOCK";
   return null;
 }
 
@@ -415,8 +503,19 @@ export function wouldFloat(map: Pick<MapView, "has">, x: number, y: number, z: n
   return false;
 }
 
-/** a foundation block cannot go while anything stands above it in its column */
+/** D144: does a decoration hang on the block at (x, y, z)? (a neighbour on its level whose wall is this cell) */
+export function holdsDecor(map: Required<Pick<MapView, "typeAt" | "rotAt">>, x: number, y: number, z: number): boolean {
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+    if (!isWallDecor(map.typeAt(x + dx, y, z + dz))) continue;
+    const [bx, bz] = wallBehind(map.rotAt(x + dx, y, z + dz) ?? 0);
+    if (bx === -dx && bz === -dz) return true;
+  }
+  return false;
+}
+
+/** a foundation block cannot go while anything stands above it in its column; a wall cannot go while decor hangs on it */
 export function removalError(map: MapView, x: number, y: number, z: number): WorldRuleCode | null {
+  if (y !== 0 && map.typeAt && map.rotAt && holdsDecor({ typeAt: map.typeAt, rotAt: map.rotAt }, x, y, z)) return "HOLDS_DECOR";
   if (y !== 0) return wouldFloat(map, x, y, z) ? "WOULD_FLOAT" : null;
   // 63: the database's own bound, so blocks built before the 25-level limit still count
   for (let h = 1; h <= 63; h++) if (map.has(x, h, z)) return "FOUNDATION_IN_USE";

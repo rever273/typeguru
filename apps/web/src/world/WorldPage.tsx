@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { WorldActionResult, WorldBlockInfo, WorldChanges, WorldFigures, WorldState, WorldWallet } from '@typeguru/contracts';
 import {
@@ -8,9 +8,12 @@ import {
     buildPrice,
     destroyPrice,
     findShore,
+    isWallDecor,
     pickCoastChunk,
     placementError,
     removalError,
+    wallRot,
+    wallRotAt,
     WORLD,
     type BlockCategory,
 } from '@typeguru/core';
@@ -26,7 +29,8 @@ import '../styles/08-world.css';
  */
 
 type Mode = 'build' | 'destroy';
-type Target = { kind: 'build'; x: number; y: number; z: number } | { kind: 'destroy'; block: Block };
+/** rot: the turn to build with (wall decor turns itself to face away from its wall) */
+type Target = { kind: 'build'; x: number; y: number; z: number; rot: number } | { kind: 'destroy'; block: Block };
 interface Notice {
     key: string;
     values?: Record<string, unknown>;
@@ -40,7 +44,8 @@ const RECENT_KEY = 'tg_world_recent';
 const DESTROY_KEY = 'tg_world_destroy_ok';
 const SEED_KEY = 'tg_world_seed';
 const DRAG_KEY = 'tg_world_drag_rotate';
-const QUALITY_KEY = 'tg_world_quality';
+// D145: a new key, so the plain look saved as a phone's old default is not kept; only a choice (or a slow device) is saved
+const QUALITY_KEY = 'tg_world_quality_v2';
 const UNDO_SECONDS = 5;
 const store = {
     get<T>(key: string, fallback: T): T {
@@ -72,6 +77,7 @@ const CATEGORY_ICONS: Record<BlockCategory | 'all', string> = {
     roads: 'pi-directions',
     construction: 'pi-building',
     architecture: 'pi-home',
+    decor: 'pi-star',
     stone: 'pi-stop',
     wood: 'pi-bars',
     colors: 'pi-palette',
@@ -114,12 +120,15 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const [paletteOpen, setPaletteOpen] = useState(true);
     // the main button moves the view; while this is on, it turns the view (D127)
     const [dragRotate, setDragRotate] = useState(() => store.get<boolean>(DRAG_KEY, false));
-    // D130: shadows and relief by default on a computer, the plain look on a phone; a device that cannot keep up falls back by itself
-    const [quality, setQuality] = useState<'beautiful' | 'simple'>(() =>
-        store.get<'beautiful' | 'simple'>(QUALITY_KEY, window.matchMedia?.('(pointer: coarse)').matches ? 'simple' : 'beautiful'),
-    );
+    // D145: shadows and relief by default on every device; one that really cannot keep up falls back to the plain look by itself
+    const [quality, setQualityState] = useState<'beautiful' | 'simple'>(() => store.get<'beautiful' | 'simple'>(QUALITY_KEY, 'beautiful'));
+    const setQuality = useCallback((q: 'beautiful' | 'simple') => {
+        store.set(QUALITY_KEY, q);
+        setQualityState(q);
+    }, []);
     // the last own build can be taken back for a few seconds (D127)
-    const [undo, setUndo] = useState<{ actionId: number; left: number } | null>(null);
+    // D144: and the last removal, which waits that long before it is sent (actionId: the block id)
+    const [undo, setUndo] = useState<{ kind: 'build' | 'destroy'; actionId: number; left: number } | null>(null);
     // the newest answer wins: wallet and figures from an older request never replace newer ones
     const seq = useRef({ sent: 0, applied: 0 });
     const live = useRef({ mode, typeId, rot, state });
@@ -243,23 +252,36 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         if (!h) return null;
         if (m === 'build' && !live.current.typeId) return null;
         if (m === 'destroy') return h.kind === 'block' ? { kind: 'destroy', block: h.block } : null;
-        if (h.kind === 'water') return { kind: 'build', x: h.x, y: 0, z: h.z };
+        const { rot: r, typeId: id } = live.current;
+        if (h.kind === 'water') return { kind: 'build', x: h.x, y: 0, z: h.z, rot: r };
+        const cell = (x: number, y: number, z: number, facing: number | null): Target => {
+            // D143: wall decor faces away from the wall it was pointed at, or turns to a wall next to the cell
+            const engine = engineRef.current;
+            if (!isWallDecor(id ?? undefined) || !engine) return { kind: 'build', x, y, z, rot: r };
+            const map = { has: engine.has, typeAt: (a: number, b: number, c: number) => engine.blockAt(a, b, c)?.type };
+            return { kind: 'build', x, y, z, rot: facing ?? wallRotAt(map, x, y, z, r) };
+        };
         // Shift: the cell under the block (under a canopy, which the camera cannot see from below)
-        if (shiftRef.current) return h.block.y >= 2 ? { kind: 'build', x: h.block.x, y: h.block.y - 1, z: h.block.z } : null;
+        if (shiftRef.current) return h.block.y >= 2 ? cell(h.block.x, h.block.y - 1, h.block.z, null) : null;
         const [nx, ny, nz] = h.normal;
         const y = h.block.y + ny;
         if (y < 0 || y > WORLD.maxY) return null;
-        return { kind: 'build', x: h.block.x + nx, y, z: h.block.z + nz };
+        return cell(h.block.x + nx, y, h.block.z + nz, ny === 0 ? wallRot(nx, nz) : null);
     };
 
     /** why the target cannot be done (null: it can), from what this page knows; the server decides */
     const refusal = (target: Target): string | null => {
         const engine = engineRef.current;
-        const { typeId: id, rot: r, state: s } = live.current;
+        const { typeId: id, state: s } = live.current;
         if (!engine || !s) return 'LOADING';
         if (target.kind === 'build' && !id) return 'LOADING';
-        const map = { has: engine.has, land: s.figures.land, typeAt: (x: number, y: number, z: number) => engine.blockAt(x, y, z)?.type };
-        if (target.kind === 'build') return placementError(map, id!, target.x, target.y, target.z, r);
+        const map = {
+            has: engine.has,
+            land: s.figures.land,
+            typeAt: (x: number, y: number, z: number) => engine.blockAt(x, y, z)?.type,
+            rotAt: (x: number, y: number, z: number) => engine.blockAt(x, y, z)?.rot,
+        };
+        if (target.kind === 'build') return placementError(map, id!, target.x, target.y, target.z, blockType(id!)?.rotatable ? target.rot : 0);
         return removalError(map, target.block.x, target.block.y, target.block.z);
     };
     const priceOf = (target: Target): number => {
@@ -284,7 +306,14 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const price = priceOf(target);
         const short = (live.current.state?.wallet.balance ?? 0) < price;
         if (target.kind === 'build') {
-            engine.setGhost({ x: target.x, y: target.y, z: target.z, type: live.current.typeId ?? undefined, rot: live.current.rot, tone: why || short ? 'bad' : 'ok' });
+            engine.setGhost({
+                x: target.x,
+                y: target.y,
+                z: target.z,
+                type: live.current.typeId ?? undefined,
+                rot: target.rot,
+                tone: why || short ? 'bad' : 'ok',
+            });
             setHoverLine(
                 why
                     ? { key: `world.errors.${why}`, bad: true }
@@ -310,6 +339,12 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const sync = syncRef.current;
         const s = live.current.state;
         if (!engine || !sync || !s) return;
+        // a removal still waiting is sent now; the next change waits for its answer only when it is right next to it (the same cell, its
+        // support or its foundation), so a change elsewhere costs no extra round trip
+        const waiting = pendingDestroy.current?.block;
+        const flushing = flushDestroy();
+        const [tx, tz] = target.kind === 'build' ? [target.x, target.z] : [target.block.x, target.block.z];
+        if (waiting && Math.abs(waiting.x - tx) <= 1 && Math.abs(waiting.z - tz) <= 1) await flushing;
         if (!s.signedIn) return show({ key: 'world.signIn', tone: 'info', login: true });
         if (!s.canEdit) return show({ key: s.mode === 'read_only' ? 'world.errors.WORLD_READ_ONLY' : 'world.errors.WORLD_BLOCKED', tone: 'bad' });
         if (target.kind === 'destroy' && s.mode === 'no_destroy') return show({ key: 'world.errors.WORLD_DESTROY_OFF', tone: 'bad' });
@@ -339,15 +374,61 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 tone: 'bad',
                 practice: true,
             });
+        if (target.kind === 'destroy') return deferDestroy(target.block, price);
+        await commit(target, price, live.current.typeId);
+    };
+
+    /**
+     * D144: a removal waits UNDO_SECONDS before it is sent, so a mistake is taken back for free: the block only disappears from this page
+     * meanwhile. The next change, leaving the page or hiding it sends it at once (so later changes see the map the server will have).
+     */
+    const pendingDestroy = useRef<{ block: Block; price: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+    const deferDestroy = (block: Block, price: number) => {
+        const sync = syncRef.current;
+        if (!sync) return;
+        sync.hide(block.id);
+        const timer = setTimeout(() => void flushDestroy(), UNDO_SECONDS * 1000);
+        pendingDestroy.current = { block, price, timer };
+        setUndo({ kind: 'destroy', actionId: block.id, left: UNDO_SECONDS });
+        onHover.current(lastHover.current);
+    };
+    const flushDestroy = async (): Promise<void> => {
+        const p = pendingDestroy.current;
+        if (!p) return;
+        pendingDestroy.current = null;
+        clearTimeout(p.timer);
+        setUndo((u) => (u?.kind === 'destroy' && u.actionId === p.block.id ? null : u));
+        await commit({ kind: 'destroy', block: p.block }, p.price, null);
+    };
+    const flushRef = useRef(flushDestroy);
+    flushRef.current = flushDestroy;
+    // leaving or hiding the page sends a waiting removal at once
+    useEffect(() => {
+        const onHide = () => {
+            if (document.visibilityState === 'hidden') void flushRef.current();
+        };
+        const onLeave = () => void flushRef.current();
+        document.addEventListener('visibilitychange', onHide);
+        window.addEventListener('pagehide', onLeave);
+        return () => {
+            document.removeEventListener('visibilitychange', onHide);
+            window.removeEventListener('pagehide', onLeave);
+            void flushRef.current();
+        };
+    }, []);
+
+    /** sends one change and applies the answer; a refused removal brings its block back */
+    const commit = async (target: Target, price: number, tid: string | null) => {
+        // read after the answer: a removal sent while the page closes still goes through when the map is already gone
+        const syncNow = () => syncRef.current;
+        if (target.kind === 'build' && !tid) return;
         const cell = target.kind === 'build' ? `${target.x},${target.y},${target.z}` : `${target.block.x},${target.block.y},${target.block.z}`;
         if (inFlight.current.has(cell)) return;
         inFlight.current.add(cell);
         const id = requestId();
-        const { typeId: tid, rot: r } = live.current;
-        if (target.kind === 'build' && !tid) return;
         const send = (): Promise<WorldActionResult> =>
             target.kind === 'build'
-                ? worldBuild({ requestId: id, x: target.x, y: target.y, z: target.z, type: tid!, rot: blockType(tid!)?.rotatable ? r : 0, price })
+                ? worldBuild({ requestId: id, x: target.x, y: target.y, z: target.z, type: tid!, rot: blockType(tid!)?.rotatable ? target.rot : 0, price })
                 : worldDestroy({ requestId: id, blockId: target.block.id, x: target.block.x, y: target.block.y, z: target.block.z, price });
         const stamp = ++seq.current.sent;
         try {
@@ -360,9 +441,12 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 await new Promise((ok) => setTimeout(ok, 1500));
                 res = await send();
             }
+            const sync = syncNow();
+            if (!sync) return;
             sync.applyOwn(res.change);
             applyServer(stamp, res.wallet, res.figures);
-            if (target.kind === 'build' && !res.replayed) setUndo({ actionId: res.change[0], left: UNDO_SECONDS });
+            if (target.kind === 'build' && !res.replayed) setUndo({ kind: 'build', actionId: res.change[0], left: UNDO_SECONDS });
+            if (target.kind === 'destroy') sync.forget(target.block.id);
             if (target.kind === 'build') {
                 setRecent((list) => {
                     const next = [tid!, ...list.filter((x) => x !== tid)].slice(0, 8);
@@ -372,6 +456,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             }
             onHover.current(lastHover.current);
         } catch (e) {
+            const sync = syncNow();
+            if (!sync) return;
+            if (target.kind === 'destroy') sync.unhide(target.block);
             const code = e instanceof ApiRequestError ? e.code : 'NETWORK';
             const d = (e instanceof ApiRequestError ? e.details : null) as { balance?: number; retryAt?: string } | null;
             if (code === 'NOT_ENOUGH_POINTS')
@@ -477,12 +564,11 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const engine = engineRef.current;
         if (!engine) return;
         engine.setQuality(quality);
-        store.set(QUALITY_KEY, quality);
         engine.onSlow = () => {
             setQuality('simple');
             show({ key: 'world.slowSwitched', tone: 'info' });
         };
-    }, [quality, state, show]);
+    }, [quality, state, show, setQuality]);
 
     useEffect(() => {
         engineRef.current?.setDragMode(dragRotate ? 'rotate' : 'pan');
@@ -500,6 +586,15 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const sync = syncRef.current;
         if (!u || !sync) return;
         setUndo(null);
+        if (u.kind === 'destroy') {
+            const p = pendingDestroy.current;
+            if (!p || p.block.id !== u.actionId) return;
+            pendingDestroy.current = null;
+            clearTimeout(p.timer);
+            sync.unhide(p.block);
+            onHover.current(lastHover.current);
+            return;
+        }
         const stamp = ++seq.current.sent;
         try {
             const res = await worldUndo({ requestId: requestId(), actionId: u.actionId });
@@ -626,7 +721,13 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         ))}
                 </dl>
                 <div className="world-wallet">
-                    <button type="button" className="btn world-points" onClick={() => setDetails((v) => !v)} aria-expanded={details} title={t('world.detailsShow')}>
+                    <button
+                        type="button"
+                        className="btn world-points"
+                        onClick={() => setDetails((v) => !v)}
+                        aria-expanded={details}
+                        title={t('world.detailsShow')}
+                    >
                         <i className="pi pi-star-fill" aria-hidden="true" />
                         <span>{t('world.yourPoints')}</span>
                         <strong data-testid="world-balance">{fmt(wallet.balance)}</strong>
@@ -746,20 +847,27 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                                 </div>
                             )}
                             <div className="world-grid" role="listbox" aria-label={t('world.blocksLabel')}>
-                                {shown.map((b) => (
-                                    <button
-                                        key={b.id}
-                                        type="button"
-                                        role="option"
-                                        aria-selected={b.id === typeId}
-                                        className={`world-card${b.id === typeId && mode === 'build' ? ' on' : ''}`}
-                                        onClick={() => choose(b.id)}
-                                        data-testid={`block-${b.id}`}
-                                    >
-                                        {icons[b.id] ? <img src={icons[b.id]} alt="" /> : <span className="world-icon-empty" />}
-                                        <span className="world-card-name">{name(b.id)}</span>
-                                        <span className={`world-card-price${wallet.balance < b.cost ? ' short' : ''}`}>{fmt(b.cost)}</span>
-                                    </button>
+                                {shown.map((b, i) => (
+                                    <Fragment key={b.id}>
+                                        {/* D144: wall decor in two groups, for the facade and for a room */}
+                                        {b.place && !search && b.place !== shown[i - 1]?.place && (
+                                            <div className="world-subcat" role="presentation">
+                                                {t(`world.place.${b.place}`)}
+                                            </div>
+                                        )}
+                                        <button
+                                            type="button"
+                                            role="option"
+                                            aria-selected={b.id === typeId}
+                                            className={`world-card${b.id === typeId && mode === 'build' ? ' on' : ''}`}
+                                            onClick={() => choose(b.id)}
+                                            data-testid={`block-${b.id}`}
+                                        >
+                                            {icons[b.id] ? <img src={icons[b.id]} alt="" /> : <span className="world-icon-empty" />}
+                                            <span className="world-card-name">{name(b.id)}</span>
+                                            <span className={`world-card-price${wallet.balance < b.cost ? ' short' : ''}`}>{fmt(b.cost)}</span>
+                                        </button>
+                                    </Fragment>
                                 ))}
                                 {shown.length === 0 && <p className="muted">{t('world.searchEmpty')}</p>}
                             </div>
@@ -768,7 +876,12 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 </aside>
 
                 <div className="world-stage" ref={stage}>
-                    <div ref={host} className={`world-view${mode === 'destroy' ? ' destroying' : mode === 'build' && !typeId ? ' looking' : ''}`} role="application" aria-label={t('world.viewLabel')} />
+                    <div
+                        ref={host}
+                        className={`world-view${mode === 'destroy' ? ' destroying' : mode === 'build' && !typeId ? ' looking' : ''}`}
+                        role="application"
+                        aria-label={t('world.viewLabel')}
+                    />
                     {tipId !== null && (
                         <div
                             className="world-tip"
@@ -785,8 +898,18 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                                 return (
                                     <>
                                         <strong>{t(`worldBlocks.${info.type}`)}</strong>
-                                        <span>{info.creatorName ? t('world.info.by', { name: info.creatorName }) : info.island ? t('world.info.island') : t('world.info.unknown')}</span>
-                                        {!info.island && <span className="muted">{new Date(info.createdAt).toLocaleString(currentLocale(), { dateStyle: 'medium', timeStyle: 'short' })}</span>}
+                                        <span>
+                                            {info.creatorName
+                                                ? t('world.info.by', { name: info.creatorName })
+                                                : info.island
+                                                  ? t('world.info.island')
+                                                  : t('world.info.unknown')}
+                                        </span>
+                                        {!info.island && (
+                                            <span className="muted">
+                                                {new Date(info.createdAt).toLocaleString(currentLocale(), { dateStyle: 'medium', timeStyle: 'short' })}
+                                            </span>
+                                        )}
                                     </>
                                 );
                             })()}
@@ -811,22 +934,23 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             onClick={() => setDragRotate((v) => !v)}
                             title={t(dragRotate ? 'world.dragRotateHint' : 'world.dragPanHint')}
                         >
-                            <i className={`pi ${dragRotate ? 'pi-sync' : 'pi-arrows-alt'}`} aria-hidden="true" /> {t(dragRotate ? 'world.dragRotate' : 'world.dragPan')}
+                            <i className={`pi ${dragRotate ? 'pi-sync' : 'pi-arrows-alt'}`} aria-hidden="true" />{' '}
+                            {t(dragRotate ? 'world.dragRotate' : 'world.dragPan')}
                         </button>
                         {mode === 'build' && selected?.rotatable && (
                             <button type="button" className="btn" onClick={() => setRot((v) => (v + 1) % 4)} title={t('world.rotateHint')}>
                                 <i className="pi pi-replay" aria-hidden="true" /> {t('world.rotate')}
                             </button>
                         )}
+                        {/* D145: the button names the look a click switches to */}
                         <button
                             type="button"
-                            className={`btn world-toggle${quality === 'beautiful' ? ' on' : ''}`}
-                            aria-pressed={quality === 'beautiful'}
-                            onClick={() => setQuality((q) => (q === 'beautiful' ? 'simple' : 'beautiful'))}
-                            title={t('world.qualityHint')}
+                            className="btn"
+                            onClick={() => setQuality(quality === 'beautiful' ? 'simple' : 'beautiful')}
+                            title={t(quality === 'beautiful' ? 'world.qualitySimpleHint' : 'world.qualityBeautifulHint')}
                         >
-                            <i className={`pi ${quality === 'beautiful' ? 'pi-sparkles' : 'pi-image'}`} aria-hidden="true" />{' '}
-                            {t(quality === 'beautiful' ? 'world.qualityBeautiful' : 'world.qualitySimple')}
+                            <i className={`pi ${quality === 'beautiful' ? 'pi-image' : 'pi-sparkles'}`} aria-hidden="true" />{' '}
+                            {t(quality === 'beautiful' ? 'world.qualitySimple' : 'world.qualityBeautiful')}
                         </button>
                         <button type="button" className="btn" onClick={centre}>
                             <i className="pi pi-compass" aria-hidden="true" /> {t('world.centre')}
@@ -878,7 +1002,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     {undo && (
                         <div className="world-undo" role="status">
                             <button type="button" className="btn" onClick={() => void takeBack()}>
-                                <i className="pi pi-undo" aria-hidden="true" /> {t('world.undo', { seconds: undo.left })}
+                                <i className="pi pi-undo" aria-hidden="true" />{' '}
+                                {t(undo.kind === 'destroy' ? 'world.undoDestroy' : 'world.undo', { seconds: undo.left })}
                             </button>
                         </div>
                     )}
@@ -944,7 +1069,11 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     </span>
                 ) : (
                     <span className={`world-hover${hoverLine?.bad ? ' bad' : ''}`}>
-                        {hoverLine ? t(hoverLine.key, hoverLine.values ?? {}) : t(mode === 'build' ? (typeId ? 'world.hintBuild' : 'world.hintLook') : 'world.hintDestroy', { drag: t(dragRotate ? 'world.dragTurns' : 'world.dragMoves') })}
+                        {hoverLine
+                            ? t(hoverLine.key, hoverLine.values ?? {})
+                            : t(mode === 'build' ? (typeId ? 'world.hintBuild' : 'world.hintLook') : 'world.hintDestroy', {
+                                  drag: t(dragRotate ? 'world.dragTurns' : 'world.dragMoves'),
+                              })}
                     </span>
                 )}
             </footer>

@@ -453,6 +453,33 @@ function draw(g: Ctx, face: Face, r: () => number): void {
         g.fillRect(x + 1, y + 32, 14, 2);
       }
       return;
+    case "painting": {
+      // a small landscape: sky (c) over two rows of hills (a) with a sun; a painting's canvas shows the middle of the tile
+      const sky = g.createLinearGradient(0, 10, 0, 34);
+      sky.addColorStop(0, shade(c, 0.35));
+      sky.addColorStop(1, shade(c, -0.05));
+      g.fillStyle = sky;
+      g.fillRect(0, 0, SIZE, SIZE);
+      g.fillStyle = shade(c, 0.75);
+      g.beginPath();
+      g.arc(40, 24, 4.5, 0, Math.PI * 2);
+      g.fill();
+      const hills = (base: number, amp: number, phase: number, colour: string) => {
+        g.fillStyle = colour;
+        g.beginPath();
+        g.moveTo(0, SIZE);
+        for (let x = 0; x <= SIZE; x += 2) g.lineTo(x, base - Math.sin(x / 9 + phase) * amp - Math.sin(x / 4.3 + phase * 2) * amp * 0.3);
+        g.lineTo(SIZE, SIZE);
+        g.fill();
+      };
+      hills(31, 3, 1.2, shade(a, 0.25));
+      hills(35, 2.5, 3.1, a);
+      for (let i = 0; i < 40; i++) {
+        g.fillStyle = shade(a, (r() - 0.5) * 0.4);
+        g.fillRect(Math.floor(r() * SIZE), 38 + Math.floor(r() * (SIZE - 38)), 1, 1);
+      }
+      return;
+    }
     case "light": {
       const grad = g.createRadialGradient(32, 32, 4, 32, 32, 40);
       grad.addColorStop(0, "#ffffff");
