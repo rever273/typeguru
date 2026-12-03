@@ -298,6 +298,35 @@ describe("TypeWorld map rules", () => {
     expect((await build(app, clock, a, 0, 26, 0)).body.error.code).toBe("OUT_OF_BOUNDS");
   });
 
+  it("D143: wall decor hangs on a full block behind it, also above a floor", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 10_000);
+    await build(app, clock, a, 0, 0, 0);
+    await build(app, clock, a, 0, 0, 1);
+    await build(app, clock, a, 1, 0, 0);
+    await build(app, clock, a, 0, 1, 0);
+    await build(app, clock, a, 0, 2, 0);
+    await build(app, clock, a, 1, 1, 0, "column_white");
+    await build(app, clock, a, 0, 1, 1, "sidewalk");
+    // turned away from the wall: nothing behind it
+    expect((await build(app, clock, a, 0, 2, 1, "painting_landscape", { rot: 2 })).body.error.code).toBe("NO_WALL");
+    // facing out from the wall at (0, 2, 0), over the sidewalk: allowed
+    expect((await build(app, clock, a, 0, 2, 1, "painting_landscape", { rot: 0 })).status).toBe(201);
+    expect((await blockAt(0, 2, 1))!.rot).toBe(0);
+    // a column is not a wall
+    await build(app, clock, a, 1, 0, 1);
+    expect((await build(app, clock, a, 1, 1, 1, "wall_lantern", { rot: 0 })).body.error.code).toBe("NO_WALL");
+    // D144: the wall holding the painting stays until the painting goes, nothing charged meanwhile
+    const wall = (await blockAt(0, 2, 0))!;
+    const painting = (await blockAt(0, 2, 1))!;
+    const before = (await wallet(a.id))!.balance;
+    expect((await destroy(app, clock, a, wall.id, 0, 2, 0, "red_brick")).body.error.code).toBe("HOLDS_DECOR");
+    expect((await wallet(a.id))!.balance).toBe(before);
+    expect((await destroy(app, clock, a, painting.id, 0, 2, 1, "painting_landscape")).status).toBe(201);
+    expect((await destroy(app, clock, a, wall.id, 0, 2, 0, "red_brick")).status).toBe(201);
+  });
+
   it("two copies of one request in parallel: one change, one charge, both answers succeed; an unknown stored type is never priced by the client", async () => {
     const clock = start();
     const app = makeApp(clock);

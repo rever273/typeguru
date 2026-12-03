@@ -43,6 +43,8 @@ export class WorldSync {
   private readonly failedAt = new Map<string, number>();
   /** blocks destroyed while this page was open: never drawn again */
   private readonly removed = new Set<number>();
+  /** D144: blocks this page is about to remove (a removal waiting for its undo seconds): not drawn, whatever the server sends */
+  private readonly hidden = new Set<number>();
   /** own blocks confirmed by the server but maybe not yet in a snapshot */
   private readonly own = new Map<number, SyncBlock>();
   /** the poll cursor: every known chunk is complete up to at least this revision */
@@ -71,8 +73,8 @@ export class WorldSync {
     const have = this.chunks.get(key);
     if (have !== undefined && have >= c.revision) return;
     for (const b of this.sink.blocksInChunk(c.cx, c.cz)) this.sink.remove(b.id);
-    for (const b of unpackChunk(c.cx, c.cz, c.types, c.data)) if (!this.removed.has(b.id)) this.sink.add(b);
-    for (const b of this.own.values()) if (b.id > c.revision && chunkOf(b.x) === c.cx && chunkOf(b.z) === c.cz && !this.removed.has(b.id)) this.sink.add(b);
+    for (const b of unpackChunk(c.cx, c.cz, c.types, c.data)) if (!this.removed.has(b.id) && !this.hidden.has(b.id)) this.sink.add(b);
+    for (const b of this.own.values()) if (b.id > c.revision && chunkOf(b.x) === c.cx && chunkOf(b.z) === c.cz && !this.removed.has(b.id) && !this.hidden.has(b.id)) this.sink.add(b);
     this.chunks.set(key, c.revision);
     this.failedAt.delete(key);
     // the actions after this snapshot must reach this chunk too
@@ -85,7 +87,22 @@ export class WorldSync {
       this.removed.add(blockId);
       this.own.delete(blockId);
       this.sink.remove(blockId);
-    } else if (!this.removed.has(blockId)) this.sink.add({ id: blockId, x, y, z, type, rot });
+    } else if (!this.removed.has(blockId) && !this.hidden.has(blockId)) this.sink.add({ id: blockId, x, y, z, type, rot });
+  }
+
+  /** D144: takes a block off this page until `unhide` or `forget` */
+  hide(id: number): void {
+    this.hidden.add(id);
+    this.sink.remove(id);
+  }
+  /** brings a hidden block back, unless it was removed meanwhile or its chunk is no longer loaded */
+  unhide(b: SyncBlock): void {
+    if (!this.hidden.delete(b.id)) return;
+    if (!this.removed.has(b.id) && this.isLoaded(chunkOf(b.x), chunkOf(b.z))) this.sink.add(b);
+  }
+  /** the removal went through: the block is gone for good */
+  forget(id: number): void {
+    this.hidden.delete(id);
   }
 
   /** an action of the log: applied to a known chunk once, in order */

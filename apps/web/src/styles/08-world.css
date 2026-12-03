@@ -188,6 +188,18 @@
     border-color: var(--accent);
     box-shadow: 0 0 0 1px var(--accent);
 }
+.world-subcat {
+    grid-column: 1 / -1;
+    margin-top: 0.35rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+.world-subcat:first-child {
+    margin-top: 0;
+}
 .world-grid {
     display: grid;
     grid-template-columns: repeat(3, 1fr);

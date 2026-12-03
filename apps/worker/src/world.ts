@@ -1,6 +1,6 @@
 import type { Context, Hono } from "hono";
 import { WorldBuildRequestSchema, WorldDestroyRequestSchema, WorldUndoRequestSchema, type WorldActionResult, type WorldBlockInfo, type WorldChangeTuple, type WorldChanges, type WorldChunks, type WorldFigures, type WorldMode, type WorldState, type WorldWallet } from "@typeguru/contracts";
-import { blockType, buildPrice, buildShapeError, CATALOG_VERSION, cellKey, chunkOf, destroyPrice, flatError, packChunk, wouldFloat, WORLD, type PlacedBlock } from "@typeguru/core";
+import { blockType, buildPrice, buildShapeError, CATALOG_VERSION, cellKey, chunkOf, destroyPrice, flatError, holdsDecor, isWallDecor, packChunk, wallBehind, wallError, wouldFloat, WORLD, type PlacedBlock } from "@typeguru/core";
 import type { ZodType } from "zod";
 import { ApiError } from "./errors.js";
 import { hit, LIMITS } from "./limits.js";
@@ -110,9 +110,19 @@ export const ruleCodeOf = (e: unknown): string | null => {
 const MAP_RULES: Record<string, string> = {
   ON_FLAT: "Nothing can stand on a road, a floor or a slab",
   FLAT_UNDER_BLOCK: "A road, a floor or a slab cannot go under a block",
+  NO_WALL: "Wall decor must hang on a wall block behind it",
+  HOLDS_DECOR: "Wall decor hangs on this block. Remove the decor first",
   WOULD_FLOAT: "Removing this block would leave blocks hanging in the air",
 };
-const mapRuleError = (code: string): ApiError => new ApiError(code === "WOULD_FLOAT" ? 409 : 422, code, MAP_RULES[code] ?? code);
+const mapRuleError = (code: string): ApiError => new ApiError(code === "WOULD_FLOAT" || code === "HOLDS_DECOR" ? 409 : 422, code, MAP_RULES[code] ?? code);
+
+/** D144: the four neighbours on a block's level, to see whether wall decor hangs on it (four point reads by the cell index) */
+const neighboursRead = (s: Store, x: number, y: number, z: number): D1PreparedStatement =>
+  s.prepare("SELECT x, z, type, rot FROM world_blocks WHERE y = ?3 AND ((x = ?1 + 1 AND z = ?2) OR (x = ?1 - 1 AND z = ?2) OR (x = ?1 AND z = ?2 + 1) OR (x = ?1 AND z = ?2 - 1))", x, z, y);
+const decorIn = (rows: Array<Record<string, unknown>>, x: number, y: number, z: number): boolean => {
+  const at = (a: number, c: number) => rows.find((r) => n(r.x) === a && n(r.z) === c);
+  return holdsDecor({ typeAt: (a, _b, c) => (at(a, c) ? String(at(a, c)!.type) : undefined), rotAt: (a, _b, c) => (at(a, c) ? n(at(a, c)!.rot) : undefined) }, x, y, z);
+};
 
 /** D129: the blocks above the ground in the 3×3 chunks around a cell (one round trip of 9 indexed reads), for the floating check */
 const FLOAT_READ = 1500;
@@ -137,8 +147,9 @@ async function cheapRefusal(s: Store, owner: string, price: number, foreign: boo
   return null;
 }
 
-async function floatsAfterRemoval(s: Store, x: number, y: number, z: number): Promise<boolean> {
-  if (y < 1) return false;
+/** why removing the block at (x, y, z) would break the map: decor hanging on it (D144) or blocks left in the air (D129); one round trip */
+async function removalRefusal(s: Store, x: number, y: number, z: number): Promise<"HOLDS_DECOR" | "WOULD_FLOAT" | null> {
+  if (y < 1) return null;
   const cx = chunkOf(x);
   const cz = chunkOf(z);
   const reads: D1PreparedStatement[] = [];
@@ -146,13 +157,14 @@ async function floatsAfterRemoval(s: Store, x: number, y: number, z: number): Pr
   for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) reads.push(s.prepare("SELECT x, y, z FROM world_blocks WHERE cx = ?1 AND cz = ?2 AND y >= 1 LIMIT ?3", cx + dx, cz + dz, FLOAT_READ + 1));
   const cells = new Set<string>();
   const dense = new Set<string>();
-  const results = await s.batch(reads);
+  const [around, ...results] = await s.batch([neighboursRead(s, x, y, z), ...reads]);
+  if (decorIn(around!.results, x, y, z)) return "HOLDS_DECOR";
   results.forEach((r, i) => {
     if (r.results.length > FLOAT_READ) dense.add(`${cx + Math.floor(i / 3) - 1}:${cz + (i % 3) - 1}`);
     for (const b of r.results) cells.add(cellKey(n(b.x), n(b.y), n(b.z)));
   });
   const inside = (a: number, c: number): boolean => Math.abs(chunkOf(a) - cx) <= 1 && Math.abs(chunkOf(c) - cz) <= 1 && !dense.has(`${chunkOf(a)}:${chunkOf(c)}`);
-  return wouldFloat({ has: (a, b, c) => cells.has(cellKey(a, b, c)) }, x, y, z, inside);
+  return wouldFloat({ has: (a, b, c) => cells.has(cellKey(a, b, c)) }, x, y, z, inside) ? "WOULD_FLOAT" : null;
 }
 
 const ruleError = (code: string, details?: unknown): ApiError => new ApiError(RULE_STATUS[code] ?? 409, code, RULE_TEXT[code] ?? code, details);
@@ -352,10 +364,20 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
         if (price !== body.price) throw new ApiError(409, "PRICE_CHANGED", "The price has changed", { price, catalogVersion: CATALOG_VERSION });
         // D129: nothing on a thin block, no thin block under a block
         if (body.y >= 1) {
-          const around = await s.prepare("SELECT y, type FROM world_blocks WHERE x = ?1 AND z = ?2 AND y IN (?3, ?4)", body.x, body.z, body.y - 1, body.y + 1).all<{ y: number; type: string }>();
-          const typeAt = (_a: number, b: number) => around.results.find((r) => n(r.y) === b)?.type;
+          // D143: wall decor also reads the wall behind it, in the same round trip
+          const [dx, dz] = wallBehind(body.rot);
+          const decor = isWallDecor(body.type);
+          const [around, wall] = await s.batch([
+            s.prepare("SELECT y, type FROM world_blocks WHERE x = ?1 AND z = ?2 AND y IN (?3, ?4)", body.x, body.z, body.y - 1, body.y + 1),
+            ...(decor ? [s.prepare("SELECT type FROM world_blocks WHERE x = ?1 AND z = ?2 AND y = ?3", body.x + dx, body.z + dz, body.y)] : []),
+          ]);
+          const typeAt = (_a: number, b: number) => around!.results.find((r) => n(r.y) === b)?.type as string | undefined;
           const flat = flatError({ typeAt }, body.type, body.x, body.y, body.z);
           if (flat) throw mapRuleError(flat);
+          // the wall rule is checked here, like the thin-block rules; the trigger keeps the rest
+          const behind = wall?.results[0]?.type;
+          const hang = decor ? wallError({ has: () => false, typeAt: () => (behind === undefined ? undefined : String(behind)) }, body.type, body.x, body.y, body.z, body.rot) : null;
+          if (hang) throw mapRuleError(hang);
         }
       },
     );
@@ -408,7 +430,8 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
           const cheap = await cheapRefusal(s, owner, price, creator !== owner, now.getTime(), true);
           if (cheap === "WORLD_DESTROY_OFF" || (cheap && cheap !== "DESTROY_LIMIT" && cheap !== "NOT_ENOUGH_POINTS")) throw ruleError(cheap);
           // the trigger answers these two with their details (balance, time the limit ends)
-          if (!cheap && (await floatsAfterRemoval(s, body.x, body.y, body.z))) throw mapRuleError("WOULD_FLOAT");
+          const broken = cheap ? null : await removalRefusal(s, body.x, body.y, body.z);
+          if (broken) throw mapRuleError(broken);
         }
       },
     );
@@ -451,7 +474,8 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
         if (n(target.created_ms) < now.getTime() - 15_000) throw ruleError("UNDO_EXPIRED");
         const cheap = await cheapRefusal(s, owner, 0, false, now.getTime(), false);
         if (cheap) throw ruleError(cheap);
-        if (await floatsAfterRemoval(s, n(target.x), n(target.y), n(target.z))) throw mapRuleError("WOULD_FLOAT");
+        const broken = await removalRefusal(s, n(target.x), n(target.y), n(target.z));
+        if (broken) throw mapRuleError(broken);
       },
     );
     return c.json(result, result.replayed ? 200 : 201);

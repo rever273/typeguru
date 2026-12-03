@@ -75,4 +75,26 @@ describe("TypeWorld sync", () => {
     expect(sink.blocks.size).toBe(2);
     expect(sync.loadedChunks).toBe(2);
   });
+  it("D144: a removal waiting for its undo hides the block from snapshots and polls; undo brings it back", async () => {
+    const sink = sinkOf();
+    const block = { id: 3, x: 0, y: 0, z: 0, type: "grass", rot: 0 };
+    const sync = new WorldSync(sink, {
+      chunks: async (keys) => ({ revision: 9, chunks: keys.map(([cx, cz]) => ({ cx, cz, revision: 9, ...packChunk(cx, cz, [block]) })) }),
+      changes: async () => ({ revision: 9, changes: [], more: false, figures: empty, wallet }),
+    });
+    sync.since = 9;
+    await sync.ensure([[0, 0]]);
+    sync.hide(3);
+    expect(sink.blocks.has(3)).toBe(false);
+    await sync.reloadAll();
+    expect(sink.blocks.has(3)).toBe(false);
+    sync.unhide(block);
+    expect(sink.blocks.has(3)).toBe(true);
+    // sent and confirmed: gone for good
+    sync.hide(3);
+    sync.applyOwn(destroy(10, 3, 0, 0, 0));
+    sync.forget(3);
+    sync.unhide(block);
+    expect(sink.blocks.has(3)).toBe(false);
+  });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BLOCK_CATEGORIES, BLOCK_TYPES, buildShapeError, cellKey, chunkOf, findShore, flatError, pickCoastChunk, placementError, removalError, wouldFloat, WORLD, type LandChunk, type MapView } from "../src/world.js";
+import { BLOCK_CATEGORIES, BLOCK_TYPES, buildShapeError, cellKey, chunkOf, findShore, flatError, holdsDecor, isWallDecor, pickCoastChunk, placementError, removalError, wallBehind, wallError, wallRot, wallRotAt, wouldFloat, WORLD, type LandChunk, type MapView } from "../src/world.js";
 
 const mapOf = (cells: Array<[number, number, number]>): MapView => {
   const set = new Set(cells.map(([x, y, z]) => cellKey(x, y, z)));
@@ -7,9 +7,9 @@ const mapOf = (cells: Array<[number, number, number]>): MapView => {
 };
 
 describe("TypeWorld catalog", () => {
-  it("has 100-200 unique types with integer prices, every category used, foundations only in terrain", () => {
+  it("has 100-250 unique types with integer prices, every category used, foundations only in terrain", () => {
     expect(BLOCK_TYPES.length).toBeGreaterThanOrEqual(100);
-    expect(BLOCK_TYPES.length).toBeLessThanOrEqual(200);
+    expect(BLOCK_TYPES.length).toBeLessThanOrEqual(250);
     expect(new Set(BLOCK_TYPES.map((t) => t.id)).size).toBe(BLOCK_TYPES.length);
     for (const t of BLOCK_TYPES) {
       expect(t.id).toMatch(/^[a-z0-9_]{1,40}$/);
@@ -82,6 +82,52 @@ describe("TypeWorld floating and thin blocks (D129)", () => {
     expect(flatError(map, "slab_stone", 1, 1, 0)).toBe("FLAT_UNDER_BLOCK");
     expect(flatError(map, "red_brick", 1, 1, 0)).toBeNull();
     expect(buildShapeError("red_brick", 0, 26, 0, 0)).toBe("OUT_OF_BOUNDS");
+  });
+
+  it("D143: wall decor faces away from its wall, needs a full block behind it and may hang above a floor", () => {
+    expect(isWallDecor("wall_clock")).toBe(true);
+    expect(isWallDecor("red_brick")).toBe(false);
+    // a turn and the wall behind it agree in both directions
+    for (const [nx, nz] of [[0, 1], [1, 0], [0, -1], [-1, 0]] as const) {
+      const r = wallRot(nx, nz)!;
+      expect(wallBehind(r)).toEqual([0 - nx || 0, 0 - nz || 0]);
+    }
+    expect(wallRot(0, 0)).toBeNull();
+    const types = new Map([[cellKey(0, 2, 0), "red_brick"], [cellKey(0, 1, 1), "sidewalk"], [cellKey(1, 2, 1), "column_white"], [cellKey(0, 3, 1), "slab_stone"]]);
+    const map = { has: (x: number, y: number, z: number) => types.has(cellKey(x, y, z)), typeAt: (x: number, y: number, z: number) => types.get(cellKey(x, y, z)) };
+    expect(wallError(map, "ivy", 0, 2, 1, 0)).toBeNull();
+    expect(wallError(map, "ivy", 0, 2, 1, 2)).toBe("NO_WALL");
+    expect(wallError(map, "ivy", 0, 2, 1, 3)).toBe("NO_WALL");
+    expect(wallError(map, "red_brick", 0, 2, 1, 2)).toBeNull();
+    expect(wallRotAt(map, 0, 2, 1, 2)).toBe(0);
+    // a floor under a decoration is fine both ways; a full block still cannot stand on the floor
+    expect(flatError(map, "ivy", 0, 2, 1)).toBeNull();
+    expect(flatError(map, "red_brick", 0, 2, 1)).toBe("ON_FLAT");
+    expect(flatError({ typeAt: (x, y, z) => (cellKey(x, y, z) === cellKey(0, 2, 1) ? "ivy" : undefined) }, "sidewalk", 0, 1, 1)).toBeNull();
+  });
+
+  it("D144: a wall with decor hanging on it cannot be removed; one the decor only touches can", () => {
+    const blocks = new Map<string, [string, number]>([
+      [cellKey(0, 0, 0), ["grass", 0]],
+      [cellKey(0, 0, 1), ["grass", 0]],
+      [cellKey(1, 0, 0), ["grass", 0]],
+      [cellKey(0, 1, 0), ["red_brick", 0]],
+      [cellKey(1, 1, 0), ["red_brick", 0]],
+      // hangs on (0, 1, 0): rot 0 has its wall at -z
+      [cellKey(0, 1, 1), ["shop_sign", 0]],
+    ]);
+    const map: MapView = {
+      has: (x, y, z) => blocks.has(cellKey(x, y, z)),
+      typeAt: (x, y, z) => blocks.get(cellKey(x, y, z))?.[0],
+      rotAt: (x, y, z) => blocks.get(cellKey(x, y, z))?.[1],
+      land: 3,
+    };
+    expect(holdsDecor({ typeAt: map.typeAt!, rotAt: map.rotAt! }, 0, 1, 0)).toBe(true);
+    expect(removalError(map, 0, 1, 0)).toBe("HOLDS_DECOR");
+    expect(removalError(map, 1, 1, 0)).toBeNull();
+    // the same sign turned to hang elsewhere: the brick holds nothing
+    blocks.set(cellKey(0, 1, 1), ["shop_sign", 1]);
+    expect(removalError(map, 0, 1, 0)).toBeNull();
   });
 });
 

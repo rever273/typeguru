@@ -20,13 +20,14 @@ export class ApiRequestError extends Error {
 
 const REQUEST_TIMEOUT_MS = 20_000;
 
-async function send<T>(method: string, path: string, body?: unknown, extraHeaders: Record<string, string> = {}): Promise<T> {
+/** keepalive: the request outlives a closing page (small bodies only) */
+async function send<T>(method: string, path: string, body?: unknown, extraHeaders: Record<string, string> = {}, keepalive = false): Promise<T> {
   let res: Response;
   // a call that never answers is a failure like any other (status 0): the unsaved-results queue retries it
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), REQUEST_TIMEOUT_MS);
   try {
-    res = await fetch(path, { method, signal: timeout.signal, headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...extraHeaders }, body: body === undefined ? undefined : JSON.stringify(body) });
+    res = await fetch(path, { method, keepalive, signal: timeout.signal, headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...extraHeaders }, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
     throw new ApiRequestError("NETWORK", "Could not reach the server. Check your connection and try again.", 0);
   } finally {
@@ -121,5 +122,6 @@ export const fetchWorldChunks = (keys: ReadonlyArray<readonly [number, number]>)
 export const fetchWorldChanges = (since: number) => send<WorldChanges>("GET", `/api/v1/world/changes?since=${since}`);
 export const fetchWorldBlock = (id: number) => send<WorldBlockInfo>("GET", `/api/v1/world/block/${id}`);
 export const worldBuild = (body: WorldBuildRequest) => send<WorldActionResult>("POST", "/api/v1/world/build", body);
-export const worldDestroy = (body: WorldDestroyRequest) => send<WorldActionResult>("POST", "/api/v1/world/destroy", body);
+// D144: a removal may be sent as the page closes
+export const worldDestroy = (body: WorldDestroyRequest) => send<WorldActionResult>("POST", "/api/v1/world/destroy", body, {}, true);
 export const worldUndo = (body: WorldUndoRequest) => send<WorldActionResult>("POST", "/api/v1/world/undo", body);

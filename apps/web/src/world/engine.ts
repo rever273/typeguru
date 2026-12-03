@@ -95,6 +95,10 @@ export class WorldEngine {
   private quality: "beautiful" | "simple" = "simple";
   /** times between frames while the view moves, to notice a device that cannot keep up */
   private frameGaps: number[] = [];
+  /** D145: slow measuring windows in a row (one is not enough: loading chunks or a first shader can stall a few frames) */
+  private slowWindows = 0;
+  /** the previous frame rebuilt meshes: its time is not the device's usual speed */
+  private lastHeavy = false;
   private lastFrame = 0;
   onSlow: (() => void) | null = null;
   private readonly observer: ResizeObserver;
@@ -383,6 +387,7 @@ export class WorldEngine {
       mesh.castShadow = on && tall;
     }
     this.frameGaps = [];
+    this.slowWindows = 0;
     this.placeSun();
     this.requestRender();
   }
@@ -559,19 +564,26 @@ export class WorldEngine {
     if (this.frame || this.disposed) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
+      const heavy = this.dirty.size > 0;
       for (const group of this.dirty) this.rebuild(group);
       this.dirty.clear();
-      // a "beautiful" view that moves slower than about 20 frames a second on this device falls back to the simple one
+      // a "beautiful" view that moves slower than about 20 frames a second on this device, in two measuring windows in a row (48 frames
+      // while the view moves, frames that rebuilt the map left out), falls back to the simple one (D145)
       const now = performance.now();
-      if (this.quality === "beautiful" && this.lastFrame && now - this.lastFrame < 250) {
+      if (this.quality === "beautiful" && this.lastFrame && !this.lastHeavy && now - this.lastFrame < 250) {
         this.frameGaps.push(now - this.lastFrame);
         if (this.frameGaps.length >= 24) {
           const sorted = [...this.frameGaps].sort((a, b) => a - b);
           this.frameGaps = [];
-          if (sorted[12]! > 50) this.onSlow?.();
+          this.slowWindows = sorted[12]! > 50 ? this.slowWindows + 1 : 0;
+          if (this.slowWindows >= 2) {
+            this.slowWindows = 0;
+            this.onSlow?.();
+          }
         }
       }
       this.lastFrame = now;
+      this.lastHeavy = heavy;
       this.renderer.render(this.scene, this.camera);
     });
   };
