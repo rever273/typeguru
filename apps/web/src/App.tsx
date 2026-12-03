@@ -5,6 +5,7 @@ import "./i18n";
 import { AccountBar } from "./components/AccountBar";
 import { XpBadge } from "./components/XpBadge";
 import { About } from "./components/About";
+import { SearchPageInfo } from "./components/SearchPageInfo";
 import { Consent } from "./components/Consent";
 import { Toasts } from "./components/Toasts";
 import { analyticsAvailable, ASK_EVENT, trackPage } from "./analytics";
@@ -114,11 +115,11 @@ export function App() {
             <About />
           </>
         ) : page === "test" ? (
-          <TypingTest onNavigate={go} />
+          <><TypingTest onNavigate={go} /><SearchPageInfo title={t("nav.test")} description={t("test.help")} linkText={t("nav.practice")} /></>
         ) : page === "world" ? (
-          <Suspense fallback={<p className="muted">{t("common.loading")}</p>}>
+          <><Suspense fallback={<p className="muted">{t("common.loading")}</p>}>
             <WorldPage onNavigate={go} />
-          </Suspense>
+          </Suspense><SearchPageInfo title={t("nav.world")} description={t("about.a6")} linkText={t("nav.practice")} /></>
         ) : page === "stats" ? (
           <Statistics onNavigate={go} />
         ) : page === "top" ? (
