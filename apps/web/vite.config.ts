@@ -13,6 +13,7 @@ import zh from "./src/i18n/locales/zh.ts";
 import { HOME_PATHS, homePage, PLAIN_PAGES, plainPage, type SiteLanguage } from "./src/seo/site.ts";
 import { blog } from "./src/i18n/blog.ts";
 import { Blog, blogPath, BLOG_SLUGS } from "./src/pages/Blog.tsx";
+import { SearchPageInfo } from "./src/components/SearchPageInfo.tsx";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -52,7 +53,21 @@ const searchPages = (): Plugin => ({
       writeFileSync(path.join(dir, "index.html"), homePage(template, lang, texts[lang]));
     }
     // privacy.html is served at /privacy
-    for (const page of PLAIN_PAGES) writeFileSync(path.join(out, `${page.path.slice(1)}.html`), plainPage(template, page.path, page.title, page.description));
+    for (const page of PLAIN_PAGES) {
+      let html = plainPage(template, page.path, page.title, page.description);
+      if (page.path === "/test" || page.path === "/world") {
+        const info = renderToStaticMarkup(createElement(SearchPageInfo, { title: page.path === "/test" ? en.nav.test : en.nav.world, description: page.path === "/test" ? en.test.help : en.about.a6, linkText: en.nav.practice }));
+        html = html.replace('<div id="root"></div>', `<div id="root"><main class="shell">${info}</main></div>`);
+      }
+      writeFileSync(path.join(out, `${page.path.slice(1)}.html`), html);
+    }
+    // Explicit SPA routes remain available when unknown paths return a genuine 404.
+    for (const route of ["stats", "top", "chat", "settings", "login", "admin/acquisition"]) {
+      const file = path.join(out, `${route}.html`);
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, template);
+    }
+    writeFileSync(path.join(out, "404.html"), template);
     for (const lang of Object.keys(HOME_PATHS) as SiteLanguage[]) {
       for (const slug of ["", ...BLOG_SLUGS]) {
         const address = blogPath(lang, slug);
