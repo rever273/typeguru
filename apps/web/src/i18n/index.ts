@@ -4,26 +4,28 @@ import en from "./locales/en";
 import es from "./locales/es";
 import ru from "./locales/ru";
 import zh from "./locales/zh";
+import hi from "./locales/hi";
 import { pathLanguage } from "../seo/site";
 
 /**
  * The interface language. English is the default (the browser's language is not guessed); the choice is kept in this browser, and the
- * addresses /ru/, /es/ and /zh/ name their language (they are what a search engine shows). The text to
+ * addresses such as /hi/ and /ru/ name their language (they are what a search engine shows). The text to
  * type is not translated. `locale` is used for dates and numbers, `flag` is a flag-icons country code.
  */
 export const LANGUAGES = [
   { code: "en", name: "English", flag: "GB", locale: "en-AU" },
+  { code: "hi", name: "हिन्दी", flag: "IN", locale: "hi-IN" },
   { code: "ru", name: "Русский", flag: "RU", locale: "ru-RU" },
   { code: "zh", name: "中文", flag: "CN", locale: "zh-CN" },
   { code: "es", name: "Español", flag: "ES", locale: "es-ES" },
 ] as const;
 export type Language = (typeof LANGUAGES)[number]["code"];
 
-export const resources = { en: { translation: en }, ru: { translation: ru }, zh: { translation: zh }, es: { translation: es } };
+export const resources = { en: { translation: en }, ru: { translation: ru }, zh: { translation: zh }, es: { translation: es }, hi: { translation: hi } };
 
 const STORAGE_KEY = "tg_lang";
 const readLanguage = (): Language => {
-  const named = typeof window === "undefined" ? null : pathLanguage(window.location.pathname) ?? (/^\/(ru|es|zh)\/blog(?:\/|$)/.exec(window.location.pathname)?.[1] as Language | undefined) ?? (window.location.pathname.startsWith("/blog") ? "en" : null);
+  const named = typeof window === "undefined" ? null : pathLanguage(window.location.pathname) ?? (/^\/(ru|es|zh|hi)\/blog(?:\/|$)/.exec(window.location.pathname)?.[1] as Language | undefined) ?? (window.location.pathname.startsWith("/blog") ? "en" : null);
   if (named) return named;
   try {
     const saved = localStorage.getItem(STORAGE_KEY);

@@ -1,164 +1,223 @@
-import { lazy, Suspense, useEffect, useState } from "react";
-import { useTranslation } from "react-i18next";
-import { LanguageSwitcher } from "./components/LanguageSwitcher";
-import "./i18n";
-import { AccountBar } from "./components/AccountBar";
-import { XpBadge } from "./components/XpBadge";
-import { About } from "./components/About";
-import { SearchPageInfo } from "./components/SearchPageInfo";
-import { Consent } from "./components/Consent";
-import { Toasts } from "./components/Toasts";
-import { analyticsAvailable, ASK_EVENT, trackPage } from "./analytics";
-import { HOME_PATHS, isHomePath, PLAIN_PAGES, type SiteLanguage } from "./seo/site";
-import { SITE_NAME, SOURCE_URL } from "./config";
-import "./queue/queueRuntime";
-import { Chat } from "./pages/Chat";
-import { Licenses } from "./pages/Licenses";
-import { Privacy, Terms } from "./pages/Legal";
-import { Login } from "./pages/Login";
-import { Practice } from "./pages/Practice";
-import { TypingTest } from "./pages/TypingTest";
-import { Settings } from "./pages/Settings";
-import { Statistics } from "./pages/Statistics";
-import { Top } from "./pages/Top";
-import { Acquisition } from "./pages/Acquisition";
-import { Blog, blogPath, parseBlogPath } from "./pages/Blog";
-import { blog } from "./i18n/blog";
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { LanguageSwitcher } from './components/LanguageSwitcher';
+import './i18n';
+import { AccountBar } from './components/AccountBar';
+import { XpBadge } from './components/XpBadge';
+import { About } from './components/About';
+import { SearchPageInfo } from './components/SearchPageInfo';
+import { Consent } from './components/Consent';
+import { Toasts } from './components/Toasts';
+import { analyticsAvailable, ASK_EVENT, trackPage } from './analytics';
+import { HOME_PATHS, isHomePath, PLAIN_PAGES, type SiteLanguage } from './seo/site';
+import { SITE_NAME, SOURCE_URL } from './config';
+import './queue/queueRuntime';
+import { Chat } from './pages/Chat';
+import { Licenses } from './pages/Licenses';
+import { Privacy, Terms } from './pages/Legal';
+import { Login } from './pages/Login';
+import { Practice } from './pages/Practice';
+import { TypingTest } from './pages/TypingTest';
+import { Settings } from './pages/Settings';
+import { Statistics } from './pages/Statistics';
+import { Top } from './pages/Top';
+import { Acquisition } from './pages/Acquisition';
+import { Blog, blogPath, parseBlogPath } from './pages/Blog';
+import { blog } from './i18n/blog';
 
 // TypeWorld (D126) brings Three.js: its own bundle, loaded only when the page is opened
-const WorldPage = lazy(() => import("./world/WorldPage").then((m) => ({ default: m.WorldPage })));
+const WorldPage = lazy(() => import('./world/WorldPage').then((m) => ({ default: m.WorldPage })));
 
-type Page = "practice" | "test" | "world" | "stats" | "top" | "chat" | "settings" | "login" | "licenses" | "privacy" | "terms" | "blog" | "acquisition" | "notfound";
+type Page =
+    | 'practice'
+    | 'test'
+    | 'world'
+    | 'stats'
+    | 'top'
+    | 'chat'
+    | 'settings'
+    | 'login'
+    | 'licenses'
+    | 'privacy'
+    | 'terms'
+    | 'blog'
+    | 'acquisition'
+    | 'notfound';
 
 /** the main menu: more items (Top, Chat, Log in) are added here later without changing the layout */
 const NAV: Array<{ id: Page; label: string; icon: string; path: string }> = [
-  { id: "practice", label: "nav.practice", icon: "pi-play-circle", path: "/" },
-  { id: "test", label: "nav.test", icon: "pi-stopwatch", path: "/test" },
-  { id: "world", label: "nav.world", icon: "pi-globe", path: "/world" },
-  { id: "stats", label: "nav.stats", icon: "pi-chart-line", path: "/stats" },
-  { id: "top", label: "nav.top", icon: "pi-trophy", path: "/top" },
-  { id: "chat", label: "nav.chat", icon: "pi-comments", path: "/chat" },
-  { id: "settings", label: "nav.settings", icon: "pi-cog", path: "/settings" },
+    { id: 'practice', label: 'nav.practice', icon: 'pi-play-circle', path: '/' },
+    { id: 'test', label: 'nav.test', icon: 'pi-stopwatch', path: '/test' },
+    { id: 'world', label: 'nav.world', icon: 'pi-globe', path: '/world' },
+    { id: 'stats', label: 'nav.stats', icon: 'pi-chart-line', path: '/stats' },
+    { id: 'top', label: 'nav.top', icon: 'pi-trophy', path: '/top' },
+    { id: 'chat', label: 'nav.chat', icon: 'pi-comments', path: '/chat' },
+    { id: 'settings', label: 'nav.settings', icon: 'pi-cog', path: '/settings' },
 ];
-const PAGE_PATHS: Array<{ id: Page; path: string }> = [...NAV, { id: "login", path: "/login" }, { id: "licenses", path: "/licenses" }, { id: "privacy", path: "/privacy" }, { id: "terms", path: "/terms" }, { id: "acquisition", path: "/admin/acquisition" }];
+const PAGE_PATHS: Array<{ id: Page; path: string }> = [
+    ...NAV,
+    { id: 'login', path: '/login' },
+    { id: 'licenses', path: '/licenses' },
+    { id: 'privacy', path: '/privacy' },
+    { id: 'terms', path: '/terms' },
+    { id: 'acquisition', path: '/admin/acquisition' },
+];
 
 /** every page has its own address, so a reload or a bookmark opens the same page; an unknown address says so */
-const pageAtPath = (pathname: string): Page => isHomePath(pathname) ? "practice" : parseBlogPath(pathname) ? "blog" : PAGE_PATHS.find((p) => p.path === pathname.replace(/(.)\/+$/, "$1"))?.id ?? "notfound";
+const pageAtPath = (pathname: string): Page =>
+    isHomePath(pathname)
+        ? 'practice'
+        : parseBlogPath(pathname)
+          ? 'blog'
+          : (PAGE_PATHS.find((p) => p.path === pathname.replace(/(.)\/+$/, '$1'))?.id ?? 'notfound');
 
 export function App() {
-  const { t, i18n } = useTranslation();
-  const home = HOME_PATHS[i18n.language as SiteLanguage] ?? "/";
-  const [page, setPage] = useState<Page>(() => pageAtPath(window.location.pathname));
-  const go = (path: string) => {
-    setPage(pageAtPath(path));
-    if (window.location.pathname !== path) window.history.pushState(null, "", path);
-    window.scrollTo(0, 0);
-  };
-  // the Back and Forward buttons of the browser move between pages
-  useEffect(() => {
-    const onPop = () => setPage(pageAtPath(window.location.pathname));
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, []);
-  useEffect(() => trackPage(), [page]);
-  // an unknown address is answered with the app (status 200): tell search engines not to keep it
-  useEffect(() => {
-    if (page !== "notfound" && page !== "acquisition") return;
-    const meta = document.head.appendChild(Object.assign(document.createElement("meta"), { name: "robots", content: "noindex" }));
-    return () => meta.remove();
-  }, [page]);
-  // the legal pages keep their own titles (the ones written into their built files)
-  useEffect(() => {
-    const selected = parseBlogPath(window.location.pathname);
-    const article = selected && blog[selected.lang].articles.find((item) => item.slug === selected.slug);
-    document.title = selected ? `${article?.title ?? blog[selected.lang].title} | TypeGuru` : PLAIN_PAGES.find((p) => p.path === `/${page}`)?.title ?? t("meta.title");
-    if (selected) {
-      document.documentElement.lang = selected.lang === "zh" ? "zh-CN" : selected.lang;
-      document.querySelector('meta[name="description"]')?.setAttribute("content", article?.description ?? blog[selected.lang].intro);
-    }
-  }, [page, t, i18n.language]);
-  const link = (path: string) => (e: React.MouseEvent) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-    e.preventDefault();
-    go(path);
-  };
-  return (
-    <div className="app">
-      {/* one sticky row (D136): logos, the main menu, then level, language and account */}
-      <header className="topbar">
-        <div className="topbar-inner">
-          <a className="brand" href={home} onClick={link(home)} aria-label={t("nav.home", { site: SITE_NAME })}>
-            <img className="brand-mark" src="/brand/logo.webp" alt="" />
-            <img className="brand-wordmark" src="/brand/logo-text.webp" alt="TypeGuru" />
-          </a>
-          <nav aria-label={t("nav.main")}>
-            <div className="tab-group">
-              {NAV.map((p) => ({ ...p, path: p.id === "practice" ? home : p.path })).map((p) => (
-                <a key={p.id} href={p.path} className={`tab${page === p.id ? " tab-on" : ""}`} aria-current={page === p.id ? "page" : undefined} onClick={link(p.path)} title={t(p.label)}>
-                  <i className={`pi ${p.icon}`} aria-hidden="true" />
-                  <span className="tab-label">{t(p.label)}</span>
+    const { t, i18n } = useTranslation();
+    const home = HOME_PATHS[i18n.language as SiteLanguage] ?? '/';
+    const [page, setPage] = useState<Page>(() => pageAtPath(window.location.pathname));
+    const go = (path: string) => {
+        setPage(pageAtPath(path));
+        if (window.location.pathname !== path) window.history.pushState(null, '', path);
+        window.scrollTo(0, 0);
+    };
+    // the Back and Forward buttons of the browser move between pages
+    useEffect(() => {
+        const onPop = () => setPage(pageAtPath(window.location.pathname));
+        window.addEventListener('popstate', onPop);
+        return () => window.removeEventListener('popstate', onPop);
+    }, []);
+    useEffect(() => trackPage(), [page]);
+    // an unknown address is answered with the app (status 200): tell search engines not to keep it
+    useEffect(() => {
+        if (page !== 'notfound' && page !== 'acquisition') return;
+        const meta = document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'robots', content: 'noindex' }));
+        return () => meta.remove();
+    }, [page]);
+    // the legal pages keep their own titles (the ones written into their built files)
+    useEffect(() => {
+        const selected = parseBlogPath(window.location.pathname);
+        const article = selected && blog[selected.lang].articles.find((item) => item.slug === selected.slug);
+        document.title = selected
+            ? `${article?.title ?? blog[selected.lang].title} | TypeGuru`
+            : (PLAIN_PAGES.find((p) => p.path === `/${page}`)?.title ?? t('meta.title'));
+        if (selected) {
+            document.documentElement.lang = selected.lang === 'zh' ? 'zh-CN' : selected.lang;
+            document.querySelector('meta[name="description"]')?.setAttribute('content', article?.description ?? blog[selected.lang].intro);
+        }
+    }, [page, t, i18n.language]);
+    const link = (path: string) => (e: React.MouseEvent) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+        e.preventDefault();
+        go(path);
+    };
+    return (
+        <div className="app">
+            {/* one sticky row (D136): logos, the main menu, then level, language and account */}
+            <header className="topbar">
+                <div className="topbar-inner">
+                    <a className="brand" href={home} onClick={link(home)} aria-label={t('nav.home', { site: SITE_NAME })}>
+                        <img className="brand-mark" src="/brand/logo.webp" alt="" />
+                        <img className="brand-wordmark" src="/brand/logo-text.webp" alt="TypeGuru" />
+                    </a>
+                    <nav aria-label={t('nav.main')}>
+                        <div className="tab-group">
+                            {NAV.map((p) => ({ ...p, path: p.id === 'practice' ? home : p.path })).map((p) => (
+                                <a
+                                    key={p.id}
+                                    href={p.path}
+                                    className={`tab${page === p.id ? ' tab-on' : ''}`}
+                                    aria-current={page === p.id ? 'page' : undefined}
+                                    onClick={link(p.path)}
+                                    title={t(p.label)}
+                                >
+                                    <i className={`pi ${p.icon}`} aria-hidden="true" />
+                                    <span className="tab-label">{t(p.label)}</span>
+                                </a>
+                            ))}
+                        </div>
+                    </nav>
+                    <div className="topbar-side">
+                        <XpBadge />
+                        <AccountBar onNavigate={go} />
+                        <LanguageSwitcher />
+                    </div>
+                </div>
+            </header>
+            <main className={`shell${page === 'world' ? ' shell-wide' : ''}`}>
+                {page === 'practice' ? (
+                    <>
+                        <Practice onNavigate={go} />
+                        <About />
+                    </>
+                ) : page === 'test' ? (
+                    <>
+                        <TypingTest onNavigate={go} />
+                        <SearchPageInfo title={t('nav.test')} description={t('test.help')} linkText={t('nav.practice')} />
+                    </>
+                ) : page === 'world' ? (
+                    <>
+                        <Suspense fallback={<p className="muted">{t('common.loading')}</p>}>
+                            <WorldPage onNavigate={go} />
+                        </Suspense>
+                        <SearchPageInfo title={t('nav.world')} description={t('about.a6')} linkText={t('nav.practice')} />
+                    </>
+                ) : page === 'stats' ? (
+                    <Statistics onNavigate={go} />
+                ) : page === 'top' ? (
+                    <Top onNavigate={go} />
+                ) : page === 'chat' ? (
+                    <Chat onNavigate={go} />
+                ) : page === 'settings' ? (
+                    <Settings onNavigate={go} />
+                ) : page === 'login' ? (
+                    <Login onNavigate={go} />
+                ) : page === 'licenses' ? (
+                    <Licenses />
+                ) : page === 'privacy' ? (
+                    <Privacy />
+                ) : page === 'blog' ? (
+                    <Blog {...parseBlogPath(window.location.pathname)!} />
+                ) : page === 'terms' ? (
+                    <Terms />
+                ) : page === 'acquisition' ? (
+                    <Acquisition onNavigate={go} />
+                ) : (
+                    <section className="card" data-testid="not-found">
+                        <h2>{t('notFound.title')}</h2>
+                        <p className="muted">{t('notFound.text')}</p>
+                        <p>
+                            <a className="btn btn-primary" href={home} onClick={link(home)}>
+                                {t('notFound.back')}
+                            </a>
+                        </p>
+                    </section>
+                )}
+            </main>
+            <footer className="site-footer">
+                <span>
+                    © {new Date().getFullYear()} {SITE_NAME}
+                </span>
+                <a href={blogPath((i18n.language in blog ? i18n.language : 'en') as SiteLanguage)}>{t('footer.blog')}</a>
+                <a href={SOURCE_URL} target="_blank" rel="noreferrer noopener">
+                    {t('footer.source')}
                 </a>
-              ))}
-            </div>
-          </nav>
-          <div className="topbar-side">
-            <XpBadge />
-            <LanguageSwitcher />
-            <AccountBar onNavigate={go} />
-          </div>
+                <a href="/licenses" onClick={link('/licenses')}>
+                    {t('footer.licences')}
+                </a>
+                <a href="/privacy" onClick={link('/privacy')}>
+                    {t('footer.privacy')}
+                </a>
+                <a href="/terms" onClick={link('/terms')}>
+                    {t('footer.terms')}
+                </a>
+                {analyticsAvailable() && (
+                    <button type="button" className="footer-button" onClick={() => window.dispatchEvent(new Event(ASK_EVENT))}>
+                        {t('footer.analytics')}
+                    </button>
+                )}
+            </footer>
+            <Consent onNavigate={go} />
+            <Toasts onNavigate={go} />
         </div>
-      </header>
-      <main className={`shell${page === "world" ? " shell-wide" : ""}`}>
-        {page === "practice" ? (
-          <>
-            <Practice onNavigate={go} />
-            <About />
-          </>
-        ) : page === "test" ? (
-          <><TypingTest onNavigate={go} /><SearchPageInfo title={t("nav.test")} description={t("test.help")} linkText={t("nav.practice")} /></>
-        ) : page === "world" ? (
-          <><Suspense fallback={<p className="muted">{t("common.loading")}</p>}>
-            <WorldPage onNavigate={go} />
-          </Suspense><SearchPageInfo title={t("nav.world")} description={t("about.a6")} linkText={t("nav.practice")} /></>
-        ) : page === "stats" ? (
-          <Statistics onNavigate={go} />
-        ) : page === "top" ? (
-          <Top onNavigate={go} />
-        ) : page === "chat" ? (
-          <Chat onNavigate={go} />
-        ) : page === "settings" ? (
-          <Settings onNavigate={go} />
-        ) : page === "login" ? (
-          <Login onNavigate={go} />
-        ) : page === "licenses" ? (
-          <Licenses />
-        ) : page === "privacy" ? (
-          <Privacy />
-        ) : page === "blog" ? (
-          <Blog {...parseBlogPath(window.location.pathname)!} />
-        ) : page === "terms" ? (
-          <Terms />
-        ) : page === "acquisition" ? (
-          <Acquisition onNavigate={go} />
-        ) : (
-          <section className="card" data-testid="not-found">
-            <h2>{t("notFound.title")}</h2>
-            <p className="muted">{t("notFound.text")}</p>
-            <p><a className="btn btn-primary" href={home} onClick={link(home)}>{t("notFound.back")}</a></p>
-          </section>
-        )}
-      </main>
-      <footer className="site-footer">
-        <span>© {new Date().getFullYear()} {SITE_NAME}</span>
-        <a href={blogPath((i18n.language in blog ? i18n.language : "en") as SiteLanguage)}>{t("footer.blog")}</a>
-        <a href={SOURCE_URL} target="_blank" rel="noreferrer noopener">{t("footer.source")}</a>
-        <a href="/licenses" onClick={link("/licenses")}>{t("footer.licences")}</a>
-        <a href="/privacy" onClick={link("/privacy")}>{t("footer.privacy")}</a>
-        <a href="/terms" onClick={link("/terms")}>{t("footer.terms")}</a>
-        {analyticsAvailable() && <button type="button" className="footer-button" onClick={() => window.dispatchEvent(new Event(ASK_EVENT))}>{t("footer.analytics")}</button>}
-      </footer>
-      <Consent onNavigate={go} />
-      <Toasts onNavigate={go} />
-    </div>
-  );
+    );
 }

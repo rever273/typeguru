@@ -200,6 +200,69 @@
     position: relative;
     margin-top: 2.5rem;
 }
+.practice-ring {
+    display: inline-block;
+    flex: 0 0 auto;
+    width: 1.25rem;
+    height: 1.25rem;
+    border: 2px solid var(--border);
+    border-top-color: var(--kc, var(--accent));
+    border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .practice-ring { animation: practice-spin 0.85s linear infinite; }
+}
+@keyframes practice-spin { to { transform: rotate(1turn); } }
+.practice-layout .kbar-tile {
+    min-height: 7.8rem;
+}
+.practice-loading .kbar-tile {
+    justify-content: space-between;
+    cursor: default;
+}
+.practice-loading .kbar-tile .practice-ring { margin: auto; }
+.practice-layout .kbar-head { min-height: 1.8rem; }
+@media (min-width: 1001px) {
+    .practice-layout .kbar-grid { grid-template-columns: 8rem repeat(2, minmax(0, 1fr)) 8rem 11.5rem; }
+}
+.practice-loading-keys {
+    position: relative;
+}
+.practice-loading-keys > .practice-ring {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+}
+.practice-layout .keys-text {
+    min-height: 7.75rem;
+}
+.practice-loading .practice-loading-text {
+    justify-content: center;
+    align-items: center;
+}
+.practice-loading-help { visibility: hidden; }
+.practice-loading-keyboard { aspect-ratio: 5.47; }
+.practice-loading .practice-loading-tap { display: none; }
+@media (pointer: coarse) {
+    .practice-loading .practice-loading-tap { display: block; }
+}
+.practice-finishing .keys-text { opacity: 0.3; }
+.practice-transition {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    gap: 0.65rem;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    font-weight: 600;
+}
+@media (max-width: 640px) {
+    .practice-layout .kbar-tile { min-height: 5.65rem; }
+    .practice-layout .kbar-speed { min-height: 6.7rem; }
+    .practice-layout .keys-text { min-height: 15.5rem; }
+    .practice-loading .kbar-letter .practice-ring { margin: 0; }
+}
 .typing-paused {
     position: absolute;
     top: 50%;
@@ -756,6 +819,11 @@ kbd {
 .keys-chip.keys-heat-key.off {
     background: #3f4756;
     opacity: 0.55;
+}
+/* an open key with no lesson yet: nothing to fill, but not locked */
+.keys-chip.keys-heat-key.fresh {
+    --empty: #5b6b8c;
+    color: #fff;
 }
 @media (max-width: 640px) {
     .keys-chip.keys-heat-key {

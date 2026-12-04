@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { resources } from "../src/i18n";
 import { canonicalAddress, HOME_PATHS, homePage, isHomePath, pathLanguage, PLAIN_PAGES, plainPage, type SiteLanguage } from "../src/seo/site";
 import { blog } from "../src/i18n/blog";
-import { blogPath, BLOG_SLUGS, grossWpm, parseBlogPath } from "../src/pages/Blog";
+import { blogPath, BLOG_SLUGS, grossWpm, parseBlogPath, SSC_GUIDE } from "../src/pages/Blog";
 
 const web = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const template = readFileSync(path.join(web, "index.html"), "utf8");
@@ -67,5 +67,16 @@ describe("search pages", () => {
     expect(grossWpm("100", "30")).toBe(40);
     expect(grossWpm("0", "30")).toBe(0);
     for (const [chars, seconds] of [["", "30"], ["5", "0"], ["-1", "10"], ["1", "Infinity"]]) expect(grossWpm(chars!, seconds!)).toBeNull();
+  });
+
+  it("only routes the SSC article in Hindi", () => {
+    const sitemap = readFileSync(path.join(web, "public", "sitemap.xml"), "utf8");
+    const address = blogPath("hi", SSC_GUIDE);
+    expect(parseBlogPath(address)).toEqual({ lang: "hi", slug: SSC_GUIDE });
+    expect(sitemap).toContain(`<loc>https://typeguru.org${address}</loc>`);
+    for (const lang of languages.filter((lang) => lang !== "hi")) {
+      expect(parseBlogPath(blogPath(lang, SSC_GUIDE))).toBeNull();
+    }
+    expect(parseBlogPath(`/${SSC_GUIDE}`)).toBeNull();
   });
 });

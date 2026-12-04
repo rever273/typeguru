@@ -5,7 +5,7 @@
 export const SITE_ORIGIN = "https://typeguru.org";
 
 /** the home page of every interface language; English is the root and the default for everybody else */
-export const HOME_PATHS = { en: "/", ru: "/ru/", es: "/es/", zh: "/zh/" } as const;
+export const HOME_PATHS = { en: "/", ru: "/ru/", es: "/es/", zh: "/zh/", hi: "/hi/" } as const;
 export type SiteLanguage = keyof typeof HOME_PATHS;
 
 /** where a visit on www or over plain HTTP belongs; null when the address is already right (or this is not the public site) */
@@ -15,11 +15,11 @@ export function canonicalAddress(at: { protocol: string; hostname: string; pathn
   return wrong ? SITE_ORIGIN + at.pathname + at.search + at.hash : null;
 }
 
-const HTML_LANG: Record<SiteLanguage, string> = { en: "en", ru: "ru", es: "es", zh: "zh-CN" };
+const HTML_LANG: Record<SiteLanguage, string> = { en: "en", ru: "ru", es: "es", zh: "zh-CN", hi: "hi" };
 
 /** the language an address names ("/ru", "/ru/"); null for every other address, where the saved choice applies */
 export function pathLanguage(pathname: string): SiteLanguage | null {
-  const match = /^\/(ru|es|zh)\/?$/.exec(pathname);
+  const match = /^\/(ru|es|zh|hi)\/?$/.exec(pathname);
   return match ? (match[1] as SiteLanguage) : null;
 }
 
@@ -71,12 +71,12 @@ const icon = (name: string): string => `<i class="pi ${name}" aria-hidden="true"
 const chevron = icon("pi-chevron-down about-chevron");
 
 /** the markup of components/About.tsx, so nothing jumps when the app takes over */
-function aboutHtml(a: AboutTexts): string {
+function aboutHtml(a: AboutTexts, practiceMarkup: string): string {
   const e = escape;
   const how = `<section><h2>${icon("pi-compass")}${e(a.howTitle)}</h2><ol>${HOW.map((k) => `<li>${e(a[k])}</li>`).join("")}</ol></section>`;
   const features = `<section><h2>${icon("pi-star")}${e(a.featuresTitle)}</h2><ul class="about-features">${FEATURES.map((k) => `<li>${icon(FEATURE_ICONS[k])}<span>${e(a[k])}</span></li>`).join("")}</ul></section>`;
   const faq = FAQ.map(([q, x]) => `<details class="about-q"><summary><h3>${e(a[q])}</h3>${chevron}</summary><p>${e(a[x])}</p></details>`).join("");
-  return `<main class="shell"><details class="card about"><summary>${icon("pi-info-circle")}<h1>${e(a.title)}</h1>${chevron}</summary><p class="about-intro">${e(a.intro)}</p><div class="about-columns">${how}${features}</div><h2>${icon("pi-question-circle")}${e(a.faqTitle)}</h2>${faq}</details></main>`;
+  return `<main class="shell">${practiceMarkup}<details class="card about"><summary>${icon("pi-info-circle")}<h1>${e(a.title)}</h1>${chevron}</summary><p class="about-intro">${e(a.intro)}</p><div class="about-columns">${how}${features}</div><h2>${icon("pi-question-circle")}${e(a.faqTitle)}</h2>${faq}</details></main>`;
 }
 
 function structuredData(lang: SiteLanguage, texts: PageTexts): string {
@@ -109,13 +109,14 @@ function head(template: string, title: string, description: string, path: string
 }
 
 /** the home page of one language, from the built index.html */
-export function homePage(template: string, lang: SiteLanguage, texts: PageTexts): string {
+export function homePage(template: string, lang: SiteLanguage, texts: PageTexts, practiceMarkup = ""): string {
   const alternates = [...(Object.keys(HOME_PATHS) as SiteLanguage[]).map((l) => `<link rel="alternate" hreflang="${l === "zh" ? "zh" : l}" href="${url(HOME_PATHS[l])}" />`), `<link rel="alternate" hreflang="x-default" href="${url("/")}" />`].join("");
   let html = head(template, texts.meta.title, texts.meta.description, HOME_PATHS[lang]);
   html = put(html, /<html lang="[^"]*">/, `<html lang="${HTML_LANG[lang]}">`);
   html = put(html, /<\/head>/, `${alternates}${structuredData(lang, texts)}</head>`);
   const blogLink = `${lang === "en" ? "" : `/${lang}`}/blog/`;
-  return put(html, /<div id="root"><\/div>/, `<div id="root">${aboutHtml(texts.about)}<footer class="site-footer"><a href="${blogLink}">${escape(texts.footer.blog)}</a></footer></div>`);
+  const headerSpace = practiceMarkup ? '<div class="topbar practice-static-header" aria-hidden="true"></div>' : "";
+  return put(html, /<div id="root"><\/div>/, `<div id="root">${headerSpace}${aboutHtml(texts.about, practiceMarkup)}<footer class="site-footer"><a href="${blogLink}">${escape(texts.footer.blog)}</a></footer></div>`);
 }
 
 /** a page with its own title and address but no prerendered text (privacy, terms, licences) */

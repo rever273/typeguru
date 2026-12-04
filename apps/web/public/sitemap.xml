@@ -6,6 +6,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://typeguru.org/ru/"/>
     <xhtml:link rel="alternate" hreflang="es" href="https://typeguru.org/es/"/>
     <xhtml:link rel="alternate" hreflang="zh" href="https://typeguru.org/zh/"/>
+    <xhtml:link rel="alternate" hreflang="hi" href="https://typeguru.org/hi/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://typeguru.org/"/>
   </url>
   <url>
@@ -14,6 +15,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://typeguru.org/ru/"/>
     <xhtml:link rel="alternate" hreflang="es" href="https://typeguru.org/es/"/>
     <xhtml:link rel="alternate" hreflang="zh" href="https://typeguru.org/zh/"/>
+    <xhtml:link rel="alternate" hreflang="hi" href="https://typeguru.org/hi/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://typeguru.org/"/>
   </url>
   <url>
@@ -22,6 +24,7 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://typeguru.org/ru/"/>
     <xhtml:link rel="alternate" hreflang="es" href="https://typeguru.org/es/"/>
     <xhtml:link rel="alternate" hreflang="zh" href="https://typeguru.org/zh/"/>
+    <xhtml:link rel="alternate" hreflang="hi" href="https://typeguru.org/hi/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://typeguru.org/"/>
   </url>
   <url>
@@ -30,6 +33,16 @@
     <xhtml:link rel="alternate" hreflang="ru" href="https://typeguru.org/ru/"/>
     <xhtml:link rel="alternate" hreflang="es" href="https://typeguru.org/es/"/>
     <xhtml:link rel="alternate" hreflang="zh" href="https://typeguru.org/zh/"/>
+    <xhtml:link rel="alternate" hreflang="hi" href="https://typeguru.org/hi/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://typeguru.org/"/>
+  </url>
+  <url>
+    <loc>https://typeguru.org/hi/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://typeguru.org/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://typeguru.org/ru/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://typeguru.org/es/"/>
+    <xhtml:link rel="alternate" hreflang="zh" href="https://typeguru.org/zh/"/>
+    <xhtml:link rel="alternate" hreflang="hi" href="https://typeguru.org/hi/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://typeguru.org/"/>
   </url>
   <url><loc>https://typeguru.org/licenses</loc></url>
@@ -53,4 +66,9 @@
   <url><loc>https://typeguru.org/zh/blog/how-to-type-faster/</loc></url>
   <url><loc>https://typeguru.org/zh/blog/average-typing-speed/</loc></url>
   <url><loc>https://typeguru.org/zh/blog/wpm-calculator/</loc></url>
+  <url><loc>https://typeguru.org/hi/blog/</loc></url>
+  <url><loc>https://typeguru.org/hi/blog/how-to-type-faster/</loc></url>
+  <url><loc>https://typeguru.org/hi/blog/average-typing-speed/</loc></url>
+  <url><loc>https://typeguru.org/hi/blog/wpm-calculator/</loc></url>
+  <url><loc>https://typeguru.org/hi/blog/ssc-typing-practice/</loc></url>
 </urlset>

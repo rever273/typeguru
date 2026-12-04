@@ -1,5 +1,8 @@
 // Observational findings are distinguished from suggestions for using TypeGuru.
+import { hindiTypingResearch } from "./blog-hi.ts";
+
 export const typingResearch = {
+  hi: hindiTypingResearch,
   en: [
     ["Think in transitions, not isolated letters", "Typing is a sequence of movements: the move from one letter to the next can be harder than either letter alone. In a 2018 study of more than 168,000 volunteers, timing for pairs typed with different hands or fingers was more predictive of overall speed than repeated letters. This was an observational study, not proof that a particular drill causes improvement. In Key Builder, pay attention to combinations that repeatedly interrupt your rhythm, and practise them within the generated text instead of hammering one letter."],
     ["Let smooth movement develop naturally", "Researchers observed that many fast typists press the next key before releasing the previous one, a movement called rollover. The association does not prove that deliberately overlapping presses will make you faster. Do not force it or race individual keys: aim for a relaxed, steady sequence and let coordination develop with practice."],

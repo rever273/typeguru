@@ -1,5 +1,8 @@
 // Editorial content and calculator labels for the public typing guides.
+import { hindiBlog } from "./blog-hi.ts";
+
 export const blog = {
+  hi: hindiBlog,
   en: {
     title: "Typing guides", intro: "Practical answers for learning to type with confidence.", back: "All guides", practice: "Start practising", calculator: "WPM calculator", characters: "Characters typed (including spaces)", seconds: "Time in seconds", result: "Gross typing speed", empty: "Enter a character count and a time greater than zero.", source: "Research source", read: "Read guide",
     articles: [

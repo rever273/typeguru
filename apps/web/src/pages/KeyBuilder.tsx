@@ -14,6 +14,7 @@ import { ErrorMeter, ProgressBar, SpeedMeter, fmtSpeed, readUnit, saveUnit, type
 import { readTypingTextSize } from '../components/typingTextSize';
 import { readWordStyle, wordStyleVars } from '../components/typingWordStyle';
 import { TypingKeyboard, readShowKeyboard } from '../components/TypingKeyboard';
+import { LoadingRing } from '../components/PracticeLoading';
 import { HOTKEYS, useEnterContinue } from '../components/hotkeys';
 import { playSound } from '../practiceSounds';
 import { isRetryable, keepUnsaved } from '../queue/queueRuntime';
@@ -116,7 +117,7 @@ export function KeyChips({
                 const style = k.included && k.cpm !== null ? keyFillStyle(k.goalReadiness ?? ((k.confidence ?? 0) * targetCpm) / goalCpm) : undefined;
                 const chip = (
                     <span
-                        className={`keys-chip keys-heat-key${k.included && k.cpm !== null ? '' : ' off'}${k.focused ? ' focused' : ''}`}
+                        className={`keys-chip keys-heat-key${!k.included ? ' off' : k.cpm === null ? ' fresh' : ''}${k.focused ? ' focused' : ''}`}
                         style={style}
                         title={title}
                     >
@@ -310,7 +311,8 @@ export function KeysGame({
         if (onTestResult) {
             // the server answers a repeated request with the stored result, so a lost answer is simply asked again
             const save = (tries: number): Promise<void> =>
-                api.sendTestComplete(plan.lessonId, body)
+                api
+                    .sendTestComplete(plan.lessonId, body)
                     .then((result) => onTestResult({ result, tokens: plan.tokens, presses: Object.fromEntries(e.presses), timeline: e.timeline }))
                     .catch((err) => (tries > 0 && isRetryable(err) ? new Promise((r) => window.setTimeout(r, 1500)).then(() => save(tries - 1)) : onExit()));
             void save(2);
@@ -501,10 +503,12 @@ export function KeysGame({
     let offset = 0;
 
     return (
-        <div className="typing-game keys-game" data-no-word style={{ userSelect: 'none' }}>
+        <div className={`typing-game keys-game${test ? '' : ' practice-layout'}`} data-no-word style={{ userSelect: 'none' }}>
             <div className="typing-game-bar">
                 <div className="kbar-head">
-                    <span className="kbar-lesson">{test ? t('test.title') : t('game.currentLesson', { number: String(plan.lessonNumber).padStart(2, '0') })}</span>
+                    <span className="kbar-lesson">
+                        {test ? t('test.title') : t('game.currentLesson', { number: String(plan.lessonNumber).padStart(2, '0') })}
+                    </span>
                     {dailyGoal > 0 && (
                         <span className="typing-daily-goal muted small">
                             {dailySeconds === null
@@ -526,118 +530,155 @@ export function KeysGame({
                     )}
                 </div>
                 {test ? (
-                <div className="kbar-grid kbar-grid-test">
-                    <div className="kbar-tile kbar-speed" data-testid="kbar-test-speed">
-                        <span className="kbar-label">
-                            {t('test.speed')}
-                            <span className="kbar-units" role="group" aria-label={t('common.speedUnit')}>
-                                {(['cpm', 'wpm'] as const).map((u) => (
-                                    <button key={u} type="button" className={u === unit ? 'on' : ''} aria-pressed={u === unit} onMouseDown={(ev) => ev.preventDefault()} onClick={() => changeUnit(u)}>
-                                        {u.toUpperCase()}
-                                    </button>
-                                ))}
+                    <div className="kbar-grid kbar-grid-test">
+                        <div className="kbar-tile kbar-speed" data-testid="kbar-test-speed">
+                            <span className="kbar-label">
+                                {t('test.speed')}
+                                <span className="kbar-units" role="group" aria-label={t('common.speedUnit')}>
+                                    {(['cpm', 'wpm'] as const).map((u) => (
+                                        <button
+                                            key={u}
+                                            type="button"
+                                            className={u === unit ? 'on' : ''}
+                                            aria-pressed={u === unit}
+                                            onMouseDown={(ev) => ev.preventDefault()}
+                                            onClick={() => changeUnit(u)}
+                                        >
+                                            {u.toUpperCase()}
+                                        </button>
+                                    ))}
+                                </span>
                             </span>
-                        </span>
-                        <span className="kbar-value">{cpm === null ? '—' : sp(cpm)}</span>
+                            <span className="kbar-value">{cpm === null ? '—' : sp(cpm)}</span>
+                        </div>
+                        <div className="kbar-tile kbar-errors" data-testid="kbar-test-accuracy">
+                            <span className="kbar-label">{t('common.accuracy')}</span>
+                            <span className="kbar-value">{e.charsTyped > 0 ? pct(correct / e.charsTyped) : '—'}</span>
+                            <span className="kbar-sub">{t('test.errors', { count: e.errors })}</span>
+                        </div>
+                        <div className="actions kbar-actions">
+                            <button className="btn" onClick={togglePause} title="F2">
+                                <i className={`pi ${paused ? 'pi-play' : 'pi-pause'}`} aria-hidden="true" /> {paused ? t('game.resume') : t('game.pause')} (F2)
+                            </button>
+                            <button
+                                className="btn"
+                                onClick={openReport}
+                                disabled={!testReport || finishing.current}
+                                title={testReport ? t('test.lastReportTitle') : t('test.noReportTitle')}
+                                data-testid="test-last-report"
+                            >
+                                <i className="pi pi-chart-bar" aria-hidden="true" /> {t('game.lastReport')}
+                            </button>
+                        </div>
                     </div>
-                    <div className="kbar-tile kbar-errors" data-testid="kbar-test-accuracy">
-                        <span className="kbar-label">{t('common.accuracy')}</span>
-                        <span className="kbar-value">{e.charsTyped > 0 ? pct(correct / e.charsTyped) : '—'}</span>
-                        <span className="kbar-sub">{t('test.errors', { count: e.errors })}</span>
-                    </div>
-                    <div className="actions kbar-actions">
-                        <button className="btn" onClick={togglePause} title="F2">
-                            <i className={`pi ${paused ? 'pi-play' : 'pi-pause'}`} aria-hidden="true" /> {paused ? t('game.resume') : t('game.pause')} (F2)
-                        </button>
-                        <button className="btn" onClick={openReport} disabled={!testReport || finishing.current} title={testReport ? t('test.lastReportTitle') : t('test.noReportTitle')} data-testid="test-last-report">
-                            <i className="pi pi-chart-bar" aria-hidden="true" /> {t('game.lastReport')}
-                        </button>
-                    </div>
-                </div>
-                ) : (
-                <div className="kbar-grid">
-                    <div className="kbar-tile kbar-letter" title={t('game.focusTitle')} data-testid="kbar-focus">
-                        <span className="kbar-label">{t('game.focusLabel')}</span>
-                        <b className="kbar-big">{focused ?? '—'}</b>
-                    </div>
-                    <div className="kbar-tile kbar-speed" title={t('game.avgSpeedTitle')} data-testid="kbar-speed">
-                        <span className="kbar-label">
-                            {t('game.avgSpeed')}
-                            <span className="kbar-units" role="group" aria-label={t('common.speedUnit')}>
-                                {(['cpm', 'wpm'] as const).map((u) => (
-                                    <button
-                                        key={u}
-                                        type="button"
-                                        className={u === unit ? 'on' : ''}
-                                        aria-pressed={u === unit}
-                                        onMouseDown={(ev) => ev.preventDefault()}
-                                        onClick={() => changeUnit(u)}
-                                    >
-                                        {u.toUpperCase()}
-                                    </button>
-                                ))}
+                ) : plan.lessonNumber === 1 ? null : ( // before the first lesson there are no figures to show
+                    <div className="kbar-grid">
+                        <div className="kbar-tile kbar-letter" title={t('game.focusTitle')} data-testid="kbar-focus">
+                            <span className="kbar-label">{t('game.focusLabel')}</span>
+                            <b className="kbar-big">{focused ?? '—'}</b>
+                        </div>
+                        <div className="kbar-tile kbar-speed" title={t('game.avgSpeedTitle')} data-testid="kbar-speed">
+                            <span className="kbar-label">
+                                {t('game.avgSpeed')}
+                                <span className="kbar-units" role="group" aria-label={t('common.speedUnit')}>
+                                    {(['cpm', 'wpm'] as const).map((u) => (
+                                        <button
+                                            key={u}
+                                            type="button"
+                                            className={u === unit ? 'on' : ''}
+                                            aria-pressed={u === unit}
+                                            onMouseDown={(ev) => ev.preventDefault()}
+                                            onClick={() => changeUnit(u)}
+                                        >
+                                            {u.toUpperCase()}
+                                        </button>
+                                    ))}
+                                </span>
                             </span>
-                        </span>
-                        <span className={`kbar-value${bar.avgCpm != null && bar.avgCpm >= plan.targetCpm ? ' ok' : ''}`}>
-                            {bar.avgCpm == null ? <small>{t('game.noLessonsYet')}</small> : sp(bar.avgCpm)}
-                        </span>
-                        <SpeedMeter cpm={bar.avgCpm ?? 0} targetCpm={plan.targetCpm} goalCpm={plan.goalCpm} max={plan.goalCpm} unit={unit} label={t('game.avgSpeed')} showTarget={bar.nextLetter != null} />
-                        <span className="kbar-sub">
-                            {bar.nextLetter != null && <><i className="kmeter-key target" /> {t('game.targetShort', { speed: sp(plan.targetCpm) })} </>}<i className="kmeter-key goal" />{' '}
-                            {t('game.goalShort', { speed: sp(plan.goalCpm) })}
-                        </span>
-                        <span className="kbar-sub typing-live">{t('game.thisLesson', { value: cpm === null ? '—' : sp(cpm) })}</span>
-                    </div>
-                    <div className="kbar-tile kbar-errors" title={t('game.errorsTitle', { limit: pct(bar.limit) })} data-testid="kbar-errors">
-                        <span className="kbar-label">{t('game.errorRate')}</span>
-                        <span className={`kbar-value${bar.errorRate == null ? '' : bar.accuracyReached ? ' ok' : ' bad'}`}>
-                            {bar.errorRate == null ? <small>{t('game.noLessonsYet')}</small> : pct(bar.errorRate)} <small>{t('game.ofLimit', { limit: pct(bar.limit) })}</small>
-                        </span>
-                        <ErrorMeter rate={bar.errorRate ?? 0} limit={bar.limit} max={bar.limit * 2} label={t('game.errorRate')} />
-                        <span className="kbar-sub typing-live">{t('game.thisLesson', { value: e.charsTyped > 0 ? pct(e.errors / e.charsTyped) : '—' })}</span>
-                    </div>
-                    {bar.nextLetter != null ? (
-                        <div className="kbar-tile kbar-letter kbar-next" title={t('game.nextTitle')} data-testid="kbar-next">
-                            <span className="kbar-label">{t('game.nextLetter')}</span>
-                            <b className="kbar-big">{bar.nextLetter}</b>
+                            <span className={`kbar-value${bar.avgCpm != null && bar.avgCpm >= plan.targetCpm ? ' ok' : ''}`}>
+                                {bar.avgCpm == null ? <small>{t('game.noLessonsYet')}</small> : sp(bar.avgCpm)}
+                            </span>
+                            <SpeedMeter
+                                cpm={bar.avgCpm ?? 0}
+                                targetCpm={plan.targetCpm}
+                                goalCpm={plan.goalCpm}
+                                max={plan.goalCpm}
+                                unit={unit}
+                                label={t('game.avgSpeed')}
+                                showTarget={bar.nextLetter != null}
+                            />
                             <span className="kbar-sub">
-                                {bar.lessonsToNext != null
-                                    ? t('game.aboutLessons', { count: bar.lessonsToNext })
-                                    : bar.accuracyReached
-                                      ? '\u00a0'
-                                      : t('game.fewerErrors')}
+                                {bar.nextLetter != null && (
+                                    <>
+                                        <i className="kmeter-key target" /> {t('game.targetShort', { speed: sp(plan.targetCpm) })}{' '}
+                                    </>
+                                )}
+                                <i className="kmeter-key goal" /> {t('game.goalShort', { speed: sp(plan.goalCpm) })}
+                            </span>
+                            <span className="kbar-sub typing-live">{t('game.thisLesson', { value: cpm === null ? '—' : sp(cpm) })}</span>
+                        </div>
+                        <div className="kbar-tile kbar-errors" title={t('game.errorsTitle', { limit: pct(bar.limit) })} data-testid="kbar-errors">
+                            <span className="kbar-label">{t('game.errorRate')}</span>
+                            <span className={`kbar-value${bar.errorRate == null ? '' : bar.accuracyReached ? ' ok' : ' bad'}`}>
+                                {bar.errorRate == null ? <small>{t('game.noLessonsYet')}</small> : pct(bar.errorRate)}{' '}
+                                <small>{t('game.ofLimit', { limit: pct(bar.limit) })}</small>
+                            </span>
+                            <ErrorMeter rate={bar.errorRate ?? 0} limit={bar.limit} max={bar.limit * 2} label={t('game.errorRate')} />
+                            <span className="kbar-sub typing-live">
+                                {t('game.thisLesson', { value: e.charsTyped > 0 ? pct(e.errors / e.charsTyped) : '—' })}
                             </span>
                         </div>
-                    ) : (
-                        <div className="kbar-tile kbar-letter kbar-next" title={t('game.goalTitle')} data-testid="kbar-next">
-                            <span className="kbar-label">{t('game.goalLabel')}</span>
-                            <b className="kbar-big kbar-big-speed">{fmtSpeed(plan.goalCpm, unit, false)}</b>
-                            <span className="kbar-sub">
-                                {unit.toUpperCase()}
-                                {bar.lessonsToGoal === 0 ? ` · ${t('game.reached')}` : bar.lessonsToGoal != null ? ` · ${t('game.aboutLessons', { count: bar.lessonsToGoal })}` : ''}
-                            </span>
+                        {bar.nextLetter != null ? (
+                            <div className="kbar-tile kbar-letter kbar-next" title={t('game.nextTitle')} data-testid="kbar-next">
+                                <span className="kbar-label">{t('game.nextLetter')}</span>
+                                <b className="kbar-big">{bar.nextLetter}</b>
+                                <span className="kbar-sub">
+                                    {bar.lessonsToNext != null
+                                        ? t('game.aboutLessons', { count: bar.lessonsToNext })
+                                        : bar.accuracyReached
+                                          ? '\u00a0'
+                                          : t('game.fewerErrors')}
+                                </span>
+                            </div>
+                        ) : (
+                            <div className="kbar-tile kbar-letter kbar-next" title={t('game.goalTitle')} data-testid="kbar-next">
+                                <span className="kbar-label">{t('game.goalLabel')}</span>
+                                <b className="kbar-big kbar-big-speed">{fmtSpeed(plan.goalCpm, unit, false)}</b>
+                                <span className="kbar-sub">
+                                    {unit.toUpperCase()}
+                                    {bar.lessonsToGoal === 0
+                                        ? ` · ${t('game.reached')}`
+                                        : bar.lessonsToGoal != null
+                                          ? ` · ${t('game.aboutLessons', { count: bar.lessonsToGoal })}`
+                                          : ''}
+                                </span>
+                            </div>
+                        )}
+                        <div className="actions kbar-actions">
+                            <button className="btn" onClick={togglePause} title="F2">
+                                <i className={`pi ${paused ? 'pi-play' : 'pi-pause'}`} aria-hidden="true" /> {paused ? t('game.resume') : t('game.pause')} (F2)
+                            </button>
+                            <button
+                                className={`btn${highlightReport && lastReport ? ' keys-report-hint' : ''}`}
+                                onClick={openReport}
+                                disabled={!lastReport || finishing.current}
+                                title={lastReport ? t('game.lastReportTitle') : t('game.noReportTitle')}
+                                data-testid="keys-last-report"
+                            >
+                                <i className="pi pi-chart-bar" aria-hidden="true" /> {t('game.lastReport')}
+                            </button>
+                            <ShowStatsToggle checked={showStats} onChange={onShowStats} />
                         </div>
-                    )}
-                    <div className="actions kbar-actions">
-                        <button className="btn" onClick={togglePause} title="F2">
-                            <i className={`pi ${paused ? 'pi-play' : 'pi-pause'}`} aria-hidden="true" /> {paused ? t('game.resume') : t('game.pause')} (F2)
-                        </button>
-                        <button
-                            className={`btn${highlightReport && lastReport ? ' keys-report-hint' : ''}`}
-                            onClick={openReport}
-                            disabled={!lastReport || finishing.current}
-                            title={lastReport ? t('game.lastReportTitle') : t('game.noReportTitle')}
-                            data-testid="keys-last-report"
-                        >
-                            <i className="pi pi-chart-bar" aria-hidden="true" /> {t('game.lastReport')}
-                        </button>
-                        <ShowStatsToggle checked={showStats} onChange={onShowStats} />
                     </div>
-                </div>
                 )}
             </div>
             {test ? (
-                <div className="keys-chips keys-chips-row" style={{ '--n': TEST_LETTERS[lang].length } as CSSProperties} aria-label={t('test.allOpen')} title={t('test.allOpen')}>
+                <div
+                    className="keys-chips keys-chips-row"
+                    style={{ '--n': TEST_LETTERS[lang].length } as CSSProperties}
+                    aria-label={t('test.allOpen')}
+                    title={t('test.allOpen')}
+                >
                     {[...TEST_LETTERS[lang]].map((letter, idx) => (
                         <span key={letter} className="keys-chip-cell">
                             <span className="keys-chip keys-heat-key keys-chip-test">{letter}</span>
@@ -648,7 +689,7 @@ export function KeysGame({
             ) : (
                 <KeyChips keys={plan.keys} targetCpm={plan.targetCpm} goalCpm={plan.goalCpm} />
             )}
-            <div className="typing-stage">
+            <div className={`typing-stage${!test && finishing.current ? ' practice-finishing' : ''}`}>
                 <div
                     className={`keys-text${wrongFlash ? ' wrong' : ''}`}
                     style={{ '--typing-font-scale': textSize / 100, ...wordStyleVars(wordStyle) } as CSSProperties}
@@ -682,6 +723,12 @@ export function KeysGame({
                     })}
                 </div>
                 <LessonProgress position={e.pos} total={text.length} />
+                {!test && finishing.current && (
+                    <div className="practice-transition" role="status">
+                        <LoadingRing />
+                        {t('practice.preparing')}
+                    </div>
+                )}
                 {touch && (
                     <button type="button" className="btn btn-primary keys-tap" onClick={focusTouchInput} data-testid="keys-tap">
                         {t('game.tapToType')}
@@ -700,12 +747,16 @@ export function KeysGame({
                 )}
             </div>
             <p className="muted small" style={wordStyleVars(wordStyle) as CSSProperties}>
-                {test ? t('test.help') : <Trans
-                    i18nKey={`game.help_${lang}`}
-                    components={{ real: <span className="keys-legend real" />, pseudo: <span className="keys-legend pseudo" /> }}
-                />}
+                {test ? (
+                    t('test.help')
+                ) : (
+                    <Trans
+                        i18nKey={`game.help_${lang}`}
+                        components={{ real: <span className="keys-legend real" />, pseudo: <span className="keys-legend pseudo" /> }}
+                    />
+                )}
             </p>
-            {showKeyboard && <TypingKeyboard next={paused ? null : next} lang={lang} />}
+            {showKeyboard && <TypingKeyboard next={paused ? null : next} prev={text[e.pos - 1] ?? null} lang={lang} />}
             {reportOpen && test && testReport && (
                 <div className="keys-report-backdrop" role="dialog" aria-modal="true" aria-label={t('game.previousReport')}>
                     {testReport(closeReport)}
@@ -713,13 +764,7 @@ export function KeysGame({
             )}
             {reportOpen && !test && lastReport && (
                 <div className="keys-report-backdrop" role="dialog" aria-modal="true" aria-label={t('game.previousReport')}>
-                    <KeysResultView
-                        {...lastReport}
-                        onNext={null}
-                        onDone={closeReport}
-                        showStats={showStats}
-                        onShowStats={onShowStats}
-                    />
+                    <KeysResultView {...lastReport} onNext={null} onDone={closeReport} showStats={showStats} onShowStats={onShowStats} />
                 </div>
             )}
         </div>
@@ -734,9 +779,21 @@ function barStats(plan: TypingKeysStartResponse, report: TypingKeysResult | null
     const nextLetter = plan.keys.find((k) => !k.included)?.letter ?? null;
     const o = plan.outlook;
     if (o) {
-        return { avgCpm: o.currentCpm, errorRate: o.errorRate, accuracyReached: o.accuracyReached, limit: 1 - o.minAccuracy, nextLetter, lessonsToNext: o.lessonsToNext, lessonsToGoal: o.lessonsToGoal };
+        return {
+            avgCpm: o.currentCpm,
+            errorRate: o.errorRate,
+            accuracyReached: o.accuracyReached,
+            limit: 1 - o.minAccuracy,
+            nextLetter,
+            lessonsToNext: o.lessonsToNext,
+            lessonsToGoal: o.lessonsToGoal,
+        };
     }
-    const same = report != null && report.progressPolicy === 'recover-current-v1' && report.keys.length === plan.keys.length && report.keys.every((k, i) => k.letter === plan.keys[i]?.letter);
+    const same =
+        report != null &&
+        report.progressPolicy === 'recover-current-v1' &&
+        report.keys.length === plan.keys.length &&
+        report.keys.every((k, i) => k.letter === plan.keys[i]?.letter);
     const next = same ? report.nextKey : null;
     return {
         avgCpm: same ? report.currentCpm : null,
@@ -763,47 +820,86 @@ const exceedsErrorLimit = (rate: number | null, limit: number): boolean => rate 
 
 function UnlockSummary({ next, unit }: { next: TypingKeysResult['nextKey']; unit: SpeedUnit }) {
     const { t } = useTranslation();
-    if (next.letter == null) return <section className="keys-unlock"><h3>{t('lessonReport.allOpen')}</h3></section>;
+    if (next.letter == null)
+        return (
+            <section className="keys-unlock">
+                <h3>{t('lessonReport.allOpen')}</h3>
+            </section>
+        );
     // At the rounded boundary use the server's unrounded decision; otherwise current speed also corrects older cached reports.
     const waiting = next.keys.filter((k) => !k.speedReached);
     const { accuracy } = next;
     const limit = 1 - next.minAccuracy;
     const target = fmtSpeed(next.targetCpm, unit);
-    const troubleKeys = next.keys.filter((k) => exceedsErrorLimit(k.errorRate, limit))
-        .sort((a, b) => (b.errorRate ?? 0) - (a.errorRate ?? 0));
-    const worst = troubleKeys.slice(0, 3).map((k) => k.letter.toUpperCase()).join(', ');
+    const troubleKeys = next.keys.filter((k) => exceedsErrorLimit(k.errorRate, limit)).sort((a, b) => (b.errorRate ?? 0) - (a.errorRate ?? 0));
+    const worst = troubleKeys
+        .slice(0, 3)
+        .map((k) => k.letter.toUpperCase())
+        .join(', ');
     const gap = accuracy.errorBound == null ? 0 : Math.round((accuracy.errorBound - limit) * 1000) / 10;
     const number = new Intl.NumberFormat(currentLocale(), { maximumFractionDigits: 1 });
     const ready = waiting.length === 0 && accuracy.reached;
-    const advice = ready ? t('next.allReached') : waiting.length > 0 && !accuracy.reached
-        ? t('lessonReport.improveBoth') : waiting.length > 0 ? t('lessonReport.improveKeys') : t('lessonReport.improveAccuracy');
+    const advice = ready
+        ? t('next.allReached')
+        : waiting.length > 0 && !accuracy.reached
+          ? t('lessonReport.improveBoth')
+          : waiting.length > 0
+            ? t('lessonReport.improveKeys')
+            : t('lessonReport.improveAccuracy');
     return (
         <section className="keys-unlock" data-testid="keys-unlock">
-            <h3>{t('report.nextKey')} <span className="keys-letter">{next.letter.toUpperCase()}</span></h3>
+            <h3>
+                {t('report.nextKey')} <span className="keys-letter">{next.letter.toUpperCase()}</span>
+            </h3>
             <p>{advice}</p>
             <div className="keys-unlock-checks">
                 <div className={waiting.length === 0 ? 'passed' : 'pending'}>
-                    <strong>{waiting.length === 0 ? '✓' : '○'} {t('lessonReport.speedAndPractice')}</strong>
-                    {waiting.length === 0 ? <span>{t('lessonReport.speedPassed', { target })}</span> : (
-                        <ul>{waiting.map((k) => <li key={k.letter}>
-                            <b>{k.letter.toUpperCase()}</b>{' '}
-                            {k.lessonsNeeded > 0 && t('next.moreNeeded', { count: k.lessonsNeeded })}
-                            {k.lessonsNeeded > 0 && k.cpm != null && k.cpm < next.targetCpm && ' · '}
-                            {(k.lessonsNeeded === 0 || (k.cpm != null && k.cpm < next.targetCpm)) && t('lessonReport.keyPace', {
-                                speed: k.cpm == null ? '—' : fmtSpeed(k.cpm, unit, false), target,
-                            })}
-                        </li>)}</ul>
+                    <strong>
+                        {waiting.length === 0 ? '✓' : '○'} {t('lessonReport.speedAndPractice')}
+                    </strong>
+                    {waiting.length === 0 ? (
+                        <span>{t('lessonReport.speedPassed', { target })}</span>
+                    ) : (
+                        <ul>
+                            {waiting.map((k) => (
+                                <li key={k.letter}>
+                                    <b>{k.letter.toUpperCase()}</b> {k.lessonsNeeded > 0 && t('next.moreNeeded', { count: k.lessonsNeeded })}
+                                    {k.lessonsNeeded > 0 && k.cpm != null && k.cpm < next.targetCpm && ' · '}
+                                    {(k.lessonsNeeded === 0 || (k.cpm != null && k.cpm < next.targetCpm)) &&
+                                        t('lessonReport.keyPace', {
+                                            speed: k.cpm == null ? '—' : fmtSpeed(k.cpm, unit, false),
+                                            target,
+                                        })}
+                                </li>
+                            ))}
+                        </ul>
                     )}
                 </div>
                 <div className={accuracy.reached ? 'passed' : 'pending'}>
-                    <strong>{accuracy.reached ? '✓' : '○'} {t('lessonReport.unlockAccuracy')}</strong>
-                    <span>{accuracy.errorBound == null ? t('lessonReport.noAccuracyBlocker') : t('lessonReport.unlockRate', { value: pct(accuracy.errorBound), limit: pct(limit) })}</span>
-                    {!accuracy.reached && <>
-                        {accuracy.errorBound != null && <b className="keys-accuracy-gap">{t('lessonReport.unlockGap', { points: gap > 0 ? number.format(gap) : `<${number.format(0.1)}` })}</b>}
-                        <span>{troubleKeys.length > 1
-                            ? t('lessonReport.accuracySeveralKeys', { keys: worst })
-                            : worst ? t('lessonReport.accuracyOneKey', { key: worst }) : t('lessonReport.accuracySpread')}</span>
-                    </>}
+                    <strong>
+                        {accuracy.reached ? '✓' : '○'} {t('lessonReport.unlockAccuracy')}
+                    </strong>
+                    <span>
+                        {accuracy.errorBound == null
+                            ? t('lessonReport.noAccuracyBlocker')
+                            : t('lessonReport.unlockRate', { value: pct(accuracy.errorBound), limit: pct(limit) })}
+                    </span>
+                    {!accuracy.reached && (
+                        <>
+                            {accuracy.errorBound != null && (
+                                <b className="keys-accuracy-gap">
+                                    {t('lessonReport.unlockGap', { points: gap > 0 ? number.format(gap) : `<${number.format(0.1)}` })}
+                                </b>
+                            )}
+                            <span>
+                                {troubleKeys.length > 1
+                                    ? t('lessonReport.accuracySeveralKeys', { keys: worst })
+                                    : worst
+                                      ? t('lessonReport.accuracyOneKey', { key: worst })
+                                      : t('lessonReport.accuracySpread')}
+                            </span>
+                        </>
+                    )}
                 </div>
             </div>
         </section>
@@ -915,8 +1011,12 @@ function NextKeyPanel({
                             </th>
                         </tr>
                         <tr>
-                            <th className="keys-lesson-column" title={t('lessonReport.lessonSpeedTip')}>{t('next.speed')}</th>
-                            <th className="keys-lesson-column" title={t('lessonReport.lessonErrorsTip')}>{t('next.wrong')}</th>
+                            <th className="keys-lesson-column" title={t('lessonReport.lessonSpeedTip')}>
+                                {t('next.speed')}
+                            </th>
+                            <th className="keys-lesson-column" title={t('lessonReport.lessonErrorsTip')}>
+                                {t('next.wrong')}
+                            </th>
                             <th title={t('next.avgSpeedTitle')}>{t('next.avgSpeed')}</th>
                             <th title={t('next.avgWrongTitle')}>{t('next.avgWrong')}</th>
                         </tr>
@@ -926,9 +1026,14 @@ function NextKeyPanel({
                             const l = k.lesson;
                             const lessonRate = lessonRateOf(k);
                             const accuracyBelowTarget = exceedsErrorLimit(k.errorRate, limit);
-                            const speedBelowTarget = k.cpm != null && (k.cpm === target ? currentPolicy && !k.speedReached && k.lessonsNeeded === 0 : k.cpm < target);
-                            const keyColour = speedBelowTarget && accuracyBelowTarget ? ' keys-key-critical'
-                                : speedBelowTarget || accuracyBelowTarget ? ' keys-key-warning' : '';
+                            const speedBelowTarget =
+                                k.cpm != null && (k.cpm === target ? currentPolicy && !k.speedReached && k.lessonsNeeded === 0 : k.cpm < target);
+                            const keyColour =
+                                speedBelowTarget && accuracyBelowTarget
+                                    ? ' keys-key-critical'
+                                    : speedBelowTarget || accuracyBelowTarget
+                                      ? ' keys-key-warning'
+                                      : '';
                             const historyWarning = !next.accuracy.reached && accuracyBelowTarget;
                             const lessonWarning = exceedsErrorLimit(lessonRate, limit);
                             const row = (
@@ -995,7 +1100,12 @@ function NextKeyPanel({
                                         {historyWarning && <i className="pi pi-exclamation-circle" aria-hidden="true" />}
                                         {k.errorRate == null ? '—' : pct(k.errorRate)}
                                         {k.errorRate != null && (
-                                            <ErrorMeter rate={k.errorRate} limit={limit} max={judgedErrMax} label={t('next.avgWrongLabel', { letter: k.letter })} />
+                                            <ErrorMeter
+                                                rate={k.errorRate}
+                                                limit={limit}
+                                                max={judgedErrMax}
+                                                label={t('next.avgWrongLabel', { letter: k.letter })}
+                                            />
                                         )}
                                     </td>
                                 </tr>
@@ -1068,7 +1178,9 @@ export function KeysResultView({
         const trap = (event: KeyboardEvent) => {
             if (event.key !== 'Tab') return;
             const dialog = document.querySelector<HTMLElement>('.keys-report-backdrop');
-            const items = dialog?.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), a[href], summary, [tabindex]:not([tabindex="-1"])');
+            const items = dialog?.querySelectorAll<HTMLElement>(
+                'button:not([disabled]), input:not([disabled]), a[href], summary, [tabindex]:not([tabindex="-1"])',
+            );
             if (!items?.length) return;
             const first = items[0]!;
             const last = items[items.length - 1]!;
@@ -1114,14 +1226,20 @@ export function KeysResultView({
                 <p className="muted">{t('lessonReport.openKeys', { open, total: result.keys.length })}</p>
             </div>
             {result.newKeys.length > 0 && (
-                <p className="keys-report-new" data-testid="keys-new">✓ {t('lessonReport.unlocked', { keys: result.newKeys.map((k) => k.toUpperCase()).join(', ') })}</p>
+                <p className="keys-report-new" data-testid="keys-new">
+                    ✓ {t('lessonReport.unlocked', { keys: result.newKeys.map((k) => k.toUpperCase()).join(', ') })}
+                </p>
             )}
-            {result.progressPolicy === 'recover-current-v1'
-                ? <UnlockSummary next={result.nextKey} unit={unit} />
-                : <p className="muted small">{t('lessonReport.legacyPolicy')}</p>}
+            {result.progressPolicy === 'recover-current-v1' ? (
+                <UnlockSummary next={result.nextKey} unit={unit} />
+            ) : (
+                <p className="muted small">{t('lessonReport.legacyPolicy')}</p>
+            )}
             <div className="keys-report-overview">
                 <div className="stat-grid">
-                    {stats.map((st) => <Stat key={st.label} label={st.label} value={st.value} tip={st.tip} />)}
+                    {stats.map((st) => (
+                        <Stat key={st.label} label={st.label} value={st.value} tip={st.tip} />
+                    ))}
                 </div>
                 <div className="actions keys-unit-switch" role="group" aria-label={t('common.speedUnit')}>
                     <button
@@ -1145,31 +1263,60 @@ export function KeysResultView({
                 </div>
             </div>
             <LessonTimeline positions={timeline} text={tokens.map((token) => token.text).join(' ')} unit={unit} />
-            <NextKeyPanel next={result.nextKey} presses={presses} goalCpm={result.goalCpm} unit={unit} currentPolicy={result.progressPolicy === 'recover-current-v1'} />
+            <NextKeyPanel
+                next={result.nextKey}
+                presses={presses}
+                goalCpm={result.goalCpm}
+                unit={unit}
+                currentPolicy={result.progressPolicy === 'recover-current-v1'}
+            />
             <details className="keys-report-details">
                 <summary>{t('lessonReport.details')}</summary>
                 <div className="keys-report-detail-body">
-                    <dl>{details.map((stat) => <div key={stat.label} title={stat.tip}><dt>{stat.label}</dt><dd>{stat.value}</dd></div>)}</dl>
+                    <dl>
+                        {details.map((stat) => (
+                            <div key={stat.label} title={stat.tip}>
+                                <dt>{stat.label}</dt>
+                                <dd>{stat.value}</dd>
+                            </div>
+                        ))}
+                    </dl>
                     {focus && <p>{t('lessonReport.focus', { key: focus.toUpperCase() })}</p>}
                     {diff != null && <p>{t('report.compare', { diff: diff >= 0 ? `+${diff}` : diff })}</p>}
-                    <p>{result.nextKey.letter === null ? t('game.goalShort', { speed: fmtSpeed(result.goalCpm, unit) }) : t('lessonReport.targets', { target: fmtSpeed(result.targetCpm, unit), goal: fmtSpeed(result.goalCpm, unit) })}</p>
-                    {g && <p>{g.lessonsToGoal === 0
-                        ? t('report.goalReached')
-                        : g.lessonsToGoal != null
-                          ? t('report.goalPace', { lessons: g.lessonsToGoal, hours: g.hoursToGoal, wpm: Math.round(result.goalCpm / 5) })
-                          : t('report.noTrend')}</p>}
+                    <p>
+                        {result.nextKey.letter === null
+                            ? t('game.goalShort', { speed: fmtSpeed(result.goalCpm, unit) })
+                            : t('lessonReport.targets', { target: fmtSpeed(result.targetCpm, unit), goal: fmtSpeed(result.goalCpm, unit) })}
+                    </p>
+                    {g && (
+                        <p>
+                            {g.lessonsToGoal === 0
+                                ? t('report.goalReached')
+                                : g.lessonsToGoal != null
+                                  ? t('report.goalPace', { lessons: g.lessonsToGoal, hours: g.hoursToGoal, wpm: Math.round(result.goalCpm / 5) })
+                                  : t('report.noTrend')}
+                        </p>
+                    )}
                     {result.nextKey.accuracy.errorRate != null && <p>{t('lessonReport.measuredRate', { value: pct(result.nextKey.accuracy.errorRate) })}</p>}
                     <MeterLegend />
-                    {result.progressPolicy === 'recover-current-v1' && result.nextKey.letter !== null && <p className="muted small">{t('next.explanation', { limit: pct(1 - result.nextKey.minAccuracy), min: minKeyLessons(open) })}</p>}
+                    {result.progressPolicy === 'recover-current-v1' && result.nextKey.letter !== null && (
+                        <p className="muted small">{t('next.explanation', { limit: pct(1 - result.nextKey.minAccuracy), min: minKeyLessons(open) })}</p>
+                    )}
                     <p className="muted small">{t('lessonReport.timelineHelp')}</p>
                 </div>
             </details>
             <div className="keys-report-xp">
-                <div><i className="pi pi-bolt" aria-hidden="true" /> <strong>{t('lessonReport.earnedXp', { xp: result.xpAwarded })}</strong></div>
-                {result.xpWords && <details>
-                    <summary>{t('lessonReport.xpDetails')}</summary>
-                    <p data-testid="keys-xp-words">{t('report.xpWords', { clean: result.xpWords.clean, one: result.xpWords.one, many: result.xpWords.many })}</p>
-                </details>}
+                <div>
+                    <i className="pi pi-bolt" aria-hidden="true" /> <strong>{t('lessonReport.earnedXp', { xp: result.xpAwarded })}</strong>
+                </div>
+                {result.xpWords && (
+                    <details>
+                        <summary>{t('lessonReport.xpDetails')}</summary>
+                        <p data-testid="keys-xp-words">
+                            {t('report.xpWords', { clean: result.xpWords.clean, one: result.xpWords.one, many: result.xpWords.many })}
+                        </p>
+                    </details>
+                )}
             </div>
             <div className="actions">
                 {onNext ? (

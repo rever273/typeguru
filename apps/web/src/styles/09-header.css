@@ -18,6 +18,7 @@
     min-height: var(--topbar-h);
     margin: 0 auto;
 }
+.practice-static-header { min-height: calc(var(--topbar-h) + 1px); }
 
 /* logos */
 .topbar .brand {
@@ -284,6 +285,21 @@
     padding: 0.45rem 0.8rem;
     white-space: nowrap;
 }
+.topbar .hdr-account-loading {
+    position: relative;
+    color: transparent;
+    background: var(--surface-2);
+    border-color: var(--border);
+}
+.topbar .hdr-account-loading > .practice-ring {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+}
+.topbar .hdr-xp-loading {
+    min-height: 2.72rem;
+    justify-content: center;
+}
 
 /* narrower screens: the active tab keeps its name, the others show their icons (the name is the tooltip) */
 @media (max-width: 1300px) {
@@ -334,17 +350,20 @@
         padding: 0.2rem;
         border-radius: 50%;
     }
+    .topbar .hdr-xp-loading { width: 2.4rem; min-height: 2.4rem; }
     .topbar .xp-body {
         display: none;
     }
     .topbar .hdr-login span {
         display: none;
     }
+    .topbar .hdr-account-loading > .practice-ring { display: inline-block; }
     .topbar-side {
         margin-left: auto;
     }
 }
 @media (max-width: 520px) {
+    .practice-static-header { min-height: 6.125rem; }
     .topbar nav {
         order: 3;
         flex-basis: 100%;
