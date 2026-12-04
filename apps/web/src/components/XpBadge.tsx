@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { fetchMe, type Me } from "../api";
 import i18n from "../i18n";
 import { cheer, levelCheer } from "./cheers";
+import { LoadingRing } from "./PracticeLoading";
 
 // A new title for each of the first 200 levels. Titles are presentation only; XP remains server-owned.
 // 10 stages × 20 names; the words are in the locales (xp.stages, xp.names)
@@ -165,7 +166,7 @@ export function XpBadge() {
     };
   }, []);
 
-  if (!me) return null;
+  if (!me) return <div className="xp-tracks" aria-hidden="true"><div className="xp-track hdr-xp-loading"><LoadingRing /></div></div>;
   const p = me.xp;
   const tier = rankOf(p.level);
   const pct = Math.round((p.withinLevel / p.threshold) * 100);

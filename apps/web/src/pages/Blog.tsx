@@ -4,12 +4,16 @@ import { typingResearch } from "../i18n/blog-research.ts";
 import type { SiteLanguage } from "../seo/site";
 
 export const BLOG_SLUGS = ["how-to-type-faster", "average-typing-speed", "wpm-calculator"] as const;
-const BLOG_ICONS: Record<(typeof BLOG_SLUGS)[number], string> = {
+export const SSC_GUIDE = "ssc-typing-practice";
+type ArticleSlug = (typeof blog)[SiteLanguage]["articles"][number]["slug"];
+const BLOG_ICONS: Record<ArticleSlug, string> = {
+  [SSC_GUIDE]: "pi-file",
   "how-to-type-faster": "pi-bolt",
   "average-typing-speed": "pi-chart-line",
   "wpm-calculator": "pi-calculator",
 };
-const SECTION_EMOJI: Record<(typeof BLOG_SLUGS)[number], readonly string[]> = {
+const SECTION_EMOJI: Record<ArticleSlug, readonly string[]> = {
+  [SSC_GUIDE]: ["⌨️", "🎯", "📄", "📋"],
   "how-to-type-faster": ["🎯", "⌨️", "🔎", "📅", "🌱"],
   "average-typing-speed": ["🌍", "📊", "🔍", "📈"],
   "wpm-calculator": ["🧮", "🎯", "📈"],
@@ -22,8 +26,11 @@ export function grossWpm(characters: string, seconds: string): number | null {
   return characters !== "" && seconds !== "" && Number.isFinite(count) && Number.isFinite(duration) && count >= 0 && duration > 0 ? count / 5 / (duration / 60) : null;
 }
 export function parseBlogPath(path: string): { lang: SiteLanguage; slug: string } | null {
-  const match = /^\/(?:(ru|es|zh)\/)?blog(?:\/(how-to-type-faster|average-typing-speed|wpm-calculator))?\/?$/.exec(path);
-  return match ? { lang: (match[1] ?? "en") as SiteLanguage, slug: match[2] ?? "" } : null;
+  const match = /^\/(?:(ru|es|zh|hi)\/)?blog(?:\/([a-z-]+))?\/?$/.exec(path);
+  if (!match) return null;
+  const lang = (match[1] ?? "en") as SiteLanguage;
+  const slug = match[2] ?? "";
+  return !slug || blog[lang].articles.some((article) => article.slug === slug) ? { lang, slug } : null;
 }
 
 export function Blog({ lang, slug }: { lang: SiteLanguage; slug: string }) {
@@ -57,6 +64,7 @@ export function Blog({ lang, slug }: { lang: SiteLanguage; slug: string }) {
         </ul></div>
       </>}
       {slug === "average-typing-speed" && <p><a href="https://userinterfaces.aalto.fi/136Mkeystrokes/resources/chi-18-analysis.pdf">{text.source}: Dhakal et al., CHI 2018</a></p>}
+      {lang === "hi" && slug === SSC_GUIDE && <p><a href="https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/Notice_of_adv_chsl_2025.pdf#page=19">{blog.hi.sscSource}</a></p>}
       <p><a className="btn btn-primary" href={lang === "en" ? "/" : `/${lang}/`}>{text.practice}</a></p>
     </article>}
   </section>;
