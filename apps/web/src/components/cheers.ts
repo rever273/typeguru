@@ -43,11 +43,30 @@ const TODAY_MILESTONES = [5, 10, 20];
 /** before this many lessons a "record" or a leap against the previous one says nothing */
 const RECORD_FROM_LESSON = 4;
 const FASTER_BY = 1.25;
-/** more at once would be noise; the first ones matter most */
-export const CHEERS_PER_LESSON = 3;
-/** the first lessons get a little more: a newcomer decides in them whether to come back */
+/** the first lessons get warm words of their own: a newcomer decides in them whether to come back */
 export const BEGINNER_LESSONS = 3;
-export const CHEERS_PER_BEGINNER_LESSON = 4;
+
+/**
+ * How much a cheer matters: 1 is news about the learner's progress (a new letter, a record, a level, the first lesson), 2 is nice to know,
+ * 3 is a small extra. Only a few are shown at once, the most important first: two, and a third only when all three are of the first rank.
+ */
+export type Importance = 1 | 2 | 3;
+const IMPORTANCE: Record<Cheer["text"], Importance> = {
+  newKey: 1, speedRecord: 1, level: 1, dailyGoal: 1, firstLesson: 1, worldInvite: 1,
+  beginnerTypist: 1, beginnerAboveAverage: 1, beginnerStart: 1,
+  flawless: 2, accuracyRecord: 2, faster: 2, chars: 2, lessons: 2, today: 2, beginnerAccurate: 2, beginnerFaster: 2, beginnerHabit: 2,
+  beginnerQuick: 3,
+};
+export const importanceOf = (c: Cheer): Importance => IMPORTANCE[c.text];
+export const CHEERS_AT_ONCE = 2;
+export const MOST_CHEERS_AT_ONCE = 3;
+
+/** the cheers to show out of these: the most important first (the order among equals is kept), two, or three when all three are of rank 1 */
+export function pickCheers<T extends Cheer>(list: readonly T[]): T[] {
+  const sorted = list.map((c, i) => [c, i] as const).sort(([a, i], [b, j]) => importanceOf(a) - importanceOf(b) || i - j).map(([c]) => c);
+  const all = sorted.slice(0, MOST_CHEERS_AT_ONCE);
+  return all.length === MOST_CHEERS_AT_ONCE && all.every((c) => importanceOf(c) === 1) ? all : sorted.slice(0, CHEERS_AT_ONCE);
+}
 /** rough public reference points, said as such: an average typist types about 40 WPM; somebody new to touch typing far less */
 const AVERAGE_TYPIST_WPM = 40;
 const BEGINNER_WPM = 20;
@@ -69,7 +88,6 @@ function beginnerCheers(r: TypingKeysResult): Cheer[] {
   if (r.lessonNumber > 1 && r.previousCpm && r.cpm > r.previousCpm && r.cpm < r.previousCpm * FASTER_BY) {
     out.push({ kind: "record", icon: "📈", text: "beginnerFaster", values: { percent: Math.max(1, Math.round((r.cpm / r.previousCpm - 1) * 100)) } });
   }
-  if (r.activeMs > 0 && r.activeMs < QUICK_MS) out.push({ kind: "milestone", icon: "⏱️", text: "beginnerQuick", values: { seconds: Math.max(1, Math.round(r.activeMs / 1000)) } });
   if (r.lessonNumber === BEGINNER_LESSONS) out.push({ kind: "milestone", icon: "🌿", text: "beginnerHabit", values: { count: r.lessonNumber } });
   return out;
 }
@@ -92,12 +110,16 @@ export function lessonCheers(r: TypingKeysResult): Cheer[] {
   if (r.lessonNumber === 1) out.push({ kind: "milestone", icon: "🌱", text: "firstLesson" });
   else if (LESSON_MILESTONES.includes(r.lessonNumber)) out.push({ kind: "milestone", icon: "🏅", text: "lessons", values: { count: r.lessonNumber } });
   if (TODAY_MILESTONES.includes(r.lessonsToday)) out.push({ kind: "goal", icon: "🔥", text: "today", values: { count: r.lessonsToday } });
+  // a quick lesson is worth a word only to somebody who practises for a while and has just been faster than last time
+  if (settled && r.activeMs > 0 && r.activeMs < QUICK_MS && r.previousCpm && r.cpm > r.previousCpm) {
+    out.push({ kind: "milestone", icon: "⏱️", text: "beginnerQuick", values: { seconds: Math.max(1, Math.round(r.activeMs / 1000)) } });
+  }
   if (r.lessonNumber <= BEGINNER_LESSONS) {
     // they never repeat the ones above: "beginnerAccurate" needs a mistake ("flawless" none), "beginnerFaster" a smaller step than "faster"
-    const warm = [...out, ...beginnerCheers(r)].slice(0, CHEERS_PER_BEGINNER_LESSON);
-    return r.lessonNumber === WORLD_INVITE_LESSON ? [...warm, worldInvite] : warm;
+    out.push(...beginnerCheers(r));
+    if (r.lessonNumber === WORLD_INVITE_LESSON) out.push(worldInvite);
   }
-  return out.slice(0, CHEERS_PER_LESSON);
+  return pickCheers(out);
 }
 
 /** every new level is said, with its title; every fifth one gets the cup. Null when no level was passed. */
@@ -112,6 +134,11 @@ export const dailyGoalCheer = (secondsBefore: number | null, lessonMs: number, g
     : null;
 };
 
+const TOASTS_KEY = "tg_show_toasts";
+/** A display preference on this browser: the notifications in the corner are shown unless switched off. */
+export const readShowToasts = (): boolean => { try { return localStorage.getItem(TOASTS_KEY) !== "0"; } catch { return true; } };
+export const saveShowToasts = (show: boolean): void => { try { localStorage.setItem(TOASTS_KEY, show ? "1" : "0"); } catch { /* unavailable */ } };
+
 type Listener = (cheer: Cheer) => void;
 const listeners = new Set<Listener>();
 export const onCheer = (listener: Listener): (() => void) => {
@@ -119,5 +146,6 @@ export const onCheer = (listener: Listener): (() => void) => {
   return () => listeners.delete(listener);
 };
 export function cheer(...items: Array<Cheer | null>): void {
+  if (!readShowToasts()) return;
   for (const item of items) if (item) for (const listener of listeners) listener(item);
 }

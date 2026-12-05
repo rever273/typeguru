@@ -28,39 +28,155 @@ interface KeyDef {
   x: number;
   y: number;
   w: number;
-  finger: Finger;
+  /** null for the keys the lessons never ask for (Tab, Caps Lock, Enter, Ctrl...): they are drawn plain, only for the shape */
+  finger: Finger | null;
 }
 
-const ROWS: Array<{ keys: string; fingers: Finger[]; x: number }> = [
-  { keys: "qwertyuiop-", fingers: ["lp", "lr", "lm", "li", "li", "ri", "ri", "rm", "rr", "rp", "rp"], x: 0.6 },
-  { keys: "asdfghjkl;'", fingers: ["lp", "lr", "lm", "li", "li", "ri", "ri", "rm", "rr", "rp", "rp"], x: 0.9 },
-  { keys: "zxcvbnm,./", fingers: ["lp", "lr", "lm", "li", "li", "ri", "ri", "rm", "rr", "rp"], x: 1.8 },
-];
-
-/** ЙЦУКЕН, the standard Russian layout (ё sits apart and is not part of the lessons) */
-const ROWS_RU: typeof ROWS = [
-  { keys: "йцукенгшщзхъ", fingers: ["lp", "lr", "lm", "li", "li", "ri", "ri", "rm", "rr", "rp", "rp", "rp"], x: 0.6 },
-  { keys: "фывапролджэ", fingers: ["lp", "lr", "lm", "li", "li", "ri", "ri", "rm", "rr", "rp", "rp"], x: 0.9 },
-  { keys: "ячсмитьбю.", fingers: ["lp", "lr", "lm", "li", "li", "ri", "ri", "rm", "rr", "rp"], x: 1.8 },
-];
+/**
+ * The main block of a standard ANSI keyboard (104-key, ISO/IEC 9995 row stagger), in key units: 1 u is the 19.05 mm key pitch.
+ * Each row is 15 u wide; the letters are staggered by the widths of Tab (1.5 u), Caps Lock (1.75 u) and the left Shift (2.25 u),
+ * so the rows move 0.5, 0.25 and 0.5 u to the right. Finger zones are the diagonal columns 1-Q-A-Z, 2-W-S-X ... 7-U-J-M.
+ */
+const ROW_FINGERS: Finger[] = ["lp", "lp", "lr", "lm", "li", "li", "ri", "ri", "rm", "rr", "rp", "rp", "rp"];
+const LETTER_FINGERS: Finger[] = ["lp", "lr", "lm", "li", "li", "ri", "ri", "rm", "rr", "rp", "rp", "rp"];
+interface Rows { digits: string; top: string; home: string; bottom: string }
+const ROWS_EN: Rows = { digits: "`1234567890-=", top: "qwertyuiop[]", home: "asdfghjkl;'", bottom: "zxcvbnm,./" };
+/** ЙЦУКЕН, the standard Russian layout */
+const ROWS_RU: Rows = { digits: "ё1234567890-=", top: "йцукенгшщзхъ", home: "фывапролджэ", bottom: "ячсмитьбю." };
 
 const KEY = 28;
 const PITCH = 31;
-const layoutKeys = (rows: typeof ROWS): KeyDef[] => [
-  ...rows.flatMap((r, row) => r.keys.split("").map((ch, i): KeyDef => ({ id: ch, label: ch, x: (r.x + i) * PITCH, y: row * PITCH, w: KEY, finger: r.fingers[i]! }))),
-  { id: "shift-l", label: "⇧", x: 0, y: 2 * PITCH, w: 1.7 * PITCH - 3, finger: "lp" },
-  { id: "shift-r", label: "⇧", x: 11.8 * PITCH, y: 2 * PITCH, w: 1.5 * PITCH - 3, finger: "rp" },
-  { id: " ", label: "", x: 3.2 * PITCH, y: 3 * PITCH, w: 6.4 * PITCH - 3, finger: "th" },
-];
-const LAYOUTS: Record<TypingLanguage, KeyDef[]> = { en: layoutKeys(ROWS), ru: layoutKeys(ROWS_RU) };
-/** the marks a Russian layout types with Shift on a key that is drawn (the others are on the number row, which is not) */
-const SHIFTED_RU: Record<string, string> = { ",": "." };
+const GAP = PITCH - KEY;
+
+/** what the settings offer: no keyboard, or one of the drawn shapes */
+export type KeyboardView = "none" | KeyboardGeometry;
+export type KeyboardGeometry = "ansi" | "matrix" | "split";
+export const KEYBOARD_VIEWS: readonly KeyboardView[] = ["none", "ansi", "matrix", "split"];
+
+type Add = (id: string, label: string, u: number, row: number, widthU: number, finger: Finger | null) => void;
+function builder(): { keys: KeyDef[]; add: Add } {
+  const keys: KeyDef[] = [];
+  return { keys, add: (id, label, u, row, widthU, finger) => keys.push({ id, label, x: u * PITCH, y: row * PITCH, w: widthU * PITCH - GAP, finger }) };
+}
+
+function ansiKeys(rows: Rows): KeyDef[] {
+  const { keys, add } = builder();
+  const run = (chars: string, row: number, startU: number, fingers: Finger[]) =>
+    chars.split("").forEach((ch, i) => add(ch, ch, startU + i, row, 1, fingers[i]!));
+  run(rows.digits, 0, 0, ROW_FINGERS);
+  add("backspace", "⌫", 13, 0, 2, null);
+  add("tab", "Tab", 0, 1, 1.5, null);
+  run(rows.top, 1, 1.5, LETTER_FINGERS);
+  add("\\", "\\", 13.5, 1, 1.5, "rp");
+  add("caps", "Caps", 0, 2, 1.75, null);
+  run(rows.home, 2, 1.75, LETTER_FINGERS);
+  add("enter", "Enter", 12.75, 2, 2.25, null);
+  add("shift-l", "⇧", 0, 3, 2.25, "lp");
+  run(rows.bottom, 3, 2.25, LETTER_FINGERS);
+  add("shift-r", "⇧", 12.25, 3, 2.75, "rp");
+  // Ctrl, Win, Alt, Space 6.25 u, Alt, Win, Menu, Ctrl
+  ["ctrl-l", "win-l", "alt-l"].forEach((id, i) => add(id, modLabel(id), i * 1.25, 4, 1.25, null));
+  add(" ", "", 3.75, 4, 6.25, "th");
+  ["alt-r", "win-r", "menu", "ctrl-r"].forEach((id, i) => add(id, modLabel(id), 10 + i * 1.25, 4, 1.25, null));
+  return keys;
+}
+
+/** the finger of each of the 14 columns of the matrix: the ANSI zones with the stagger taken out */
+const COLUMN_FINGERS: Finger[] = ["lp", "lp", "lr", "lm", "li", "li", "ri", "ri", "rm", "rr", "rp", "rp", "rp", "rp"];
+
+/**
+ * Ortholinear (matrix): the same keys in a straight grid of 14 x 5 columns of 1 u, as on TypeMatrix-style boards: Q sits right above A
+ * and A above Z. A key keeps the finger of its ANSI zone.
+ */
+function matrixKeys(rows: Rows): KeyDef[] {
+  const { keys, add } = builder();
+  const run = (chars: string, row: number, col: number) => chars.split("").forEach((ch, i) => add(ch, ch, col + i, row, 1, COLUMN_FINGERS[col + i]!));
+  run(rows.digits, 0, 0);
+  add("backspace", "⌫", 13, 0, 1, null);
+  add("tab", "Tab", 0, 1, 1, null);
+  run(rows.top, 1, 1);
+  add("\\", "\\", 13, 1, 1, "rp");
+  add("caps", "Caps", 0, 2, 1, null);
+  run(rows.home, 2, 1);
+  add("enter", "Enter", 12, 2, 2, null);
+  add("shift-l", "⇧", 0, 3, 1, "lp");
+  run(rows.bottom, 3, 1);
+  add("shift-r", "⇧", 11, 3, 3, "rp");
+  ["ctrl-l", "win-l", "alt-l"].forEach((id, i) => add(id, modLabel(id), i, 4, 1, null));
+  add(" ", "", 3, 4, 7, "th");
+  ["alt-r", "win-r", "menu", "ctrl-r"].forEach((id, i) => add(id, modLabel(id), 10 + i, 4, 1, null));
+  return keys;
+}
+
+/**
+ * Column-staggered split, in the manner of the Corne, Lily58 and Sofle boards: the columns of each half are in a straight line and
+ * shifted down by the length of the finger that uses them (the middle finger's column highest, the pinky's lowest), with a cluster of
+ * thumb keys and a space bar under each thumb. There is no standard: the offsets are the usual Corne-like ones, and the right half has
+ * a seventh column for the keys a 6-column board puts on layers ([ ] ' and the Russian х ъ э).
+ */
+const SPLIT_LEFT_DROP = [0.375, 0.375, 0.125, 0, 0.125, 0.25];
+const SPLIT_RIGHT_DROP = [0.25, 0.125, 0, 0.125, 0.375, 0.375, 0.375];
+const SPLIT_LEFT_FINGERS: Finger[] = ["lp", "lp", "lr", "lm", "li", "li"];
+const SPLIT_RIGHT_FINGERS: Finger[] = ["ri", "ri", "rm", "rr", "rp", "rp", "rp"];
+/** where the right half starts, in u: 6 columns of the left half and the gap between the halves */
+const SPLIT_RIGHT = 7.25;
+const SPLIT_THUMB_ROW = 4.5;
+
+function splitKeys(rows: Rows): KeyDef[] {
+  const { keys } = builder();
+  const put = (id: string, label: string, side: "l" | "r", col: number, row: number, finger: Finger | null) => {
+    const drop = (side === "l" ? SPLIT_LEFT_DROP : SPLIT_RIGHT_DROP)[col]!;
+    const u = side === "l" ? col : SPLIT_RIGHT + col;
+    keys.push({ id, label, x: u * PITCH, y: (row + drop) * PITCH, w: KEY, finger });
+  };
+  const half = (chars: string, row: number) => {
+    // the left half takes column 0 (an edge key or the first digit) and the five keys after it, the right half the rest
+    chars.split("").forEach((ch, i) => (i < 6 ? put(ch, ch, "l", i, row, SPLIT_LEFT_FINGERS[i]!) : put(ch, ch, "r", i - 6, row, SPLIT_RIGHT_FINGERS[i - 6]!)));
+  };
+  half(rows.digits, 0);
+  put("tab", "Tab", "l", 0, 1, null);
+  rows.top.split("").forEach((ch, i) => (i < 5 ? put(ch, ch, "l", i + 1, 1, SPLIT_LEFT_FINGERS[i + 1]!) : put(ch, ch, "r", i - 5, 1, SPLIT_RIGHT_FINGERS[i - 5]!)));
+  put("caps", "Caps", "l", 0, 2, null);
+  rows.home.split("").forEach((ch, i) => (i < 5 ? put(ch, ch, "l", i + 1, 2, SPLIT_LEFT_FINGERS[i + 1]!) : put(ch, ch, "r", i - 5, 2, SPLIT_RIGHT_FINGERS[i - 5]!)));
+  put("enter", "⏎", "r", 6, 2, null);
+  put("shift-l", "⇧", "l", 0, 3, "lp");
+  rows.bottom.split("").forEach((ch, i) => (i < 5 ? put(ch, ch, "l", i + 1, 3, SPLIT_LEFT_FINGERS[i + 1]!) : put(ch, ch, "r", i - 5, 3, SPLIT_RIGHT_FINGERS[i - 5]!)));
+  put("\\", "\\", "r", 5, 3, "rp");
+  put("shift-r", "⇧", "r", 6, 3, "rp");
+  const thumb = (id: string, label: string, u: number, widthU: number, finger: Finger | null) =>
+    keys.push({ id, label, x: u * PITCH, y: SPLIT_THUMB_ROW * PITCH, w: widthU * PITCH - GAP, finger });
+  thumb("ctrl-l", "Ctrl", 2.5, 1, null);
+  thumb("alt-l", "Alt", 3.5, 1, null);
+  thumb(" ", "", 4.5, 1.5, "th");
+  thumb(SPACE_RIGHT, "", SPLIT_RIGHT, 1.5, "th");
+  thumb("backspace", "⌫", SPLIT_RIGHT + 1.5, 1, null);
+  thumb("ctrl-r", "Ctrl", SPLIT_RIGHT + 2.5, 1, null);
+  return keys;
+}
+/** the second space bar of a split keyboard, under the right thumb */
+const SPACE_RIGHT = "space-r";
+const modLabel = (id: string): string => (id.startsWith("ctrl") ? "Ctrl" : id.startsWith("alt") ? "Alt" : "");
+
+const BUILDERS: Record<KeyboardGeometry, (rows: Rows) => KeyDef[]> = { ansi: ansiKeys, matrix: matrixKeys, split: splitKeys };
+const ROWS: Record<TypingLanguage, Rows> = { en: ROWS_EN, ru: ROWS_RU };
+const DRAWN = Object.fromEntries((Object.keys(BUILDERS) as KeyboardGeometry[]).map((g) => [g, { en: BUILDERS[g](ROWS.en), ru: BUILDERS[g](ROWS.ru) }])) as Record<KeyboardGeometry, Record<TypingLanguage, KeyDef[]>>;
+/** which key types a character and which finger presses it: the same on every shape, so the ANSI keys answer for all of them */
+const LAYOUTS: Record<TypingLanguage, KeyDef[]> = DRAWN.ansi;
 /** the keys with the bumps of the index fingers */
 const HOME: Record<TypingLanguage, string[]> = { en: ["f", "j"], ru: ["а", "о"] };
-const KEYBOARD_W = 13.3 * PITCH;
-const KEYBOARD_H = 4 * PITCH - 3;
+const sizeOf = (keys: KeyDef[]) => ({ w: Math.max(...keys.map((k) => k.x + k.w)), h: Math.max(...keys.map((k) => k.y)) + KEY });
 
-const SHIFTED: Record<string, string> = { "?": "/", ":": ";", '"': "'", "_": "-", "<": ",", ">": "." };
+/** characters typed with Shift, mapped to the key that carries them */
+const SHIFTED: Record<TypingLanguage, Record<string, string>> = {
+  en: {
+    "~": "`", "!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6", "&": "7", "*": "8", "(": "9", ")": "0", "_": "-", "+": "=",
+    "{": "[", "}": "]", "|": "\\", ":": ";", '"': "'", "<": ",", ">": ".", "?": "/",
+  },
+  ru: {
+    "!": "1", '"': "2", "№": "3", ";": "4", "%": "5", ":": "6", "?": "7", "*": "8", "(": "9", ")": "0", "_": "-", "+": "=",
+    "/": "\\", ",": ".",
+  },
+};
 
 /** which key (and shift, if any) types this character; null for characters this compact keyboard does not show */
 export function keyFor(ch: string | null, lang: TypingLanguage = "en"): { key: string; shift: boolean } | null {
@@ -69,7 +185,7 @@ export function keyFor(ch: string | null, lang: TypingLanguage = "en"): { key: s
   if (ch === " ") return { key: " ", shift: false };
   const lower = ch.toLowerCase();
   if (isKeyLetter(lower)) return keys.some((k) => k.id === lower) ? { key: lower, shift: ch !== lower } : null;
-  const shifted = (lang === "ru" ? SHIFTED_RU : SHIFTED)[ch];
+  const shifted = SHIFTED[lang][ch];
   if (shifted) return { key: shifted, shift: true };
   if (keys.some((k) => k.id === ch)) return { key: ch, shift: false };
   return null;
@@ -79,14 +195,15 @@ export function fingersFor(ch: string | null, lang: TypingLanguage = "en"): Fing
   const hit = keyFor(ch, lang);
   if (!hit) return [];
   const key = LAYOUTS[lang].find((k) => k.id === hit.key);
-  if (!key) return [];
+  if (!key?.finger) return [];
   const fingers: Finger[] = [key.finger];
   if (hit.shift) fingers.push(key.finger.startsWith("l") ? "rp" : "lp");
   return fingers;
 }
 
 const HAND_W = 115;
-const HAND_H = KEYBOARD_H;
+/** the hand drawing is 121 units tall; it rests at the bottom, level with the space bar */
+const HAND_H = 121;
 
 // Dorsal (top-down) view, as the typist sees their own hands.
 // The left-hand geometry is mirrored for the right hand, keeping both thumbs inward.
@@ -183,35 +300,54 @@ export function thumbFor(prev: string | null, lang: TypingLanguage = "en"): "l" 
   return fingersFor(prev, lang)[0]?.startsWith("r") ? "l" : "r";
 }
 
+const KEYBOARD_VIEW_KEY = "tg_typing_keyboard";
+/** the older on/off preference: "0" hid the keyboard */
 const KEYBOARD_VISIBILITY_KEY = "tg_show_typing_keyboard";
-/** A display preference on this browser; the keyboard is visible by default. */
-export const readShowKeyboard = (): boolean => { try { return localStorage.getItem(KEYBOARD_VISIBILITY_KEY) !== "0"; } catch { return true; } };
-export const saveShowKeyboard = (show: boolean): void => { try { localStorage.setItem(KEYBOARD_VISIBILITY_KEY, show ? "1" : "0"); } catch { /* unavailable */ } };
+/** A display preference on this browser; the standard keyboard by default, and none for those who had switched it off. */
+export const readKeyboardView = (): KeyboardView => {
+  try {
+    const saved = localStorage.getItem(KEYBOARD_VIEW_KEY) as KeyboardView | null;
+    if (saved && KEYBOARD_VIEWS.includes(saved)) return saved;
+    return localStorage.getItem(KEYBOARD_VISIBILITY_KEY) === "0" ? "none" : "ansi";
+  } catch { return "ansi"; }
+};
+export const saveKeyboardView = (view: KeyboardView): void => { try { localStorage.setItem(KEYBOARD_VIEW_KEY, view); } catch { /* unavailable */ } };
 
-export function TypingKeyboard({ next, prev = null, lang = "en" }: { next: string | null; prev?: string | null; lang?: TypingLanguage }) {
-  const keys = LAYOUTS[lang];
+/** the widest drawing (ANSI) fills 880 px; the narrower shapes keep the same key size */
+const ANSI_WIDTH = HAND_W * 2 + 20 + sizeOf(DRAWN.ansi.en).w;
+const MAX_WIDTH_PX = 880;
+
+export function TypingKeyboard({ next, prev = null, lang = "en", geometry = "ansi" }: { next: string | null; prev?: string | null; lang?: TypingLanguage; geometry?: KeyboardGeometry }) {
+  const keys = DRAWN[geometry][lang];
+  const { w: KEYBOARD_W, h: KEYBOARD_H } = sizeOf(keys);
   const hit = keyFor(next, lang);
   const lit = new Set<string>();
   if (hit) {
     lit.add(hit.key);
-    if (hit.shift) lit.add(keys.find((k) => k.id === hit.key)!.finger.startsWith("l") ? "shift-r" : "shift-l");
+    if (hit.shift) lit.add(keys.find((k) => k.id === hit.key)!.finger?.startsWith("l") ? "shift-r" : "shift-l");
   }
   const fingers = fingersFor(next, lang);
   const thumb = thumbFor(prev, lang);
+  // a split keyboard has a space bar under each thumb: light the one of the thumb that presses it
+  if (lit.has(" ") && geometry === "split" && thumb === "r") { lit.delete(" "); lit.add(SPACE_RIGHT); }
   const gap = 10;
   const totalW = HAND_W + gap + KEYBOARD_W + gap + HAND_W;
   return (
-    <div className="typing-keyboard" aria-hidden="true" data-testid="typing-keyboard" data-next={next ?? ""}>
-      <svg viewBox={`0 0 ${totalW} ${HAND_H}`} className="tk-svg">
-        <Hand side="l" active={fingers.filter((f) => f.startsWith("l") || (f === "th" && thumb === "l"))} />
+    <div className="typing-keyboard" aria-hidden="true" data-testid="typing-keyboard" data-geometry={geometry} data-next={next ?? ""} style={{ maxWidth: `${Math.round((totalW / ANSI_WIDTH) * MAX_WIDTH_PX)}px` }}>
+      <svg viewBox={`0 0 ${totalW} ${KEYBOARD_H}`} className="tk-svg">
+        <g transform={`translate(0 ${KEYBOARD_H - HAND_H})`}>
+          <Hand side="l" active={fingers.filter((f) => f.startsWith("l") || (f === "th" && thumb === "l"))} />
+        </g>
         <g transform={`translate(${HAND_W + gap} 0)`}>
           {keys.map((k) => {
             const on = lit.has(k.id);
-            const color = COLORS[k.finger];
+            const color = k.finger ? COLORS[k.finger] : null;
+            const style = !color ? undefined : on ? { fill: color, filter: `drop-shadow(0 0 6px ${color})` } : { fill: `${color}26`, stroke: `${color}66` };
+            const textClass = `tk-text${on ? " on" : ""}${k.label.length > 1 ? " tk-mod" : ""}`;
             return (
               <g key={k.id}>
-                <rect x={k.x} y={k.y} width={k.w} height={KEY} rx={5} className={on ? "tk-key on" : "tk-key"} style={on ? { fill: color, filter: `drop-shadow(0 0 6px ${color})` } : { fill: `${color}26`, stroke: `${color}66` }} />
-                {k.label && <text x={k.x + k.w / 2} y={k.y + KEY / 2 + 4} textAnchor="middle" className={on ? "tk-text on" : "tk-text"}>{k.label}</text>}
+                <rect x={k.x} y={k.y} width={k.w} height={KEY} rx={5} className={on ? "tk-key on" : "tk-key"} style={style} />
+                {k.label && <text x={k.x + k.w / 2} y={k.y + KEY / 2 + 4} textAnchor="middle" className={textClass}>{k.label}</text>}
               </g>
             );
           })}
@@ -221,7 +357,7 @@ export function TypingKeyboard({ next, prev = null, lang = "en" }: { next: strin
             return <rect key={id} x={k.x + KEY / 2 - 4} y={k.y + KEY - 6} width={8} height={2} rx={1} className="tk-bump" />;
           })}
         </g>
-        <g transform={`translate(${HAND_W + gap + KEYBOARD_W + gap} 0)`}>
+        <g transform={`translate(${HAND_W + gap + KEYBOARD_W + gap} ${KEYBOARD_H - HAND_H})`}>
           <Hand side="r" active={fingers.filter((f) => f.startsWith("r") || (f === "th" && thumb === "r"))} />
         </g>
       </svg>

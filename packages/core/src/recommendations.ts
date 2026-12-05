@@ -5,13 +5,16 @@ import type { KeySettings, LessonRecord } from "./lessons.js";
 
 export const TRAINING_POLICY = { version: 4, window: 24, initial: 3, chars: 400, periodic: 10, plateau: 20, accepted: 10, dismissed: 30, minChange: 5, accuracyGap: 5 } as const;
 
+/** the settings that shape a lesson; numbers are appended only when on, so the configurations saved before them stay equal */
 export function trainingConfiguration(settings: KeySettings): string {
-  return [settings.typingKeysTargetWpm ?? 40, settings.typingKeysGoalWpm ?? DEFAULT_GOAL_WPM, settings.typingKeysMinAccuracy ?? 95,
-    settings.typingKeysWords ?? 0, settings.typingKeysCapitals ?? 0, settings.typingKeysPunctuation ?? 0].join(":");
+  const parts = [settings.typingKeysTargetWpm ?? 40, settings.typingKeysGoalWpm ?? DEFAULT_GOAL_WPM, settings.typingKeysMinAccuracy ?? 95,
+    settings.typingKeysWords ?? 0, settings.typingKeysCapitals ?? 0, settings.typingKeysPunctuation ?? 0];
+  if (settings.typingKeysNumbers) parts.push(settings.typingKeysNumbers);
+  return parts.join(":");
 }
 
 export function issuedTrainingTargets(configuration?: string): TrainingTargets {
-  if (!configuration || !/^\d+:\d+:\d+:\d+:\d+:\d+$/.test(configuration)) return {};
+  if (!configuration || !/^\d+(?::\d+){5,6}$/.test(configuration)) return {};
   const [typingKeysTargetWpm, typingKeysGoalWpm, typingKeysMinAccuracy] = configuration.split(":").map(Number);
   return { typingKeysTargetWpm, typingKeysGoalWpm, typingKeysMinAccuracy };
 }

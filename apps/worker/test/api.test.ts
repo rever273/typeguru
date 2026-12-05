@@ -402,6 +402,22 @@ describe("capital letters and punctuation", () => {
   });
 });
 
+describe("add numbers", () => {
+  it("a lesson with numbers is completed by an honest result and a number adds no XP of its own", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const saved = await call(app, "PUT", "/api/v1/settings", { body: { typingKeysNumbers: 100 } });
+    expect(saved.status).toBe(200);
+    expect((await call(app, "PUT", "/api/v1/settings", { cookie: saved.cookie, body: { typingKeysNumbers: 101 } })).status).toBe(400);
+    const lesson = (await call<TypingKeysStartResponse>(app, "POST", "/api/v1/keys/start", { cookie: saved.cookie, body: {} })).body;
+    const numbers = lesson.tokens.filter((t) => /^\d{1,3}$/.test(t.text)).length;
+    expect(numbers).toBeGreaterThan(0);
+    const done = await call(app, "POST", `/api/v1/keys/${lesson.lessonId}/complete`, { cookie: saved.cookie, body: typed(clock, lesson, 300) });
+    expect(done.status).toBe(200);
+    expect(done.body.xpAwarded).toBe((lesson.tokens.length - numbers) * 3);
+  });
+});
+
 describe("add words to lessons", () => {
   it("at 100% a lesson is about twice as long and an honest result of it is accepted", async () => {
     const clock = start();

@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { currentLocale } from "../i18n";
-import { onCheer, type Cheer } from "./cheers";
+import { onCheer, pickCheers, type Cheer } from "./cheers";
 
 const SHOWN_MS = 6000;
-const MOST_AT_ONCE = 5;
 
 /** the encouragement in the corner: it never takes the focus, so typing goes on; a click puts one away */
 export function Toasts({ onNavigate }: { onNavigate: (path: string) => void }) {
@@ -16,7 +15,8 @@ export function Toasts({ onNavigate }: { onNavigate: (path: string) => void }) {
   useEffect(() => {
     const off = onCheer((cheer) => {
       const id = ++next.current;
-      setItems((list) => [...list, { ...cheer, id }].slice(-MOST_AT_ONCE));
+      // a lesson, a new level and the daily goal arrive one by one: together they still keep to the few that matter most
+      setItems((list) => pickCheers([...list, { ...cheer, id }]));
       timers.current.push(window.setTimeout(() => drop(id), cheer.ms ?? SHOWN_MS));
     });
     const pending = timers.current;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isKeyLetter, lessonText, mangleTokens, validateCompletion, type KeyToken } from "../src/index.js";
+import { issuedTrainingTargets, isKeyLetter, lessonText, mangleTokens, numberText, trainingConfiguration, validateCompletion, type KeyToken } from "../src/index.js";
 
 const words: KeyToken[] = ["alpha", "bravo", "delta", "gamma"].map((text) => ({ text, kind: "word" }));
 const seeded = (seed: number) => () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
@@ -39,5 +39,39 @@ describe("capital letters and punctuation", () => {
     expect(() => validateCompletion(tokens, { ...base, keys: [...base.keys, { letter: "A", hits: 1, misses: 0, meanMs: 200 }] })).toThrow();
     expect(() => validateCompletion(tokens, { ...base, keyStats: [{ pair: "l-", count: 1, totalMs: 100, errors: 0 }] })).toThrow();
     expect(() => validateCompletion(tokens, { ...base, keyStats: [{ pair: "lp", count: 1, totalMs: 100, errors: 0 }] })).not.toThrow();
+  });
+});
+
+describe("numbers", () => {
+  it("draws no chance at 0% and keeps the text of the other settings", () => {
+    const never = () => { throw new Error("random must not be used"); };
+    expect(mangleTokens(words, 0, 0, never, 0)).toEqual(words);
+    expect(mangleTokens(words, 1, 1, seeded(3), 0)).toEqual(mangleTokens(words, 1, 1, seeded(3)));
+  });
+
+  it("follows every word with a number of 1-3 digits at 100%", () => {
+    const random = seeded(11);
+    const lengths = new Set<number>();
+    for (let round = 0; round < 200; round++) {
+      const out = mangleTokens(words, 0, 0, random, 1);
+      expect(out.filter((_, i) => i % 2 === 0)).toEqual(words);
+      for (const t of out.filter((_, i) => i % 2 === 1)) {
+        expect(t.text).toMatch(/^(\d|[1-9]\d{1,2})$/);
+        lengths.add(t.text.length);
+      }
+    }
+    expect([...lengths].sort()).toEqual([1, 2, 3]);
+    expect(numberText(() => 0.999999)).toBe("999");
+  });
+
+  it("is a key of no letter: an honest result with numbers is accepted", () => {
+    const tokens: KeyToken[] = [{ text: "alpha", kind: "word" }, { text: "407", kind: "word" }, { text: "bravo", kind: "word" }];
+    expect(() => validateCompletion(tokens, honest(tokens))).not.toThrow();
+  });
+
+  it("leaves the configuration of lessons without numbers as it was", () => {
+    expect(trainingConfiguration({}).split(":")).toHaveLength(6);
+    expect(trainingConfiguration({ typingKeysNumbers: 20 }).split(":")).toHaveLength(7);
+    expect(issuedTrainingTargets(trainingConfiguration({ typingKeysNumbers: 20, typingKeysMinAccuracy: 90 })).typingKeysMinAccuracy).toBe(90);
   });
 });

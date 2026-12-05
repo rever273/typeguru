@@ -126,6 +126,9 @@ function Fireworks() {
   );
 }
 
+/** a guest sees the warning sign beside the level from this level on (1 = from the first lesson) */
+const GUEST_WARNING_FROM_LEVEL = 3;
+
 /**
  * The XP and level of the player in the header, from the server's ledger. A finished lesson shows a small "+XP" and the bar fills
  * smoothly; a new level makes the badge glow once, and every fifth level is also said in a toast.
@@ -159,10 +162,13 @@ export function XpBadge() {
         .catch(() => undefined);
     void load();
     window.addEventListener("tg:xp", load);
+    // logging in turns the guest into an account: the warning sign goes
+    window.addEventListener("tg:auth", load);
     return () => {
       off = true;
       window.clearTimeout(clear);
       window.removeEventListener("tg:xp", load);
+      window.removeEventListener("tg:auth", load);
     };
   }, []);
 
@@ -172,12 +178,21 @@ export function XpBadge() {
   const pct = Math.round((p.withinLevel / p.threshold) * 100);
   const label = t("xp.label", { level: p.level, rank: tier.name, within: p.withinLevel, threshold: p.threshold, total: p.total });
   const nextBadge = nextShapeAt(p.level);
+  const guestWarning = me.guest && p.level >= GUEST_WARNING_FROM_LEVEL;
   return (
     <div className="xp-tracks" aria-label={t("xp.yourLevel")}>
-      <div className={`xp-track xp-typing${fx?.levelUp ? " xp-levelup" : ""}`} style={{ "--tier": tier.color } as React.CSSProperties} tabIndex={0} aria-label={label} data-testid="xp-typing">
+      <div className={`xp-track xp-typing${fx?.levelUp ? " xp-levelup" : ""}`} style={{ "--tier": tier.color } as React.CSSProperties} tabIndex={0} aria-label={guestWarning ? `${label} ${t("xp.guestWarning")}` : label} data-testid="xp-typing">
         <LevelEmblem level={p.level} />
         <span className="xp-body" aria-hidden="true">
-          <span className="xp-lv">{t("xp.levelShort", { level: p.level })}</span>
+          <span className="xp-lv">
+            {t("xp.levelShort", { level: p.level })}
+            {guestWarning && (
+              <span className="xp-guest" data-testid="xp-guest-warning">
+                <i className="pi pi-exclamation-triangle" />
+                <span className="xp-guest-tip">{t("xp.guestWarning")}</span>
+              </span>
+            )}
+          </span>
           <span className="xp-bar"><span style={{ width: `${pct}%` }} /></span>
         </span>
         {fx && fx.gained > 0 && <span className="xp-gain" key={p.total} aria-hidden="true">+{fx.gained} XP</span>}

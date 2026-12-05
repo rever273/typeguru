@@ -8,7 +8,8 @@ import { TypingSwitch } from '../components/typingLanguages';
 import { checkDisplayName, DEFAULT_DAILY_GOAL_MINUTES, DEFAULT_GOAL_WPM, DISPLAY_NAME_MAX, DISPLAY_NAME_MIN } from '@typeguru/contracts';
 import { readShowStats, saveShowStats, ShowStatsToggle } from './KeyBuilder';
 import { readTypingTextSize, saveTypingTextSize, MIN_TEXT_SIZE, MAX_TEXT_SIZE } from '../components/typingTextSize';
-import { readShowKeyboard, saveShowKeyboard } from '../components/TypingKeyboard';
+import { readShowToasts, saveShowToasts } from '../components/cheers';
+import { KEYBOARD_VIEWS, readKeyboardView, saveKeyboardView, type KeyboardView } from '../components/TypingKeyboard';
 import { DEFAULT_WORD_STYLE, readWordStyle, saveWordStyle, THEME_COLORS, type WordLook, type WordStyle } from '../components/typingWordStyle';
 import { Avatar, bumpAvatarVersion } from '../components/Avatar';
 import { stripAvatarMetadata } from '../components/avatarImage';
@@ -45,6 +46,7 @@ type Draft = {
     typingKeysWords: number;
     typingKeysCapitals: number;
     typingKeysPunctuation: number;
+    typingKeysNumbers: number;
     typingDailyGoalMinutes: number;
     typingSoundsEnabled: boolean;
 };
@@ -62,6 +64,7 @@ const pick = (v: TypingSettings): Draft => ({
     typingKeysWords: v.typingKeysWords ?? 0,
     typingKeysCapitals: v.typingKeysCapitals ?? 0,
     typingKeysPunctuation: v.typingKeysPunctuation ?? 0,
+    typingKeysNumbers: v.typingKeysNumbers ?? 0,
     typingDailyGoalMinutes: v.typingDailyGoalMinutes ?? DEFAULT_DAILY_GOAL_MINUTES,
     typingSoundsEnabled: v.typingSoundsEnabled ?? true,
 });
@@ -187,7 +190,8 @@ const Title = ({ icon, text }: { icon: string; text: string }) => (
 /** The typing settings. A guest can change them; every change is saved at once (no Save button). */
 export function Settings({ onNavigate }: { onNavigate: (path: string) => void }) {
     const [showStats, setShowStats] = useState(readShowStats);
-    const [showKeyboard, setShowKeyboard] = useState(readShowKeyboard);
+    const [keyboardView, setKeyboardView] = useState<KeyboardView>(readKeyboardView);
+    const [showToasts, setShowToasts] = useState(readShowToasts);
     const [textSize, setTextSize] = useState(readTypingTextSize);
     const [wordStyle, setWordStyle] = useState<WordStyle>(readWordStyle);
     const changeWordStyle = (next: WordStyle) => {
@@ -325,7 +329,7 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
             </div>
             <div className="card settings-card">
                 <Title icon="pi-file-edit" text={t('settings.text')} />
-                <div className="settings-fields">
+                <div className="settings-fields settings-fields-text">
                     <Slider
                         icon="pi-plus-circle"
                         label={t('settings.words')}
@@ -362,6 +366,18 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
                         onChange={(v) => set({ typingKeysPunctuation: v })}
                         testId="set-punctuation"
                     />
+                    <Slider
+                        icon="pi-hashtag"
+                        label={t('settings.numbers')}
+                        help={t('settings.numbersHelp')}
+                        min={0}
+                        max={100}
+                        step={5}
+                        value={draft.typingKeysNumbers}
+                        shown={percent(draft.typingKeysNumbers)}
+                        onChange={(v) => set({ typingKeysNumbers: v })}
+                        testId="set-numbers"
+                    />
                 </div>
             </div>
             <div className="card settings-card">
@@ -380,6 +396,26 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
                             onChange={(v) => set({ typingDailyGoalMinutes: v })}
                             testId="set-daily-goal"
                         />
+                        <label className="settings-keyboard">
+                            <span className="settings-label">
+                                <i className="pi pi-th-large" aria-hidden="true" /> {t('settings.keyboard')}
+                            </span>
+                            <select
+                                value={keyboardView}
+                                onChange={(e) => {
+                                    const view = e.target.value as KeyboardView;
+                                    saveKeyboardView(view);
+                                    setKeyboardView(view);
+                                }}
+                                data-testid="set-keyboard-view"
+                            >
+                                {KEYBOARD_VIEWS.map((view) => (
+                                    <option key={view} value={view}>
+                                        {t(`settings.keyboard_${view}`)}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
                         <ShowStatsToggle
                             showIcon
                             checked={showStats}
@@ -391,23 +427,23 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
                         <label className="check">
                             <input
                                 type="checkbox"
-                                checked={showKeyboard}
-                                onChange={(e) => {
-                                    saveShowKeyboard(e.target.checked);
-                                    setShowKeyboard(e.target.checked);
-                                }}
-                                data-testid="set-show-keyboard"
-                            />{' '}
-                            <i className="pi pi-th-large" aria-hidden="true" /> {t('settings.keyboard')}
-                        </label>
-                        <label className="check">
-                            <input
-                                type="checkbox"
                                 checked={draft.typingSoundsEnabled}
                                 onChange={(e) => set({ typingSoundsEnabled: e.target.checked })}
                                 data-testid="set-typing-sounds"
                             />{' '}
                             <i className="pi pi-volume-up" aria-hidden="true" /> {t('settings.sounds')}
+                        </label>
+                        <label className="check">
+                            <input
+                                type="checkbox"
+                                checked={showToasts}
+                                onChange={(e) => {
+                                    saveShowToasts(e.target.checked);
+                                    setShowToasts(e.target.checked);
+                                }}
+                                data-testid="set-show-toasts"
+                            />{' '}
+                            <i className="pi pi-bell" aria-hidden="true" /> {t('settings.toasts')}
                         </label>
                     </div>
                     <div>

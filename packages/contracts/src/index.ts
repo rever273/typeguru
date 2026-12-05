@@ -89,6 +89,8 @@ export const TypingSettingsSchema = z
     /** the share of words (percent) with a capital letter / a punctuation character; missing means 0 */
     typingKeysCapitals: z.number().int().min(0).max(100).optional(),
     typingKeysPunctuation: z.number().int().min(0).max(100).optional(),
+    /** the share of words (percent) followed by a number of 1-3 digits; missing means 0 */
+    typingKeysNumbers: z.number().int().min(0).max(100).optional(),
     /** longer lessons, percent added to the base length (keybr "Add words to lessons"); missing means 0 */
     typingKeysWords: z.number().int().min(0).max(100).optional(),
     /** the practice goal of a day in minutes, 0 = none; missing means DEFAULT_DAILY_GOAL_MINUTES */

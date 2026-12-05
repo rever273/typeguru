@@ -13,7 +13,7 @@ import { keyFillStyle } from '../components/keyFillStyle';
 import { ErrorMeter, ProgressBar, SpeedMeter, fmtSpeed, readUnit, saveUnit, type SpeedUnit } from '../components/KeyMeters';
 import { readTypingTextSize } from '../components/typingTextSize';
 import { readWordStyle, wordStyleVars } from '../components/typingWordStyle';
-import { TypingKeyboard, readShowKeyboard } from '../components/TypingKeyboard';
+import { TypingKeyboard, readKeyboardView } from '../components/TypingKeyboard';
 import { LoadingRing } from '../components/PracticeLoading';
 import { HOTKEYS, useEnterContinue } from '../components/hotkeys';
 import { playSound } from '../practiceSounds';
@@ -227,7 +227,7 @@ export function KeysGame({
         };
     }, [offline, plan.lang]);
     // the last report is opened over the lesson, which waits (paused) until it is closed
-    const [showKeyboard] = useState(readShowKeyboard);
+    const [keyboardView] = useState(readKeyboardView);
     const [textSize] = useState(readTypingTextSize);
     const [wordStyle] = useState(readWordStyle);
     const lang: TypingLanguage = plan.lang ?? 'en';
@@ -756,7 +756,7 @@ export function KeysGame({
                     />
                 )}
             </p>
-            {showKeyboard && <TypingKeyboard next={paused ? null : next} prev={text[e.pos - 1] ?? null} lang={lang} />}
+            {keyboardView !== 'none' && <TypingKeyboard next={paused ? null : next} prev={text[e.pos - 1] ?? null} lang={lang} geometry={keyboardView} />}
             {reportOpen && test && testReport && (
                 <div className="keys-report-backdrop" role="dialog" aria-modal="true" aria-label={t('game.previousReport')}>
                     {testReport(closeReport)}
