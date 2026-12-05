@@ -12,7 +12,7 @@ beforeEach(resetDb);
 const userIdOf = async (email: string) => (await env.DB.prepare('SELECT id FROM "user" WHERE email = ?1').bind(email).first<{ id: string }>())!.id;
 
 /** one lesson typed cleanly in the layout the settings say */
-async function lesson(app: App, clock: Clock, jar: Jar, layout: "en" | "ru") {
+async function lesson(app: App, clock: Clock, jar: Jar, layout: "en" | "ru" | "es") {
   expect((await raw(app, "PUT", "/api/v1/settings", { jar, body: { typingLanguage: layout } })).status).toBe(200);
   const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body as TypingKeysStartResponse;
   TypingKeysStartResponseSchema.parse(plan);
@@ -64,7 +64,7 @@ describe("Russian typing", () => {
     const body = typed(clock, plan, 250);
     const bad = { ...body, keys: [...body.keys, { letter: "e", hits: 1, misses: 0, meanMs: 200 }] };
     expect((await call(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { cookie: saved.cookie, body: bad })).status).toBe(400);
-    expect((await call(app, "PUT", "/api/v1/settings", { cookie: saved.cookie, body: { typingLanguage: "es" } })).status).toBe(400);
+    expect((await call(app, "PUT", "/api/v1/settings", { cookie: saved.cookie, body: { typingLanguage: "de" } })).status).toBe(400);
   });
 
   it("gives an account that was merged with one layout only its Level row", async () => {
@@ -97,5 +97,42 @@ describe("Russian typing", () => {
     expect(await count("leaderboard_lang", `user_id = '${u}'`)).toBe(2);
     expect((await raw(app, "POST", "/api/v1/account/delete", { jar, body: { confirm: "DELETE" } })).body.done).toBe(true);
     for (const table of ["key_lessons", "owner_state", "owner_daily", "leaderboard", "leaderboard_lang"]) expect(await count(table), table).toBe(0);
+  });
+});
+
+describe("Spanish typing", () => {
+  it("keeps Spanish progress separate and follows the issued layout even after switching settings", async () => {
+    const clock = start();
+    const app = makeApp(clock, live);
+    const jar = new Jar();
+    const en = await lesson(app, clock, jar, "en");
+    const ru = await lesson(app, clock, jar, "ru");
+    const es = await lesson(app, clock, jar, "es");
+    expect(es.plan).toMatchObject({ lang: "es", lessonNumber: 1 });
+    expect(es.plan.keys).toHaveLength(27);
+    expect(es.plan.keys.some((key) => key.letter === "ñ")).toBe(true);
+    const me = (await raw(app, "GET", "/api/v1/me", { jar })).body;
+    expect(me.xp.total).toBe(en.result.xpAwarded + ru.result.xpAwarded + es.result.xpAwarded);
+    const stats = (await raw(app, "GET", "/api/v1/stats?lang=es&timezone=UTC", { jar })).body;
+    expect(stats).toMatchObject({ language: "es", summary: { completed: 1 } });
+    expect(stats.languages).toEqual(expect.arrayContaining(["en", "ru", "es"]));
+
+    const test = await raw(app, "POST", "/api/v1/tests/start", { jar, body: {} });
+    expect(test.status).toBe(201);
+    expect(test.body.lang).toBe("es");
+    const testPlan = { ...es.plan, tokens: test.body.tokens };
+    await raw(app, "PUT", "/api/v1/settings", { jar, body: { typingLanguage: "en" } });
+    const completed = await raw(app, "POST", `/api/v1/tests/${test.body.testId}/complete`, { jar, body: typed(clock, testPlan, 225) });
+    expect(completed.status).toBe(200);
+    expect((await raw(app, "GET", "/api/v1/me", { jar })).body.xp.total).toBe(me.xp.total);
+
+    await signInByEmail(app, clock, "spanish@example.test", jar);
+    for (let i = 0; i < 6; i++) await raw(app, "GET", "/api/v1/me", { jar });
+    const board = await raw(app, "GET", "/api/v1/top?board=test&lang=es", { jar });
+    expect(board.body.rows).toHaveLength(1);
+    expect(board.body.rows[0].langs).toEqual(["es"]);
+    expect((await raw(app, "GET", "/api/v1/top?board=test&lang=en", { jar })).body.rows).toEqual([]);
+    const merged = (await raw(app, "GET", "/api/v1/stats?lang=es&timezone=UTC", { jar })).body;
+    expect(merged).toMatchObject({ language: "es", summary: { completed: 1 } });
   });
 });

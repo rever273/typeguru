@@ -101,7 +101,7 @@ export const startTest = () => send<TypingTestStartResponse>("POST", "/api/v1/te
 export const sendTestComplete = (testId: string, body: TypingKeysCompleteRequest) => send<TypingTestResult>("POST", `/api/v1/tests/${encodeURIComponent(testId)}/complete`, body);
 export const fetchTopProfile = (seed: string, lang?: TypingLanguage) => send<TopProfile>("GET", `/api/v1/top/profile?seed=${encodeURIComponent(seed)}${lang ? `&lang=${lang}` : ""}`);
 export const fetchAcquisition = (from: string, to: string) => send<AcquisitionReport>("GET", `/api/v1/admin/acquisition?from=${from}&to=${to}`);
-export const fetchTop = (board: TopBoard, hideGuests = false) => send<TopResponse>("GET", `/api/v1/top?board=${board}${hideGuests ? "&hideGuests=1" : ""}`);
+export const fetchTop = (board: TopBoard, hideGuests = false, lang?: TypingLanguage) => send<TopResponse>("GET", `/api/v1/top?board=${board}${hideGuests ? "&hideGuests=1" : ""}${lang && board !== "level" ? "&lang=" + lang : ""}`);
 export const saveShowCountry = (showCountry: boolean) => send<{ showCountry: boolean }>("PUT", "/api/v1/profile/privacy", { showCountry });
 
 export const fetchChatHistory = (before?: number) => send<ChatHistory>("GET", `/api/v1/chat/history${before ? `?before=${before}` : ""}`);

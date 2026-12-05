@@ -486,6 +486,28 @@ details summary {
     width: 20px;
     height: 15px;
 }
+/* a wide table scrolls inside its card, the page itself never scrolls sideways */
+.top-table-card {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+}
+@media (max-width: 760px) {
+    .top-table-card {
+        padding: 0.6rem 0.5rem;
+    }
+    .top-table {
+        font-size: 0.8rem;
+    }
+    .top-table td,
+    .top-table th {
+        padding: 0.35rem 0.4rem;
+    }
+    .top-table th {
+        font-size: 0.7rem;
+    }
+}
 .top-page .tab-group {
     margin-bottom: 0.5rem;
 }
@@ -584,7 +606,9 @@ details summary {
     margin: 0.4rem 0;
 }
 
-.top-filter { display: flex; align-items: center; justify-content: flex-end; gap: 0.4rem; margin: 0.6rem 0; }
+.top-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem 1rem; margin: 0.6rem 0; }
+/* only the box and its words take the click, not the whole row */
+.top-filter { display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer; }
 
 /* the flag and the "you" badge sit on the middle line of the name button, not on its baseline */
 .top-table .top-person .flag,

@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { PracticeSettingsUpdateSchema, RecommendationActionSchema, settingsForLayout } from "@typeguru/contracts";
+import { layoutRecord, PracticeSettingsUpdateSchema, RecommendationActionSchema, settingsForLayout } from "@typeguru/contracts";
 import { currentKeysOf, issuedTrainingTargets, recommendTraining, trainingConfiguration, TRAINING_POLICY, type OwnerState } from "@typeguru/core";
 import { googleAvatar } from "./avatar.js";
 import { AcquisitionQuerySchema, AttributionRequestSchema, checkDisplayName, DeleteAccountRequestSchema, ProfileUpdateSchema, StatsDaysSchema, TypingAbortRequestSchema, TypingKeysCompleteRequestSchema, TypingSettingsSchema, TYPING_KEYS_STATE_RULES_VERSION, TYPING_KEYS_XP_VERSION, type TypingKeysResult, type TypingKeyToken, type TypingLanguage, TypingLanguageSchema, type TypingTestResult, type TypingTestStartResponse } from "@typeguru/contracts";
@@ -51,6 +51,7 @@ import {
   saveStateStatement,
   settingsStatement,
   stateStatement,
+  ownerStatesStatement,
   stateOfRow,
   Store,
   upsertLeaderboardStatements,
@@ -294,17 +295,18 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
   app.get("/api/v1/settings/practice", async (c) => {
     const s = c.get("store");
     const parts = { rings: false, pairs: false, report: true };
-    const { results } = await readBatch(c, (o) => [settingsStatement(s, o), stateStatement(s, o, "en", parts), stateStatement(s, o, "ru", parts)]);
+    const { results } = await readBatch(c, (o) => [settingsStatement(s, o), ownerStatesStatement(s, o, parts)]);
     const values = parseSettings(results[0]?.results ?? []);
-    const complete = async (lang: TypingLanguage, index: number) => {
-      const row = results[index]?.results[0];
-      if (!row) return false;
+    const alphabetComplete = layoutRecord<boolean>(() => false);
+    await Promise.all((results[1]?.results ?? []).map(async (row) => {
+      const lang = TypingLanguageSchema.safeParse(row.lang);
+      if (!lang.success) return;
       const resolved = stateOfRow(row, parts);
       await recoverReportedOpen(resolved.state, row);
-      return resolved.current && resolved.rebuildCursor === null && currentKeysOf(keyData(lang), settingsForLayout(values, lang), resolved.state).keys.every((key) => key.included);
-    };
-    const [en, ru] = await Promise.all([complete("en", 1), complete("ru", 2)]);
-    return c.json({ values, revision: settingsRevision(results[0]?.results[0]), alphabetComplete: { en, ru } });
+      alphabetComplete[lang.data] = resolved.current && resolved.rebuildCursor === null
+        && currentKeysOf(keyData(lang.data), settingsForLayout(values, lang.data), resolved.state).keys.every((key) => key.included);
+    }));
+    return c.json({ values, revision: settingsRevision(results[0]?.results[0]), alphabetComplete });
   });
 
   app.put("/api/v1/settings/practice", async (c) => {
@@ -354,6 +356,9 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
     const { owner: { id: owner, kind }, results: [settings, stateRows, latest] } = await writeBatch(c, (o) => [settingsStatement(s, o), stateStatement(s, o, { pick: "settings" }, parts), latestCompletedStatement(s, o, { pick: "settings" })]);
     const values = parseSettings(settings!.results);
     const lang = (stateRows!.results[0]?.lang as TypingLanguage | undefined) ?? values.typingLanguage ?? "en";
+    if (c.env.DISABLED_TYPING_LAYOUTS?.split(",").map((id) => id.trim()).includes(lang)) {
+      throw new ApiError(503, "SERVICE_UNAVAILABLE", "This typing layout is temporarily unavailable");
+    }
     const { state } = await resolveState(s, owner, lang, stateRows!.results[0], parts, now, deps.rebuild, latest!.results[0] ? String(latest!.results[0].id) : null);
     await recoverReportedOpen(state, stateRows!.results[0]);
     const effective = settingsForLayout(values, lang);
@@ -496,6 +501,9 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
     const { owner: { id: owner, kind }, results: [settings, speed] } = await writeBatch(c, (o) => [settingsStatement(s, o), s.prepare(`SELECT chars_correct_total, active_ms_total FROM owner_state WHERE owner_id = ?1 AND lang = ${lang}`, o)]);
     const values = parseSettings(settings!.results);
     const language: TypingLanguage = values.typingLanguage ?? "en";
+    if (c.env.DISABLED_TYPING_LAYOUTS?.split(",").map((id) => id.trim()).includes(language)) {
+      throw new ApiError(503, "SERVICE_UNAVAILABLE", "This typing layout is temporarily unavailable");
+    }
     const sp = speed!.results[0];
     // the owner's average practice speed sizes the text to about a minute; nothing else of the progress is read
     const avgCpm = sp && Number(sp.active_ms_total) > 0 ? (60000 * Number(sp.chars_correct_total)) / Number(sp.active_ms_total) : null;
@@ -516,7 +524,7 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
     const s = c.get("store");
     const id = c.req.param("id");
     const req = await bodyOf(c, TypingKeysCompleteRequestSchema);
-    const read = (o: string) => s.prepare("SELECT status, started_at, text_json, active_ms, chars_typed, errors, best_char_streak, cpm, wpm, accuracy FROM typing_tests WHERE id = ?1 AND owner_id = ?2", id, o);
+    const read = (o: string) => s.prepare("SELECT lang, status, started_at, text_json, active_ms, chars_typed, errors, best_char_streak, cpm, wpm, accuracy FROM typing_tests WHERE id = ?1 AND owner_id = ?2", id, o);
     const stored = (row: Record<string, unknown>): TypingTestResult => ({ testId: id, wpm: Number(row.wpm), cpm: Number(row.cpm), accuracy: Number(row.accuracy), errors: Number(row.errors), activeMs: Number(row.active_ms), charsTyped: Number(row.chars_typed), bestCharStreak: row.best_char_streak == null ? null : Number(row.best_char_streak) });
     // the owner comes from the session only; another owner's test is simply not found
     const { owner, results: [found] } = await readBatch(c, (o) => [read(o)]);
@@ -525,7 +533,7 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
     // a repeated request (a retry after a lost answer) gets the same result
     if (row.status === "completed") return c.json(stored(row));
     const nowDate = deps.now();
-    const done = rules(() => completeTest(JSON.parse(String(row.text_json)) as TypingKeyToken[], String(row.started_at), req, nowDate.getTime()));
+    const done = rules(() => completeTest(JSON.parse(String(row.text_json)) as TypingKeyToken[], String(row.started_at), req, nowDate.getTime(), TypingLanguageSchema.parse(row.lang)));
     // an ACCOUNT's best test goes to the Test board in the same batch (a guest is not on it)
     const seed = (await accountOf(c)) ? await s.publicSeed(owner) : null;
     const [res] = await s.batch([

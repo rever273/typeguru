@@ -7,8 +7,9 @@ import type { Stats, StatsDays } from "../api";
 import type { TypingLanguage } from "@typeguru/contracts";
 import { TypingSwitch } from "../components/typingLanguages";
 import { Chart } from "../components/Chart";
-import { fmtSpeed, type SpeedUnit } from "../components/KeyMeters";
-import { readStatsUnit, saveStatsUnit, speedValue } from "../components/statsSpeed";
+import { fmtSpeed, useSpeedUnit, type SpeedUnit } from "../components/KeyMeters";
+import { speedValue } from "../components/statsSpeed";
+import { SpeedUnitSwitch } from "../components/SpeedUnitSwitch";
 import { CumulativeCharacters } from "../components/CharacterCharts";
 import { fmtTotalTime } from "../format";
 import { KeyboardSection } from "./TypingKeyboardAnalytics";
@@ -30,8 +31,7 @@ export function Statistics({ onNavigate }: { onNavigate: (path: string) => void 
   const [days, setDays] = useState<StatsDays>("30");
   // null = the server picks: the layout the person practises (English when both)
   const [lang, setLang] = useState<TypingLanguage | null>(null);
-  const [speedUnit, setSpeedUnit] = useState<SpeedUnit>(readStatsUnit);
-  const changeUnit = (unit: SpeedUnit) => { saveStatsUnit(unit); setSpeedUnit(unit); };
+  const [speedUnit] = useSpeedUnit();
   const [data, setData] = useState<Stats | null>(null);
   const [error, setError] = useState<Note | null>(null);
   const { t } = useTranslation();
@@ -52,7 +52,7 @@ export function Statistics({ onNavigate }: { onNavigate: (path: string) => void 
 
   const toolbar = (
     <div className="analytics-toolbar">
-      {data?.languages?.includes("ru") && <TypingSwitch value={lang ?? data.language ?? "en"} onChange={setLang} label={t("settings.layout")} group="stats-lang" />}
+      {data?.languages && (data.languages.length > 1 || (data.languages.length === 1 && data.languages[0] !== "en")) && <TypingSwitch value={lang ?? data.language ?? "en"} onChange={setLang} label={t("settings.layout")} group="stats-lang" languages={data.languages?.length === 1 ? ["en", ...data.languages] : data.languages} />}
       <div className="segmented" role="radiogroup" aria-label={t("stats.period")}>
         {PERIODS.map((p) => (
           <label key={p.id} className={days === p.id ? "on" : ""}>
@@ -60,13 +60,7 @@ export function Statistics({ onNavigate }: { onNavigate: (path: string) => void 
           </label>
         ))}
       </div>
-      <div className="segmented" role="radiogroup" aria-label={t("common.speedUnit")}>
-        {(["wpm", "cpm"] as const).map((unit) => (
-          <label key={unit} className={speedUnit === unit ? "on" : ""}>
-            <input type="radio" name="stats-speed-unit" checked={speedUnit === unit} onChange={() => changeUnit(unit)} /> {unit.toUpperCase()}
-          </label>
-        ))}
-      </div>
+      <SpeedUnitSwitch variant="segmented" />
     </div>
   );
 

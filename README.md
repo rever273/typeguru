@@ -1,119 +1,78 @@
 # TypeGuru
 
-**Learn to type without looking at the keyboard, one letter at a time.** TypeGuru is a free, open-source touch-typing trainer for the
-English and Russian layouts. No sign-up, no ads, no paid features.
+**Learn to type without looking at the keyboard, one letter at a time.** TypeGuru is a free, open-source touch-typing trainer. Short lessons help you learn where the keys are, build accuracy and gradually type faster. You can start as a guest.
 
-**Try it: [typeguru.org](https://typeguru.org)** · [по-русски](https://typeguru.org/ru/) · [en español](https://typeguru.org/es/) · [中文](https://typeguru.org/zh/)
+[Start practising at typeguru.org](https://typeguru.org) · [Русский](https://typeguru.org/ru/) · [Español](https://typeguru.org/es/) · [中文](https://typeguru.org/zh/) · [हिन्दी](https://typeguru.org/hi/)
 
-![Practice: a lesson with the on-screen keyboard and hands](docs/screenshots/practice.png)
+![TypeGuru Practice with a lesson in progress and a keyboard that highlights the next key and finger](docs/screenshots/practice.png)
 
-## Why
+## How practice works
 
-Most people type with a few fingers and look down. Learning the whole keyboard at once is tiring and easy to give up. TypeGuru starts you
-with six common letters. When you type each of them fast and accurately enough, the next letter opens, and so on until you have the whole
-alphabet. The lessons follow your weak spots, so you spend your time where it helps. The method comes from [keybr.com](https://www.keybr.com).
+Key Builder starts with six common letters. Lessons focus on the keys you are working on and add a letter once your current keys meet the speed and accuracy requirements. The on-screen keyboard shows the next key and which finger to use. If you make a mistake, press the correct key to continue.
 
-## What you get
+Practise in English, Russian or Spanish (Spain), with separate progress for each layout and shared XP and levels. The interface language is independent of the typing layout. An optional account keeps your progress across devices and lets you build in TypeWorld.
 
-- **Short adaptive lessons** made only of the letters you have opened: real words and invented ones that train letter combinations.
-- **A keyboard with hands** that shows which finger presses the next key.
-- **English and Russian layouts**, each with its own progress. XP and level are shared.
-- **Clear statistics**: speed and accuracy over time, a learning curve for every key, slow and mistyped letter pairs, and a forecast to
-  your goal.
-- **Your own pace**: target and goal speed, accuracy, longer lessons, capital letters, punctuation, a daily goal, text size and sounds.
-- **XP, levels and leaderboards** for speed, accuracy and level, and a chat with other learners.
-- **Interface** in English, Russian, Chinese and Spanish.
-- **Optional account** (Google or a code by email) to keep your progress on any device. Without it, progress stays in your browser.
+## Site menu
 
-## How to practise
+| Section | What you can do |
+| --- | --- |
+| [Practice](https://typeguru.org/) | Learn one key at a time with adaptive lessons, finger hints and feedback on what to work on next. |
+| [Test](https://typeguru.org/test) | Measure speed and accuracy using common words and the full alphabet of the chosen layout. Tests have their own results and leaderboard. |
+| [World](https://typeguru.org/world) | Explore a shared 3D world and spend points earned in lessons to build in it. |
+| [Statistics](https://typeguru.org/stats) | See lesson history, speed, accuracy, per-key progress and letter pairs that need work. |
+| [Top](https://typeguru.org/top) | Compare results on the Level, Speed, Accuracy and Test leaderboards. |
+| [Chat](https://typeguru.org/chat) | Talk with other learners. Sign in to post. |
+| [Settings](https://typeguru.org/settings) | Choose a layout, set training targets and adjust lesson length, text, sounds and keyboard hints. |
 
-1. Open the page and type the line shown. A wrong key is not accepted, so just press the right one.
-2. Rest your fingers on the home row (**A S D F** and **J K L ;**, or **Ф Ы В А** and **О Л Д Ж**) and do not look down.
-3. Aim for accuracy first; speed follows. Ten to fifteen minutes a day works better than a long session once a week.
+The footer links to the Blog, source code, licences, privacy, terms and analytics settings.
 
-## Screenshots
+## Build in TypeWorld
 
-### Statistics
+Each correctly typed character in a completed Practice lesson earns **one building point**. Points earned as a guest carry over when you sign in. Anyone can explore the world. Sign in to place blocks.
 
-![Statistics: totals and charts of speed and open keys](docs/screenshots/statistics.png)
+Everyone builds in the same world. Start with land and a road, or build a town, castle, pyramid, volcano or space station. Pick a block from the palette, rotate it if needed and place it on the map. New land connects to existing land, and elevated blocks need support. Building and removing blocks spend points.
 
-![Statistics: every key, its learning curve and progress by lesson](docs/screenshots/statistics-keys.png)
+![TypeWorld showing a shared 3D town and the blocks available for building](docs/screenshots/world.png)
 
-### Settings
+## More screenshots
 
-![Settings: layout, speeds, lesson text, display and sound](docs/screenshots/settings.png)
+| Test | Statistics |
+| --- | --- |
+| ![Typing test with all letters available](docs/screenshots/test.png) | ![Statistics with speed, accuracy and lesson history](docs/screenshots/statistics.png) |
 
-*The screenshots show made-up practice data.*
+| Per-key statistics | Settings |
+| --- | --- |
+| ![Keyboard statistics and progress by lesson](docs/screenshots/statistics-keys.png) | ![Settings for the practice layout, training targets and lesson options](docs/screenshots/settings.png) |
 
-## For developers
-
-Status: pre-release, not deployed yet. TypeGuru runs on Cloudflare Workers (Free plan), D1, Durable Objects and Workers Static Assets.
+*Screenshots use synthetic local practice and world data.*
 
 ## Run it locally
 
-Requirements: Node.js 22 (22.12 or later) and npm 10 or later. Nothing here talks to a Cloudflare account.
+Requires Node.js 22.12 or newer and npm 10 or newer. TypeGuru runs on Cloudflare Workers Free with D1, Durable Objects and Workers Static Assets. Local development uses Miniflare with a local database.
 
-```powershell
+```sh
 npm ci
-npm run db:migrate:local   # creates the local D1 database in .wrangler/state and applies migrations/
-npm run dev                # Vite + the Worker (Miniflare, local D1) on http://127.0.0.1:5173
+npm run db:migrate:local
+npm run dev
 ```
 
-The page, the API (`/api/*`) and the static files share one origin. Open the address, finish a lesson,
-then look at **Statistics** and **Settings**. The guest is a random id in the `tg_guest` cookie; clear the cookie and you are a
-new guest. To start over, delete the `.wrangler` folder and run `npm run db:migrate:local` again.
-
-Practice needs no configuration. To try **Log in** locally, create the git-ignored `.env` with your own keys (names in
-`.dev.vars.example`) and run `npm run dev:vars`: it writes `.dev.vars` without printing any value (a fresh random session secret, a local
-`APP_URL`, Cloudflare's always-pass Turnstile test keys). While `.dev.vars` exists, Wrangler and the Vite plugin ignore `.env`.
-With `APP_ENV=development` no e-mail is sent: read the sign-in code with `npm run dev:mail -- you@example.com`. For Google, add
-`{APP_URL}/api/auth/callback/google` as an authorised redirect URI of your OAuth client. `LOG_DB_META=1` logs the D1 rows read and
-written by every API route.
-
-## Commands
+Open `http://127.0.0.1:5173`. Practice works without credentials. For local sign-in, use the variables listed in `.dev.vars.example` and run `npm run dev:vars`. With `APP_ENV=development`, read the email code using `npm run dev:mail -- you@example.test`. For Google sign-in, configure `{APP_URL}/api/auth/callback/google` in your OAuth client.
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | development server (Vite and the Worker on one origin) |
-| `npm run build` | production build: `apps/web/dist/client` (the SPA) and `apps/web/dist/typeguru` (the Worker bundle) |
-| `npm run typecheck` | TypeScript for all four packages |
-| `npm test` | unit tests (`test:unit`) and Worker tests (`test:worker`) |
-| `npm run test:unit` | the pure core: golden fixtures recorded from the original implementation, keybr rules |
-| `npm run test:worker` | the API inside the Workers runtime with a local D1 database |
-| `npm run dev:vars` | write `.dev.vars` from `.env` without printing values (local sign-in) |
-| `npm run dev:mail -- <email>` | print the latest sign-in code the local dev server "sent" |
-| `npm run db:migrate:local` | apply `migrations/` to the local database |
+| `npm run build` | Build the client and Worker and check the output. |
+| `npm run typecheck` | Check TypeScript across the workspaces. |
+| `npm test` | Run the unit tests and local Worker tests. |
+| `node scripts/build-wordlist.mjs` | Rebuild the English word list. Pass `ru` for Russian. |
 
-## Word lists
-
-`node scripts/build-wordlist.mjs` rebuilds the English list and `node scripts/build-wordlist.mjs ru` the Russian one; the sources are
-downloaded once into the git-ignored `var/` folder.
-
-## Deploying your own copy
-
-See [docs/deployment.md](docs/deployment.md). Set `OPERATOR_NAME` and `CONTACT_EMAIL` in `apps/web/src/config.ts` and review the privacy
-policy and terms (`apps/web/src/pages/Legal.tsx`) for your own service.
-
-## How it is built
-
-See [docs/architecture.md](docs/architecture.md). In short: `packages/core` holds the lesson algorithms as pure functions,
-`packages/contracts` the Zod schemas of the API, `apps/worker` the Hono Worker with D1, `apps/web` the React app.
+See the [architecture](docs/architecture.md), [deployment guide](docs/deployment.md) and [capacity notes](docs/capacity.md). Report bugs and suggest improvements in [GitHub Issues](https://github.com/rever273/typeguru/issues).
 
 ## Privacy
 
-No advertising trackers. On typeguru.org, Google Analytics (through Google Tag Manager) and Yandex Metrica count visits unless the visitor turns them off; a copy
-run elsewhere loads none. Sign-in uses Cloudflare Turnstile, and Google sign-in and Resend email are optional authentication services. The server stores, for a guest, a hash of the random cookie id, the
-typing settings and the facts of each finished lesson (speed and mistakes per letter and letter pair). It never stores what you type
-outside the lesson text it gave you, and it stores no audio.
+The browser processes keystrokes locally. When a lesson finishes, TypeGuru saves its results and typing metrics. The hosted site offers controls for analytics and describes its data use in the [privacy policy](https://typeguru.org/privacy).
 
-## Contact
+## Licences
 
-rever273: ivan.sendmessage27@gmail.com or [Telegram](https://t.me/IvarCrazy)
+TypeGuru is available under the [GNU Affero General Public License v3.0](LICENSE). Its approach to learning one key at a time was inspired by [Keybr](https://github.com/aradzie/keybr.com). TypeGuru adapts selected parts of that project's source code for lesson generation and analysis and uses its English and Russian letter models and word filters. TypeGuru has its own application, interface and TypeWorld.
 
-## Licence
-
-TypeGuru is licensed under the [GNU Affero General Public License v3.0](LICENSE). Key Builder's letter model, blacklist and the
-guided-lesson algorithm are taken from keybr.com, Copyright (C) keybr.com authors, AGPL-3.0; their licence text is kept in
-`content/typing/keybr/LICENSE`. Other components, word lists and sounds are listed in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). If you run a modified TypeGuru as a network service, the AGPL requires you to
-offer its source code to its users.
+See [Third-party notices](THIRD_PARTY_NOTICES.md) for details on the components and licence terms. The hosted application also has a [Licences page](https://typeguru.org/licenses).

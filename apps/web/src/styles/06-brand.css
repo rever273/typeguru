@@ -39,6 +39,73 @@ a.tab {
 .site-footer a:hover {
     color: var(--text);
 }
+.footer-links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.4rem 1.2rem;
+}
+/* the page's own text sits closed at the left of the footer; the links go to the right */
+.site-footer:has(> .about) {
+    justify-content: space-between;
+    align-items: flex-start;
+    padding: 0.75rem 1rem 1rem;
+}
+.site-footer:has(> .about) .footer-links {
+    margin-left: auto;
+    padding-top: 0.55rem;
+    justify-content: flex-end;
+}
+.site-footer > .about {
+    flex: 0 1 21rem;
+    max-width: 21rem;
+    margin: 0;
+    padding: 0.45rem 0.8rem;
+    color: var(--text);
+    font-size: 0.95rem;
+    text-align: left;
+    interpolate-size: allow-keywords;
+}
+.site-footer > .about[open] {
+    flex-basis: 100%;
+    max-width: 100%;
+    padding: 1rem 1.25rem;
+}
+.site-footer > .about:not([open]) > summary h1 {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+/* opening unfolds the text smoothly where the browser can animate to its natural height; elsewhere it simply opens */
+.site-footer > .about::details-content,
+.site-footer .about-q::details-content {
+    block-size: 0;
+    overflow: hidden;
+}
+.site-footer > .about[open]::details-content,
+.site-footer .about-q[open]::details-content {
+    block-size: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .site-footer > .about {
+        transition:
+            max-width 0.35s ease,
+            flex-basis 0.35s ease,
+            padding 0.35s ease;
+    }
+    .site-footer > .about::details-content,
+    .site-footer .about-q::details-content {
+        transition:
+            block-size 0.35s ease,
+            content-visibility 0.35s allow-discrete;
+    }
+}
+@media (max-width: 640px) {
+    .site-footer > .about {
+        flex-basis: 100%;
+        max-width: 100%;
+    }
+}
 .footer-button {
     padding: 0;
     border: 0;
@@ -68,7 +135,7 @@ a.tab {
     display: none;
 }
 .about summary > .pi:first-child {
-    color: var(--accent);
+    color: var(--text-icon);
 }
 .about summary h1,
 .about summary h3 {
@@ -108,7 +175,7 @@ details[open] > summary > .about-chevron {
     font-size: 1.05rem;
 }
 .about h2 .pi {
-    color: var(--accent);
+    color: var(--text-icon);
 }
 .about ol {
     margin: 0;
@@ -125,7 +192,7 @@ details[open] > summary > .about-chevron {
 }
 .about-features .pi {
     margin-top: 0.3rem;
-    color: var(--accent);
+    color: var(--text-icon);
 }
 .about li {
     margin: 0.25rem 0;
@@ -207,9 +274,31 @@ a.btn {
     align-items: start;
 }
 /* Display: the choice of the typing keyboard, under the daily goal */
-.settings-card .settings-keyboard select {
-    width: 100%;
+.settings-keyboard {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+.settings-card label.settings-label {
+    flex-direction: row;
+}
+/* the keyboard view and, beside it, its size in percent: a small field with arrows */
+.settings-keyboard-row {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
     max-width: 22rem;
+}
+.settings-card .settings-keyboard select {
+    flex: 1;
+    min-width: 0;
+}
+.settings-card input.settings-keyboard-size {
+    width: 4.2rem;
+    padding: 0.3rem 0.35rem;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
 }
 /* Lesson text: its four sliders share one row on a desktop screen */
 .settings-page .settings-fields-text {
@@ -243,6 +332,8 @@ a.btn {
 /* the typing layout: flag and name; the Top column of layouts */
 .typing-switch {
     align-self: flex-start;
+    max-width: calc(100% - 0.5rem);
+    flex-wrap: wrap;
 }
 .settings-card .typing-switch label {
     flex-direction: row;
@@ -252,6 +343,7 @@ a.btn {
 .typing-switch label {
     display: inline-flex;
     align-items: center;
+    flex: 1 1 auto;
     gap: 0.4rem;
 }
 .top-layouts {
@@ -468,6 +560,9 @@ a.btn {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 0.4rem;
     }
+    .kbar-grid.kbar-grid-test {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) 5.5rem;
+    }
     .kbar-tile {
         padding: 0.35rem 0.55rem;
     }
@@ -543,6 +638,23 @@ a.btn {
         bottom: auto;
     }
 }
+/* focus mode on a computer (KeyBuilder.tsx): after a click on the text, the words, the progress and the drawn keyboard only */
+body.typing-focus:has(.keys-game) :is(.topbar, .site-footer, .typing-game-bar, .typing-game .keys-chips, .sign-in-reminder) {
+    display: none;
+}
+body.typing-focus:has(.keys-game) .shell {
+    padding-top: max(1rem, 12vh);
+}
+/* the room of the hidden parts goes to the drawn keyboard (more specific than the compact rules of short screens) */
+body.typing-focus:has(.keys-game) .typing-keyboard {
+    margin-top: 2rem;
+}
+body.typing-focus:has(.keys-game) .typing-keyboard .tk-svg {
+    max-height: max(9rem, calc(88vh - 16rem));
+}
+.keys-game .keys-text {
+    cursor: text;
+}
 /* while the phone's keyboard is open: the words and the progress, nothing else. A tap outside brings the page back. */
 @media (pointer: coarse) {
     body:has(.keys-touch-input:focus) :is(.topbar, .site-footer, .about, .typing-game-bar, .typing-game > p, .sign-in-reminder) {
@@ -570,7 +682,7 @@ a.btn {
 .blog-heading { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.5rem; }
 .blog-heading h1 { margin: 0; }
 .blog-heading p { color: var(--muted); margin: 0.4rem 0 0; }
-.blog-heading-icon, .blog-item-icon { display: grid; place-items: center; flex: none; width: 3rem; height: 3rem; border-radius: 0.75rem; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+.blog-heading-icon, .blog-item-icon { display: grid; place-items: center; flex: none; width: 3rem; height: 3rem; border-radius: 0.75rem; color: var(--text-icon); background: color-mix(in srgb, var(--text-icon) 14%, var(--surface)); }
 .blog-heading-icon { width: 3.5rem; height: 3.5rem; }
 .blog-heading-icon .pi { font-size: 1.4rem; }
 .blog-item-icon .pi { font-size: 1.2rem; }
@@ -588,5 +700,97 @@ a.btn {
 @media (max-width: 480px) { .blog-list article { padding: 0.9rem; gap: 0.75rem; } .blog-item-icon { width: 2.5rem; height: 2.5rem; } }
 .blog-calculator { display: grid; gap: 0.8rem; padding: 1rem; margin: 1.5rem 0; background: #202b39; border-radius: 0.5rem; }
 .blog-calculator label { display: grid; gap: 0.3rem; }
-.blog-calculator .pi { color: var(--accent); margin-right: 0.3rem; }
+.blog-calculator .pi { color: var(--text-icon); margin-right: 0.3rem; }
 .blog-calculator input { max-width: 15rem; padding: 0.55rem; border: 1px solid #75859b; border-radius: 0.3rem; background: #111923; color: white; font: inherit; }
+
+/* laptop screens (wide but short): the lesson, its bar and the keyboard fit on one screen without scrolling */
+@media (min-width: 641px) and (max-height: 900px) {
+    .shell:has(.keys-game) {
+        padding-top: 1rem;
+        padding-bottom: 1rem;
+    }
+    .typing-game-bar {
+        gap: 0.35rem;
+        margin-bottom: 0.3rem;
+    }
+    .kbar-grid {
+        gap: 0.45rem;
+    }
+    .practice-layout .kbar-tile {
+        min-height: 6.2rem;
+    }
+    .kbar-tile {
+        padding: 0.4rem 0.65rem;
+    }
+    .kbar-tile.kbar-mini {
+        padding: 0.2rem 0.55rem;
+    }
+    .kbar-mini .kbar-big {
+        font-size: 1.35rem;
+    }
+    .kbar-value {
+        font-size: 1.1rem;
+    }
+    .kbar-tile .kmeter {
+        margin: 0.1rem 0;
+    }
+    .kbar-report-open {
+        gap: 0.2rem;
+        padding-top: 0.35rem;
+    }
+    .kbar-report-open .pi {
+        font-size: 1.2rem;
+    }
+    .typing-game .keys-chips {
+        margin: 0.3rem 0 0.4rem;
+    }
+    .keys-chips-row .keys-chip.keys-heat-key {
+        aspect-ratio: 1 / 0.8;
+    }
+    .typing-stage {
+        margin-top: 0.9rem;
+    }
+    .keys-text {
+        padding: 0.7rem 1rem;
+    }
+    .practice-layout .keys-text {
+        min-height: 6rem;
+    }
+    .keys-word {
+        font-size: calc(1.4rem * var(--typing-font-scale, 1));
+    }
+    .lesson-progress {
+        margin-top: 0.5rem;
+    }
+    .typing-keyboard {
+        margin-top: 1.2rem;
+    }
+    /* the drawn keyboard gives up height first: it keeps its shape and shrinks to the room left */
+    .typing-keyboard .tk-svg {
+        max-height: max(9rem, calc(100vh - 28rem));
+    }
+    .site-footer:has(> .about) {
+        padding: 0.5rem 1rem 0.6rem;
+    }
+}
+@media (min-width: 641px) and (max-height: 760px) {
+    .practice-layout .kbar-tile {
+        min-height: 5.4rem;
+    }
+    .kbar-tile .kbar-sub:not(.typing-live) {
+        display: none;
+    }
+    .kbar-letter.kbar-mini .kbar-sub {
+        display: block;
+    }
+    .keys-word {
+        font-size: calc(1.25rem * var(--typing-font-scale, 1));
+        line-height: 1.25;
+    }
+    .typing-stage {
+        margin-top: 0.6rem;
+    }
+    .typing-keyboard {
+        margin-top: 0.8rem;
+    }
+}

@@ -200,7 +200,8 @@ export interface StateParts {
 
 export const STATE_HEAD = "lang, state_version, rules_version, rebuild_cursor, seq, last_lesson_id, last_ended_at, xp_total, lessons_done, interrupted, active_ms_total, chars_total, chars_correct_total, errors_total, best_wpm, best_accuracy, best_streak, state_json, legacy_open";
 
-export const stateSql = (parts: StateParts, lang: string): string => `SELECT ${STATE_HEAD}${parts.rings ? ", rings_json" : ""}${parts.pairs ? ", pairs_json" : ""}${parts.report ? ", last_report_lesson, last_report_json" : parts.legacyReport ? ", last_report_lesson, CASE WHEN json_type(state_json, '$.q') IS NULL THEN last_report_json END AS last_report_json" : ""} FROM owner_state WHERE owner_id = ?1 AND lang = ${lang}`;
+export const stateSql = (parts: StateParts, lang?: string): string => `SELECT ${STATE_HEAD}${parts.rings ? ", rings_json" : ""}${parts.pairs ? ", pairs_json" : ""}${parts.report ? ", last_report_lesson, last_report_json" : parts.legacyReport ? ", last_report_lesson, CASE WHEN json_type(state_json, '$.q') IS NULL THEN last_report_json END AS last_report_json" : ""} FROM owner_state WHERE owner_id = ?1${lang ? " AND lang = " + lang : ""}`;
+export const ownerStatesStatement = (s: Store, owner: string, parts: StateParts): D1PreparedStatement => s.prepare(stateSql(parts), owner);
 export const stateStatement = (s: Store, owner: string, ref: LangRef, parts: StateParts): D1PreparedStatement => {
   const l = langSql(ref, 2);
   return s.prepare(stateSql(parts, l.sql), owner, ...l.params);
@@ -597,21 +598,25 @@ const joined = (inner: string, board: TopBoard): string => board === "level"
   : `SELECT ${PUBLIC_COLUMNS}, 0 AS is_guest FROM (${inner}) t ${PROFILE_JOIN}`;
 
 /** the best `limit` rows of a board in the board's order (an index walk with a LIMIT; the name and country of those rows are joined afterwards) */
-export function topSql(board: TopBoard, hideGuests = false): string {
+export function topSql(board: TopBoard, hideGuests = false, byLayout = false): string {
   const b = BOARDS[board];
   const filter = board === "level" && hideGuests ? " AND substr(seed, 1, 1) <> 'g'" : "";
-  return joined(`SELECT user_id, seed, ${b.select} FROM ${b.from} WHERE ${b.where}${filter} ORDER BY ${b.order} LIMIT ?1`, board);
+  const layout = byLayout && board !== "level" ? " AND lang = ?2" : "";
+  return joined(`SELECT user_id, seed, ${b.select} FROM ${b.from} WHERE ${b.where}${filter}${layout} ORDER BY ${b.order} LIMIT ?1`, board);
 }
-export const topStatement = (s: Store, board: TopBoard, limit: number, hideGuests = false): D1PreparedStatement => s.prepare(topSql(board, hideGuests), limit);
+export const topStatement = (s: Store, board: TopBoard, limit: number, hideGuests = false, lang?: TypingLanguage): D1PreparedStatement =>
+  lang && board !== "level" ? s.prepare(topSql(board, hideGuests, true), limit, lang) : s.prepare(topSql(board, hideGuests), limit);
 
 /** the caller's own best row on a board (none when it has no figures there or is hidden): primary-key reads, no rank is counted (TG_006b, D93) */
-export function ownRowSql(board: TopBoard): string {
+export function ownRowSql(board: TopBoard, byLayout = false): string {
   const b = BOARDS[board];
-  // the best of the (at most two) rows of an account: SQLite takes the other columns from the row of the MAX, with no sort
-  const best = board === "level" ? "" : `, MAX(${board === "speed" ? "speed_wpm" : board === "test" ? "wpm" : "acc_acc"}) AS best`;
-  return joined(`SELECT user_id, seed, ${b.select}${best} FROM ${b.from} WHERE user_id = ?1 AND ${b.where}`, board);
+  // SQLite takes the other columns from the MAX row when selecting across layouts.
+  const best = board === "level" || byLayout ? "" : `, MAX(${board === "speed" ? "speed_wpm" : board === "test" ? "wpm" : "acc_acc"}) AS best`;
+  const layout = byLayout && board !== "level" ? " AND lang = ?2" : "";
+  return joined(`SELECT user_id, seed, ${b.select}${best} FROM ${b.from} WHERE user_id = ?1 AND ${b.where}${layout}`, board);
 }
-export const ownRowStatement = (s: Store, board: TopBoard, userId: string): D1PreparedStatement => s.prepare(ownRowSql(board), userId);
+export const ownRowStatement = (s: Store, board: TopBoard, userId: string, lang?: TypingLanguage): D1PreparedStatement =>
+  lang && board !== "level" ? s.prepare(ownRowSql(board, true), userId, lang) : s.prepare(ownRowSql(board), userId);
 
 /**
  * The Test board row of an account (D135): per layout its best completed test (speed, then accuracy) with at least TEST_TOP_MIN_ACCURACY.

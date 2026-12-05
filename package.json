@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "TypeGuru - a free touch-typing trainer (Key Builder, keybr.com method) on Cloudflare Workers and D1",
+  "description": "TypeGuru - a free touch-typing trainer on Cloudflare Workers and D1",
   "license": "AGPL-3.0-or-later",
   "engines": {
     "node": ">=22.12.0"
@@ -19,7 +19,7 @@
     "test": "npm run test:unit && npm run test:worker",
     "test:unit": "vitest run --config vitest.unit.config.ts",
     "test:worker": "vitest run --config apps/worker/vitest.config.ts",
-    "db:migrate:local": "wrangler d1 migrations apply typeguru --local",
+    "db:migrate:local": "node scripts/layout-migration.mjs --local",
     "measure:core": "tsx scripts/measure-core.ts",
     "measure:top": "tsx scripts/measure-top.ts",
     "brand": "node scripts/brand.mjs",

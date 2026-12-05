@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { RecommendationAction, TrainingRecommendation, TrainingTargetField } from "@typeguru/contracts";
 import { TRAINING_SPEED_GUIDE } from "@typeguru/contracts";
 import { answerTrainingRecommendation, ApiRequestError } from "../api";
+import { fmtSpeed, useSpeedUnit, type SpeedUnit } from "./KeyMeters";
 
 export function TrainingDialog({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -27,6 +28,7 @@ const fieldLabels = { typingKeysTargetWpm: "settings.target", typingKeysGoalWpm:
 
 export function RecommendationDialog({ offer, continuePractice, customize }: { offer: TrainingRecommendation; continuePractice: () => void; customize: () => void }) {
   const { t, i18n } = useTranslation();
+  const [speedUnit] = useSpeedUnit();
   const [selected, setSelected] = useState<TrainingTargetField[]>(() => offer.changes.map((change) => change.field));
   const goal = offer.changes.find((change) => change.field === "typingKeysGoalWpm");
   const unlock = offer.changes.find((change) => change.field === "typingKeysTargetWpm");
@@ -61,21 +63,23 @@ export function RecommendationDialog({ offer, continuePractice, customize }: { o
   }
   return <TrainingDialog title={t("training.title")} close={() => void respond("dismiss")}>
     <p>{t(reason)}</p>
-    <p className="muted">{t("training.observed", { speed: num.format(offer.wpm), accuracy: num.format(offer.accuracy) })}</p>
+    <p className="muted">{t("training.observed", { speed: fmtSpeed(offer.wpm * 5, speedUnit), accuracy: num.format(offer.accuracy) })}</p>
     {unlock?.practiceLetters?.length ? <p>{t("training.practiceLetters", { letters: unlock.practiceLetters.map((letter) => letter.toUpperCase()).join(", ") })}</p> : null}
     {unlock && unlock.proposed < unlock.current && <p className="muted">{t("training.revisitUnlock")}</p>}
     <fieldset className="training-changes" disabled={busy}>
       <legend>{t("training.select")}</legend>
       {offer.changes.map((change) => {
-        const unit = change.field === "typingKeysMinAccuracy" ? "%" : " WPM";
+        // speeds are kept in WPM and written in the chosen unit
+        const accuracy = change.field === "typingKeysMinAccuracy";
+        const show = (v: number) => (accuracy ? `${num.format(v)}%` : fmtSpeed(v * 5, speedUnit));
         const choosing = change.field === "typingKeysGoalWpm" && change.options && change.options.length > 1;
         return <div key={change.field}>
           <label className="check">
             <input type="checkbox" checked={selected.includes(change.field)} onChange={(event) => setSelected(event.target.checked ? [...selected, change.field] : selected.filter((field) => field !== change.field))} />
-            {t(fieldLabels[change.field])} <strong>{num.format(change.current)} → {num.format(choosing ? goalWpm ?? change.proposed : change.proposed)}{unit}</strong>
+            {t(fieldLabels[change.field])} <strong>{show(change.current)} → {show(choosing ? goalWpm ?? change.proposed : change.proposed)}</strong>
           </label>
           {choosing && <select aria-label={t("training.chooseGoal")} value={goalWpm} disabled={!applyGoal} onChange={(event) => setGoalWpm(Number(event.target.value))}>
-            {change.options?.map((value) => <option key={value} value={value}>{num.format(value)} WPM</option>)}
+            {change.options?.map((value) => <option key={value} value={value}>{fmtSpeed(value * 5, speedUnit)}</option>)}
           </select>}
         </div>;
       })}
@@ -93,10 +97,16 @@ export function RecommendationDialog({ offer, continuePractice, customize }: { o
 
 const levelIcons = { starting: "pi-play", learning: "pi-book", intermediate: "pi-chart-line", experienced: "pi-star", advanced: "pi-trophy" } as const;
 
-const range = ([from, to]: readonly [number, number | null]) => to === null ? `${from}+` : `${from}–${to}`;
+/** a WPM range of the guide, in the chosen unit */
+const range = ([from, to]: readonly [number, number | null], unit: SpeedUnit) => {
+  const v = (wpm: number) => fmtSpeed(wpm * 5, unit, false);
+  return to === null ? `${v(from)}+` : `${v(from)}–${v(to)}`;
+};
 
 export function TrainingHelp({ complete, close }: { complete: boolean; close: () => void }) {
   const { t } = useTranslation();
+  const [unit] = useSpeedUnit();
+  const U = unit.toUpperCase();
   return <TrainingDialog title={t("training.helpTitle")} close={close}>
     <ul className="training-help-list">
       <li><i className={`pi ${complete ? "pi-check-circle" : "pi-gauge"}`} aria-hidden="true" /><span>{t(complete ? "training.fullHelp" : "training.unlockHelp")}</span></li>
@@ -107,12 +117,12 @@ export function TrainingHelp({ complete, close }: { complete: boolean; close: ()
     <div className="training-table">
       <table className="data-table"><thead><tr>
         <th scope="col" className="training-level"><i className="pi pi-user" aria-hidden="true" /> {t("training.level")}</th>
-        <th scope="col"><i className="pi pi-bolt" aria-hidden="true" /> {t("report.yourSpeed")}<small>WPM</small></th>
-        {!complete && <th scope="col"><i className="pi pi-gauge" aria-hidden="true" /> {t("settings.target")}<small>WPM</small></th>}
-        <th scope="col"><i className="pi pi-flag" aria-hidden="true" /> {t("settings.goal")}<small>WPM</small></th></tr></thead>
+        <th scope="col"><i className="pi pi-bolt" aria-hidden="true" /> {t("report.yourSpeed")}<small>{U}</small></th>
+        {!complete && <th scope="col"><i className="pi pi-gauge" aria-hidden="true" /> {t("settings.target")}<small>{U}</small></th>}
+        <th scope="col"><i className="pi pi-flag" aria-hidden="true" /> {t("settings.goal")}<small>{U}</small></th></tr></thead>
         <tbody>{TRAINING_SPEED_GUIDE.map((example) => <tr key={example.label}>
           <th scope="row" className="training-level"><i className={`pi ${levelIcons[example.label]}`} aria-hidden="true" /> {t(`training.${example.label}`)}</th>
-          <td className="c">{range(example.speed)}</td>{!complete && <td className="c">{range(example.unlock)}</td>}<td className="c">{range(example.goal)}</td></tr>)}</tbody></table>
+          <td className="c">{range(example.speed, unit)}</td>{!complete && <td className="c">{range(example.unlock, unit)}</td>}<td className="c">{range(example.goal, unit)}</td></tr>)}</tbody></table>
     </div>
   </TrainingDialog>;
 }

@@ -3,7 +3,7 @@
 //                                          ё is written as е, as on the on-screen keyboard; names and obscene words are dropped)
 // Builds content/typing/words-en.txt for Key Builder: real English words (SCOWL/ESDB, Australian spelling, size 70) ranked by
 // frequency (FrequencyWords, OpenSubtitles 2018). The two sources are downloaded once into var/reference/wordlists (git-ignored);
-// only the derived list is published. Offensive words are dropped with keybr.com's English blacklist (content/typing/keybr/blacklist-en.json).
+// only the derived list is published. Offensive words are dropped with the English blacklist (content/typing/models/blacklist-en.json).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,7 +33,7 @@ async function source(name, encoding = "utf8") {
   return new TextDecoder(encoding).decode(readFileSync(file));
 }
 
-// keybr.com stores its blacklist scrambled (packages/keybr-phonetic-model/lib/blacklist/scramble.ts)
+// Decode the bundled blacklist before filtering words.
 const unscramble = (w) => {
   const a = [...w];
   return a.map((_, i) => a[(23 * i + 13) % a.length]).join("");
@@ -49,7 +49,7 @@ async function russian() {
   const yo = (w) => w.replace(/ё/g, "е");
   // only the entries the dictionary writes in lower case: a capital one is a name
   const valid = new Set((await source("ru_dict.txt", "windows-1251")).split(/\r?\n/).filter((w) => /^[а-яё]+$/.test(w)).map(yo));
-  const blacklist = new Set(JSON.parse(readFileSync(path.join(root, "content", "typing", "keybr", "blacklist-ru.json"), "utf8")).map(unscramble).map(yo));
+  const blacklist = new Set(JSON.parse(readFileSync(path.join(root, "content", "typing", "models", "blacklist-ru.json"), "utf8")).map(unscramble).map(yo));
   const words = new Set();
   for (const line of (await source("ru_full.txt")).split(/\r?\n/)) {
     const [raw, n] = line.split(" ");
@@ -73,7 +73,7 @@ if (process.argv[2] === "ru") {
 const scowlText = await source("scowl-au-70.txt");
 const body = scowlText.slice(scowlText.indexOf("---") + 3);
 const valid = new Set(body.split(/\r?\n/).filter((w) => /^[a-z]+$/.test(w)));
-const blacklist = new Set(JSON.parse(readFileSync(path.join(root, "content", "typing", "keybr", "blacklist-en.json"), "utf8")).map(unscramble));
+const blacklist = new Set(JSON.parse(readFileSync(path.join(root, "content", "typing", "models", "blacklist-en.json"), "utf8")).map(unscramble));
 
 const words = [];
 const seen = new Set();

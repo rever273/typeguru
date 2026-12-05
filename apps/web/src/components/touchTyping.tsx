@@ -3,7 +3,7 @@
  * field takes the keyboard and hands every appended character to the lesson on screen. The field lives outside the lesson, so the keyboard
  * stays open when the next lesson comes. Nothing typed is kept.
  */
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 
 const FIELD_ID = "keys-touch-input";
 /** more at once is a paste, a word suggestion or swipe typing, not typing */
@@ -23,12 +23,18 @@ export function typingInputTime(timeStamp: number): TypingInputTime {
 
 type Handler = (char: string, time: TypingInputTime) => void;
 let handler: Handler | null = null;
+let deadKeyPending = false;
 export const setTouchHandler = (next: Handler | null): void => {
   handler = next;
 };
 
 export const isTouchDevice = (): boolean => typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)").matches);
 export const focusTouchInput = (): void => document.getElementById(FIELD_ID)?.focus({ preventScroll: true });
+export const focusDeadKeyInput = (): void => {
+  deadKeyPending = true;
+  focusTouchInput();
+};
+export const clearDeadKeyInput = (): void => { deadKeyPending = false; };
 
 /** what a change of the field added at its end; a rewrite of earlier characters (auto-correction) adds nothing for them */
 export function appended(before: string, after: string): string {
@@ -49,6 +55,14 @@ export function keepCursorVisible(): void {
 
 export function TouchInput({ label }: { label: string }) {
   const last = useRef("");
+  const desktopCommit = useRef(false);
+  useEffect(() => clearDeadKeyInput, []);
+  const accept = (added: string, stamp: number) => {
+    const chars = [...added.normalize("NFC")];
+    if (!chars.length || chars.length > MOST_PER_CHANGE) return;
+    const time = typingInputTime(stamp);
+    for (const char of chars) handler?.(char === "\u00a0" ? " " : char, time);
+  };
   return (
     <input
       id={FIELD_ID}
@@ -60,14 +74,28 @@ export function TouchInput({ label }: { label: string }) {
       autoCapitalize="none"
       spellCheck={false}
       onFocus={() => window.setTimeout(keepCursorVisible, 350)}
+      onBlur={clearDeadKeyInput}
+      onPaste={(event) => event.preventDefault()}
+      onDrop={(event) => event.preventDefault()}
+      onCompositionEnd={(event) => {
+        if (!deadKeyPending) return;
+        deadKeyPending = false;
+        desktopCommit.current = true;
+        last.current = event.currentTarget.value;
+        accept(event.data ?? "", event.timeStamp);
+      }}
       onChange={(event) => {
+        const input = event.nativeEvent as InputEvent;
+        // Only defer a physical dead key. Mobile keyboards may compose an entire word and send one letter at a time.
+        if (deadKeyPending && input.isComposing) return;
         const field = event.currentTarget;
         const added = appended(last.current, field.value);
         last.current = field.value;
-        if (added.length > 0 && added.length <= MOST_PER_CHANGE) {
-          const time = typingInputTime(event.timeStamp);
-          for (const char of added) handler?.(char === " " ? " " : char, time);
-        }
+        const fromEdit = input.inputType === "insertFromPaste" || input.inputType === "insertFromDrop" || input.inputType === "insertReplacementText";
+        const duplicate = desktopCommit.current && (input.inputType === "insertFromComposition" || input.inputType === "insertCompositionText");
+        desktopCommit.current = false;
+        deadKeyPending = false;
+        if (!fromEdit && !duplicate) accept(added, event.timeStamp);
         // emptied between words only: emptying it while the keyboard composes a word would repeat letters
         if (field.value.endsWith(" ") || field.value.length > 40) {
           field.value = "";

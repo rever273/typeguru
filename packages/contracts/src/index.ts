@@ -5,7 +5,7 @@ import { z } from "zod";
  * The server validates every request with these; the browser only uses the types.
  */
 
-/** Key Builder (keybr.com guided lessons): letters open one by one as the open ones reach the target speed */
+/** Key Builder: letters open one by one as the open ones reach the target speed */
 export const TYPING_KEYS_RULES_VERSION = "keys-guided-v6";
 /** Top v2 replays historical lessons with the lower qualification threshold. The key-opening gate is independent. */
 export const TYPING_KEYS_STATE_RULES_VERSION = "keys-guided-v4/top-v2";
@@ -61,9 +61,10 @@ export const TRAINING_SPEED_GUIDE = [
 ] as const;
 
 /** the typing layouts: what is typed, independent of the interface language */
-export const TYPING_LANGUAGES = ["en", "ru"] as const;
+import { TYPING_LANGUAGES, type TypingLanguage } from "./typingProfiles.js";
+export { TYPING_LANGUAGES, TYPING_PROFILES, layoutRecord, typingGoal, type TypingLanguage } from "./typingProfiles.js";
 export const TypingLanguageSchema = z.enum(TYPING_LANGUAGES);
-export type TypingLanguage = z.infer<typeof TypingLanguageSchema>;
+
 
 export const TrainingTargetsSchema = z.object({
   typingKeysTargetWpm: z.number().int().min(MIN_UNLOCK_WPM).max(MAX_TRAINING_WPM).optional(),
@@ -76,23 +77,23 @@ export type TrainingTargetField = typeof TRAINING_TARGET_FIELDS[number];
 
 export const TypingSettingsSchema = z
   .object({
-    /** Key Builder (keybr "Target speed"): every open key must reach this speed, WPM, before the next letter opens. Missing means 40 */
+    /** Key Builder ("Target speed"): every open key must reach this speed, WPM, before the next letter opens. Missing means 40 */
     typingKeysTargetWpm: TrainingTargetsSchema.shape.typingKeysTargetWpm,
     /** Key Builder: the speed you are working towards, WPM. Missing means DEFAULT_GOAL_WPM. */
     typingKeysGoalWpm: TrainingTargetsSchema.shape.typingKeysGoalWpm,
     /** Key Builder: a key counts as reached only with at least this accuracy, percent; missing means 95 */
     typingKeysMinAccuracy: TrainingTargetsSchema.shape.typingKeysMinAccuracy,
-    trainingTargets: z.object({ en: TrainingTargetsSchema.optional(), ru: TrainingTargetsSchema.optional() }).strict().optional(),
+    trainingTargets: z.partialRecord(TypingLanguageSchema, TrainingTargetsSchema).optional(),
     trainingRecommendations: z.boolean().optional(),
     /** key and completion sounds; missing means enabled */
     typingSoundsEnabled: z.boolean().optional(),
     /** the share of words (percent) with a capital letter / a punctuation character; missing means 0 */
     typingKeysCapitals: z.number().int().min(0).max(100).optional(),
     typingKeysPunctuation: z.number().int().min(0).max(100).optional(),
-    /** the share of words (percent) followed by a number of 1-3 digits; missing means 0 */
+    /** the share of words (percent) replaced by numbers of 1-3 digits; 100 = numbers only; missing means 0 */
     typingKeysNumbers: z.number().int().min(0).max(100).optional(),
-    /** longer lessons, percent added to the base length (keybr "Add words to lessons"); missing means 0 */
-    typingKeysWords: z.number().int().min(0).max(100).optional(),
+    /** longer lessons, percent added to the base length (up to four times as long); missing means 0 */
+    typingKeysWords: z.number().int().min(0).max(300).optional(),
     /** the practice goal of a day in minutes, 0 = none; missing means DEFAULT_DAILY_GOAL_MINUTES */
     typingDailyGoalMinutes: z.number().int().min(0).max(60).optional(),
     /** missing means "en" */
@@ -101,7 +102,7 @@ export const TypingSettingsSchema = z
   .strict();
 export type TypingSettings = z.infer<typeof TypingSettingsSchema>;
 
-export const SettingsViewSchema = z.object({ values: TypingSettingsSchema, revision: z.string().nullable().optional(), alphabetComplete: z.object({ en: z.boolean(), ru: z.boolean() }).optional() }).strict();
+export const SettingsViewSchema = z.object({ values: TypingSettingsSchema, revision: z.string().nullable().optional(), alphabetComplete: z.partialRecord(TypingLanguageSchema, z.boolean()).optional() }).strict();
 export type SettingsView = z.infer<typeof SettingsViewSchema>;
 
 export const PracticeSettingsUpdateSchema = z.object({ revision: z.string().nullable(), values: TypingSettingsSchema }).strict();
@@ -132,7 +133,7 @@ export function settingsForLayout(settings: TypingSettings, lang: TypingLanguage
 const Counters = { activeMs: z.number().int().min(0).max(3_600_000), charsTyped: z.number().int().min(0).max(100_000), errors: z.number().int().min(0).max(100_000) };
 
 /** letter-pair facts of a lesson: "th" typed correctly `count` times in `totalMs` of key intervals, `errors` wrong keys when the second letter was expected */
-export const KeyStatSchema = z.object({ pair: z.string().regex(/^[a-zа-я-]{2}$/), count: z.number().int().min(0).max(100000), totalMs: z.number().int().min(0).max(100_000_000), errors: z.number().int().min(0).max(100000) }).strict();
+export const KeyStatSchema = z.object({ pair: z.string().regex(/^[\p{Ll}-]{2}$/u), count: z.number().int().min(0).max(100000), totalMs: z.number().int().min(0).max(100_000_000), errors: z.number().int().min(0).max(100000) }).strict();
 export type KeyStatPayload = z.infer<typeof KeyStatSchema>;
 const KeyStats = z.array(KeyStatSchema).max(1200).optional();
 
@@ -199,10 +200,10 @@ export const TypingKeysStartResponseSchema = z
   .strict();
 export type TypingKeysStartResponse = z.infer<typeof TypingKeysStartResponseSchema>;
 
-const KeyFact = z.object({ letter: z.string().regex(/^[a-zа-я]$/), hits: z.number().int().min(0).max(10000), misses: z.number().int().min(0).max(10000), meanMs: z.number().int().min(0).max(60000) }).strict();
+const KeyFact = z.object({ letter: z.string().regex(/^\p{Ll}$/u), hits: z.number().int().min(0).max(10000), misses: z.number().int().min(0).max(10000), meanMs: z.number().int().min(0).max(60000) }).strict();
 /** at most 64 KB; `timezone` (an IANA name) only decides which calendar day "lessons today" counts; it is never stored */
 export const TypingKeysCompleteRequestSchema = z
-  .object({ ...Counters, keys: z.array(KeyFact).max(32), keyStats: KeyStats, wordErrors: z.array(z.number().int().min(0).max(100_000)).max(400), bestCharStreak: z.number().int().min(0).max(100000).optional(), timezone: z.string().min(1).max(64).optional() })
+  .object({ ...Counters, keys: z.array(KeyFact).max(32), keyStats: KeyStats, wordErrors: z.array(z.number().int().min(0).max(100_000)).max(1000), bestCharStreak: z.number().int().min(0).max(100000).optional(), timezone: z.string().min(1).max(64).optional() })
   .strict();
 export type TypingKeysCompleteRequest = z.infer<typeof TypingKeysCompleteRequestSchema>;
 
@@ -278,7 +279,7 @@ export const TypingKeysResultSchema = z
         ),
       })
       .strict(),
-    /** speed forecast of the focused key (keybr learning rate); null while the data is too thin */
+    /** speed forecast of the focused key; null while the data is too thin */
     forecast: z.object({ letter: z.string(), cpmPerLesson: z.number(), remainingLessons: z.number().int().nullable(), certainty: z.number() }).strict().nullable(),
     lessonsToday: z.number().int(),
     /** what this lesson changed in the totals of its layout, for the encouragement after it; absent on older reports and during a rebuild */
@@ -298,7 +299,7 @@ export type KeysOverview = z.infer<typeof KeysOverviewSchema>;
 
 const Point = z.object({ at: z.string(), value: z.number(), status: z.string() }).strict();
 
-/** keybr.com's per-key view (derived from the raw key and letter-pair facts) */
+/** the per-key view (derived from the raw key and letter-pair facts) */
 export const TypingKeyboardAnalyticsSchema = z
   .object({
     goalCpm: z.number().int(),
@@ -326,7 +327,7 @@ export const TypingKeyboardAnalyticsSchema = z
     ),
     /** straight line through the speed of the last 50 lessons, to the goal */
     forecast: TypingKeysGoalForecastSchema.nullable(),
-    /** keybr's progress heatmap: the last lessons (oldest first), and for each the keys that were pressed in it */
+    /** progress heatmap: the last lessons (oldest first), and for each the keys that were pressed in it */
     grid: z.array(z.object({ at: z.string(), keys: z.array(z.object({ letter: z.string(), hits: z.number().int(), misses: z.number().int(), cpm: z.number().nullable() }).strict()) }).strict()),
   })
   .strict();

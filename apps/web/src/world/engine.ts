@@ -19,6 +19,9 @@ export interface Block {
   rot: number;
 }
 
+/** the height of the shapes lower than a cell, for picking (see shapes.ts) */
+const PICK_HEIGHT: Partial<Record<string, number>> = { floor: 0.125, slab: 0.5, flowers: 0.3 };
+
 export type Hover = { kind: "block"; block: Block; normal: [number, number, number] } | { kind: "water"; x: number; z: number } | null;
 
 export interface Ghost {
@@ -493,11 +496,19 @@ export class WorldEngine {
     let ty = t + (sy > 0 ? j + 1 - py : py - j) * dy;
     let tz = t + (sz > 0 ? k + 1 - pz : pz - k) * dz;
     let normal: [number, number, number] = [0, 1, 0];
+    let tIn = t;
     for (let n = 0; n < 1500; n++) {
       if (j < 0) return water();
       const b = this.cells.get(cellKey(i, j, k));
-      if (b) return { kind: "block", block: b, normal };
       const next = Math.min(tx, ty, tz);
+      if (b) {
+        // a low block is hit only by its own height: a ray passing over a road or flowers goes on to the cell behind it
+        const h = PICK_HEIGHT[blockType(b.type)?.shape ?? "cube"] ?? 1;
+        if (h >= 1) return { kind: "block", block: b, normal };
+        const yIn = o.y + d.y * tIn - j;
+        if (Math.min(yIn, o.y + d.y * next - j) <= h) return { kind: "block", block: b, normal: yIn > h ? [0, 1, 0] : normal };
+      }
+      tIn = next;
       if (next > tWater) return water();
       if (tx === next) {
         i += sx;

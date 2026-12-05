@@ -1,11 +1,11 @@
-// Ported from the source app (tests/unit/typing/keyBuilder.test.ts): the keybr rules of Key Builder.
+// Ported from the source app (tests/unit/typing/keyBuilder.test.ts): the progression rules of Key Builder.
 import { describe, expect, it } from "vitest";
 import { accuracyOutlook, accuracyScore, confidence, DEFAULT_TARGET_CPM, goalForecast, keyStats, learningRate, lessonKeys, polynomialRegression, r2, keyLessonText, pseudoShare, realWordPool, type KeyLessonRow } from "../src/index.js";
 import { loadData, seeded } from "./helpers.js";
 
 const target = 60000 / DEFAULT_TARGET_CPM; // ms per key at the target
 
-describe("keybr data", () => {
+describe("lesson model data", () => {
   const data = loadData();
   it("loads the English model with letters in frequency order and the word list", () => {
     expect(data.lettersByFrequency).toHaveLength(26);
@@ -43,7 +43,7 @@ describe("keybr data", () => {
   });
 });
 
-describe("guided keys (keybr rules)", () => {
+describe("guided keys", () => {
   const letters = ["e", "t", "a", "o", "i", "n", "s", "h"];
   const rows = (letter: string, times: number[]): KeyLessonRow[] => times.map((ms, i) => ({ lessonIndex: i, at: i * 60000, letter, hits: 20, misses: 1, meanMs: ms }));
 

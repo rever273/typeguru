@@ -4,6 +4,7 @@ import { fetchMe, type Me } from "../api";
 import i18n from "../i18n";
 import { cheer, levelCheer } from "./cheers";
 import { LoadingRing } from "./PracticeLoading";
+import { WORLD_INVITE_LEVEL, WorldInvite, worldInviteSeen, worldPoints } from "./WorldInvite";
 
 // A new title for each of the first 200 levels. Titles are presentation only; XP remains server-owned.
 // 10 stages × 20 names; the words are in the locales (xp.stages, xp.names)
@@ -133,9 +134,11 @@ const GUEST_WARNING_FROM_LEVEL = 3;
  * The XP and level of the player in the header, from the server's ledger. A finished lesson shows a small "+XP" and the bar fills
  * smoothly; a new level makes the badge glow once, and every fifth level is also said in a toast.
  */
-export function XpBadge() {
+export function XpBadge({ onNavigate }: { onNavigate?: (path: string) => void }) {
   const { t } = useTranslation();
   const [me, setMe] = useState<Me | null>(null);
+  // the one-time TypeWorld invitation: the points to name in it
+  const [invite, setInvite] = useState<number | null>(null);
   const prev = useRef<Me | null>(null);
   const [fx, setFx] = useState<{ gained: number; levelUp: boolean } | null>(null);
 
@@ -151,6 +154,10 @@ export function XpBadge() {
             // not when logging in joined a guest's progress to an account: that level was not just earned
             const joined = before.guest !== r.guest;
             if (!joined) cheer(levelCheer(before.xp.level, r.xp.level, rankOf(r.xp.level).name));
+            // the lesson that lifts an account to the invitation level tells about TypeWorld: a level is reached once, so the invitation
+            // comes once per account (and never twice in one browser); later lessons, other levels and a joined guest never show it
+            if (!joined && !r.guest && before.xp.level < WORLD_INVITE_LEVEL && r.xp.level >= WORLD_INVITE_LEVEL && !worldInviteSeen())
+              void worldPoints().then((points) => { if (!off && points !== null && !worldInviteSeen()) setInvite(points); });
             const levelUp = !joined && r.xp.level > before.xp.level;
             setFx({ gained: r.xp.total - before.xp.total, levelUp });
             window.clearTimeout(clear);
@@ -215,6 +222,13 @@ export function XpBadge() {
           <span className="muted">{t("xp.rule")}</span>
         </span>
       </div>
+      {invite !== null && (
+        <WorldInvite
+          points={invite}
+          onClose={() => setInvite(null)}
+          onOpen={() => { setInvite(null); onNavigate?.("/world"); }}
+        />
+      )}
     </div>
   );
 }

@@ -58,6 +58,9 @@ export function topRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const parsed = TopBoardSchema.safeParse(c.req.query("board") ?? "level");
     if (!parsed.success) throw new ApiError(400, "VALIDATION_ERROR", "Query is invalid");
     const board = parsed.data;
+    const layout = TypingLanguageSchema.optional().safeParse(c.req.query("lang"));
+    if (!layout.success) throw new ApiError(400, "VALIDATION_ERROR", "Query is invalid");
+    const lang = board === "level" ? undefined : layout.data;
     const hideParam = c.req.query("hideGuests");
     if (hideParam !== undefined && hideParam !== "1" && hideParam !== "0") throw new ApiError(400, "VALIDATION_ERROR", "Query is invalid");
     const hideGuests = board === "level" && hideParam === "1";
@@ -73,16 +76,16 @@ export function topRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const version = first[0]!.results[0];
     if (!version) throw new ApiError(503, "TOP_UNAVAILABLE", "The leaderboard is temporarily unavailable.");
     const cache = deps.topCache ?? cloudflareTopCache;
-    const cacheKey = `https://top.typeguru.invalid/v7/${version.epoch}/${board}/${hideGuests ? "accounts" : "all"}`;
+    const cacheKey = `https://top.typeguru.invalid/v7/${version.epoch}/${board}/${hideGuests ? "accounts" : "all"}${lang ? "/" + lang : ""}`;
     const cached = await cache.get(cacheKey);
     let rows: TopRow[];
     let own: Record<string, unknown> | undefined;
     if (cached) {
       rows = JSON.parse(cached) as TopRow[];
-      if (mySeed && !rows.some((r) => r.seed === mySeed)) own = guestRow ?? (account ? (await s.batch([ownRowStatement(s, board, account.id)]))[0]!.results[0] : undefined);
+      if (mySeed && !rows.some((r) => r.seed === mySeed)) own = guestRow ?? (account ? (await s.batch([ownRowStatement(s, board, account.id, lang)]))[0]!.results[0] : undefined);
     } else {
-      const statements = [topStatement(s, board, TOP_ROWS, hideGuests)];
-      if (account && mySeed) statements.push(ownRowStatement(s, board, account.id));
+      const statements = [topStatement(s, board, TOP_ROWS, hideGuests, lang)];
+      if (account && mySeed) statements.push(ownRowStatement(s, board, account.id, lang));
       const [found, ownFound] = await s.batch(statements);
       rows = found!.results.sort(compare(board)).map((r, i) => rowOf(r, i + 1));
       await cache.put(cacheKey, JSON.stringify(rows), TOP_CACHE_SECONDS);

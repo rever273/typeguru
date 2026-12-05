@@ -113,6 +113,8 @@ const MAP_RULES: Record<string, string> = {
   NO_WALL: "Wall decor must hang on a wall block behind it",
   HOLDS_DECOR: "Wall decor hangs on this block. Remove the decor first",
   WOULD_FLOAT: "Removing this block would leave blocks hanging in the air",
+  NOTHING_ON_TOP: "Nothing can stand on this block",
+  TOPLESS_UNDER_BLOCK: "This block cannot go under another block",
 };
 const mapRuleError = (code: string): ApiError => new ApiError(code === "WOULD_FLOAT" || code === "HOLDS_DECOR" ? 409 : 422, code, MAP_RULES[code] ?? code);
 
@@ -165,6 +167,35 @@ async function removalRefusal(s: Store, x: number, y: number, z: number): Promis
   });
   const inside = (a: number, c: number): boolean => Math.abs(chunkOf(a) - cx) <= 1 && Math.abs(chunkOf(c) - cz) <= 1 && !dense.has(`${chunkOf(a)}:${chunkOf(c)}`);
   return wouldFloat({ has: (a, b, c) => cells.has(cellKey(a, b, c)) }, x, y, z, inside) ? "WOULD_FLOAT" : null;
+}
+
+/** an undo (D127) or a free removal of one's fresh block (D148): the build is taken back and its price returned; the trigger checks the time */
+const undoInsert = (s: Store, owner: string, requestId: string, target: Record<string, unknown> | null, price: number, actionId: number, now: Date): D1PreparedStatement =>
+  s.prepare(
+    `INSERT INTO world_actions(owner_id, request_id, kind, x, y, z, cx, cz, type, rot, price, block_id, block_creator, block_created_at, foreign_destroy, created_at, created_ms)
+     VALUES (?1, ?2, 'undo', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?1, ?12, 0, ?13, ?14)`,
+    owner,
+    requestId,
+    n(target?.x),
+    n(target?.y),
+    n(target?.z),
+    chunkOf(n(target?.x)),
+    chunkOf(n(target?.z)),
+    String(target?.type ?? ""),
+    n(target?.rot),
+    price,
+    actionId,
+    target?.created_at ?? null,
+    now.toISOString(),
+    now.getTime(),
+  );
+/** the refusals of an undo that need the map: read before the insert, so a refused one costs a few rows only */
+async function undoCheck(s: Store, owner: string, target: Record<string, unknown> | null, now: Date): Promise<void> {
+  if (!target || n(target.y) < 1) return;
+  const cheap = await cheapRefusal(s, owner, 0, false, now.getTime(), false);
+  if (cheap) throw ruleError(cheap);
+  const broken = await removalRefusal(s, n(target.x), n(target.y), n(target.z));
+  if (broken) throw mapRuleError(broken);
 }
 
 const ruleError = (code: string, details?: unknown): ApiError => new ApiError(RULE_STATUS[code] ?? 409, code, RULE_TEXT[code] ?? code, details);
@@ -390,7 +421,8 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const s = c.get("store");
     // the block as stored: its type sets the price, its creator decides whether it counts against the daily limit
     const target = await s.prepare("SELECT id, x, y, z, type, rot, creator_id, created_at FROM world_blocks WHERE id = ?1", body.blockId).first<Record<string, unknown>>();
-    const same = (r: Record<string, unknown>) => r.kind === "destroy" && n(r.block_id) === body.blockId;
+    // D148: a free removal is stored as an undo of the build
+    const same = (r: Record<string, unknown>) => (r.kind === "destroy" || r.kind === "undo") && n(r.block_id) === body.blockId;
     if (!target || n(target.x) !== body.x || n(target.y) !== body.y || n(target.z) !== body.z) {
       // a retry of a destroy that already went through finds the block gone: its stored outcome
       const prior = await s.prepare("SELECT 1 AS found FROM world_actions WHERE owner_id = ?1 AND request_id = ?2", owner, body.requestId).first();
@@ -400,9 +432,17 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     // a stored block of a type this catalog does not know is never priced by the client
     if (target && !type) throw ruleError("STALE_TARGET");
     const creator = target?.creator_id == null ? null : String(target.creator_id);
+    const now = deps.now();
+    // D148: one's own block of the last minute goes as an undo: free, its build price returned (a mistake costs nothing)
+    if (target && creator === owner) {
+      const build = await s.prepare("SELECT price, created_ms FROM world_actions WHERE id = ?1 AND kind = 'build' AND owner_id = ?2", body.blockId, owner).first<Record<string, unknown>>();
+      if (build && n(build.created_ms) >= now.getTime() - WORLD.freeRemovalMs - WORLD.freeRemovalGraceMs) {
+        const result = await act(c, owner, body.requestId, same, () => undoInsert(s, owner, body.requestId, target, n(build.price), body.blockId, now), () => undoCheck(s, owner, target, now));
+        return c.json(result, result.replayed ? 200 : 201);
+      }
+    }
     // one's own block is cheap to take down (D140), somebody else's (or nobody's) costs the full rate
     const price = type ? destroyPrice(type, creator === owner) : body.price;
-    const now = deps.now();
     const result = await act(c, owner, body.requestId, same, () =>
       s.prepare(
         `INSERT INTO world_actions(owner_id, request_id, kind, x, y, z, cx, cz, type, rot, price, block_id, block_creator, block_created_at, foreign_destroy, created_at, created_ms)
@@ -449,33 +489,16 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
       if (!prior) throw ruleError("UNDO_EXPIRED");
     }
     const now = deps.now();
-    const result = await act(c, owner, body.requestId, (r) => r.kind === "undo" && n(r.block_id) === body.actionId, () =>
-      s.prepare(
-        `INSERT INTO world_actions(owner_id, request_id, kind, x, y, z, cx, cz, type, rot, price, block_id, block_creator, block_created_at, foreign_destroy, created_at, created_ms)
-         VALUES (?1, ?2, 'undo', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?1, ?12, 0, ?13, ?14)`,
-        owner,
-        body.requestId,
-        n(target?.x),
-        n(target?.y),
-        n(target?.z),
-        chunkOf(n(target?.x)),
-        chunkOf(n(target?.z)),
-        String(target?.type ?? ""),
-        n(target?.rot),
-        n(target?.price),
-        body.actionId,
-        target?.created_at ?? null,
-        now.toISOString(),
-        now.getTime(),
-      ),
+    const result = await act(
+      c,
+      owner,
+      body.requestId,
+      (r) => r.kind === "undo" && n(r.block_id) === body.actionId,
+      () => undoInsert(s, owner, body.requestId, target, n(target?.price), body.actionId, now),
       async () => {
-        if (!target || n(target.y) < 1) return;
         // an undo past its seconds is refused before the area is read
-        if (n(target.created_ms) < now.getTime() - 15_000) throw ruleError("UNDO_EXPIRED");
-        const cheap = await cheapRefusal(s, owner, 0, false, now.getTime(), false);
-        if (cheap) throw ruleError(cheap);
-        const broken = await removalRefusal(s, n(target.x), n(target.y), n(target.z));
-        if (broken) throw mapRuleError(broken);
+        if (target && n(target.created_ms) < now.getTime() - 15_000) throw ruleError("UNDO_EXPIRED");
+        await undoCheck(s, owner, target, now);
       },
     );
     return c.json(result, result.replayed ? 200 : 201);

@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { useSyncExternalStore, type CSSProperties } from "react";
 import i18n from "../i18n";
 
 /**
@@ -11,9 +11,52 @@ import i18n from "../i18n";
 
 export type SpeedUnit = "cpm" | "wpm";
 
-const UNIT_KEY = "tg_keys_unit";
-export const readUnit = (): SpeedUnit => { try { return localStorage.getItem(UNIT_KEY) === "wpm" ? "wpm" : "cpm"; } catch { return "cpm"; } };
-export const saveUnit = (u: SpeedUnit): void => { try { localStorage.setItem(UNIT_KEY, u); } catch { /* unavailable */ } };
+/**
+ * One speed unit for the whole app (practice bar, reports, test, statistics, Top, tips, toasts), kept in this browser only.
+ * The older separate choice of the statistics page is read once, when no shared choice exists yet.
+ */
+const UNIT_KEY = "tg_speed_unit";
+const OLD_KEYS = ["tg_keys_unit", "tg_stats_speed_unit"];
+const parseUnit = (v: string | null): SpeedUnit | null => (v === "wpm" || v === "cpm" ? v : null);
+export const readUnit = (): SpeedUnit => {
+  try {
+    const now = parseUnit(localStorage.getItem(UNIT_KEY));
+    if (now) return now;
+    for (const k of OLD_KEYS) {
+      const old = parseUnit(localStorage.getItem(k));
+      if (old) return old;
+    }
+  } catch { /* unavailable */ }
+  return "wpm";
+};
+let current: SpeedUnit | null = null;
+const listeners = new Set<() => void>();
+const getUnit = (): SpeedUnit => (current ??= readUnit());
+export const saveUnit = (u: SpeedUnit): void => {
+  current = u;
+  try { localStorage.setItem(UNIT_KEY, u); } catch { /* unavailable */ }
+  listeners.forEach((l) => l());
+};
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  // another tab changed the unit
+  const onStorage = (e: StorageEvent) => {
+    if (e.key !== UNIT_KEY) return;
+    current = parseUnit(e.newValue) ?? current;
+    l();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    listeners.delete(l);
+    window.removeEventListener("storage", onStorage);
+  };
+};
+/** the chosen speed unit and its setter; every component using it follows a change made anywhere */
+export function useSpeedUnit(): [SpeedUnit, (u: SpeedUnit) => void] {
+  return [useSyncExternalStore(subscribe, getUnit, () => "wpm"), saveUnit];
+}
+/** the current unit, for code outside React (toasts) */
+export const currentUnit = getUnit;
 
 /** a speed given in CPM, written in the chosen unit (WPM = CPM ÷ 5) */
 export function fmtSpeed(cpm: number, unit: SpeedUnit, withUnit = true): string {

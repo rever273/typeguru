@@ -1,4 +1,4 @@
-import { TYPING_LANGUAGES } from "@typeguru/contracts";
+import { layoutRecord, TYPING_LANGUAGES } from "@typeguru/contracts";
 import { emptyState } from "@typeguru/core";
 import { isDevEnv, type Env } from "./env.js";
 import { hmacHex } from "./guest.js";
@@ -132,7 +132,7 @@ export async function advanceMerges(s: Store, userId: string, nowIso: string, tu
         s.prepare(`INSERT INTO owner_settings(owner_id, json, updated_at, recommendation_json) SELECT ?2, json, updated_at, json_remove(recommendation_json, '$.offer', '$.revision') FROM owner_settings WHERE owner_id = ?1 AND ${STILL_MOVING.replaceAll("?G", "?1")}
           ON CONFLICT(owner_id) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at, revision = owner_settings.revision + 1
           WHERE owner_settings.json = '{}' AND excluded.json <> '{}'`, guestId, userId),
-        s.prepare(`UPDATE owner_settings SET recommendation_json = json_set(json_remove(recommendation_json, '$.offer', '$.revision'), '$.freshAfter', json_object('en', ?3, 'ru', ?3)) WHERE owner_id = ?2 AND ${STILL_MOVING.replaceAll("?G", "?1")}`, guestId, userId, nowIso),
+        s.prepare(`UPDATE owner_settings SET recommendation_json = json_set(json_remove(recommendation_json, '$.offer', '$.revision'), '$.freshAfter', json(?3)) WHERE owner_id = ?2 AND ${STILL_MOVING.replaceAll("?G", "?1")}`, guestId, userId, JSON.stringify(layoutRecord(() => nowIso))),
         ...preserved.flatMap(({ lang, open }) => {
           const state = emptyState();
           state.openEver = open;

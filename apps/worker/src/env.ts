@@ -9,6 +9,8 @@ export interface Env {
   /** "development" or "test" turns on the mail sink; anything else (including unset) is production: real mail, no sink */
   APP_ENV?: string;
   TRAINING_RECOMMENDATIONS?: string;
+  /** Comma-separated training IDs whose new lessons and tests are suspended. */
+  DISABLED_TYPING_LAYOUTS?: string;
   /** the public origin of the app, e.g. https://typeguru.org: base of the auth callbacks and the only trusted origin */
   APP_URL?: string;
   /** signs the session cookies (32+ random bytes) */

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from './components/LanguageSwitcher';
 import './i18n';
 import { AccountBar } from './components/AccountBar';
+import { WorldAbout } from './world/WorldAbout';
 import { XpBadge } from './components/XpBadge';
 import { About } from './components/About';
 import { SearchPageInfo } from './components/SearchPageInfo';
@@ -137,7 +138,7 @@ export function App() {
                         </div>
                     </nav>
                     <div className="topbar-side">
-                        <XpBadge />
+                        <XpBadge onNavigate={go} />
                         <AccountBar onNavigate={go} />
                         <LanguageSwitcher />
                     </div>
@@ -145,21 +146,15 @@ export function App() {
             </header>
             <main className={`shell${page === 'world' ? ' shell-wide' : ''}`}>
                 {page === 'practice' ? (
-                    <>
-                        <Practice onNavigate={go} />
-                        <About />
-                    </>
+                    <Practice onNavigate={go} />
                 ) : page === 'test' ? (
-                    <>
-                        <TypingTest onNavigate={go} />
-                        <SearchPageInfo title={t('nav.test')} description={t('test.help')} linkText={t('nav.practice')} />
-                    </>
+                    <TypingTest onNavigate={go} />
                 ) : page === 'world' ? (
                     <>
                         <Suspense fallback={<p className="muted">{t('common.loading')}</p>}>
                             <WorldPage onNavigate={go} />
                         </Suspense>
-                        <SearchPageInfo title={t('nav.world')} description={t('about.a6')} linkText={t('nav.practice')} />
+                        <WorldAbout onNavigate={go} />
                     </>
                 ) : page === 'stats' ? (
                     <Statistics onNavigate={go} />
@@ -194,6 +189,13 @@ export function App() {
                 )}
             </main>
             <footer className="site-footer">
+                {/* what the page is, for a person who arrives from a search: closed at the left of the footer, so the lesson fits the screen */}
+                {page === 'practice' ? (
+                    <About />
+                ) : page === 'test' ? (
+                    <SearchPageInfo title={t('test.title')} description={t('test.about')} linkText={t('nav.practice')} />
+                ) : null}
+                <div className="footer-links">
                 <span>
                     © {new Date().getFullYear()} {SITE_NAME}
                 </span>
@@ -215,6 +217,7 @@ export function App() {
                         {t('footer.analytics')}
                     </button>
                 )}
+                </div>
             </footer>
             <Consent onNavigate={go} />
             <Toasts onNavigate={go} />

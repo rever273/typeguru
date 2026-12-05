@@ -9,6 +9,8 @@
     --border: #2b3340;
     --accent: #6ea8fe;
     --accent-strong: #3d8bfd;
+    /* icons inside reading text (about cards, articles, help lists), apart from the blue of the app's controls */
+    --text-icon: #c3a6ff;
     --ok-bg: #12301f;
     --ok-fg: #8ee6a8;
     --ok: #3fbf6f;

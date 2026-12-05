@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { TOP_MIN_OPEN, TOP_WINDOW } from '@typeguru/core';
+import { TOP_ACCURACY_MIN_WPM, TOP_MIN_OPEN, TOP_WINDOW } from '@typeguru/core';
 import { TEST_TOP_MIN_ACCURACY } from '@typeguru/contracts';
 import * as api from '../api';
 import i18n, { currentLocale } from '../i18n';
@@ -13,7 +13,8 @@ import { TYPING, TypingSwitch } from '../components/typingLanguages';
 import type { TypingLanguage } from '@typeguru/contracts';
 import { StatsSummary } from '../components/StatsSummary';
 import { KeyBuilderCharts } from './Statistics';
-import { readStatsUnit } from '../components/statsSpeed';
+import { fmtSpeed, useSpeedUnit, type SpeedUnit } from '../components/KeyMeters';
+import { SpeedUnitSwitch } from '../components/SpeedUnitSwitch';
 
 const BOARDS: Array<{ id: TopBoard; label: string; hint: string; icon: string }> = [
     { id: 'level', label: 'common.level', icon: 'pi-star', hint: 'top.hintLevel' },
@@ -24,17 +25,20 @@ const BOARDS: Array<{ id: TopBoard; label: string; hint: string; icon: string }>
 
 const fmtNum = (v: number | null, digits = 1) => (v === null ? '—' : v.toFixed(digits));
 
-const yourBest = (board: TopBoard, r: TopRow): string =>
+/** a speed of the board (sent in WPM) in the chosen unit */
+const topSpeed = (wpm: number | null, unit: SpeedUnit, withUnit = true): string => (wpm === null ? '—' : fmtSpeed(wpm * 5, unit, withUnit));
+
+const yourBest = (board: TopBoard, r: TopRow, unit: SpeedUnit): string =>
     board === 'level'
         ? i18n.t('top.bestLevel', { xp: r.xp, level: r.level })
         : board === 'speed' || board === 'test'
-          ? i18n.t('top.bestSpeed', { value: fmtNum(r.wpm) })
+          ? topSpeed(r.wpm, unit)
           : i18n.t('top.bestAccuracy', { value: fmtNum(r.accuracy) });
-const entryText = (board: TopBoard, v: number): string =>
+const entryText = (board: TopBoard, v: number, unit: SpeedUnit): string =>
     board === 'level'
         ? i18n.t('top.entryLevel', { value: v })
         : board === 'speed' || board === 'test'
-          ? i18n.t('top.entrySpeed', { value: v.toFixed(1) })
+          ? i18n.t('top.entrySpeed', { value: topSpeed(v, unit) })
           : i18n.t('top.entryAccuracy', { value: v.toFixed(1) });
 
 type SortColumn = 'rank' | 'name' | 'langs' | 'level' | 'xp' | 'wpm' | 'accuracy' | 'open';
@@ -52,7 +56,7 @@ function TopCard({ row, board, onClose }: { row: TopRow; board: TopBoard; onClos
     const [lang, setLang] = useState<TypingLanguage>(board === 'level' && row.langs.includes('en') ? 'en' : (row.langs[0] ?? 'en'));
     // the layouts the person practises, as the server last said (the switch stays while another layout loads)
     const [layouts, setLayouts] = useState<TypingLanguage[]>(row.langs);
-    const unit = readStatsUnit();
+    const [unit] = useSpeedUnit();
     const closeRef = useRef<HTMLButtonElement>(null);
     useEffect(() => {
         let off = false;
@@ -93,7 +97,7 @@ function TopCard({ row, board, onClose }: { row: TopRow; board: TopBoard; onClos
                         <i className="pi pi-times" aria-hidden="true" />
                     </button>
                 </div>
-                {layouts.length > 1 && <TypingSwitch value={lang} onChange={setLang} label={t('settings.layout')} group="top-card-lang" />}
+                {layouts.length > 1 && <TypingSwitch value={lang} onChange={setLang} label={t('settings.layout')} group="top-card-lang" languages={layouts} />}
                 {!profile && !failed && <p className="muted">{t('common.loading')}</p>}
                 {failed && <p className="muted">{t('top.cardUnavailable')}</p>}
                 {profile && (
@@ -111,17 +115,19 @@ function TopCard({ row, board, onClose }: { row: TopRow; board: TopBoard; onClos
 export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
     const [board, setBoard] = useState<TopBoard>('level');
     const [hideGuests, setHideGuests] = useState(false);
+    const [layout, setLayout] = useState<TypingLanguage>();
     const [data, setData] = useState<TopResponse | null>(null);
     const [error, setError] = useState<Note | null>(null);
     const [card, setCard] = useState<TopRow | null>(null);
     const [sorts, setSorts] = useState<Partial<Record<TopBoard, Sort>>>({});
     const { t } = useTranslation();
+    const [unit] = useSpeedUnit();
 
     useEffect(() => {
         let off = false;
         setData(null);
         setError(null);
-        api.fetchTop(board, hideGuests)
+        api.fetchTop(board, hideGuests, layout)
             .then((r) => {
                 if (!off) setData(r);
             })
@@ -131,7 +137,7 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
         return () => {
             off = true;
         };
-    }, [board, hideGuests]);
+    }, [board, hideGuests, layout]);
 
     const current = BOARDS.find((b) => b.id === board)!;
     const withOpen = board === 'speed' || board === 'accuracy';
@@ -196,7 +202,7 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
                 <span className="visually-hidden">{r.level}</span>
             </td>
             {board === 'level' && <td>{r.xp}</td>}
-            <td>{fmtNum(r.wpm)}</td>
+            <td>{topSpeed(r.wpm, unit, false)}</td>
             <td>{r.accuracy === null ? '—' : `${r.accuracy.toFixed(1)}%`}</td>
             {withOpen && <td>{r.open ?? '—'}</td>}
         </tr>
@@ -219,7 +225,7 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
                     </button>
                 ))}
             </div>
-            <p className="muted small">{t(current.hint, qualification)}</p>
+            <p className="muted small">{t(current.hint, { ...qualification, minSpeed: topSpeed(TOP_ACCURACY_MIN_WPM, unit) })}</p>
             {data && board !== 'level' && !data.mySeed && (
                 <p className="small" data-testid="top-guest-hint">
                     {t('top.guestHint')}{' '}
@@ -236,18 +242,30 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
             )}
             {error && <p role="alert">{error.text()}</p>}
             {!data && !error && <p className="muted">{t('common.loading')}</p>}
-            {board === 'level' && (
-                <label className="top-filter">
-                    <input type="checkbox" checked={hideGuests} onChange={(e) => setHideGuests(e.target.checked)} /> {t('top.hideGuests')}
-                </label>
-            )}
+            <div className="top-toolbar">
+                {board === 'level' && (
+                    <label className="top-filter">
+                        <input type="checkbox" checked={hideGuests} onChange={(e) => setHideGuests(e.target.checked)} /> {t('top.hideGuests')}
+                    </label>
+                )}
+                {board !== 'level' && (
+                    <label className="top-filter">
+                        {t('top.layout')}{' '}
+                        <select value={layout ?? ''} onChange={(e) => setLayout((e.target.value || undefined) as TypingLanguage | undefined)}>
+                            <option value="">{t('top.allLayouts')}</option>
+                            {Object.entries(TYPING).map(([id, profile]) => <option key={id} value={id}>{profile.name}</option>)}
+                        </select>
+                    </label>
+                )}
+                <SpeedUnitSwitch variant="segmented" />
+            </div>
             {rows?.length === 0 && (
                 <p className="card muted" data-testid="top-empty">
                     {t(board === 'level' ? (hideGuests ? 'top.emptyRegistered' : 'top.emptyLevel') : board === 'test' ? 'top.emptyTest' : 'top.empty', qualification)}
                 </p>
             )}
             {data && data.rows.length > 0 && (
-                <div className="card">
+                <div className="card top-table-card">
                     <table className="data-table top-table">
                         <thead>
                             <tr>
@@ -256,7 +274,7 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
                                 {header('langs', t('top.layout'))}
                                 {header('level', t('common.level'))}
                                 {board === 'level' && header('xp', 'XP')}
-                                {header('wpm', 'WPM')}
+                                {header('wpm', unit.toUpperCase())}
                                 {header('accuracy', t('common.accuracy'))}
                                 {withOpen && header('open', t('top.openKeys'), t('top.openKeysTip'))}
                             </tr>
@@ -271,8 +289,8 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
             {card && <TopCard row={card} board={board} onClose={() => setCard(null)} />}
             {data && data.me && (
                 <p className="small muted" data-testid="top-entry">
-                    {t('top.yourBest', { value: yourBest(board, data.me.row) })}{' '}
-                    {data.me.entryRequirement === null ? t('top.freePlaces') : t('top.toEnter', { value: entryText(board, data.me.entryRequirement) })}
+                    {t('top.yourBest', { value: yourBest(board, data.me.row, unit) })}{' '}
+                    {data.me.entryRequirement === null ? t('top.freePlaces') : t('top.toEnter', { value: entryText(board, data.me.entryRequirement, unit) })}
                 </p>
             )}
         </section>

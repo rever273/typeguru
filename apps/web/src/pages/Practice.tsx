@@ -14,7 +14,7 @@ import { cheer, lessonCheers } from '../components/cheers';
 import { TouchInput } from '../components/touchTyping';
 import { readLastReport, saveLastReport } from '../components/lastReport';
 import { RecommendationDialog } from '../components/TrainingDialog';
-import type { TrainingRecommendation } from '@typeguru/contracts';
+import { TYPING_PROFILES, type TrainingRecommendation } from '@typeguru/contracts';
 import { PracticeLoading } from '../components/PracticeLoading';
 import { readKeyboardView, TypingKeyboard } from '../components/TypingKeyboard';
 import { lastKeys } from '../offline/lastKeys';
@@ -310,8 +310,8 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
             <div className="practice-frame" ref={gameFrame}>
                 {screen.kind === 'overview' && !error && (
                     <PracticeLoading
-                        keyCount={loadingLayout === 'ru' ? 32 : 26}
-                        help={t(`game.help_${loadingLayout}`).replace(/<\/?(?:real|pseudo)>/g, '')}
+                        keyCount={TYPING_PROFILES[loadingLayout].alphabet.length}
+                        bar={(lastKeys()?.lessonNumber ?? 1) > 1}
                         keyboard={keyboardView !== 'none' ? <TypingKeyboard next={null} lang={loadingLayout} geometry={keyboardView} /> : null}
                         labels={{
                             practice: { preparing: t('practice.preparing') },
@@ -320,11 +320,10 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                                 avgSpeed: t('game.avgSpeed'),
                                 errorRate: t('game.errorRate'),
                                 nextLetter: t('game.nextLetter'),
-                                pause: t('game.pause'),
                                 lastReport: t('game.lastReport'),
                                 tapToType: t('game.tapToType'),
                             },
-                            report: { showReportShort: t('report.showReportShort') },
+                            report: { autoOpen: t('report.autoOpen') },
                         }}
                     />
                 )}

@@ -15,10 +15,14 @@ export const WORLD = {
   destroyFactor: 3,
   /** destroying one's OWN block costs the build price divided by this, rounded up (D140); no daily limit applies to it */
   ownDestroyDivisor: 2,
+  /** D148: one's own block removed within this time after its build is taken back as an undo: free, its price returned */
+  freeRemovalMs: 60_000,
+  /** D148: the server's extra allowance on top of freeRemovalMs (the page sends a removal 5 s after the click, plus the network) */
+  freeRemovalGraceMs: 15_000,
 } as const;
 
-export type BlockCategory = "terrain" | "stone" | "wood" | "construction" | "colors" | "roads" | "architecture" | "decor" | "nature" | "letters";
-export const BLOCK_CATEGORIES: readonly BlockCategory[] = ["terrain", "roads", "construction", "architecture", "decor", "stone", "wood", "colors", "nature", "letters"];
+export type BlockCategory = "terrain" | "stone" | "wood" | "construction" | "colors" | "roads" | "architecture" | "decor" | "nature" | "letters" | "fantasy" | "space";
+export const BLOCK_CATEGORIES: readonly BlockCategory[] = ["terrain", "roads", "construction", "architecture", "fantasy", "space", "decor", "stone", "wood", "colors", "nature", "letters"];
 
 export type BlockShape =
   | "cube"
@@ -57,7 +61,20 @@ export type BlockShape =
   | "drainpipe"
   | "garland"
   | "shelf"
-  | "shutters";
+  | "shutters"
+  // castles, ancient worlds, volcanoes and space (D147)
+  | "battlement"
+  | "spire"
+  | "pyramid"
+  | "obelisk"
+  | "torch"
+  | "crystal"
+  | "mushroom"
+  | "deadTree"
+  | "cactus"
+  | "dome"
+  | "antenna"
+  | "saucer";
 
 /** a procedural surface: pattern, base colour, accent colour */
 export type Pattern =
@@ -99,7 +116,10 @@ export type Pattern =
   | "halfTimber"
   | "bamboo"
   | "light"
-  | "painting";
+  | "painting"
+  | "lava"
+  | "hull"
+  | "hieroglyph";
 
 export interface Face {
   p: Pattern;
@@ -132,7 +152,7 @@ export interface BlockType {
 
 const f = (p: Pattern, c: string, a?: string): Face => (a ? { p, c, a } : { p, c });
 /** build prices (D127: a tenth of the spec's defaults, so one lesson of about 150 characters buys about ten blocks) */
-const COST: Record<BlockCategory, number> = { terrain: 10, roads: 10, colors: 10, wood: 12, stone: 15, construction: 15, architecture: 15, decor: 15, nature: 20, letters: 25 };
+const COST: Record<BlockCategory, number> = { terrain: 10, roads: 10, colors: 10, wood: 12, stone: 15, construction: 15, architecture: 15, decor: 15, nature: 20, letters: 25, fantasy: 20, space: 20 };
 
 const list: BlockType[] = [];
 // every block may be turned (D128): sides, grain, markings and decorations differ by direction
@@ -164,6 +184,9 @@ box("volcanic_ash", "terrain", f("gravel", "#5a5a5e", "#46464a"));
 box("snow", "terrain", f("grassSide", "#8a7a6a", "#f4f8fb"), f("snow", "#f4f8fb", "#dce8f2"), DIRT);
 box("ice", "terrain", f("glass", "#a8d8f0", "#e8f6fd"));
 box("hay", "terrain", f("straw", "#e2c25a", "#c9a840"), f("straw", "#ecd06a", "#c9a840"));
+// another planet (D147)
+box("moon_dust", "terrain", f("speckle", "#b9b8b2", "#8e8d88"));
+box("alien_soil", "terrain", f("grassSide", "#4a3a5a", "#8a5fc9"), f("grass", "#8a5fc9", "#5fe0c9"), f("dirt", "#4a3a5a", "#3a2c48"));
 
 // ---- stone (18) ----
 box("stone", "stone", f("stone", "#9a9a96", "#86867f"));
@@ -338,6 +361,59 @@ nat("flowers_yellow", "flowers", [f("plain", "#3f9a3f"), f("plain", "#f7d03b")])
 nat("boulder", "boulder", [f("stone", "#9a9a96", "#7a7a76")]);
 nat("street_lamp", "lamp", [f("metal", "#3a3d42", "#2a2d31"), f("light", "#fff1b8", "#ffd86a")]);
 nat("bench", "bench", [f("planks", "#b07a45", "#8f6238"), f("metal", "#3a3d42", "#2a2d31")], true);
+nat("cactus", "cactus", [f("bamboo", "#4f9a4a", "#3a7a38"), f("plain", "#f29bb8")]);
+nat("dead_tree", "deadTree", [f("bark", "#5a4a3e", "#463a30")]);
+
+// ---- fantasy & ancient worlds (D147): castles, pyramids, volcanoes, magic ----
+const fan = (id: string, shape: BlockShape, faces: Face[]) => add(id, "fantasy", shape, faces);
+const fanBox = (id: string, side: Face, top: Face = side) => box(id, "fantasy", side, top, side);
+const CASTLE = f("stoneBricks", "#8f8c86", "#6c6a65");
+const DARK_CASTLE = f("stoneBricks", "#55555c", "#3e3e44");
+const SANDSTONE = f("layers", "#e3cf98", "#d1b97e");
+const GOLD = f("metal", "#e6c14a", "#c9a33a");
+fanBox("castle_wall", CASTLE);
+fanBox("castle_wall_dark", DARK_CASTLE);
+fanBox("castle_wall_mossy", f("stoneBricks", "#8f8c86", "#5a8a3a"));
+fan("battlement", "battlement", [CASTLE]);
+fan("battlement_dark", "battlement", [DARK_CASTLE]);
+fan("spire_red", "spire", [f("noise", "#b8543a", "#8f3f2a"), CASTLE]);
+fan("spire_blue", "spire", [f("noise", "#3f6aa0", "#2f5486"), CASTLE]);
+fan("spire_slate", "spire", [f("noise", "#4f5862", "#3c434b"), DARK_CASTLE]);
+fan("torch", "torch", [f("bark", "#6b4a2b", "#523820"), f("light", "#ffd36a", "#ff7a1a")]);
+fanBox("hieroglyphs", f("hieroglyph", "#e3cf98", "#8a6a3a"), SANDSTONE);
+fan("stairs_sandstone", "stairs", [SANDSTONE, SANDSTONE, SANDSTONE]);
+fan("pyramid_sandstone", "pyramid", [SANDSTONE]);
+fan("pyramid_gold", "pyramid", [GOLD]);
+fan("obelisk", "obelisk", [SANDSTONE, GOLD]);
+fan("dome_gold", "dome", [GOLD, f("marble", "#f1eee6", "#d2cfc6")]);
+fan("dome_marble", "dome", [f("marble", "#f1eee6", "#d2cfc6"), f("marble", "#f1eee6", "#d2cfc6")]);
+fanBox("lava", f("lava", "#ff7a1a", "#ffd36a"));
+fanBox("magma_rock", f("lava", "#3a2e2e", "#ff5a1a"));
+fan("crystal_purple", "crystal", [f("light", "#c08aff", "#6a2fc9"), f("stone", "#55555c", "#3e3e44")]);
+fan("crystal_blue", "crystal", [f("light", "#8ae0ff", "#2f7ac9"), f("stone", "#55555c", "#3e3e44")]);
+fan("crystal_green", "crystal", [f("light", "#9affb0", "#2fa85a"), f("stone", "#55555c", "#3e3e44")]);
+fan("mushroom_red", "mushroom", [f("plain", "#efe6d2"), f("speckle", "#d2453a", "#f6f4ee")]);
+fan("mushroom_brown", "mushroom", [f("plain", "#efe6d2"), f("noise", "#9a6a45", "#7c542c")]);
+fan("magic_portal", "panel", [f("light", "#e08aff", "#4a2fa8"), f("stoneBricks", "#55555c", "#3e3e44")]);
+
+// ---- space & alien worlds (D147): stations, ships, other planets ----
+const spa = (id: string, shape: BlockShape, faces: Face[]) => add(id, "space", shape, faces);
+const spaBox = (id: string, side: Face, top: Face = side) => box(id, "space", side, top, side);
+const HULL = f("hull", "#d8dde3", "#9aa4ae");
+const DARK_HULL = f("hull", "#3a4048", "#5fe0f0");
+spaBox("hull_white", HULL);
+spaBox("hull_dark", DARK_HULL);
+spaBox("hull_alien", f("hull", "#5a8a6a", "#b8ff6a"));
+spaBox("neon_cyan", f("light", "#8af4ff", "#1ab8d8"));
+spaBox("neon_magenta", f("light", "#ff9ae6", "#d81aa8"));
+spaBox("neon_lime", f("light", "#d4ff8a", "#6ad81a"));
+spa("glass_dome", "dome", [f("glass", "#bfe6f2", "#ffffff"), HULL]);
+spa("hull_dome", "dome", [HULL, DARK_HULL]);
+spa("saucer", "saucer", [f("metal", "#b8c0c8", "#8a939c"), f("light", "#8af4ff", "#1ab8d8")]);
+spa("antenna", "antenna", [f("metal", "#b8c0c8", "#8a939c"), f("light", "#ff6a6a", "#d81a1a")]);
+spa("energy_pillar", "column", [f("light", "#8af4ff", "#1a7ad8")]);
+spa("solar_panel", "floor", [f("panel", "#2a4a8a", "#6a9ae0"), f("metal", "#8a939c", "#6a737c"), f("metal", "#8a939c", "#6a737c")]);
+spa("alien_plant", "mushroom", [f("plain", "#5fe0c9"), f("light", "#c08aff", "#5fe0c9")]);
 
 // ---- letters (26): marble monuments of the letters we type, on a stone pedestal ----
 const GLYPHS: Record<string, string> = {
@@ -355,6 +431,10 @@ for (const [ch, rows] of Object.entries(GLYPHS)) {
 
 // ---- the Easter egg: a marble keyboard monument, shown when the search is exactly "TypeGuru" ----
 list.push({ id: "keyboard_statue", cat: "letters", shape: "keyboard", cost: 100, terrain: false, rotatable: true, secret: "typeguru", faces: [f("stoneBricks", "#9e9e98", "#7c7c76"), f("marble", "#f4f2ec", "#c9cad4"), f("marble", "#ffffff", "#d8d8e0")] });
+
+// D148: the stones of a pyramid cost like land, so a whole pyramid is affordable (owner's request)
+const PRICE_OVERRIDES: Record<string, number> = { sandstone: 10, hieroglyphs: 10, stairs_sandstone: 10, pyramid_sandstone: 10 };
+for (const t of list) t.cost = PRICE_OVERRIDES[t.id] ?? t.cost;
 
 export const BLOCK_TYPES: readonly BlockType[] = list;
 const byId = new Map(list.map((t) => [t.id, t]));
@@ -391,12 +471,24 @@ export type WorldRuleCode =
   | "FLAT_UNDER_BLOCK"
   | "NO_WALL"
   | "HOLDS_DECOR"
-  | "WOULD_FLOAT";
+  | "WOULD_FLOAT"
+  | "NOTHING_ON_TOP"
+  | "TOPLESS_UNDER_BLOCK";
 
 /** thin shapes: nothing stands on them (it would hang in the air above their top) */
 export const isFlat = (typeId: string | undefined): boolean => {
   const t = typeId ? byId.get(typeId) : undefined;
   return !!t && (t.shape === "floor" || t.shape === "slab");
+};
+
+/**
+ * D148: shapes without a flat top (plants, trees, lamps, spires, pyramid tops, domes, monuments...): nothing stands on them, and they do
+ * not go under a block (it would hang above a flower or pierce a tree)
+ */
+const TOPLESS = new Set<BlockShape>(["treeOak", "treePine", "treeBirch", "treePalm", "bush", "flowers", "boulder", "lamp", "bench", "letter", "keyboard", "roof", "battlement", "spire", "pyramid", "obelisk", "torch", "crystal", "mushroom", "deadTree", "cactus", "dome", "antenna", "saucer"]);
+export const isTopless = (typeId: string | undefined): boolean => {
+  const t = typeId ? byId.get(typeId) : undefined;
+  return !!t && TOPLESS.has(t.shape);
 };
 
 /** D143: wall decor hangs on the wall block behind its cell (local -z turned by `rot` quarter turns) */
@@ -460,13 +552,17 @@ export function placementError(map: MapView, typeId: string, x: number, y: numbe
   return wallError(map, typeId, x, y, z, rot) ?? flatError(map, typeId, x, y, z);
 }
 
-/** D129: nothing stands on a road, a floor or a slab, and those are not put under a block (either would leave a gap in the air) */
+/** D129: nothing stands on a road, a floor or a slab, and those are not put under a block (either would leave a gap in the air); D148: the same for shapes without a flat top */
 export function flatError(map: Pick<MapView, "typeAt">, typeId: string, x: number, y: number, z: number): WorldRuleCode | null {
   if (!map.typeAt || y < 1) return null;
   // D143: a decoration hangs on its wall, so a floor below it or under it leaves no gap
-  if (y > 1 && !isWallDecor(typeId) && isFlat(map.typeAt(x, y - 1, z))) return "ON_FLAT";
+  const below = y > 1 && !isWallDecor(typeId) ? map.typeAt(x, y - 1, z) : undefined;
+  if (isFlat(below)) return "ON_FLAT";
+  if (isTopless(below)) return "NOTHING_ON_TOP";
   const above = map.typeAt(x, y + 1, z);
-  if (isFlat(typeId) && above !== undefined && !isWallDecor(above)) return "FLAT_UNDER_BLOCK";
+  if (above === undefined || isWallDecor(above)) return null;
+  if (isFlat(typeId)) return "FLAT_UNDER_BLOCK";
+  if (isTopless(typeId)) return "TOPLESS_UNDER_BLOCK";
   return null;
 }
 

@@ -9,7 +9,8 @@ import { fmtDuration } from "../format";
 import { TouchInput } from "../components/touchTyping";
 import { LessonTimeline } from "../components/LessonTimeline";
 import { useEnterContinue } from "../components/hotkeys";
-import { fmtSpeed, readUnit, saveUnit, type SpeedUnit } from "../components/KeyMeters";
+import { fmtSpeed, useSpeedUnit } from "../components/KeyMeters";
+import { SpeedUnitSwitch } from "../components/SpeedUnitSwitch";
 import { KeysGame, Stat, type TestRun } from "./KeyBuilder";
 import { Chart } from "../components/Chart";
 import { speedValue } from "../components/statsSpeed";
@@ -105,7 +106,7 @@ function peakCpm(timeline: ReadonlyArray<{ ms: number | null }>): number | null 
 function TestReport({ run, onNext, onDone }: { run: TestRun; onNext: (() => void) | null; onDone: () => void }) {
   const { t } = useTranslation();
   useEnterContinue(onNext);
-  const [unit, setUnit] = useState<SpeedUnit>(readUnit);
+  const [unit] = useSpeedUnit();
   const r = run.result;
   const text = run.tokens.map((token) => token.text).join(" ");
   // per letter of this test, in the order of the alphabet: the fastest and the mean timed press, the right and the wrong presses
@@ -135,7 +136,6 @@ function TestReport({ run, onNext, onDone }: { run: TestRun; onNext: (() => void
     { label: t("test.chars"), value: (r.charsTyped - r.errors).toLocaleString(currentLocale()), tip: t("test.charsTip") },
     { label: t("test.streak"), value: String(r.bestCharStreak ?? "—"), tip: t("stats.streakTitle") },
   ];
-  const changeUnit = (u: SpeedUnit) => { saveUnit(u); setUnit(u); };
   return (
     <div className="card typing-result keys-result-card" data-testid="test-report">
       <button type="button" className="keys-report-x" onClick={onNext ?? onDone} aria-label={t("report.close")} title={t("report.closeTitle")}>
@@ -146,13 +146,7 @@ function TestReport({ run, onNext, onDone }: { run: TestRun; onNext: (() => void
           <h2>{t("test.reportTitle")}</h2>
           <p className="muted">{t("test.reportNote")}</p>
         </div>
-        <div className="segmented test-unit-switch" role="radiogroup" aria-label={t("common.speedUnit")}>
-          {(["wpm", "cpm"] as const).map((u) => (
-            <label key={u} className={unit === u ? "on" : ""}>
-              <input type="radio" name="test-unit" checked={unit === u} onChange={() => changeUnit(u)} /> {u.toUpperCase()}
-            </label>
-          ))}
-        </div>
+        <SpeedUnitSwitch variant="segmented" className="test-unit-switch" />
       </div>
       <div className="stat-grid-2 test-stats">{stats.map((st) => <Stat key={st.label} label={st.label} value={st.value} tip={st.tip} />)}</div>
       <LessonTimeline positions={run.timeline} text={text} unit={unit} />

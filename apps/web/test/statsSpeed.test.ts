@@ -1,8 +1,9 @@
-﻿import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
-import { readStatsUnit, saveStatsUnit, speedValue } from "../src/components/statsSpeed";
+import { speedValue } from "../src/components/statsSpeed";
+import { readUnit, saveUnit } from "../src/components/KeyMeters";
 import { KeyboardSection } from "../src/pages/TypingKeyboardAnalytics";
 import type { TypingKeyboardAnalytics } from "@typeguru/contracts";
 import { keyState, lessonKeys } from "@typeguru/core";
@@ -20,21 +21,23 @@ describe("statistics speed units", () => {
     const [key] = lessonKeys(["e"], [{ letter: "e", lessonIndex: 0, at: 0, hits: 20, misses: 0, meanMs: 60_000 / 199.6 }], { targetCpm: 200 });
     const state = keyState(key!, 375);
     expect(state).toMatchObject({ cpm: 200, readiness: 1, speedReady: false });
-    const html = renderToStaticMarkup(React.createElement(KeyChips, { keys: [state], targetCpm: 200, goalCpm: 375 }));
+    const html = renderToStaticMarkup(React.createElement(KeyChips, { keys: [state], targetCpm: 200, goalCpm: 375, unit: "cpm" }));
     expect(html).toContain("needs speed");
     expect(html).not.toContain(" · reached");
   });
-  it("defaults to WPM, persists a CPM choice, and handles unavailable storage", () => {
+  it("keeps one unit for the whole app: defaults to WPM, takes an older choice, persists, handles unavailable storage", () => {
     const store = new Map<string, string>();
     vi.stubGlobal("localStorage", { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value) });
-    expect(readStatsUnit()).toBe("wpm");
-    saveStatsUnit("cpm");
-    expect(readStatsUnit()).toBe("cpm");
-    saveStatsUnit("wpm");
-    expect(readStatsUnit()).toBe("wpm");
+    vi.stubGlobal("window", { addEventListener() {}, removeEventListener() {} });
+    expect(readUnit()).toBe("wpm");
+    store.set("tg_keys_unit", "cpm");
+    expect(readUnit()).toBe("cpm");
+    saveUnit("wpm");
+    expect(store.get("tg_speed_unit")).toBe("wpm");
+    expect(readUnit()).toBe("wpm");
     vi.stubGlobal("localStorage", { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); } });
-    expect(readStatsUnit()).toBe("wpm");
-    expect(() => saveStatsUnit("cpm")).not.toThrow();
+    expect(readUnit()).toBe("wpm");
+    expect(() => saveUnit("cpm")).not.toThrow();
   });
   it("converts CPM for chart geometry without losing fractional speeds", () => {
     expect(speedValue(275, "wpm")).toBe(55);

@@ -81,16 +81,17 @@ const searchPages = (): Plugin => ({
       const dir = path.join(out, HOME_PATHS[lang]);
       mkdirSync(dir, { recursive: true });
       const layout = lang === "ru" ? "ru" : "en";
-      const help = texts[lang].game[`help_${layout}`].replace(/<\/?(?:real|pseudo)>/g, "");
-      const practice = renderToStaticMarkup(createElement(PracticeLoading, { labels: texts[lang], keyCount: layout === "ru" ? 32 : 26, help }));
+      // a visitor from a search starts at the first lesson, which has no bar
+      const practice = renderToStaticMarkup(createElement(PracticeLoading, { labels: texts[lang], keyCount: layout === "ru" ? 32 : 26, bar: false }));
       writeFileSync(path.join(dir, "index.html"), homePage(template, lang, texts[lang], practice));
     }
     // privacy.html is served at /privacy
     for (const page of PLAIN_PAGES) {
       let html = plainPage(template, page.path, page.title, page.description);
       if (page.path === "/test" || page.path === "/world") {
-        const info = renderToStaticMarkup(createElement(SearchPageInfo, { title: page.path === "/test" ? en.nav.test : en.nav.world, description: page.path === "/test" ? en.test.help : en.about.a6, linkText: en.nav.practice }));
-        html = html.replace('<div id="root"></div>', `<div id="root"><main class="shell">${info}</main></div>`);
+        const info = renderToStaticMarkup(createElement(SearchPageInfo, { title: page.path === "/test" ? en.test.title : en.nav.world, description: page.path === "/test" ? en.test.about : en.about.a6, linkText: en.nav.practice }));
+        // the test page has its text in the footer, as App.tsx places it; TypeWorld keeps it under the game
+        html = html.replace('<div id="root"></div>', page.path === "/test" ? `<div id="root"><main class="shell"></main><footer class="site-footer">${info}</footer></div>` : `<div id="root"><main class="shell">${info}</main></div>`);
       }
       writeFileSync(path.join(out, `${page.path.slice(1)}.html`), html);
     }
@@ -122,7 +123,7 @@ const searchPages = (): Plugin => ({
 
 export default defineConfig({
   root: here,
-  // keybr's model file is bundled into the Worker as a data URL (apps/worker/src/keyData.ts)
+  // model file is bundled into the Worker as a data URL (apps/worker/src/keyData.ts)
   assetsInclude: ["**/*.data"],
   plugins: [devPages(), searchPages(), devLicences(), react(), cloudflare({ configPath: path.join(root, "wrangler.jsonc"), persistState: { path: path.join(root, ".wrangler", "state") } })],
   server: { host: "127.0.0.1", port: 5173 },

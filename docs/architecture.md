@@ -13,12 +13,12 @@ browser (React, Vite)  --/api/v1/*-->  Worker (Hono)  -->  D1 (SQLite)
 
 | Folder | What it is |
 | --- | --- |
-| `packages/core` | Pure TypeScript: the keybr letter model and phonetic word generator, guided lessons (which keys are open, which is focused), speed and accuracy statistics, regression forecast, XP and levels. No `node:*`, no database, no HTTP; chance and time are passed in, so results are reproducible. |
+| `packages/core` | Pure TypeScript: the letter model and phonetic word generator, guided lessons (which keys are open, which is focused), speed and accuracy statistics, regression forecast, XP and levels. No `node:*`, no database, no HTTP; chance and time are passed in, so results are reproducible. |
 | `packages/contracts` | Zod schemas and types of every request and response. The Worker validates with them; the web app only uses the types. |
 | `apps/worker` | The Worker: Hono routes, the guest cookie, D1 queries (`src/store.ts`), the bundled lesson data. |
 | `apps/web` | React 19 + Vite: Practice (Key Builder), Statistics, Settings. Plain CSS and one SVG chart component. |
 | `migrations` | D1 migrations (`0001` to `0011`). |
-| `content/typing` | The keybr model and blacklist, and the word list. |
+| `content/typing` | The letter models, blacklists and word lists. |
 
 ## Request flow of a lesson
 
@@ -52,7 +52,7 @@ cookie, never from a URL or a body, so one guest cannot read or complete another
 | `owner_settings` | one JSON row of typing settings per owner |
 | `key_lessons` | one row per lesson: status, target speed, open keys, counters and per-letter and letter-pair facts; v1 JSON arrays and v2 JSON strings are readable. Issued text is retained while active and cleared when finished. |
 | `xp_events` | append-only XP ledger, one row per completed lesson |
-| `owner_state` | **derived**, one row per owner: what the keybr reducers have folded from the finished lessons (per-key smoothed speed and error sums, the latest samples, forecast ring, letter-pair totals, counters, XP total, bests) and the report of the latest lesson |
+| `owner_state` | **derived**, one row per owner: what the reducers have folded from the finished lessons (per-key smoothed speed and error sums, the latest samples, forecast ring, letter-pair totals, counters, XP total, bests) and the report of the latest lesson |
 | `owner_daily` | **derived**, one row per owner and day: lessons, active time, characters, speed and accuracy sums, most open keys |
 
 Finished lessons never change and are never deleted (triggers); they and the XP ledger are the source of truth.
@@ -60,7 +60,7 @@ Finished lessons never change and are never deleted (triggers); they and the XP 
 ## Derived state, aggregates and rebuild
 
 Replaying the whole history on every request would cost rows and CPU that grow with every lesson, and D1 bills rows scanned. So the
-keybr figures are a **running state** per owner (`packages/core/src/state.ts`): one pure reducer, `foldLesson`, updated when a lesson
+figures are a **running state** per owner (`packages/core/src/state.ts`): one pure reducer, `foldLesson`, updated when a lesson
 is completed. Reading the history from rows (tests, tools) is the same reducer folded over the rows, so there is one implementation.
 
 - **Hot routes** (`/me`, `/keys/overview`, `/keys/start`, `/keys/:id/complete`, `/keys/:id/abort`) read the owner's state row and nothing
@@ -183,7 +183,9 @@ A route reads in ONE `db.batch` and writes in ONE batch. The owner checks ride i
 
 ## Typing layouts
 
-English and Russian. `key_lessons`, `owner_state`, `owner_daily` and `leaderboard_lang` are keyed by language (migration 0012); the XP ledger and the Level board (`leaderboard`) are one per owner, `/me` sums the XP of the state rows. The language of a new lesson comes from the settings, of a result from its lesson row. The Worker bundle carries both word lists (about 910 kB gzipped).
+English, Russian and Spanish (Spain). `key_lessons`, `owner_state`, `owner_daily` and `leaderboard_lang` are keyed by
+training ID. The XP ledger and Level board are shared. A start uses the settings; completion uses the ID on the issued lesson
+or test. Migration 0027 widens the IDs without changing the existing records. See [adding a typing layout](typing-layouts.md).
 
 ## TypeWorld (migration 0020)
 

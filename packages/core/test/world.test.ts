@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BLOCK_CATEGORIES, BLOCK_TYPES, buildShapeError, cellKey, chunkOf, findShore, flatError, holdsDecor, isWallDecor, pickCoastChunk, placementError, removalError, wallBehind, wallError, wallRot, wallRotAt, wouldFloat, WORLD, type LandChunk, type MapView } from "../src/world.js";
+import { isTopless, BLOCK_CATEGORIES, BLOCK_TYPES, buildShapeError, cellKey, chunkOf, findShore, flatError, holdsDecor, isWallDecor, pickCoastChunk, placementError, removalError, wallBehind, wallError, wallRot, wallRotAt, wouldFloat, WORLD, type LandChunk, type MapView } from "../src/world.js";
 
 const mapOf = (cells: Array<[number, number, number]>): MapView => {
   const set = new Set(cells.map(([x, y, z]) => cellKey(x, y, z)));
@@ -82,6 +82,18 @@ describe("TypeWorld floating and thin blocks (D129)", () => {
     expect(flatError(map, "slab_stone", 1, 1, 0)).toBe("FLAT_UNDER_BLOCK");
     expect(flatError(map, "red_brick", 1, 1, 0)).toBeNull();
     expect(buildShapeError("red_brick", 0, 26, 0, 0)).toBe("OUT_OF_BOUNDS");
+  });
+
+  it("D148: nothing on flowers, trees, spires or pyramid tops; those not under a block; a fence or a column still carries one", () => {
+    const types = new Map([[cellKey(0, 1, 0), "flowers_red"], [cellKey(1, 1, 0), "oak_tree"], [cellKey(2, 1, 0), "pyramid_sandstone"], [cellKey(3, 1, 0), "column_white"], [cellKey(4, 2, 0), "red_brick"], [cellKey(5, 2, 0), "ivy"]]);
+    const map = { typeAt: (x: number, y: number, z: number) => types.get(cellKey(x, y, z)) };
+    for (const x of [0, 1, 2]) expect(flatError(map, "red_brick", x, 2, 0)).toBe("NOTHING_ON_TOP");
+    expect(flatError(map, "red_brick", 3, 2, 0)).toBeNull();
+    expect(flatError(map, "flowers_yellow", 4, 1, 0)).toBe("TOPLESS_UNDER_BLOCK");
+    expect(flatError(map, "red_brick", 4, 1, 0)).toBeNull();
+    // wall decor above is no block standing on it
+    expect(flatError(map, "flowers_yellow", 5, 1, 0)).toBeNull();
+    expect(isTopless("oak_tree") && isTopless("spire_red") && !isTopless("red_brick") && !isTopless("fence_wood")).toBe(true);
   });
 
   it("D143: wall decor faces away from its wall, needs a full block behind it and may hang above a floor", () => {

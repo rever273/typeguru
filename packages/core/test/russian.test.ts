@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildKeyData, keyLessonText, mangleTokens, realWordPool, type KeyToken } from "../src/index.js";
 
 const file = (name: string) => readFileSync(new URL(`../../../content/typing/${name}`, import.meta.url));
-const data = buildKeyData(new Uint8Array(file("keybr/model-ru.data")), JSON.parse(file("keybr/blacklist-ru.json").toString("utf8")), file("words-ru.txt").toString("utf8"), "ru", file("obscene-ru.txt").toString("utf8").split(/\r?\n/));
+const data = buildKeyData(new Uint8Array(file("models/model-ru.data")), JSON.parse(file("models/blacklist-ru.json").toString("utf8")), file("words-ru.txt").toString("utf8"), "ru", file("obscene-ru.txt").toString("utf8").split(/\r?\n/));
 const seeded = (seed: number) => () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
 
 describe("Russian lesson data", () => {

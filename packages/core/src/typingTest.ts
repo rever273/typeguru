@@ -1,4 +1,4 @@
-import type { TypingKeysCompleteRequest, TypingKeyToken } from "@typeguru/contracts";
+import { typingGoal, type TypingLanguage, type TypingKeysCompleteRequest, type TypingKeyToken } from "@typeguru/contracts";
 import type { KeyData } from "./data.js";
 import { ACTIVE_SLACK_MS, lessonText, LessonRuleError, MIN_MS_PER_CHAR, validateCompletion, type KeySettings, type LetterFact } from "./lessons.js";
 import { isKeyLetter, mangleTokens } from "./mangle.js";
@@ -15,7 +15,7 @@ import { implausibleKeys, TOP_MAX_WPM } from "./leaderboard.js";
 /** the speed a text is sized for when the owner has no practice yet */
 export const TEST_BASE_WPM = 40;
 export const TEST_MIN_CHARS = 100;
-/** stays under the 400 words a completion may report */
+/** with numbers replacing short words it stays under the 1000 words a completion may report */
 export const TEST_MAX_CHARS = 1200;
 /** the test draws from this many most frequent words of the layout */
 export const TEST_WORD_POOL = 1000;
@@ -27,7 +27,7 @@ function poolOf(data: KeyData): string[] {
   if (!pool) {
     pool = [];
     for (const w of data.words) {
-      if (w.length > 0 && [...w].every(isKeyLetter)) pool.push(w);
+      if (w.length > 0 && [...w].every((ch) => data.lang ? typingGoal(data.lang, ch) !== null : isKeyLetter(ch))) pool.push(w);
       if (pool.length >= TEST_WORD_POOL) break;
     }
     pools.set(data, pool);
@@ -50,7 +50,7 @@ export function planTestTokens(data: KeyData, settings: KeySettings, avgCpm: num
     words.push({ text: word, kind: "word" });
     chars += word.length + (words.length > 1 ? 1 : 0);
   }
-  return mangleTokens(words, (settings.typingKeysCapitals ?? 0) / 100, (settings.typingKeysPunctuation ?? 0) / 100, random, (settings.typingKeysNumbers ?? 0) / 100).map((t) => ({ text: t.text, kind: "word" }));
+  return mangleTokens(words, (settings.typingKeysCapitals ?? 0) / 100, (settings.typingKeysPunctuation ?? 0) / 100, random, (settings.typingKeysNumbers ?? 0) / 100, data.lang).map((t) => ({ text: t.text, kind: "word" }));
 }
 
 export interface TestOutcome {
@@ -68,8 +68,8 @@ export interface TestOutcome {
 }
 
 /** Checks a finished test against the issued text (the same rules as a lesson) and derives its figures; throws LessonRuleError. */
-export function completeTest(tokens: readonly TypingKeyToken[], startedAt: string, req: TypingKeysCompleteRequest, nowMs: number): TestOutcome {
-  validateCompletion(tokens, req);
+export function completeTest(tokens: readonly TypingKeyToken[], startedAt: string, req: TypingKeysCompleteRequest, nowMs: number, lang?: TypingLanguage): TestOutcome {
+  validateCompletion(tokens, req, lang);
   const required = lessonText(tokens).length;
   const activeMs = Math.min(req.activeMs, Math.max(0, nowMs - Date.parse(startedAt)) + ACTIVE_SLACK_MS);
   if (activeMs < required * MIN_MS_PER_CHAR) throw new LessonRuleError("LESSON_INVALID", "The test time is too short");
