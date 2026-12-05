@@ -206,6 +206,15 @@ a.btn {
     grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
     align-items: start;
 }
+/* Display: the choice of the typing keyboard, under the daily goal */
+.settings-card .settings-keyboard select {
+    width: 100%;
+    max-width: 22rem;
+}
+/* Lesson text: its four sliders share one row on a desktop screen */
+.settings-page .settings-fields-text {
+    grid-template-columns: repeat(auto-fit, minmax(14.5rem, 1fr));
+}
 /* the title of a block of settings, with its icon */
 .settings-card h4.settings-title {
     display: flex;

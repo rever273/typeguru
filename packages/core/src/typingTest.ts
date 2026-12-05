@@ -35,7 +35,7 @@ function poolOf(data: KeyData): string[] {
   return pool;
 }
 
-/** The text of a test: words of about one minute at `avgCpm` (null = TEST_BASE_WPM), lengthened by "Add words" and mangled by capitals and punctuation. */
+/** The text of a test: words of about one minute at `avgCpm` (null = TEST_BASE_WPM), lengthened by "Add words" and mangled by capitals, punctuation and numbers. */
 export function planTestTokens(data: KeyData, settings: KeySettings, avgCpm: number | null, random: Rng): TypingKeyToken[] {
   const cpm = avgCpm != null && avgCpm > 0 ? avgCpm : TEST_BASE_WPM * 5;
   const stretch = 1 + (settings.typingKeysWords ?? 0) / 100;
@@ -50,7 +50,7 @@ export function planTestTokens(data: KeyData, settings: KeySettings, avgCpm: num
     words.push({ text: word, kind: "word" });
     chars += word.length + (words.length > 1 ? 1 : 0);
   }
-  return mangleTokens(words, (settings.typingKeysCapitals ?? 0) / 100, (settings.typingKeysPunctuation ?? 0) / 100, random).map((t) => ({ text: t.text, kind: "word" }));
+  return mangleTokens(words, (settings.typingKeysCapitals ?? 0) / 100, (settings.typingKeysPunctuation ?? 0) / 100, random, (settings.typingKeysNumbers ?? 0) / 100).map((t) => ({ text: t.text, kind: "word" }));
 }
 
 export interface TestOutcome {

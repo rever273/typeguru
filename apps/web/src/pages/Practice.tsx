@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as api from '../api';
+import { currentLocale } from '../i18n';
 import { errorNote, note, type Note } from '../i18n/errors';
 import type { TypingKeysStartResponse } from '../api';
 import { LocalResultView, UnsavedNotice } from '../components/UnsavedNotice';
@@ -15,7 +16,7 @@ import { readLastReport, saveLastReport } from '../components/lastReport';
 import { RecommendationDialog } from '../components/TrainingDialog';
 import type { TrainingRecommendation } from '@typeguru/contracts';
 import { PracticeLoading } from '../components/PracticeLoading';
-import { readShowKeyboard, TypingKeyboard } from '../components/TypingKeyboard';
+import { readKeyboardView, TypingKeyboard } from '../components/TypingKeyboard';
 import { lastKeys } from '../offline/lastKeys';
 
 type Screen =
@@ -110,6 +111,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
     const gameFrame = useRef<HTMLDivElement>(null);
     const previousHeight = useRef(0);
     const loadingLayout = lastKeys()?.lang ?? (arrivedInRussian ? 'ru' : 'en');
+    const keyboardView = readKeyboardView();
     useLayoutEffect(() => {
         const frame = gameFrame.current;
         if (!frame || typeof ResizeObserver === 'undefined') return;
@@ -155,7 +157,8 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
     // the server says "remind" once, after a guest's 5th and 10th lesson; the notice stays until it is answered
     const [remind, setRemind] = useState<5 | 10 | null>(null);
     // a guest with a solid history is told plainly, at most once a day, that it lives only in this browser (D137)
-    const [risk, setRisk] = useState<number | null>(null);
+    // the lessons, and the XP and level once they are read: what the guest would lose, in their own figures
+    const [risk, setRisk] = useState<{ lessons: number; xp?: number; level?: number } | null>(null);
     const guest = useRef(false);
     useEffect(() => {
         const load = () =>
@@ -174,7 +177,9 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
         risk != null ? (
             <div className="notice notice-warning small sign-in-reminder" role="status" data-testid="guest-risk">
                 <span>
-                    <i className="pi pi-exclamation-triangle" aria-hidden="true" /> {t('practice.riskReminder', { count: risk })}
+                    <i className="pi pi-exclamation-triangle" aria-hidden="true" /> {risk.xp != null && risk.level != null
+                        ? t('practice.riskReminderXp', { count: risk.lessons, xp: risk.xp.toLocaleString(currentLocale()), level: risk.level })
+                        : t('practice.riskReminder', { count: risk.lessons })}
                 </span>{' '}
                 <a
                     className="btn btn-primary"
@@ -307,7 +312,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                     <PracticeLoading
                         keyCount={loadingLayout === 'ru' ? 32 : 26}
                         help={t(`game.help_${loadingLayout}`).replace(/<\/?(?:real|pseudo)>/g, '')}
-                        keyboard={readShowKeyboard() ? <TypingKeyboard next={null} lang={loadingLayout} /> : null}
+                        keyboard={keyboardView !== 'none' ? <TypingKeyboard next={null} lang={loadingLayout} geometry={keyboardView} /> : null}
                         labels={{
                             practice: { preparing: t('practice.preparing') },
                             game: {
@@ -357,7 +362,14 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                                 cheer(...lessonCheers(result));
                                 if (result.lessonNumber === 1 && !showStatsRef.current) setHighlightReport(true);
                                 // the plain warning about losing a guest's progress takes the place of the softer 5th/10th-lesson reminder
-                                if (guest.current && shouldWarnGuest(result.lessonNumber)) setRisk(result.lessonNumber);
+                                if (guest.current && shouldWarnGuest(result.lessonNumber)) {
+                                    const lessons = result.lessonNumber;
+                                    setRisk({ lessons });
+                                    // the totals after this lesson; the plain text stays when they cannot be read
+                                    api.fetchMe()
+                                        .then((m) => setRisk((r) => (r && r.lessons === lessons && m.guest ? { lessons, xp: m.xp.total, level: m.xp.level } : r)))
+                                        .catch(() => undefined);
+                                }
                                 else if (result.remind) setRemind(result.remind);
                                 if (recommendation) setScreen({ kind: 'recommendation', offer: recommendation });
                                 else nextAfterResult();

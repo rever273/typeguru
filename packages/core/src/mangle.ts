@@ -2,6 +2,8 @@
  * "Add capital letters" and "Add punctuation characters", taken from keybr.com (keybr-lesson/lib/text/words.ts mangledWords and the
  * punctuator weights of keybr-phonetic-model/lib/letter.ts, AGPL-3.0). Each setting is the chance of a word to get one. Capitals and
  * punctuation are typed and counted in speed, accuracy and XP, but they are not presses of a letter key: per-key facts are a–z only.
+ * "Add numbers" is TypeGuru's own (keybr trains digits in a separate lesson type): a word may be followed by a number of 1–3 digits,
+ * counted the same way as punctuation.
  */
 import type { Rng } from "./phonetic.js";
 import type { KeyToken } from "./text.js";
@@ -21,11 +23,19 @@ function punctuator(word: string, random: Rng): string {
   return ",";
 }
 
+/** a number of 1, 2 or 3 digits, equally likely; only a one-digit number may be 0 */
+export function numberText(random: Rng): string {
+  const digits = 1 + Math.floor(random() * 3);
+  const low = digits === 1 ? 0 : 10 ** (digits - 1);
+  return String(low + Math.floor(random() * (10 ** digits - low)));
+}
+
 /**
- * `capitals` and `punctuation` are shares from 0 to 1. A share of 0 draws nothing from `random`, so a text without them is exactly the
- * text made before these settings existed. A hyphen joins a word with the next one into one token (so there is one token fewer).
+ * `capitals`, `punctuation` and `numbers` are shares from 0 to 1. A share of 0 draws nothing from `random`, so a text without them is
+ * exactly the text made before these settings existed. A hyphen joins a word with the next one into one token (so there is one token
+ * fewer); a number is a token of its own after the word.
  */
-export function mangleTokens(tokens: readonly KeyToken[], capitals: number, punctuation: number, random: Rng): KeyToken[] {
+export function mangleTokens(tokens: readonly KeyToken[], capitals: number, punctuation: number, random: Rng, numbers = 0): KeyToken[] {
   const out: KeyToken[] = [];
   for (let i = 0; i < tokens.length; i++) {
     let { text, kind } = tokens[i]!;
@@ -43,6 +53,7 @@ export function mangleTokens(tokens: readonly KeyToken[], capitals: number, punc
       else text = `${text}${mark}`;
     }
     out.push({ text, kind });
+    if (numbers > 0 && random() < numbers) out.push({ text: numberText(random), kind: "word" });
   }
   return out;
 }

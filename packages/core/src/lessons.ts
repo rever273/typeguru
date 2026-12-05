@@ -46,6 +46,8 @@ export interface KeySettings {
   /** the share of words (percent) that get a capital letter / a punctuation character; missing means none */
   typingKeysCapitals?: number;
   typingKeysPunctuation?: number;
+  /** the share of words (percent) followed by a number of 1–3 digits; missing means none */
+  typingKeysNumbers?: number;
   /** percent added to the length of a lesson */
   typingKeysWords?: number;
   /** Reproduce the v4 opening policy for historical reference tests. */
@@ -209,7 +211,7 @@ export function planLessonFrom(data: KeyData, settings: KeySettings, state: Owne
   const length = Math.round(LESSON_CHARS * stretch);
   const tokens: TypingKeyToken[] = [];
   let chars = 0;
-  for (const t of mangleTokens(generated, (settings.typingKeysCapitals ?? 0) / 100, (settings.typingKeysPunctuation ?? 0) / 100, random)) {
+  for (const t of mangleTokens(generated, (settings.typingKeysCapitals ?? 0) / 100, (settings.typingKeysPunctuation ?? 0) / 100, random, (settings.typingKeysNumbers ?? 0) / 100)) {
     if (chars >= length) break;
     tokens.push({ text: t.text, kind: t.kind });
     chars += t.text.length + 1;
@@ -307,7 +309,7 @@ export function validateCompletion(tokens: ReadonlyArray<{ text: string }>, req:
   if (req.errors > MAX_ERRORS_PER_CHAR * required) throw new LessonRuleError("VALIDATION_ERROR", "Too many wrong keys for this text");
   if (req.activeMs < 1000) throw new LessonRuleError("LESSON_INVALID", "The lesson time is too short");
   const occurrences = new Map<string, number>();
-  // capitals and punctuation are typed but are not presses of a letter key (mangle.ts)
+  // capitals, punctuation and numbers are typed but are not presses of a letter key (mangle.ts)
   for (const ch of text) if (isKeyLetter(ch)) occurrences.set(ch, (occurrences.get(ch) ?? 0) + 1);
   const seen = new Set<string>();
   let misses = 0;
@@ -411,9 +413,24 @@ export function completeLessonFrom(data: KeyData, settings: KeySettings, state: 
   };
   const localDay = localDateIn(timeZone, new Date(nowMs));
   // the server computes the XP; a number sent by the client is never read
-  const xp = lessonXpV2(req.wordErrors);
-  const xpWords = xpWordsOf(req.wordErrors);
+  const wordErrors = xpWordErrors(active.tokens, req.wordErrors);
+  const xp = lessonXpV2(wordErrors);
+  const xpWords = xpWordsOf(wordErrors);
   return { record, xp, localDay, result: foldAndReport(data, settings, state, record, req.keys, localDay, xp, xpWords) };
+}
+
+/**
+ * The wrong keys of each word for XP: a number ("Add numbers") is a part of the word before it, not a word of its own, so a short number
+ * never pays as much as a word and the setting cannot raise the XP of a lesson.
+ */
+export function xpWordErrors(tokens: ReadonlyArray<{ text: string }>, wordErrors: readonly number[]): number[] {
+  const out: number[] = [];
+  tokens.forEach((t, i) => {
+    const errors = wordErrors[i] ?? 0;
+    if (out.length > 0 && /^\d+$/.test(t.text)) out[out.length - 1]! += errors;
+    else out.push(errors);
+  });
+  return out;
 }
 
 /** the same for a history given as lessons */
