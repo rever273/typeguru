@@ -1,8 +1,4 @@
-/**
- * Least-squares polynomial fit for the Key Builder speed forecast, taken from keybr.com packages/keybr-math/lib
- * ({linear,polynomial}-regression.ts, sle.ts, polynomial.ts, model.ts). The regression and SLE solver there are
- * MIT-licensed (Copyright (c) Tom Alexander <me@tomalexander.co.nz>); the rest is keybr.com, AGPL-3.0.
- */
+/** Least-squares polynomial fit. See THIRD_PARTY_NOTICES.md for attribution and licensing. */
 
 export class Polynomial {
   readonly coef: readonly number[];
@@ -35,7 +31,7 @@ function linearRegression(xs: readonly number[], ys: readonly number[]): Polynom
   return new Polynomial([my - (s1 / s2) * mx, s1 / s2]);
 }
 
-/** Gaussian elimination with partial pivoting; A is stored column-major with y as its last column, as in keybr's Sle */
+/** Gaussian elimination with partial pivoting; A is stored column-major with y as its last column */
 function solve(A: number[][], size: number): number[] {
   for (let i = 0; i < size; i++) {
     let maxrow = i;

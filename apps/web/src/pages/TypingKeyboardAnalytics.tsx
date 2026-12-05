@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { typingKeyboardRows } from "../components/TypingKeyboard";
 import type { TypingKeyboardAnalytics, TypingLanguage } from "@typeguru/contracts";
 import { Trans, useTranslation } from "react-i18next";
 import { currentLocale } from "../i18n";
@@ -8,11 +9,10 @@ import { speedValue } from "../components/statsSpeed";
 import { keyFillStyle } from "../components/keyFillStyle";
 
 /**
- * keybr.com's per-key view, a keyboard coloured by each key's current speed against the goal, the speed and
+ * the per-key view, a keyboard coloured by each key's current speed against the goal, the speed and
  * error rate of every key, one key's learning curve, and the forecast to the goal.
  */
 
-const ROWS: Record<TypingLanguage, string[]> = { en: ["qwertyuiop", "asdfghjkl", "zxcvbnm"], ru: ["йцукенгшщзхъ", "фывапролджэ", "ячсмитьбю"] };
 const fmtDay = (iso: string) => new Date(iso).toLocaleDateString(currentLocale(), { day: "numeric", month: "short" });
 
 type Key = TypingKeyboardAnalytics["keys"][number];
@@ -22,7 +22,7 @@ function KeyHeatmap({ keys, goalCpm, selected, onSelect, unit, lang }: { lang: T
   const by = new Map(keys.map((k) => [k.letter, k]));
   return (
     <div className="keys-heatmap" role="group" aria-label={t("keyboard.heatmapLabel")}>
-      {ROWS[lang].map((row) => (
+      {typingKeyboardRows(lang).map((row) => (
         <div key={row} className="keys-heatmap-row">
           {[...row].map((l) => {
             const k = by.get(l);
@@ -43,7 +43,7 @@ function KeyHeatmap({ keys, goalCpm, selected, onSelect, unit, lang }: { lang: T
 const RED_ERROR_SHARE = 0.15;
 
 /**
- * keybr's progress view: lessons left to right (oldest first), keys top to bottom in the order they open; each cell is how that key went
+ * progress view: lessons left to right (oldest first), keys top to bottom in the order they open; each cell is how that key went
  * in that lesson, green (no wrong presses, or at the goal speed) through red.
  */
 function ProgressHeatmap({ grid, letters, goalCpm, unit }: { grid: TypingKeyboardAnalytics["grid"]; letters: string[]; goalCpm: number; unit: SpeedUnit }) {

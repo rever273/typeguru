@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { isTouchDevice } from '../components/touchTyping';
 import type { WorldActionResult, WorldBlockInfo, WorldChanges, WorldFigures, WorldState, WorldWallet } from '@typeguru/contracts';
 import {
     BLOCK_CATEGORIES,
@@ -83,7 +84,26 @@ const CATEGORY_ICONS: Record<BlockCategory | 'all', string> = {
     colors: 'pi-palette',
     nature: 'pi-sun',
     letters: 'pi-language',
+    fantasy: 'pi-sparkles',
+    space: 'pi-send',
 };
+
+/** the short controls list: a phone gets only what a finger does; the full rules are in the description of TypeWorld */
+const HELP_MOUSE = [
+    ['click', 'pi-plus-circle'],
+    ['under', 'pi-arrow-down'],
+    ['drag', 'pi-arrows-alt'],
+    ['pan', 'pi-sync'],
+    ['zoom', 'pi-search-plus'],
+    ['keys', 'pi-key'],
+    ['look', 'pi-eye'],
+    ['rules', 'pi-info-circle'],
+] as const;
+const HELP_TOUCH = [
+    ['touch', 'pi-mobile'],
+    ['look', 'pi-eye'],
+    ['rules', 'pi-info-circle'],
+] as const;
 
 const EMPTY_WALLET: WorldWallet = { balance: 0, earned: 0, buildSpent: 0, destroySpent: 0, built: 0, destroyed: 0 };
 
@@ -116,6 +136,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const [notice, setNotice] = useState<Notice | null>(null);
     const [details, setDetails] = useState(false);
     const [help, setHelp] = useState(false);
+    const [touch] = useState(isTouchDevice);
     const [warnDestroy, setWarnDestroy] = useState(false);
     const [paletteOpen, setPaletteOpen] = useState(true);
     // the main button moves the view; while this is on, it turns the view (D127)
@@ -284,10 +305,19 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         if (target.kind === 'build') return placementError(map, id!, target.x, target.y, target.z, blockType(id!)?.rotatable ? target.rot : 0);
         return removalError(map, target.block.x, target.block.y, target.block.z);
     };
+    /** D148: one's own block of the last minute is taken back for free (the server allows a little more, for the wait before sending) */
+    const ownBuilt = useRef(new Map<number, number>());
+    const freeRemoval = (block: Block): boolean => {
+        const built = ownBuilt.current.get(block.id);
+        if (built !== undefined) return Date.now() - built < WORLD.freeRemovalMs;
+        const known = infosRef.current[block.id];
+        return Boolean(known && known !== 'gone' && known.mine && Date.now() - Date.parse(known.createdAt) < WORLD.freeRemovalMs);
+    };
     const priceOf = (target: Target): number => {
         if (target.kind === 'destroy') {
             const bt = blockType(target.block.type);
             const known = infosRef.current[target.block.id];
+            if (freeRemoval(target.block)) return 0;
             return bt ? destroyPrice(bt, Boolean(known && known !== 'gone' && known.mine)) : 0;
         }
         const bt = live.current.typeId ? blockType(live.current.typeId) : undefined;
@@ -329,7 +359,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             setHoverLine(
                 why
                     ? { key: `world.errors.${why}`, bad: true }
-                    : { key: 'world.hover.destroy', values: { name: t(`worldBlocks.${b.type}`), price: fmt(price), x: b.x, y: b.y, z: b.z }, bad: true },
+                    : price === 0
+                      ? { key: 'world.hover.destroyFree', values: { name: t(`worldBlocks.${b.type}`), x: b.x, y: b.y, z: b.z }, bad: false }
+                      : { key: 'world.hover.destroy', values: { name: t(`worldBlocks.${b.type}`), price: fmt(price), x: b.x, y: b.y, z: b.z }, bad: true },
             );
         }
     };
@@ -429,8 +461,10 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const send = (): Promise<WorldActionResult> =>
             target.kind === 'build'
                 ? worldBuild({ requestId: id, x: target.x, y: target.y, z: target.z, type: tid!, rot: blockType(tid!)?.rotatable ? target.rot : 0, price })
-                : worldDestroy({ requestId: id, blockId: target.block.id, x: target.block.x, y: target.block.y, z: target.block.z, price });
+                : // a free removal (D148) still names the own price: the server takes it back for free, or charges that if the minute has passed
+                  worldDestroy({ requestId: id, blockId: target.block.id, x: target.block.x, y: target.block.y, z: target.block.z, price: price || destroyPrice(blockType(target.block.type)!, true) });
         const stamp = ++seq.current.sent;
+        const balanceBefore = live.current.state?.wallet.balance;
         try {
             let res: WorldActionResult;
             try {
@@ -446,7 +480,14 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             sync.applyOwn(res.change);
             applyServer(stamp, res.wallet, res.figures);
             if (target.kind === 'build' && !res.replayed) setUndo({ kind: 'build', actionId: res.change[0], left: UNDO_SECONDS });
-            if (target.kind === 'destroy') sync.forget(target.block.id);
+            if (target.kind === 'build') ownBuilt.current.set(res.change[7], Date.now());
+            if (target.kind === 'destroy') {
+                sync.forget(target.block.id);
+                ownBuilt.current.delete(target.block.id);
+                // the refund as the server made it (the price once paid), not as this page guessed it
+                const refund = res.wallet.balance - (balanceBefore ?? res.wallet.balance);
+                if (!res.replayed && refund > 0) show({ key: 'world.freeRemoved', values: { points: fmt(refund) }, tone: 'info' });
+            }
             if (target.kind === 'build') {
                 setRecent((list) => {
                     const next = [tid!, ...list.filter((x) => x !== tid)].slice(0, 8);
@@ -935,11 +976,11 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             title={t(dragRotate ? 'world.dragRotateHint' : 'world.dragPanHint')}
                         >
                             <i className={`pi ${dragRotate ? 'pi-sync' : 'pi-arrows-alt'}`} aria-hidden="true" />{' '}
-                            {t(dragRotate ? 'world.dragRotate' : 'world.dragPan')}
+                            <span className="world-tool-label">{t(dragRotate ? 'world.dragRotate' : 'world.dragPan')}</span>
                         </button>
                         {mode === 'build' && selected?.rotatable && (
                             <button type="button" className="btn" onClick={() => setRot((v) => (v + 1) % 4)} title={t('world.rotateHint')}>
-                                <i className="pi pi-replay" aria-hidden="true" /> {t('world.rotate')}
+                                <i className="pi pi-replay" aria-hidden="true" /> <span className="world-tool-label">{t('world.rotate')}</span>
                             </button>
                         )}
                         {/* D145: the button names the look a click switches to */}
@@ -950,23 +991,26 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             title={t(quality === 'beautiful' ? 'world.qualitySimpleHint' : 'world.qualityBeautifulHint')}
                         >
                             <i className={`pi ${quality === 'beautiful' ? 'pi-image' : 'pi-sparkles'}`} aria-hidden="true" />{' '}
-                            {t(quality === 'beautiful' ? 'world.qualitySimple' : 'world.qualityBeautiful')}
+                            <span className="world-tool-label">{t(quality === 'beautiful' ? 'world.qualitySimple' : 'world.qualityBeautiful')}</span>
                         </button>
-                        <button type="button" className="btn" onClick={centre}>
-                            <i className="pi pi-compass" aria-hidden="true" /> {t('world.centre')}
+                        <button type="button" className="btn" onClick={centre} title={t('world.centre')}>
+                            <i className="pi pi-compass" aria-hidden="true" /> <span className="world-tool-label">{t('world.centre')}</span>
                         </button>
-                        <button type="button" className="btn" onClick={() => void coast()}>
-                            <i className="pi pi-map" aria-hidden="true" /> {t('world.coast')}
+                        <button type="button" className="btn" onClick={() => void coast()} title={t('world.coast')}>
+                            <i className="pi pi-map" aria-hidden="true" /> <span className="world-tool-label">{t('world.coast')}</span>
                         </button>
-                        <button type="button" className="btn" onClick={() => setHelp((v) => !v)} aria-expanded={help}>
-                            <i className="pi pi-question-circle" aria-hidden="true" /> {t('world.help')}
+                        <button type="button" className="btn" onClick={() => setHelp((v) => !v)} aria-expanded={help} title={t('world.help')}>
+                            <i className="pi pi-question-circle" aria-hidden="true" /> <span className="world-tool-label">{t('world.help')}</span>
                         </button>
                     </div>
                     {help && (
                         <div className="world-help" role="note">
                             <ul>
-                                {(['look', 'click', 'under', 'drag', 'pan', 'zoom', 'keys', 'touch', 'rules'] as const).map((k) => (
-                                    <li key={k}>{t(`world.helpText.${k}`)}</li>
+                                {(touch ? HELP_TOUCH : HELP_MOUSE).map(([k, icon]) => (
+                                    <li key={k}>
+                                        <i className={`pi ${icon}`} aria-hidden="true" />
+                                        <span>{t(`world.helpText.${k}`)}</span>
+                                    </li>
                                 ))}
                             </ul>
                         </div>

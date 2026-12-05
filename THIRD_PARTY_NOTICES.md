@@ -1,16 +1,23 @@
 # Third-party notices
 
-## keybr.com (AGPL-3.0)
+## Keybr (AGPL-3.0)
 
-- `content/typing/keybr/model-en.data` (English letter-transition table), `content/typing/keybr/blacklist-en.json` (scrambled
-  blacklist) and the licence text `content/typing/keybr/LICENSE`.
-- Algorithms taken from keybr.com (https://github.com/aradzie/keybr.com), reduced and adapted: the phonetic word generator
-  (`packages/core/src/phonetic.ts`), guided lessons, smoothed key times and learning-rate forecast (`guided.ts`), the polynomial
-  regression (`regression.ts`, whose regression and linear-equation solver are MIT-licensed, Copyright (c) Tom Alexander), and the
-  text rules of `text.ts`, capital letters and punctuation with the punctuator weights (`mangle.ts`).
-- TypeGuru is released under the same licence (AGPL-3.0) for this reason.
+[Keybr](https://github.com/aradzie/keybr.com) inspired TypeGuru's approach to learning one key at a time. TypeGuru has its own
+application and adapts selected parts of the Keybr source. Copyright remains with the respective contributors.
 
-## Word lists: `content/typing/words-en.txt`, `words-ru.txt`, `obscene-ru.txt`
+- The English and Russian letter-transition models and scrambled blacklists are in
+  [content/typing/models](content/typing/models/). The bundled [upstream licence](content/typing/models/LICENSE) applies to those files.
+- The Spanish blacklist in the same folder comes from [this upstream revision](https://github.com/aradzie/keybr.com/blob/2e241481af73e08b233bfcd85e6f3b8902b15903/packages/keybr-phonetic-model/lib/blacklist/blacklist-es.json).
+- The adapted phonetic generation and sampling code (`packages/core/src/phonetic.ts`) comes from
+  `packages/keybr-phonetic-model/lib` and `packages/keybr-rand/lib`.
+- The guided lessons, smoothing and learning-rate forecast in `packages/core/src/guided.ts`, `text.ts` and `mangle.ts`
+  adapt code from `packages/keybr-lesson/lib`, `packages/keybr-result/lib` and the punctuation weights in
+  `packages/keybr-phonetic-model/lib/letter.ts`. TypeGuru changes the lesson and progression rules for its own practice flow.
+- The forecast in `packages/core/src/regression.ts` adapts code from `packages/keybr-math/lib`. The regression and linear-equation
+  solver are MIT-licensed, Copyright (c) Tom Alexander. The licence is reproduced in
+  [third-party/regression-MIT.txt](third-party/regression-MIT.txt).
+
+## Word lists
 
 Built by `scripts/build-wordlist.mjs` (changes made: filtering, ordering by frequency, ё written as е, offensive words removed). The
 derived lists are shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
@@ -22,6 +29,14 @@ derived lists are shared under [CC BY-SA 4.0](https://creativecommons.org/licens
 - Russian valid words: [russian-words](https://github.com/danakt/russian-words), MIT, Copyright (c) 2020 Danakt Frost
   (`third-party/russian-words-LICENSE.txt`).
 - keybr.com's blacklists (AGPL-3.0) were applied to remove offensive words.
+
+The Spanish list `content/typing/words-es.txt` and its derived `content/typing/models/model-es.data` use
+[FrequencyWords Spanish 2018](https://github.com/hermitdave/FrequencyWords/blob/bd9e23103f0a7f89b4c604ecf8638e6f62ee0211/content/2018/es/es_50k.txt)
+by Hermit Dave, based on OpenSubtitles. Both outputs are shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+`scripts/build-spanish-data.mjs` keeps the source order, normalises spelling to NFC, filters words and removes the frequency column.
+The word-list build checks candidate spellings using [RLA-ES](https://github.com/sbosio/rla-es) via `dictionary-es@4.0.0` and
+`nspell@2.1.5`. The spelling dictionary and checker are local build inputs and are not bundled. Spanish dictionary words retain accents.
+The optional transition-model build uses base letters for invented words.
 
 ## Sounds: `apps/web/public/sounds`
 
@@ -45,10 +60,6 @@ Dependencies have their own licences; `package-lock.json` lists exact versions a
 ## Interface languages
 
 - `i18next` 27.2.10 and `react-i18next` 18.0.3 (MIT, i18next contributors).
-
-## Russian typing
-
-- `content/typing/keybr/model-ru.data`, `blacklist-ru.json`: keybr.com (AGPL-3.0). The word lists are described above.
 
 ## TypeWorld (3D world)
 

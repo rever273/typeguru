@@ -2,6 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
+import { layoutExtensionTriggers } from "../../scripts/layout-migration.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -9,9 +10,10 @@ const root = path.resolve(here, "..", "..");
 // The Worker tests run inside the Workers runtime (Miniflare) with a local D1 database; nothing here talks to a Cloudflare account.
 export default defineConfig(async () => {
   const migrations = await readD1Migrations(path.join(root, "migrations"));
+  migrations.find(({ name }) => name === "0027_typing_profiles.sql")?.queries.push(...layoutExtensionTriggers());
   return {
     root: here,
-    // keybr's model file is bundled into the Worker as a data URL (see src/keyData.ts)
+    // model file is bundled into the Worker as a data URL (see src/keyData.ts)
     assetsInclude: ["**/*.data"],
     plugins: [
       cloudflareTest({

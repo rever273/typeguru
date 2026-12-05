@@ -17,8 +17,8 @@ export function LessonTimeline({ positions, text, unit }: { positions?: LessonPo
   let timed = 0;
   let totalMs = 0;
   const points = positions?.map(({ ms, errors }, i) => {
-    if (ms == null) recent = [];
-    else {
+    // an untimed position (a pause) is drawn at 0 and leaves the local pace as it was, so the line neither breaks nor jumps after it
+    if (ms != null) {
       recent = [...recent.slice(1 - PACE_WINDOW), ms];
       timed++;
       totalMs += ms;
@@ -26,7 +26,7 @@ export function LessonTimeline({ positions, text, unit }: { positions?: LessonPo
     const elapsed = recent.reduce((total, interval) => total + interval, 0);
     const recentMean = elapsed / recent.length;
     const overallMean = totalMs / timed;
-    const speed = isKeyTiming(recentMean) ? timeToSpeed(recentMean) : null;
+    const speed = ms == null ? (timed > 0 ? 0 : null) : isKeyTiming(recentMean) ? timeToSpeed(recentMean) : null;
     const average = isKeyTiming(overallMean) ? timeToSpeed(overallMean) : null;
     return {
       key: String(i),
@@ -36,7 +36,7 @@ export function LessonTimeline({ positions, text, unit }: { positions?: LessonPo
       marker: errors > 0,
       tip: [
         t("lessonReport.point", { position: i + 1, key: text[i] === " " ? t("lessonReport.space") : text[i] }),
-        t("lessonReport.pace", { speed: speed == null ? "—" : fmtSpeed(speed, unit) }),
+        t("lessonReport.pace", { speed: speed == null || ms == null ? "—" : fmtSpeed(speed, unit) }),
         t("lessonReport.averagePace", { speed: average == null ? "—" : fmtSpeed(average, unit) }),
         t("lessonReport.delay", { delay: ms == null ? "—" : t("lessonReport.milliseconds", { value: ms }) }),
         t("lessonReport.wrong", { count: errors }),

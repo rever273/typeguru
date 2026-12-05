@@ -335,7 +335,21 @@
 }
 .world-help ul {
     margin: 0;
-    padding-left: 1.1rem;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 0.3rem;
+}
+.world-help li {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+}
+.world-help li .pi {
+    flex: none;
+    width: 1rem;
+    color: var(--text-icon);
+    font-size: 0.85rem;
 }
 .world-warn {
     top: 0.75rem;
@@ -452,6 +466,36 @@
     .world-figures dt {
         font-size: 0.75rem;
     }
+    /* a phone keeps the world visible: a slim guest note and icon-only tools */
+    .world-guest {
+        top: 0.4rem;
+        gap: 0.5rem;
+        padding: 0.3rem 0.4rem 0.3rem 0.6rem;
+        font-size: 0.75rem;
+        line-height: 1.25;
+    }
+    .world-guest .btn {
+        padding: 0.25rem 0.6rem;
+        font-size: 0.8rem;
+        min-height: 0;
+    }
+    .world-tools {
+        bottom: 0.4rem;
+        left: 0.4rem;
+        right: 0.4rem;
+        gap: 0.3rem;
+    }
+    .world-tools .btn {
+        padding: 0.35rem 0.55rem;
+        min-height: 0;
+    }
+    .world-tool-label {
+        display: none;
+    }
+    .world-help,
+    .world-warn {
+        bottom: 2.8rem;
+    }
 }
 
 .world-guest .btn,
@@ -512,4 +556,17 @@
     border: 1px solid var(--border);
     font-size: 0.85rem;
     pointer-events: none;
+}
+
+/* the description of TypeWorld under the world */
+.world-about-ideas {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+    gap: 0.35rem 1.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.world-about-ideas li {
+    margin: 0;
 }

@@ -1,6 +1,6 @@
 import { applyD1Migrations } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import type { TypingKeysStartResponse } from "@typeguru/contracts";
+import { typingGoal, type TypingKeysStartResponse } from "@typeguru/contracts";
 import { createApp, type Deps } from "../src/app.js";
 
 export interface Clock {
@@ -42,7 +42,10 @@ export async function call<T = any>(app: App, method: string, path: string, opts
 export function typed(clock: Clock, lesson: TypingKeysStartResponse, ms: number, extra: Record<string, unknown> = {}) {
   const text = lesson.tokens.map((t) => t.text).join(" ");
   const counts = new Map<string, number>();
-  for (const ch of text) if (/^[a-zа-я]$/.test(ch)) counts.set(ch, (counts.get(ch) ?? 0) + 1);
+  for (const ch of text) {
+    const key = lesson.lang ? typingGoal(lesson.lang, ch) : /^[a-zа-я]$/.test(ch) ? ch : null;
+    if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
   clock.ms += text.length * ms;
   return { activeMs: text.length * ms, charsTyped: text.length, errors: 0, wordErrors: lesson.tokens.map(() => 0), keys: [...counts].map(([letter, hits]) => ({ letter, hits, misses: 0, meanMs: ms })), ...extra };
 }

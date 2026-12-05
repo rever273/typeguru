@@ -1,4 +1,4 @@
-import type { TypingKeysStartResponse, TypingKeyState, TypingLanguage } from "@typeguru/contracts";
+import { TypingLanguageSchema, type TypingKeysStartResponse, type TypingKeyState, type TypingLanguage } from "@typeguru/contracts";
 
 /**
  * The last open keys the server told this browser about, kept so that "Practise offline" can make a lesson from them when the server cannot be
@@ -37,7 +37,7 @@ export function rememberKeys(plan: TypingKeysStartResponse): void {
 export function lastKeys(): LastKeys | null {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as LastKeys | null;
-    return v && Array.isArray(v.open) && v.open.length >= 2 && Array.isArray(v.keys) ? v : null;
+    return v && Array.isArray(v.open) && v.open.length >= 2 && Array.isArray(v.keys) && (!v.lang || TypingLanguageSchema.safeParse(v.lang).success) ? v : null;
   } catch {
     return null;
   }

@@ -137,7 +137,7 @@ It writes one JSON line per run (`cleanup`: owners, lessons, rows read/written, 
 ## To measure after the first deploy
 
 CPU on real Workers cannot be measured before deploying; target **under 10 ms per request** (the Free limit). In the dashboard (Workers & Pages, Metrics,
-CPU time p50/p99; Workers Logs) check, with the first real traffic: cold start and first request of an isolate (the keybr model and word index are built at
+CPU time p50/p99; Workers Logs) check, with the first real traffic: cold start and first request of an isolate (the model and word index are built at
 module start, measured 24-30 ms in Node; it counts against start-up, not the request), a warm `start`, `complete` (measured 2.2 ms of core CPU in Node), statistics
 (4.5 ms core at 2,000 lessons), the first request of a signed-in browser (auth instance), and the chat connect. Also compare the **rows read** the D1 dashboard
 reports for statistics and Top with the table above (index entries), and the rows written of a deletion with the estimate of 7 per lesson. Measure again after the

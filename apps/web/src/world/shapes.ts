@@ -393,6 +393,91 @@ function make(shape: BlockShape, glyph: readonly string[] = [], remap: readonly 
         for (let k = 0; k < 8; k++) b.box(x0 + 0.02, 0.12 + k * 0.1, -0.45, x1 - 0.02, 0.15 + k * 0.1, -0.43, one);
       }
       break;
+    // ---- castles, ancient worlds, volcanoes and space (D147) ----
+    case "battlement":
+      // a wall (0) with a merlon at each corner: rows of them make the crenellated top of a castle wall
+      b.box(-0.5, 0, -0.5, 0.5, 0.55, 0.5, one);
+      for (const x of [-0.5, 0.15]) for (const z of [-0.5, 0.15]) b.box(x, 0.55, z, x + 0.35, 1, z + 0.35, one);
+      break;
+    case "spire":
+      // a tower roof: a stone ring (1) under an eight-sided cone (0) with a finial
+      b.mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.14, 8), 1, at(0, 0.07, 0, 1, 1, 1, Math.PI / 8));
+      b.mesh(new THREE.ConeGeometry(0.5, 0.8, 8), 0, at(0, 0.54, 0, 1, 1, 1, Math.PI / 8));
+      b.mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.14, 4), 1, at(0, 0.98, 0));
+      break;
+    case "pyramid":
+      // a four-sided point that fills the cell at its base: the top of a pyramid, a temple or a roof
+      b.mesh(new THREE.ConeGeometry(Math.SQRT1_2, 1, 4), 0, at(0, 0.5, 0, 1, 1, 1, Math.PI / 4));
+      break;
+    case "obelisk":
+      // a plinth and a tapering shaft (0) with a golden point (1)
+      b.box(-0.36, 0, -0.36, 0.36, 0.1, 0.36, one);
+      b.mesh(new THREE.CylinderGeometry(0.13, 0.22, 0.78, 4), 0, at(0, 0.49, 0, 1, 1, 1, Math.PI / 4));
+      b.mesh(new THREE.ConeGeometry(0.13, 0.12, 4), 1, at(0, 0.94, 0, 1, 1, 1, Math.PI / 4));
+      break;
+    case "torch":
+      // a pole (0) with an iron bowl and a flame (1)
+      b.box(-0.12, 0, -0.12, 0.12, 0.05, 0.12, one);
+      b.mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.6, 6), 0, at(0, 0.35, 0));
+      b.mesh(new THREE.CylinderGeometry(0.16, 0.08, 0.12, 8), 0, at(0, 0.7, 0));
+      b.mesh(new THREE.IcosahedronGeometry(0.14, 1), 1, at(0, 0.84, 0, 1, 1.5, 1));
+      break;
+    case "crystal": {
+      // glowing points (0) growing out of a rock (1)
+      b.mesh(new THREE.DodecahedronGeometry(0.3, 0), 1, at(0, 0.1, 0, 1.3, 0.45, 1.2));
+      const points = [[0, 0, 0.62, 0.15, 0], [0.2, 0.08, 0.42, 0.4, 0.3], [-0.2, -0.1, 0.46, -0.45, 0.2], [-0.05, 0.22, 0.34, 0.2, -0.5], [0.14, -0.2, 0.3, 0.25, 0.55]] as const;
+      for (const [x, z, h, tilt, turn] of points) b.mesh(new THREE.OctahedronGeometry(0.15, 0), 0, at(x, 0.12 + h / 2, z, 0.7, h / 0.3, 0.7, turn, tilt));
+      break;
+    }
+    case "mushroom":
+      // a giant mushroom: a stem (0) under a wide cap (1)
+      b.mesh(new THREE.CylinderGeometry(0.11, 0.16, 0.6, 10), 0, at(0, 0.3, 0));
+      b.mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.04, 16), 0, at(0, 0.6, 0));
+      b.mesh(new THREE.SphereGeometry(0.46, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2), 1, at(0, 0.6, 0, 1, 0.72, 1));
+      break;
+    case "deadTree": {
+      // a bare, twisted trunk (0) with crooked branches
+      b.mesh(new THREE.CylinderGeometry(0.07, 0.12, 0.66, 6), 0, at(0, 0.33, 0, 1, 1, 1, 0, 0.06));
+      const branches = [[0.16, 0.6, 0, 0.42, 0.9, 0], [-0.15, 0.66, 0.04, 0.4, -0.85, 0.25], [0.02, 0.74, -0.15, 0.36, 0.2, -0.8], [0.02, 0.8, 0.14, 0.32, -0.15, 0.75], [0.03, 0.82, 0, 0.3, 0.1, 0]] as const;
+      for (const [x, y, z, len, rz, rx] of branches) b.mesh(new THREE.CylinderGeometry(0.022, 0.045, len, 5), 0, at(x, y, z, 1, 1, 1, 0, -rz, rx));
+      break;
+    }
+    case "cactus":
+      // a ribbed trunk with two arms (0) and a flower on top (1)
+      b.mesh(new THREE.CylinderGeometry(0.13, 0.14, 0.86, 8), 0, at(0, 0.43, 0));
+      b.mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.2, 8), 0, at(0.2, 0.42, 0, 1, 1, 1, 0, Math.PI / 2));
+      b.mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.26, 8), 0, at(0.28, 0.58, 0));
+      b.mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.16, 8), 0, at(-0.18, 0.56, 0, 1, 1, 1, 0, Math.PI / 2));
+      b.mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.2, 8), 0, at(-0.24, 0.68, 0));
+      b.mesh(new THREE.IcosahedronGeometry(0.06, 0), 1, at(0, 0.9, 0));
+      break;
+    case "dome":
+      // a round dome (0) on a low ring (1): a temple, an observatory or the bubble of a space station
+      b.mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.14, 16), 1, at(0, 0.07, 0));
+      b.mesh(new THREE.SphereGeometry(0.48, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0, at(0, 0.14, 0, 1, 1.4, 1));
+      break;
+    case "antenna":
+      // a mast and a tilted dish (0) with a blinking light (1)
+      b.box(-0.24, 0, -0.24, 0.24, 0.1, 0.24, one);
+      b.mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.82, 6), 0, at(0, 0.5, 0));
+      b.mesh(new THREE.CylinderGeometry(0.38, 0.08, 0.14, 16), 0, at(0, 0.48, 0.1, 1, 1, 1, 0, 0, -0.75));
+      b.mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.3, 4), 0, at(0, 0.58, 0.22, 1, 1, 1, 0, 0, -0.75));
+      b.mesh(new THREE.IcosahedronGeometry(0.07, 1), 1, at(0, 0.94, 0));
+      break;
+    case "saucer":
+      // a flying saucer: a wide disc (0) on three legs, a glowing cockpit and lights round the rim (1)
+      for (let k = 0; k < 3; k++) {
+        const a = (k * Math.PI * 2) / 3;
+        b.mesh(new THREE.CylinderGeometry(0.02, 0.03, 0.34, 5), 0, at(Math.cos(a) * 0.22, 0.17, Math.sin(a) * 0.22));
+      }
+      b.mesh(new THREE.CylinderGeometry(0.22, 0.5, 0.12, 20), 0, at(0, 0.46, 0));
+      b.mesh(new THREE.CylinderGeometry(0.5, 0.26, 0.1, 20), 0, at(0, 0.35, 0));
+      b.mesh(new THREE.SphereGeometry(0.2, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), 1, at(0, 0.52, 0, 1, 1.1, 1));
+      for (let k = 0; k < 8; k++) {
+        const a = (k * Math.PI) / 4;
+        b.mesh(new THREE.IcosahedronGeometry(0.035, 0), 1, at(Math.cos(a) * 0.47, 0.41, Math.sin(a) * 0.47));
+      }
+      break;
     case "letter": {
       // a stone pedestal (slot 0) and the marble letter (slot 1) built from its 5×5 cells, standing across the cell
       b.box(-0.42, 0, -0.3, 0.42, 0.18, 0.3, () => 0);

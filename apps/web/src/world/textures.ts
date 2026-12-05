@@ -480,6 +480,96 @@ function draw(g: Ctx, face: Face, r: () => number): void {
       }
       return;
     }
+    case "lava": {
+      // molten rock: glowing veins (a) through dark crust (c); a bright c with a dark a is a pool of lava
+      fill(g, c);
+      noise(g, r, c, 200, 0.12);
+      g.strokeStyle = a;
+      for (let i = 0; i < 9; i++) {
+        g.lineWidth = 1 + r() * 2.5;
+        g.beginPath();
+        let x = r() * SIZE;
+        let y = r() * SIZE;
+        g.moveTo(x, y);
+        for (let k = 0; k < 4; k++) {
+          x += (r() - 0.5) * 26;
+          y += (r() - 0.5) * 26;
+          g.lineTo(x, y);
+        }
+        g.stroke();
+      }
+      dots(g, r, 30, "rgba(255,240,180,0.55)", 2);
+      return;
+    }
+    case "hull": {
+      // spaceship plating: panels with seams, rivets and a glowing strip (a)
+      fill(g, c);
+      noise(g, r, c, 120, 0.04);
+      g.fillStyle = shade(c, -0.25);
+      for (const v of [0, 31]) {
+        g.fillRect(0, v, SIZE, 2);
+        g.fillRect(v, 0, 2, SIZE);
+      }
+      g.fillStyle = shade(c, 0.25);
+      for (const v of [2, 33]) {
+        g.fillRect(0, v, SIZE, 1);
+        g.fillRect(v, 0, 1, SIZE);
+      }
+      g.fillStyle = shade(c, -0.35);
+      for (const x of [6, 26, 38, 58]) for (const y of [6, 26, 38, 58]) g.fillRect(x, y, 2, 2);
+      g.fillStyle = a;
+      g.fillRect(10, 45, 16, 3);
+      g.fillRect(42, 14, 3, 12);
+      return;
+    }
+    case "hieroglyph": {
+      // carved signs in rows (a) on sandstone (c)
+      fill(g, c);
+      noise(g, r, c, 160, 0.06);
+      g.fillStyle = shade(c, -0.12);
+      for (const y of [0, 21, 42]) g.fillRect(0, y, SIZE, 1);
+      g.strokeStyle = a;
+      g.fillStyle = a;
+      g.lineWidth = 1.5;
+      for (let row = 0; row < 3; row++)
+        for (let col = 0; col < 4; col++) {
+          const x = 4 + col * 15;
+          const y = 4 + row * 21;
+          switch (Math.floor(r() * 5)) {
+            case 0: // an eye
+              g.beginPath();
+              g.ellipse(x + 6, y + 7, 5, 3, 0, 0, Math.PI * 2);
+              g.stroke();
+              g.fillRect(x + 5, y + 6, 3, 3);
+              break;
+            case 1: // a bird
+              g.fillRect(x + 3, y + 4, 6, 7);
+              g.fillRect(x + 8, y + 3, 3, 3);
+              g.fillRect(x + 4, y + 11, 1, 3);
+              break;
+            case 2: // an ankh
+              g.beginPath();
+              g.ellipse(x + 6, y + 4, 2.5, 3, 0, 0, Math.PI * 2);
+              g.stroke();
+              g.fillRect(x + 5, y + 7, 2, 8);
+              g.fillRect(x + 2, y + 9, 8, 2);
+              break;
+            case 3: // waves
+              for (const d of [3, 8]) {
+                g.beginPath();
+                g.moveTo(x, y + d + 2);
+                for (let k = 0; k <= 12; k += 3) g.lineTo(x + k, y + d + (k % 6 ? 0 : 3));
+                g.stroke();
+              }
+              break;
+            default: // a sun
+              g.beginPath();
+              g.arc(x + 6, y + 7, 4, 0, Math.PI * 2);
+              g.fill();
+          }
+        }
+      return;
+    }
     case "light": {
       const grad = g.createRadialGradient(32, 32, 4, 32, 32, 40);
       grad.addColorStop(0, "#ffffff");
@@ -521,7 +611,8 @@ export function faceMaterial(face: Face): THREE.Material {
   let m = materials.get(key);
   if (!m) {
     const map = faceTexture(face);
-    if (face.p === "light") m = new THREE.MeshBasicMaterial({ map });
+    // light and molten lava (a bright base) glow: the sun and the shade do not darken them; dark magma rock is lit as usual
+    if (face.p === "light" || (face.p === "lava" && rgb(face.c).reduce((x, y) => x + y) > 300)) m = new THREE.MeshBasicMaterial({ map });
     else if (face.p === "glass") m = new THREE.MeshLambertMaterial({ map, transparent: true, opacity: 0.62, depthWrite: false });
     else m = new THREE.MeshLambertMaterial({ map });
     applyDetail(m);

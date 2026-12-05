@@ -18,20 +18,22 @@
     min-height: var(--topbar-h);
     margin: 0 auto;
 }
-.practice-static-header { min-height: calc(var(--topbar-h) + 1px); }
+.practice-static-header {
+    min-height: calc(var(--topbar-h) + 1px);
+}
 
 /* logos */
 .topbar .brand {
     flex: none;
-    gap: 0.15rem;
+    /* gap: 0.15rem; */
 }
 .topbar .brand-mark {
-    width: 2.5rem;
-    height: 2.5rem;
+    width: 2rem;
+    height: 2rem;
     object-fit: contain;
 }
 .topbar .brand-wordmark {
-    width: 7.5rem;
+    width: 6rem;
     height: auto;
     margin-top: 0.45rem;
     object-fit: contain;
@@ -152,7 +154,9 @@
         animation: xp-emblem-glow 1.2s ease-in-out 2;
     }
     @keyframes xp-emblem-glow {
-        50% { filter: drop-shadow(0 0 5px var(--tier)); }
+        50% {
+            filter: drop-shadow(0 0 5px var(--tier));
+        }
     }
 }
 
@@ -350,20 +354,27 @@
         padding: 0.2rem;
         border-radius: 50%;
     }
-    .topbar .hdr-xp-loading { width: 2.4rem; min-height: 2.4rem; }
+    .topbar .hdr-xp-loading {
+        width: 2.4rem;
+        min-height: 2.4rem;
+    }
     .topbar .xp-body {
         display: none;
     }
     .topbar .hdr-login span {
         display: none;
     }
-    .topbar .hdr-account-loading > .practice-ring { display: inline-block; }
+    .topbar .hdr-account-loading > .practice-ring {
+        display: inline-block;
+    }
     .topbar-side {
         margin-left: auto;
     }
 }
 @media (max-width: 520px) {
-    .practice-static-header { min-height: 6.125rem; }
+    .practice-static-header {
+        min-height: 6.125rem;
+    }
     .topbar nav {
         order: 3;
         flex-basis: 100%;

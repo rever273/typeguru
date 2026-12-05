@@ -1,15 +1,13 @@
 /**
- * Key Builder lesson logic, taken from keybr.com (AGPL-3.0, see content/typing/keybr/LICENSE): keybr-result/lib/keystats.ts
- * (smoothed time per key), keybr-lesson/lib/{guided,key,target,learningrate,learningsession,dailygoal}.ts.
+ * Key Builder lesson logic. See THIRD_PARTY_NOTICES.md for attribution.
  * The per-key figures are a running state updated one lesson at a time (foldKey); keyStats over a list of rows is the fold of the same
  * reducer. The raw per-lesson rows stay the source of truth and the state can always be rebuilt from them (see state.ts).
  */
 import { polynomialRegression, r2, type Polynomial } from "./regression.js";
 
 /**
- * exponential smoothing of a key's time per lesson (keybr makeFilter(0.1)). keybr starts the filter at the first lesson, so a slow
- * warm-up lesson keeps ~40% of the weight after ten lessons; here the first WARMUP_LESSONS samples are a plain mean (alpha = 1/n)
- * and the filter goes on from it with alpha 0.1.
+ * Smooth each key's time with a plain mean for the first WARMUP_LESSONS samples,
+ * then weight each new sample by SMOOTHING_ALPHA.
  */
 export const SMOOTHING_ALPHA = 0.1;
 export const WARMUP_LESSONS = 10;
@@ -35,12 +33,12 @@ const alphaAt = (n: number): number => Math.max(SMOOTHING_ALPHA, 1 / n);
 export const MIN_KEYS = 6;
 /** Minimum valid timed lessons with each open key at the current stage. */
 export const minKeyLessons = (openKeys: number): number => openKeys <= 8 ? 1 : openKeys <= 10 ? 2 : 3;
-/** a lesson's per-key mean outside this range says nothing (keybr validateSample: 300 WPM .. 1 WPM) */
+/** a lesson's per-key mean outside this range says nothing (300 WPM to 1 WPM) */
 export const MIN_KEY_MS = 40;
 export const MAX_KEY_MS = 12000;
-/** keybr default target: 175 characters per minute = 35 WPM */
+/** default target: 175 characters per minute = 35 WPM */
 export const DEFAULT_TARGET_CPM = 175;
-/** keybr default daily goal, minutes */
+/** default daily goal, minutes */
 export const DEFAULT_DAILY_GOAL_MIN = 30;
 
 export const speedToTime = (cpm: number): number => 60000 / cpm;
@@ -279,9 +277,9 @@ export interface GuidedOptions {
 }
 
 /**
- * keybr GuidedLesson.update: letters open in frequency order; the first MIN_KEYS are open from the start, every key that was ever
+ * Letters open in frequency order; the first MIN_KEYS are open from the start, every key that was ever
  * at the target stays open, and the next letter opens only when every open key has reached the target with enough timed lessons for the current stage. Focus combines speed and
- * smoothed accuracy, with speed weighted more heavily. Unlike keybr, the next letter also needs the open keys' wrong presses taken together to be within the
+ * smoothed accuracy, with speed weighted more heavily. The next letter also needs the open keys' wrong presses taken together to be within the
  * limit (overallAccuracy); a single key's accuracy does not hold it back.
  */
 export function lessonKeys(lettersByFrequency: readonly string[], rows: readonly KeyLessonRow[], opts: GuidedOptions): LessonKey[] {
@@ -329,7 +327,7 @@ export interface LearningRate {
   remainingLessons: number | null;
 }
 
-/** keybr learningsession.ts: the latest run of lessons without an hour's break (or a slowdown after 5+ lessons) */
+/** the latest run of lessons without an hour's break (or a slowdown after 5+ lessons) */
 function latestSession(samples: readonly KeySample[]): KeySample[] {
   for (let i = samples.length - 1; i > 0; i--) {
     const a = samples[i - 1]!;
@@ -340,7 +338,7 @@ function latestSession(samples: readonly KeySample[]): KeySample[] {
   return samples.slice(0);
 }
 
-/** keybr LearningRate: a polynomial fit of the key's speed over its last 30 lessons; null when there is too little data or the fit is poor */
+/** a polynomial fit of the key's speed over its last 30 lessons; null when there is too little data or the fit is poor */
 export function learningRate(samples: readonly KeySample[], targetCpm: number): LearningRate | null {
   let recent = samples.slice(-30);
   if (recent.length < 5) return null;
@@ -417,7 +415,7 @@ export interface GoalForecast {
 }
 
 /**
- * Long-range forecast to the learner's goal (an addition to keybr, whose forecast looks only 50 lessons ahead per key): a straight
+ * Long-range forecast to the learner's goal: a straight
  * line through the speed of the last FORECAST_LESSONS lessons. A cubic fit is fine for the next few lessons but wild far ahead.
  */
 export const FORECAST_LESSONS = 50;
@@ -435,5 +433,5 @@ export function goalForecast(lessons: ReadonlyArray<{ cpm: number; activeMs: num
   return { cpmPerLesson: Math.round(slope * 100) / 100, lessonsToGoal, hoursToGoal: Math.round(((lessonsToGoal * meanMs) / 3600000) * 10) / 10 };
 }
 
-/** keybr dailygoal.ts: share of the daily goal reached by today's typing time (can exceed 1) */
+/** share of the daily goal reached by today's typing time (can exceed 1) */
 export const dailyGoalProgress = (todayMs: number, goalMinutes: number): number => (goalMinutes > 0 ? todayMs / 60000 / goalMinutes : 0);

@@ -1,6 +1,6 @@
 import { buildKeyData, type KeyData } from "@typeguru/core";
-import blacklist from "../../../../content/typing/keybr/blacklist-ru.json";
-import modelUri from "../../../../content/typing/keybr/model-ru.data?inline";
+import blacklist from "../../../../content/typing/models/blacklist-ru.json";
+import modelUri from "../../../../content/typing/models/model-ru.data?inline";
 import obscene from "../../../../content/typing/obscene-ru.txt?raw";
 import wordsText from "../../../../content/typing/words-ru.txt?raw";
 

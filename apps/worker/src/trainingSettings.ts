@@ -1,4 +1,4 @@
-import { DEFAULT_GOAL_WPM, settingsForLayout, type RecommendationAction, type TrainingRecommendation, type TrainingTargets, type TypingLanguage, type TypingSettings } from "@typeguru/contracts";
+import { TYPING_LANGUAGES, layoutRecord, DEFAULT_GOAL_WPM, settingsForLayout, type RecommendationAction, type TrainingRecommendation, type TrainingTargets, type TypingLanguage, type TypingSettings } from "@typeguru/contracts";
 import { trainingConfiguration, TRAINING_POLICY } from "@typeguru/core";
 import type { Store } from "./store.js";
 
@@ -23,7 +23,7 @@ export function mergeSettings(current: TypingSettings, patch: TypingSettings): T
   const next = { ...current, ...patch };
   if (patch.trainingTargets) {
     next.trainingTargets = { ...current.trainingTargets };
-    for (const lang of ["en", "ru"] as const) {
+    for (const lang of TYPING_LANGUAGES) {
       const change = patch.trainingTargets[lang];
       if (change) next.trainingTargets[lang] = { ...current.trainingTargets?.[lang], ...change };
     }
@@ -37,9 +37,9 @@ export const trainingFreshAfter = (row: SettingsRow, lang: TypingLanguage): stri
 
 export function updatePracticeSettings(s: Store, owner: string, current: TypingSettings, settings: TypingSettings, row: SettingsRow, now: string): D1PreparedStatement {
   if (!row) return s.prepare(`INSERT OR IGNORE INTO owner_settings(owner_id, json, updated_at) SELECT ?1, ?2, ?3 WHERE ${OWNER_AVAILABLE}`, owner, JSON.stringify(settings), now);
-  const freshAfter = Object.fromEntries((["en", "ru"] as const).filter((lang) =>
+  const freshAfter = Object.fromEntries(TYPING_LANGUAGES.filter((lang) =>
     trainingConfiguration(settingsForLayout(current, lang)) !== trainingConfiguration(settingsForLayout(settings, lang))).map((lang) => [lang, now]));
-  if (current.trainingRecommendations === false && settings.trainingRecommendations !== false) Object.assign(freshAfter, { en: now, ru: now });
+  if (current.trainingRecommendations === false && settings.trainingRecommendations !== false) Object.assign(freshAfter, layoutRecord(() => now));
   return s.prepare(`UPDATE owner_settings SET json = ?2, updated_at = ?3, revision = revision + 1,
     recommendation_json = json_patch(recommendation_json, ?5) WHERE owner_id = ?1 AND revision = ?4 AND ${OWNER_AVAILABLE}`,
     owner, JSON.stringify(settings), now, Number(row.revision), JSON.stringify({ freshAfter }));

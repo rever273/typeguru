@@ -1,8 +1,13 @@
-import type { TypingKeysStartResponse } from "@typeguru/contracts";
+import type { TypingKeysStartResponse, TypingLanguage } from "@typeguru/contracts";
 import { lastKeys } from "./lastKeys";
 
 /** the prefix of an offline lesson id: the server never sees one, and it is never queued */
 export const OFFLINE_PREFIX = "offline-";
+const loadData = {
+  en: () => import("./keyData"),
+  ru: () => import("./keyDataRu"),
+  es: () => import("./keyDataEs"),
+} satisfies Record<TypingLanguage, () => Promise<{ default: import("@typeguru/core").KeyData }>>;
 
 /**
  * A practice lesson made in the browser from the last known open keys (packages/core, loaded lazily). Without known keys it is the first
@@ -11,7 +16,7 @@ export const OFFLINE_PREFIX = "offline-";
 export async function makeOfflinePlan(): Promise<TypingKeysStartResponse> {
   const last = lastKeys();
   const lang = last?.lang ?? "en";
-  const [{ default: data }, { offlineLessonTokens, emptyState, minKeyLessons, planLessonFrom }] = await Promise.all([lang === "ru" ? import("./keyDataRu") : import("./keyData"), import("@typeguru/core")]);
+  const [{ default: data }, { offlineLessonTokens, emptyState, minKeyLessons, planLessonFrom }] = await Promise.all([(loadData[lang] ?? loadData.en)(), import("@typeguru/core")]);
   const id = `${OFFLINE_PREFIX}${Date.now().toString(36)}`;
   if (!last) {
     const plan = planLessonFrom(data, {}, emptyState(), Math.random);

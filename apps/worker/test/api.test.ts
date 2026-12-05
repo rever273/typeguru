@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { TypingKeysResultSchema, TypingKeysStartResponseSchema, StatsSchema, type TypingKeysStartResponse } from "@typeguru/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { xpWordErrors } from "@typeguru/core";
 import { guestOwnerId } from "../src/guest.js";
 import { call, count, makeApp, typed, type Clock, type Reply } from "./helpers.js";
 
@@ -410,11 +411,15 @@ describe("add numbers", () => {
     expect(saved.status).toBe(200);
     expect((await call(app, "PUT", "/api/v1/settings", { cookie: saved.cookie, body: { typingKeysNumbers: 101 } })).status).toBe(400);
     const lesson = (await call<TypingKeysStartResponse>(app, "POST", "/api/v1/keys/start", { cookie: saved.cookie, body: {} })).body;
-    const numbers = lesson.tokens.filter((t) => /^\d{1,3}$/.test(t.text)).length;
-    expect(numbers).toBeGreaterThan(0);
+    // at 100% the text is numbers only
+    expect(lesson.tokens.every((t) => /^\d{1,3}$/.test(t.text))).toBe(true);
     const done = await call(app, "POST", `/api/v1/keys/${lesson.lessonId}/complete`, { cookie: saved.cookie, body: typed(clock, lesson, 300) });
     expect(done.status).toBe(200);
-    expect(done.body.xpAwarded).toBe((lesson.tokens.length - numbers) * 3);
+    // numbers in a row pay as words of at least six characters, never one word per number
+    const chars = lesson.tokens.map((t) => t.text).join(" ").length + 1;
+    expect(done.body.xpAwarded).toBe(xpWordErrors(lesson.tokens, lesson.tokens.map(() => 0)).length * 3);
+    expect(done.body.xpAwarded).toBeLessThanOrEqual(Math.ceil(chars / 6) * 3);
+    expect(done.body.xpAwarded).toBeLessThan(lesson.tokens.length * 3);
   });
 });
 
@@ -431,5 +436,11 @@ describe("add words to lessons", () => {
     expect(length(long)).toBeGreaterThanOrEqual(299);
     expect(length(plain)).toBeLessThan(170);
     expect((await call(app, "POST", `/api/v1/keys/${long.lessonId}/complete`, { cookie: saved.cookie, body: typed(clock, long, 300) })).status).toBe(200);
+    // up to four times as long
+    expect((await call(app, "PUT", "/api/v1/settings", { cookie: saved.cookie, body: { typingKeysWords: 301 } })).status).toBe(400);
+    expect((await call(app, "PUT", "/api/v1/settings", { cookie: saved.cookie, body: { typingKeysWords: 300 } })).status).toBe(200);
+    const longest = (await call<TypingKeysStartResponse>(app, "POST", "/api/v1/keys/start", { cookie: saved.cookie, body: {} })).body;
+    expect(length(longest)).toBeGreaterThanOrEqual(599);
+    expect((await call(app, "POST", `/api/v1/keys/${longest.lessonId}/complete`, { cookie: saved.cookie, body: typed(clock, longest, 300) })).status).toBe(200);
   });
 });

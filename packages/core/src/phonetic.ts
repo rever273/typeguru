@@ -1,14 +1,9 @@
-/**
- * Pseudo-word generator of Key Builder, taken from keybr.com (https://github.com/aradzie/keybr.com, AGPL-3.0, see
- * content/typing/keybr/LICENSE): packages/keybr-phonetic-model/lib/{transitiontable,phoneticmodel,filter,censor}.ts and
- * keybr-rand/lib/sample.ts, reduced to what English needs. The data file content/typing/keybr/model-en.data is keybr's own
- * English letter-transition table (a Markov chain over letters and space); the blacklist drops offensive pseudo-words.
- */
+/** Pseudo-word generation from letter transitions. See THIRD_PARTY_NOTICES.md for attribution. */
 
 const SPACE = 0x20;
 const MIN_LENGTH = 3;
 const MAX_LENGTH = 10;
-const SIGNATURE = [0x6b, 0x65, 0x79, 0x62, 0x72, 0x2e, 0x63, 0x6f, 0x6d]; // "keybr.com"
+const SIGNATURE = [0x6b, 0x65, 0x79, 0x62, 0x72, 0x2e, 0x63, 0x6f, 0x6d];
 
 export type Rng = () => number;
 
@@ -39,7 +34,7 @@ class Chain {
   }
 }
 
-/** keybr's binary transition table: signature, order, alphabet (uint16 BE), then per segment a list of (letter index, frequency). */
+/** binary transition table: signature, order, alphabet (uint16 BE), then per segment a list of (letter index, frequency). */
 export class TransitionTable {
   static load(buffer: Uint8Array): TransitionTable {
     let at = 0;
@@ -47,7 +42,7 @@ export class TransitionTable {
       if (at >= buffer.length) throw new Error("model data truncated");
       return buffer[at++]!;
     };
-    for (const c of SIGNATURE) if (u8() !== c) throw new Error("not a keybr model file");
+    for (const c of SIGNATURE) if (u8() !== c) throw new Error("invalid letter-transition model signature");
     const order = u8();
     const size = u8();
     const alphabet: number[] = [];
@@ -115,8 +110,8 @@ export interface KeyFilter {
 
 export class PhoneticModel {
   /**
-   * prefixes of up to MIN_LENGTH letters the model can start a word with, by every letter they contain (keybr files a prefix
-   * only under its last letter; here the focused letter may also stand first or second, so words do not all start the same way)
+   * Index starting prefixes of up to MIN_LENGTH letters by every letter they contain.
+   * The focused letter can appear anywhere in the prefix.
    */
   private readonly prefixes = new Map<number, number[][]>();
   private readonly fitting = new WeakMap<KeyFilter, number[][]>();
@@ -197,7 +192,7 @@ export class PhoneticModel {
   }
 }
 
-/** keybr stores its blacklist scrambled (keybr-phonetic-model/lib/blacklist/scramble.ts) */
+/** Decode a word from the bundled blacklist. */
 export function unscrambleWord(word: string): string {
   const a = [...word];
   return a.map((_, i) => a[(23 * i + 13) % a.length]).join("");

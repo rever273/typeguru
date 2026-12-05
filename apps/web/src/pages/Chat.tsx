@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { fmtSpeed, useSpeedUnit } from "../components/KeyMeters";
 import { CHAT_MAX_CHARS, type ChatMessage, type ChatReport, type ChatSanction, type ChatSanctionRow, type ChatServerEvent } from "@typeguru/contracts";
 import * as api from "../api";
 import i18n, { currentLocale } from "../i18n";
@@ -46,6 +47,7 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [sanction, setSanction] = useState<ChatSanction | null>(null);
   const [notice, setNotice] = useState<Note | null>(null);
   const { t } = useTranslation();
+  const [unit] = useSpeedUnit();
   const [more, setMore] = useState(false);
   const [text, setText] = useState("");
   // re-evaluates "is the mute over" when its time comes (the server refuses a send in force anyway)
@@ -253,7 +255,7 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
                 <span className="chat-name">{m.name}</span>
               )}
               <span className="chat-level" title={t("common.level")}>L{m.level}</span>
-              {m.wpm !== undefined && <span className="chat-level" title={t("chat.wpmTitle")}>{m.wpm} WPM</span>}
+              {m.wpm !== undefined && <span className="chat-level" title={t("chat.wpmTitle")}>{fmtSpeed(m.wpm * 5, unit)}</span>}
               <span className="chat-text">{m.text}</span>
               <span className="chat-tools">
                 {you?.seed && m.seed !== you.seed && !reported.has(m.id) && <button type="button" className="chat-link" onClick={() => send({ t: "report", id: m.id })}>{t("chat.report")}</button>}

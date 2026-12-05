@@ -1,11 +1,15 @@
 import { PhoneticModel, TransitionTable, unscrambleWord } from "./phonetic.js";
 import { indexWords } from "./text.js";
 
-export type TypingLang = "en" | "ru";
-/** the letters of each typing alphabet (ё is not a key of the lessons: words write е) */
-export const ALPHABETS: Record<TypingLang, RegExp> = { en: /^[a-z]$/, ru: /^[а-я]$/ };
+import { TYPING_PROFILES, typingGoal, layoutRecord, type TypingLanguage } from "@typeguru/contracts";
+export type TypingLang = TypingLanguage;
+/** The exact characters a word list can contain. */
+export const ALPHABETS = layoutRecord((lang) => new RegExp(
+  "^[" + TYPING_PROFILES[lang].alphabet + Object.keys(TYPING_PROFILES[lang].aliases).join("") + "]$",
+));
 
 export interface KeyData {
+  lang?: TypingLang;
   model: PhoneticModel;
   /** the letters of the alphabet, most frequent first in the language */
   lettersByFrequency: string[];
@@ -15,19 +19,24 @@ export interface KeyData {
 }
 
 /**
- * Builds the lesson data from its three sources: keybr's binary letter-transition table, its scrambled blacklist (a list of strings)
+ * Builds the lesson data from its three sources: binary letter-transition table, its scrambled blacklist (a list of strings)
  * and the word list (one word per line). Pure: the caller reads the bytes (a file in tests, a bundled module in the Worker).
  * `plain` are further words the generator must never invent, written as they are.
  */
 export function buildKeyData(model: Uint8Array, blacklist: readonly string[], wordsText: string, lang: TypingLang = "en", plain: readonly string[] = []): KeyData {
-  const phonetic = new PhoneticModel(TransitionTable.load(model), new Set([...blacklist.map(unscrambleWord), ...plain]));
+  const blocked = [...blacklist.map(unscrambleWord), ...plain];
+  if (Object.keys(TYPING_PROFILES[lang].aliases).length) {
+    blocked.push(...blocked.map((word) => [...word].map((ch) => typingGoal(lang, ch) ?? ch).join("")));
+  }
+  const phonetic = new PhoneticModel(TransitionTable.load(model), new Set(blocked));
   // a word with a character outside the alphabet could never be typed (and would confuse the word index)
-  const words = wordsText.split(/\r?\n/).filter((w) => w !== "" && [...w].every((ch) => ALPHABETS[lang].test(ch)));
+  const words = wordsText.normalize("NFC").split(/\r?\n/).filter((w) => w !== "" && [...w].every((ch) => ALPHABETS[lang].test(ch)));
   // the word index is made here, at startup, not in the first request
-  indexWords(words);
+  indexWords(words, (ch) => typingGoal(lang, ch), TYPING_PROFILES[lang].alphabet);
   return {
+    lang,
     model: phonetic,
-    lettersByFrequency: phonetic.letterFrequencies().map((l) => l.letter).filter((l) => ALPHABETS[lang].test(l)),
+    lettersByFrequency: phonetic.letterFrequencies().map((l) => l.letter).filter((l) => TYPING_PROFILES[lang].alphabet.includes(l)),
     words,
     wordSet: new Set(words),
   };

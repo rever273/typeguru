@@ -1,7 +1,7 @@
 /**
- * Key Builder text: keybr's guided text (only open letters, every word with the focused letter; keybr-lesson/lib/guided.ts
- * generate()) made of real English words from content/typing/words-en.txt mixed with keybr pseudo-words. Pseudo-words train
- * letter sequences; they are marked as such (real words are `word`, invented ones `pseudo`).
+ * Generate words and pseudo-words from open letters, with the focused letter in each token.
+ * Pseudo-words train letter sequences and are marked separately from dictionary words.
+ * See THIRD_PARTY_NOTICES.md for attribution.
  */
 import { randomSample, type KeyFilter, type PhoneticModel, type Rng } from "./phonetic.js";
 
@@ -11,7 +11,7 @@ export interface KeyToken {
 }
 
 /**
- * keybr takes only the first 1000 dictionary words that fit; here every word of the list may come. COMMON_SHARE of the real words are
+ * COMMON_SHARE of the real words are
  * picked from the COMMON_TOP most frequent fitting words (the words worth knowing), the rest from all fitting words.
  */
 export const COMMON_SHARE = 0.7;
@@ -38,19 +38,20 @@ export function pseudoShare(poolSize: number): number {
 const bitOf = (code: number): number => (code >= 97 && code <= 122 ? code - 97 : code >= 0x430 && code <= 0x44f ? code - 0x430 : -1);
 
 /** the letters of every word as a bit set, made once per word list: a filter is then one AND per word */
-const masks = new WeakMap<readonly string[], Uint32Array>();
-export function indexWords(words: readonly string[]): Uint32Array {
+const masks = new WeakMap<readonly string[], { masks: Uint32Array; bitOfLetter: (letter: string) => number; goal: (letter: string) => string | null }>();
+export function indexWords(words: readonly string[], goal: (letter: string) => string | null = (letter) => letter, alphabet?: string): Uint32Array {
+  const bitOfLetter = alphabet ? (letter: string) => letter.length === 1 ? alphabet.indexOf(letter) : -1 : (letter: string) => bitOf(letter.charCodeAt(0));
   const m = new Uint32Array(words.length);
   for (let i = 0; i < words.length; i++) {
     const w = words[i]!;
     let bits = 0;
     for (let k = 0; k < w.length; k++) {
-      const c = bitOf(w.charCodeAt(k));
+      const c = bitOfLetter(goal(w[k]!) ?? "");
       bits |= 1 << (c >= 0 ? c : 26);
     }
     m[i] = bits;
   }
-  masks.set(words, m);
+  masks.set(words, { masks: m, bitOfLetter, goal });
   return m;
 }
 
@@ -70,12 +71,14 @@ export function realWordPool(words: readonly string[], filter: KeyFilter): strin
   const hit = byFilter.get(key);
   if (hit) return hit;
   const pool: string[] = [];
-  const known = [...filter.letters, ...(filter.focused ? [filter.focused] : [])].every((ch) => ch.length === 1 && bitOf(ch.charCodeAt(0)) >= 0);
-  const bit = (ch: string): number => 1 << bitOf(ch.charCodeAt(0));
+  if (!masks.has(words)) indexWords(words);
+  const index = masks.get(words)!;
+  const known = [...filter.letters, ...(filter.focused ? [filter.focused] : [])].every((ch) => ch.length === 1 && index.bitOfLetter(ch) >= 0);
+  const bit = (ch: string): number => 1 << index.bitOfLetter(ch);
   const allowed = known ? [...filter.letters].reduce((a, ch) => a | bit(ch), 0) : 0;
   const need = known && filter.focused ? bit(filter.focused) : 0;
   if (known) {
-    const m = masks.get(words) ?? indexWords(words);
+    const m = index.masks;
     for (let i = 0; i < words.length; i++) {
       const w = words[i]!;
       if (w.length < MIN_WORD_LEN || w.length > maxLen) continue;
@@ -86,9 +89,9 @@ export function realWordPool(words: readonly string[], filter: KeyFilter): strin
     // letters outside a-z: the plain scan
     for (const w of words) {
       if (w.length < MIN_WORD_LEN || w.length > maxLen) continue;
-      if (filter.focused && !w.includes(filter.focused)) continue;
+      if (filter.focused && ![...w].some((ch) => index.goal(ch) === filter.focused)) continue;
       let ok = true;
-      for (const ch of w) if (!filter.letters.has(ch)) { ok = false; break; }
+      for (const ch of w) if (!filter.letters.has(index.goal(ch) ?? ch)) { ok = false; break; }
       if (ok) pool.push(w);
     }
   }
@@ -97,11 +100,11 @@ export function realWordPool(words: readonly string[], filter: KeyFilter): strin
   return pool;
 }
 
-/** `count` tokens; never the same text twice in a row (keybr uniqueWords) */
+/** `count` tokens; never the same text twice in a row */
 export function keyLessonText(words: readonly string[], wordSet: ReadonlySet<string>, model: PhoneticModel, filter: KeyFilter, count: number, random: Rng): KeyToken[] {
   const pool = realWordPool(words, filter);
   const common = pool.slice(0, COMMON_TOP);
-  // keybr pads a pool of fewer than 15 real words with pseudo-words; here a small pool simply means mostly pseudo-words
+  // Use mostly pseudo-words when the pool has fewer than 15 real words.
   const share = pool.length < 15 ? Math.max(pseudoShare(pool.length), 1 - pool.length / 15) : pseudoShare(pool.length);
   const out: KeyToken[] = [];
   let last = "";

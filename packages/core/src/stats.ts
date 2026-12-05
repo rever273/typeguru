@@ -7,7 +7,7 @@ import { byEnd, dailyOfRecords, lessonAccuracyPct, lessonWpm, type DailyRow, typ
 import { issuedTrainingTargets } from "./recommendations.js";
 
 /**
- * Statistics of Key Builder: the per-key view of keybr.com (each key's time per press smoothed over lessons, its confidence against the
+ * Key Builder statistics include the per-key view (each key's time per press smoothed over lessons, its confidence against the
  * goal, its error rate, the forecast), the lesson-by-lesson progress charts, the letter pairs and the daily activity. The figures about
  * the whole history (totals, per-key figures, forecast, letter pairs) come from the owner's running state (state.ts); the per-lesson
  * charts from the latest STATS_LESSONS finished lessons; for a window with more lessons than that, the long-range charts come from the

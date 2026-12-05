@@ -22,8 +22,8 @@ const median = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length
 const sample = (fn: () => void, times = 9): number => median(Array.from({ length: times }, () => time(fn)[1]));
 
 const dir = path.join(root, "content", "typing");
-const model = readFileSync(path.join(dir, "keybr", "model-en.data"));
-const blacklist = JSON.parse(readFileSync(path.join(dir, "keybr", "blacklist-en.json"), "utf8")) as string[];
+const model = readFileSync(path.join(dir, "models", "model-en.data"));
+const blacklist = JSON.parse(readFileSync(path.join(dir, "models", "blacklist-en.json"), "utf8")) as string[];
 const words = readFileSync(path.join(dir, "words-en.txt"), "utf8");
 
 let seed = 5;

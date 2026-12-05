@@ -354,6 +354,8 @@ describe("TypeWorld map rules", () => {
     expect((await destroy(app, clock, a, old, 0, 1, 0, "red_brick")).body.error.code).toBe("STALE_TARGET");
     expect((await blockAt(0, 1, 0))!.id).toBe(fresh);
     expect((await build(app, clock, a, 0, 2, 0, "red_brick", { price: 12 })).body.error.code).toBe("PRICE_CHANGED");
+    // past the free minute (D148)
+    clock.ms += 80_000;
     expect((await destroy(app, clock, a, fresh, 0, 1, 0, "red_brick", { price: 15 })).body.error.code).toBe("PRICE_CHANGED");
     expect((await wallet(a.id))!.balance).toBe(before);
   });
@@ -368,6 +370,8 @@ describe("TypeWorld map rules", () => {
     const ids: number[] = [];
     for (let y = 1; y <= 4; y++) ids.push((await build(app, clock, a, 0, y, 0)).body.change[7]);
     const own = (await build(app, clock, b, 0, 5, 0)).body.change[7];
+    // past the free minute (D148)
+    clock.ms += 80_000;
     // own blocks do not count against the limit
     expect((await destroy(app, clock, b, own, 0, 5, 0, "red_brick")).status).toBe(201);
     const r1 = await destroy(app, clock, b, ids[3]!, 0, 4, 0, "red_brick");
@@ -397,6 +401,8 @@ describe("TypeWorld map rules", () => {
     const ids: number[] = [];
     for (let y = 1; y <= 6; y++) ids.push((await build(app, clock, a, 0, y, 0)).body.change[7]);
     const before = (await wallet(a.id))!.balance;
+    // past the free minute (D148)
+    clock.ms += 80_000;
     // a whole house of one's own: six removals with a limit of one for others
     for (let y = 6; y >= 1; y--) {
       const r = await destroy(app, clock, a, ids[y - 1]!, 0, y, 0, "red_brick");
@@ -409,6 +415,7 @@ describe("TypeWorld map rules", () => {
     const wrong = await destroy(app, clock, b, grass, 1, 0, 0, "grass", { price: 5 });
     expect(wrong.body.error.code).toBe("PRICE_CHANGED");
     expect(wrong.body.error.details.price).toBe(30);
+    clock.ms += 80_000;
     const own = await destroy(app, clock, a, grass, 1, 0, 0, "grass");
     expect(own.status).toBe(201);
     expect(own.body.wallet.balance).toBe(before - 6 * 8 - 10 - 5);
@@ -462,6 +469,39 @@ describe("TypeWorld map rules", () => {
     expect(race.filter((r) => r.status === 201).length).toBe(1);
   });
 
+  it("D148: one's own block removed within a minute is taken back free, its price returned; later it costs half; never somebody else's", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 1000);
+    const b = await player(app, clock, "b@example.test", 1000);
+    const ground = (await build(app, clock, a, 0, 0, 0)).body.change[7];
+    const brick = (await build(app, clock, a, 0, 1, 0)).body.change[7];
+    const before = (await wallet(a.id))!.balance;
+    clock.ms += 55_000;
+    const body = { requestId: nextId(), blockId: brick, x: 0, y: 1, z: 0, price: 8 };
+    const r = await raw(app, "POST", "/api/v1/world/destroy", { jar: a.jar, body });
+    expect(r.status).toBe(201);
+    expect(r.body.change[1]).toBe("destroy");
+    expect(r.body.wallet.balance).toBe(before + 15);
+    expect(await blockAt(0, 1, 0)).toBeNull();
+    // a retry of the same request answers the stored outcome and pays nothing twice
+    const again = await raw(app, "POST", "/api/v1/world/destroy", { jar: a.jar, body });
+    expect(again.status).toBe(200);
+    expect((await wallet(a.id))!.balance).toBe(before + 15);
+    // the land under it, still fresh, is taken back too (nothing stands on it any more)
+    expect((await destroy(app, clock, a, ground, 0, 0, 0, "grass")).status).toBe(201);
+    expect((await wallet(a.id))!.balance).toBe(before + 15 + 10);
+    // somebody else's fresh block costs the full rate; one's own after the minute costs half
+    await build(app, clock, a, 0, 0, 0);
+    const other = (await build(app, clock, b, 0, 1, 0)).body.change[7];
+    const late = (await build(app, clock, a, 0, 2, 0)).body.change[7];
+    expect((await destroy(app, clock, a, other, 0, 1, 0, "red_brick", { price: 8 })).body.error.code).toBe("PRICE_CHANGED");
+    clock.ms += 80_000;
+    const w = (await wallet(a.id))!.balance;
+    expect((await destroy(app, clock, a, late, 0, 2, 0, "red_brick")).status).toBe(201);
+    expect((await wallet(a.id))!.balance).toBe(w - 8);
+  });
+
   it("a burst of changes is limited; read-only and no-destroy modes and a blocked account change nothing", async () => {
     const clock = start();
     const app = makeApp(clock);
@@ -472,7 +512,7 @@ describe("TypeWorld map rules", () => {
     for (let x = 1; x <= 9; x++) codes.push((await raw(app, "POST", "/api/v1/world/build", { jar: a.jar, body: { requestId: nextId(), x, y: 0, z: 0, type: "grass", rot: 0, price: 10 } })).status);
     expect(codes.slice(0, 8).every((s) => s === 201)).toBe(true);
     expect(codes[8]).toBe(429);
-    clock.ms += 3000;
+    clock.ms += 80_000;
     await db.prepare("UPDATE world_meta SET mode = 'no_destroy' WHERE id = 1").run();
     const base = (await blockAt(9 - 1, 0, 0))!;
     expect((await destroy(app, clock, a, base.id, base.x, 0, 0, "grass")).body.error.code).toBe("WORLD_DESTROY_OFF");

@@ -1,5 +1,5 @@
 import type { TypingKeyState, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingKeyToken } from "@typeguru/contracts";
-import { DEFAULT_GOAL_WPM } from "@typeguru/contracts";
+import { DEFAULT_GOAL_WPM, typingGoal, type TypingLanguage } from "@typeguru/contracts";
 import type { KeyData } from "./data.js";
 import { localDateIn } from "./calendar.js";
 import { accuracyOutlookOf, accuracyScore, confidence, DEFAULT_MIN_ACCURACY, emptyKeyAcc, goalForecast, keyStatsOf, keyTimingCpm, learningRate, lessonKeysOf, minKeyLessons, overallAccuracy, speedToTime, timeToSpeed, type KeyStats, type LessonKey } from "./guided.js";
@@ -10,21 +10,20 @@ import { keyLessonText } from "./text.js";
 import { lessonXpV1, lessonXpV2, xpWordsOf, type XpWords } from "./xp.js";
 
 /**
- * Key Builder lessons (keybr.com guided lessons), as pure functions. The raw facts are the finished lessons and their per-letter facts;
+ * Key Builder lessons, as pure functions. The raw facts are the finished lessons and their per-letter facts;
  * the open keys, the focused key and the forecast are derived from the owner's running state (state.ts: the fold of those facts), which
  * the caller (the Worker) keeps next to them. The functions taking `records` fold the lessons first and then do the same work, so there is
  * one implementation. Nothing here touches storage, the clock or a random source.
  */
 
-/** a lesson is one short text of about this many characters (keybr lessons are a line or two) */
+/** a lesson is one short text of about this many characters */
 export const LESSON_CHARS = 150;
 /** tokens generated before the text is cut to LESSON_CHARS */
 const GENERATED_TOKENS = 80;
 /** the learner's goal (settings, WPM); missing means the shared default */
 export { DEFAULT_GOAL_WPM } from "@typeguru/contracts";
 /**
- * keybr opens keys against one fixed target speed that the learner sets ("Target speed", keybr default 35 WPM) and raises by hand when
- * ready. Here the same: typingKeysTargetWpm (default DEFAULT_TARGET_WPM). Every key is judged on its own speed, so the overall lesson
+ * The learner sets a target speed with typingKeysTargetWpm. Every key is judged on its own speed, so the overall lesson
  * speed dropping when a new letter opens does not matter. The goal (typingKeysGoalWpm) is only the long-range aim of the forecast.
  */
 export const DEFAULT_TARGET_WPM = 40;
@@ -205,13 +204,13 @@ export function planLessonFrom(data: KeyData, settings: KeySettings, state: Owne
   const { keys, target, goal, minAccuracy, lessons } = now;
   const open = keys.filter((k) => k.included).map((k) => k.letter);
   const focused = keys.find((k) => k.focused)?.letter ?? null;
-  // keybr "Add words to lessons": up to twice the length; at 0 the text is the same as without the setting
+  // Extra lesson words: up to four times the length; at 0 the text is the same as without the setting
   const stretch = 1 + (settings.typingKeysWords ?? 0) / 100;
   const generated = keyLessonText(data.words, data.wordSet, data.model, { letters: new Set(open), focused }, Math.round(GENERATED_TOKENS * stretch), random);
   const length = Math.round(LESSON_CHARS * stretch);
   const tokens: TypingKeyToken[] = [];
   let chars = 0;
-  for (const t of mangleTokens(generated, (settings.typingKeysCapitals ?? 0) / 100, (settings.typingKeysPunctuation ?? 0) / 100, random, (settings.typingKeysNumbers ?? 0) / 100)) {
+  for (const t of mangleTokens(generated, (settings.typingKeysCapitals ?? 0) / 100, (settings.typingKeysPunctuation ?? 0) / 100, random, (settings.typingKeysNumbers ?? 0) / 100, data.lang)) {
     if (chars >= length) break;
     tokens.push({ text: t.text, kind: t.kind });
     chars += t.text.length + 1;
@@ -239,7 +238,7 @@ function outlookOf(now: KeysNow): NonNullable<TypingKeysStartResponse["outlook"]
 }
 
 /**
- * A rough count of lessons until the next letter opens: the slowest open key by speed (keybr's learning rate), the stage's minimum of
+ * A rough count of lessons until the next letter opens: the slowest open key by speed (using the learning rate), the stage's minimum of
  * lessons per key, and the clean lessons the accuracy still needs. Null when every letter is open or a part has no honest estimate.
  */
 export function lessonsToNextKey(next: TypingKeysResult["nextKey"]): number | null {
@@ -301,7 +300,8 @@ export const lessonText = (tokens: ReadonlyArray<{ text: string }>): string => t
  * the counters must fit the text, every letter of the text must be reported exactly once with the number of presses the text has, and
  * the pair facts must be pairs of the text. The client can never report a key it did not have to type.
  */
-export function validateCompletion(tokens: ReadonlyArray<{ text: string }>, req: TypingKeysCompleteRequest): void {
+export function validateCompletion(tokens: ReadonlyArray<{ text: string }>, req: TypingKeysCompleteRequest, lang?: TypingLanguage): void {
+  const goal = (ch: string) => lang ? typingGoal(lang, ch) : isKeyLetter(ch) ? ch : null;
   const text = lessonText(tokens);
   const required = text.length;
   // a wrong key is never accepted, so a whole text is exactly its length in correct presses
@@ -310,7 +310,10 @@ export function validateCompletion(tokens: ReadonlyArray<{ text: string }>, req:
   if (req.activeMs < 1000) throw new LessonRuleError("LESSON_INVALID", "The lesson time is too short");
   const occurrences = new Map<string, number>();
   // capitals, punctuation and numbers are typed but are not presses of a letter key (mangle.ts)
-  for (const ch of text) if (isKeyLetter(ch)) occurrences.set(ch, (occurrences.get(ch) ?? 0) + 1);
+  for (const ch of text) {
+    const key = goal(ch);
+    if (key) occurrences.set(key, (occurrences.get(key) ?? 0) + 1);
+  }
   const seen = new Set<string>();
   let misses = 0;
   // key facts are permanent and open keys for good: every letter of the text exactly once, hit as often as the text has it
@@ -326,8 +329,9 @@ export function validateCompletion(tokens: ReadonlyArray<{ text: string }>, req:
   const pairsInText = new Map<string, number>();
   for (const t of tokens) {
     for (let i = 1; i < t.text.length; i++) {
-      if (!isKeyLetter(t.text[i - 1]!) || !isKeyLetter(t.text[i]!)) continue;
-      const pair = t.text.slice(i - 1, i + 1);
+      const a = goal(t.text[i - 1]!), b = goal(t.text[i]!);
+      if (!a || !b) continue;
+      const pair = a + b;
       pairsInText.set(pair, (pairsInText.get(pair) ?? 0) + 1);
     }
   }
@@ -341,7 +345,7 @@ export function validateCompletion(tokens: ReadonlyArray<{ text: string }>, req:
   if (pairErrors > req.errors) throw new LessonRuleError("VALIDATION_ERROR", "More pair errors than wrong keys");
   if ((req.bestCharStreak ?? 0) > required) throw new LessonRuleError("VALIDATION_ERROR", "The streak is longer than the text");
   validateWordErrors(tokens, req.wordErrors, req.errors);
-  validateWordMisses(tokens, req.wordErrors, req.keys);
+  validateWordMisses(tokens, req.wordErrors, req.keys, goal);
 }
 
 /**
@@ -367,10 +371,13 @@ export function validateWordErrors(tokens: ReadonlyArray<{ text: string }>, word
  * always satisfies it (a wrong key on a space is not a miss of any letter and is only allowed as extra); a client that crams its wrong keys into
  * one word to lose less XP is refused, because the letters it missed are not in that word.
  */
-export function validateWordMisses(tokens: ReadonlyArray<{ text: string }>, wordErrors: readonly number[], keys: ReadonlyArray<{ letter: string; misses: number }>): void {
+export function validateWordMisses(tokens: ReadonlyArray<{ text: string }>, wordErrors: readonly number[], keys: ReadonlyArray<{ letter: string; misses: number }>, goal: (ch: string) => string | null = (ch) => ch): void {
   const room = new Map<string, number>();
   tokens.forEach((t, i) => {
-    if (wordErrors[i]! > 0) for (const ch of t.text) room.set(ch, (room.get(ch) ?? 0) + 1);
+    if (wordErrors[i]! > 0) for (const ch of t.text) {
+      const key = goal(ch);
+      if (key) room.set(key, (room.get(key) ?? 0) + 1);
+    }
   });
   for (const k of keys) if (k.misses > (room.get(k.letter) ?? 0)) throw new LessonRuleError("VALIDATION_ERROR", "The wrong keys of the words do not match the missed letters");
 }
@@ -390,7 +397,7 @@ export interface Completion {
  * calendar day "lessons today" counts.
  */
 export function completeLessonFrom(data: KeyData, settings: KeySettings, state: OwnerState, active: ActiveLesson, req: TypingKeysCompleteRequest, nowMs: number, timeZone: string): Completion {
-  validateCompletion(active.tokens, req);
+  validateCompletion(active.tokens, req, data.lang);
   const required = lessonText(active.tokens).length;
   // active time cannot exceed the time the lesson was open
   const activeMs = Math.min(Math.max(active.activeMs, req.activeMs), Math.max(0, nowMs - Date.parse(active.startedAt)) + ACTIVE_SLACK_MS);
@@ -419,16 +426,30 @@ export function completeLessonFrom(data: KeyData, settings: KeySettings, state: 
   return { record, xp, localDay, result: foldAndReport(data, settings, state, record, req.keys, localDay, xp, xpWords) };
 }
 
+/** numbers in a row pay as one word for every this many characters (spaces included): about the length of a lesson word */
+export const NUMBER_WORD_CHARS = 6;
+
 /**
- * The wrong keys of each word for XP: a number ("Add numbers") is a part of the word before it, not a word of its own, so a short number
- * never pays as much as a word and the setting cannot raise the XP of a lesson.
+ * The wrong keys of each word for XP. Numbers ("Add numbers") replace words with about as many characters, so numbers in a row are
+ * counted as words of at least NUMBER_WORD_CHARS characters: a short number never pays as much as a word, a lesson of numbers only pays
+ * about as much as one of words, and the setting cannot raise the XP of a lesson.
  */
 export function xpWordErrors(tokens: ReadonlyArray<{ text: string }>, wordErrors: readonly number[]): number[] {
   const out: number[] = [];
+  // the characters of the number word being filled; a full one (or a letter word) makes the next number start a new word
+  let numberChars = NUMBER_WORD_CHARS;
   tokens.forEach((t, i) => {
     const errors = wordErrors[i] ?? 0;
-    if (out.length > 0 && /^\d+$/.test(t.text)) out[out.length - 1]! += errors;
-    else out.push(errors);
+    if (!/^\d+$/.test(t.text)) {
+      out.push(errors);
+      numberChars = NUMBER_WORD_CHARS;
+    } else if (numberChars < NUMBER_WORD_CHARS) {
+      out[out.length - 1]! += errors;
+      numberChars += t.text.length + 1;
+    } else {
+      out.push(errors);
+      numberChars = t.text.length + 1;
+    }
   });
   return out;
 }
@@ -501,7 +522,7 @@ const lessonTextLengthOf = (r: Pick<LessonRecord, "charsTyped" | "errors">): num
 
 /**
  * What stands between the learner and the next letter: every open key's current speed and smoothed accuracy against the stage target,
- * this lesson's own numbers for the key, and a rough count of lessons until it is reached (speed by keybr's learning rate, accuracy by
+ * this lesson's own numbers for the key, and a rough count of lessons until it is reached (speed by the learning rate, accuracy by
  * running the error smoothing forward). Explanation only; the open keys are decided by lessonKeys.
  */
 function nextKeyOutlook(now: KeysNow, lesson: readonly LetterFact[]): TypingKeysResult["nextKey"] {

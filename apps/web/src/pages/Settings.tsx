@@ -3,13 +3,14 @@ import { Trans, useTranslation } from 'react-i18next';
 import * as api from '../api';
 import { errorNote, note as message, type Note } from '../i18n/errors';
 import type { TypingSettings } from '../api';
-import { MAX_TRAINING_WPM, MIN_UNLOCK_WPM, settingsForLayout, TRAINING_TARGET_FIELDS, type TrainingTargets, type TypingLanguage } from '@typeguru/contracts';
+import { TYPING_LANGUAGES, layoutRecord, MAX_TRAINING_WPM, MIN_UNLOCK_WPM, settingsForLayout, TRAINING_TARGET_FIELDS, type TrainingTargets, type TypingLanguage } from '@typeguru/contracts';
 import { TypingSwitch } from '../components/typingLanguages';
 import { checkDisplayName, DEFAULT_DAILY_GOAL_MINUTES, DEFAULT_GOAL_WPM, DISPLAY_NAME_MAX, DISPLAY_NAME_MIN } from '@typeguru/contracts';
 import { readShowStats, saveShowStats, ShowStatsToggle } from './KeyBuilder';
 import { readTypingTextSize, saveTypingTextSize, MIN_TEXT_SIZE, MAX_TEXT_SIZE } from '../components/typingTextSize';
 import { readShowToasts, saveShowToasts } from '../components/cheers';
-import { KEYBOARD_VIEWS, readKeyboardView, saveKeyboardView, type KeyboardView } from '../components/TypingKeyboard';
+import { keyboardViews, readKeyboardView, saveKeyboardView, type KeyboardView } from '../components/TypingKeyboard';
+import { KEYBOARD_SIZE_STEP, MAX_KEYBOARD_SIZE, MIN_KEYBOARD_SIZE, readKeyboardSize, saveKeyboardSize } from '../components/keyboardSize';
 import { DEFAULT_WORD_STYLE, readWordStyle, saveWordStyle, THEME_COLORS, type WordLook, type WordStyle } from '../components/typingWordStyle';
 import { Avatar, bumpAvatarVersion } from '../components/Avatar';
 import { stripAvatarMetadata } from '../components/avatarImage';
@@ -59,7 +60,7 @@ const targetsOf = (v: TypingSettings): Required<TrainingTargets> => ({
 
 const pick = (v: TypingSettings): Draft => ({
     typingLanguage: v.typingLanguage ?? 'en',
-    trainingTargets: { en: targetsOf(settingsForLayout(v, 'en')), ru: targetsOf(settingsForLayout(v, 'ru')) },
+    trainingTargets: layoutRecord((lang) => targetsOf(settingsForLayout(v, lang))),
     trainingRecommendations: v.trainingRecommendations ?? true,
     typingKeysWords: v.typingKeysWords ?? 0,
     typingKeysCapitals: v.typingKeysCapitals ?? 0,
@@ -72,7 +73,7 @@ const pick = (v: TypingSettings): Draft => ({
 const differences = (saved: Draft, draft: Draft): TypingSettings => {
     const { trainingTargets, ...common } = draft;
     const out: TypingSettings = Object.fromEntries(Object.entries(common).filter(([field, value]) => saved[field as keyof typeof common] !== value));
-    for (const lang of ['en', 'ru'] as const) {
+    for (const lang of TYPING_LANGUAGES) {
         const changed = TRAINING_TARGET_FIELDS.filter((field) => saved.trainingTargets[lang][field] !== trainingTargets[lang][field]);
         if (changed.length) (out.trainingTargets ??= {})[lang] = Object.fromEntries(changed.map((field) => [field, trainingTargets[lang][field]]));
     }
@@ -190,7 +191,8 @@ const Title = ({ icon, text }: { icon: string; text: string }) => (
 /** The typing settings. A guest can change them; every change is saved at once (no Save button). */
 export function Settings({ onNavigate }: { onNavigate: (path: string) => void }) {
     const [showStats, setShowStats] = useState(readShowStats);
-    const [keyboardView, setKeyboardView] = useState<KeyboardView>(readKeyboardView);
+    const [, refreshKeyboardView] = useState(0);
+    const [keyboardSize, setKeyboardSize] = useState(readKeyboardSize);
     const [showToasts, setShowToasts] = useState(readShowToasts);
     const [textSize, setTextSize] = useState(readTypingTextSize);
     const [wordStyle, setWordStyle] = useState<WordStyle>(readWordStyle);
@@ -201,7 +203,7 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
     const [saved, setSaved] = useState<Draft | null>(null);
     const [draft, setDraft] = useState<Draft | null>(null);
     const [revision, setRevision] = useState<string | null>(null);
-    const [alphabet, setAlphabet] = useState({ en: false, ru: false });
+    const [alphabet, setAlphabet] = useState<Partial<Record<TypingLanguage, boolean>>>({});
     const [saving, setSaving] = useState(false);
     const [help, setHelp] = useState(false);
     const [msg, setMsg] = useState<Note | null>(null);
@@ -256,7 +258,7 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
     const setTargets = (change: TrainingTargets) =>
         setDraft((d) => d && { ...d, trainingTargets: { ...d.trainingTargets, [d.typingLanguage]: { ...d.trainingTargets[d.typingLanguage], ...change } } });
     const targets = draft.trainingTargets[draft.typingLanguage];
-    const complete = alphabet[draft.typingLanguage];
+    const complete = alphabet[draft.typingLanguage] ?? false;
     const speed = (wpm: number) => `${wpm} WPM · ${wpm * 5} CPM`;
     const percent = (value: number) => `${value}%`;
 
@@ -335,8 +337,8 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
                         label={t('settings.words')}
                         help={t('settings.wordsHelp')}
                         min={0}
-                        max={100}
-                        step={5}
+                        max={300}
+                        step={10}
                         value={draft.typingKeysWords}
                         shown={`+${draft.typingKeysWords}%`}
                         onChange={(v) => set({ typingKeysWords: v })}
@@ -396,26 +398,47 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
                             onChange={(v) => set({ typingDailyGoalMinutes: v })}
                             testId="set-daily-goal"
                         />
-                        <label className="settings-keyboard">
-                            <span className="settings-label">
+                        <div className="settings-keyboard">
+                            <label className="settings-label" htmlFor="set-keyboard-view">
                                 <i className="pi pi-th-large" aria-hidden="true" /> {t('settings.keyboard')}
-                            </span>
+                            </label>
+                            <span className="settings-keyboard-row">
                             <select
-                                value={keyboardView}
+                                id="set-keyboard-view"
+                                value={readKeyboardView(draft.typingLanguage)}
                                 onChange={(e) => {
                                     const view = e.target.value as KeyboardView;
-                                    saveKeyboardView(view);
-                                    setKeyboardView(view);
+                                    saveKeyboardView(view, draft.typingLanguage);
+                                    refreshKeyboardView((v) => v + 1);
                                 }}
                                 data-testid="set-keyboard-view"
                             >
-                                {KEYBOARD_VIEWS.map((view) => (
+                                {keyboardViews(draft.typingLanguage).map((view) => (
                                     <option key={view} value={view}>
                                         {t(`settings.keyboard_${view}`)}
                                     </option>
                                 ))}
                             </select>
-                        </label>
+                            <input
+                                type="number"
+                                className="settings-keyboard-size"
+                                min={MIN_KEYBOARD_SIZE}
+                                max={MAX_KEYBOARD_SIZE}
+                                step={KEYBOARD_SIZE_STEP}
+                                value={keyboardSize}
+                                aria-label={t('settings.keyboardSize')}
+                                title={t('settings.keyboardSize')}
+                                onChange={(e) => {
+                                    const value = Math.round(Number(e.target.value) / KEYBOARD_SIZE_STEP) * KEYBOARD_SIZE_STEP;
+                                    if (value < MIN_KEYBOARD_SIZE || value > MAX_KEYBOARD_SIZE) return;
+                                    saveKeyboardSize(value);
+                                    setKeyboardSize(value);
+                                }}
+                                data-testid="set-keyboard-size"
+                            />
+                            <span className="muted">%</span>
+                            </span>
+                        </div>
                         <ShowStatsToggle
                             showIcon
                             checked={showStats}

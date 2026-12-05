@@ -1,6 +1,6 @@
 -- Migration 0002: derived per-owner state and daily aggregates (TG_003, design in docs/internal/data-design.md; decisions D29-D40).
 -- Raw facts (key_lessons, xp_events) are unchanged and stay the source of truth. Next to them, ONE derived and versioned row per owner
--- (owner_state) holds what the keybr reducers have folded from the finished lessons so far, and one row per owner and learner's day
+-- (owner_state) holds what the reducers have folded from the finished lessons so far, and one row per owner and learner's day
 -- (owner_daily) the long-range chart figures. Both can be rebuilt from the raw facts at any time (the Worker does it lazily when a row is
 -- missing or its state_version / rules_version differs, in pages of 200 lessons, resumable through rebuild_cursor), so this migration
 -- does not backfill: existing data is folded on first use.

@@ -1,7 +1,8 @@
-import { DEFAULT_MIN_ACCURACY, isKeyLetter, isKeyTiming, keyTimingCpm, lessonsToNextKey, minKeyLessons } from '@typeguru/core';
+import { DEFAULT_MIN_ACCURACY, isKeyTiming, keyTimingCpm, lessonsToNextKey, minKeyLessons } from '@typeguru/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { DEFAULT_DAILY_GOAL_MINUTES, type TypingLanguage } from '@typeguru/contracts';
+import { TYPING_PROFILES, typingGoal } from "@typeguru/contracts";
 import * as api from '../api';
 import { fmtDuration } from '../format';
 import i18n, { currentLocale } from '../i18n';
@@ -10,10 +11,11 @@ import { Chart } from '../components/Chart';
 import { LessonTimeline, type LessonPosition } from '../components/LessonTimeline';
 import { LessonProgress } from '../components/LessonProgress';
 import { keyFillStyle } from '../components/keyFillStyle';
-import { ErrorMeter, ProgressBar, SpeedMeter, fmtSpeed, readUnit, saveUnit, type SpeedUnit } from '../components/KeyMeters';
+import { ErrorMeter, ProgressBar, SpeedMeter, fmtSpeed, useSpeedUnit, type SpeedUnit } from '../components/KeyMeters';
+import { SpeedUnitSwitch } from '../components/SpeedUnitSwitch';
 import { readTypingTextSize } from '../components/typingTextSize';
 import { readWordStyle, wordStyleVars } from '../components/typingWordStyle';
-import { TypingKeyboard, readKeyboardView } from '../components/TypingKeyboard';
+import { TypingKeyboard, keyFor, readKeyboardView } from '../components/TypingKeyboard';
 import { LoadingRing } from '../components/PracticeLoading';
 import { HOTKEYS, useEnterContinue } from '../components/hotkeys';
 import { playSound } from '../practiceSounds';
@@ -33,12 +35,18 @@ function useToast(ms = 3000): [boolean, () => void] {
     return [on, show];
 }
 
+/**
+ * Focus mode: a click on the text hides everything but the text and the drawn keyboard (as a phone does while its keyboard is open); a
+ * click outside the lesson brings the page back. It lasts from one lesson to the next, and ends when the page has no lesson any more.
+ */
+let focusModeOn = false;
+const FOCUS_CLASS = 'typing-focus';
+
 /** a letter of another alphabet is not an error, only a reminder to switch the keyboard layout */
-const SCRIPT: Record<TypingLanguage, RegExp> = { en: /\p{Script=Latin}/u, ru: /\p{Script=Cyrillic}/u };
-const isForeignLetter = (key: string, lang: TypingLanguage): boolean => /\p{L}/u.test(key) && !SCRIPT[lang].test(key);
+const isForeignLetter = (key: string, lang: TypingLanguage): boolean => /\p{L}/u.test(key) && !TYPING_PROFILES[lang].script.test(key);
 
 /**
- * Key Builder (keybr.com guided lessons): a short line of real words and pseudo-words made only of the open letters. A wrong key is not
+ * Key Builder: a short line of real words and pseudo-words made only of the open letters. A wrong key is not
  * accepted; it counts as a miss of the expected key. The time of a key is the interval since the previous correct key, only when the key
  * was hit at the first try and the interval is not a pause.
  */
@@ -90,13 +98,13 @@ export function KeyChips({
     targetCpm,
     goalCpm,
     numbered = true,
-    unit = 'cpm',
+    unit,
 }: {
     keys: TypingKeyState[];
     targetCpm: number;
     goalCpm: number;
     numbered?: boolean;
-    unit?: SpeedUnit;
+    unit: SpeedUnit;
 }) {
     const { t } = useTranslation();
     const minimumLessons = minKeyLessons(keys.filter((key) => key.included).length);
@@ -142,7 +150,7 @@ export function KeyChips({
 }
 
 import { cheer, dailyGoalCheer } from '../components/cheers';
-import { focusTouchInput, isTouchDevice, keepCursorVisible, setTouchHandler, typingInputTime, type TypingInputTime } from '../components/touchTyping';
+import { clearDeadKeyInput, focusDeadKeyInput, focusTouchInput, isTouchDevice, keepCursorVisible, setTouchHandler, typingInputTime, type TypingInputTime } from '../components/touchTyping';
 
 export interface KeysReport {
     result: TypingKeysResult;
@@ -160,7 +168,6 @@ export interface TestRun {
 }
 
 /** every letter of a layout, for the Test mode's chips (all open) */
-const TEST_LETTERS: Record<TypingLanguage, string> = { en: 'abcdefghijklmnopqrstuvwxyz', ru: 'абвгдежзийклмнопрстуфхцчшщъыьэюя' };
 
 /** a finished lesson the server did not take (`unsaved`, kept for a retry) or one practised offline (never saved, no XP) */
 export type LocalMode = 'unsaved' | 'offline';
@@ -204,11 +211,7 @@ export function KeysGame({
     // the accuracy limit from Settings, until a report says it
     const [minAccuracy, setMinAccuracy] = useState(DEFAULT_MIN_ACCURACY);
     // the speed unit of the bar, the same choice as in the report
-    const [unit, setUnit] = useState<SpeedUnit>(readUnit);
-    const changeUnit = (u: SpeedUnit) => {
-        saveUnit(u);
-        setUnit(u);
-    };
+    const [unit] = useSpeedUnit();
     useEffect(() => {
         let cancelled = false;
         if (!offline)
@@ -227,10 +230,10 @@ export function KeysGame({
         };
     }, [offline, plan.lang]);
     // the last report is opened over the lesson, which waits (paused) until it is closed
-    const [keyboardView] = useState(readKeyboardView);
+    const lang: TypingLanguage = plan.lang ?? 'en';
+    const [keyboardView] = useState(() => readKeyboardView(lang));
     const [textSize] = useState(readTypingTextSize);
     const [wordStyle] = useState(readWordStyle);
-    const lang: TypingLanguage = plan.lang ?? 'en';
     const [reportOpen, setReportOpen] = useState(autoReport);
     const reportOpenRef = useRef(autoReport);
     const text = useMemo(() => plan.tokens.map((t) => t.text).join(' '), [plan.tokens]);
@@ -302,7 +305,7 @@ export function KeysGame({
             errors: e.errors,
             wordErrors: plan.tokens.map((_, i) => e.wordErrors[i] ?? 0),
             keys: [...e.facts]
-                .filter(([l]) => isKeyLetter(l))
+                .filter(([l]) => typingGoal(lang, l) === l)
                 .map(([letter, f]) => ({ letter, hits: f.hits, misses: f.misses, meanMs: f.timed > 0 ? Math.round(f.ms / f.timed) : 0 })),
             keyStats: [...e.pairs].filter(([, f]) => f.count > 0 || f.errors > 0).map(([pair, f]) => ({ pair, ...f })),
             bestCharStreak: e.bestCharStreak,
@@ -338,7 +341,7 @@ export function KeysGame({
                 const kept = await keepUnsaved(plan.lessonId, plan.ownerTag, body);
                 onLocal(kept.summary, 'unsaved', plan.tokens);
             });
-    }, [plan.lessonId, plan.ownerTag, plan.tokens, offline, onResult, onLocal, onExit, onTestResult, dailySeconds, dailyGoal]);
+    }, [plan.lessonId, plan.ownerTag, plan.tokens, offline, onResult, onLocal, onExit, onTestResult, dailySeconds, dailyGoal, lang]);
 
     const press = useCallback(
         (key: string, time: TypingInputTime) => {
@@ -356,7 +359,8 @@ export function KeysGame({
             e.charsTyped++;
             const expected = text[e.pos]!;
             const prev = e.pos > 0 ? text[e.pos - 1]! : ' ';
-            const pair = isKeyLetter(prev) && isKeyLetter(expected) ? prev + expected : null;
+            const expectedGoal = typingGoal(lang, expected), previousGoal = typingGoal(lang, prev);
+            const pair = previousGoal && expectedGoal ? previousGoal + expectedGoal : null;
             const pairFacts = (p: string) => e.pairs.get(p) ?? e.pairs.set(p, { count: 0, totalMs: 0, errors: 0 }).get(p)!;
             // a capital must be typed as a capital; a small letter is accepted also with Caps Lock on
             if (key !== expected && key.toLowerCase() !== expected) {
@@ -366,7 +370,7 @@ export function KeysGame({
                 e.charStreak = 0;
                 if (pair) pairFacts(pair).errors++;
                 if (!e.missedHere && expected !== ' ') {
-                    fact(expected).misses++;
+                    fact(expectedGoal ?? expected).misses++;
                     pressesOf(expected).push({ ms: null, miss: true });
                 }
                 e.missedHere = true;
@@ -386,7 +390,7 @@ export function KeysGame({
                 pf.totalMs += Math.round(delta);
             }
             if (expected !== ' ') {
-                const f = fact(expected);
+                const f = fact(expectedGoal ?? expected);
                 f.hits++;
                 const timed = !e.missedHere && delta != null && e.pos > 0;
                 if (timed) {
@@ -403,7 +407,7 @@ export function KeysGame({
             setTick((t) => t + 1);
             if (e.pos >= text.length) finish();
         },
-        [text, tokenAt, finish],
+        [text, tokenAt, finish, lang],
     );
 
     const togglePause = useCallback(
@@ -415,6 +419,12 @@ export function KeysGame({
             }),
         [],
     );
+
+    const resume = useCallback(() => {
+        pausedRef.current = false;
+        engine.current.lastKeyTime = null;
+        setPaused(false);
+    }, []);
 
     const openReport = useCallback(() => {
         onReportOpened?.();
@@ -431,9 +441,11 @@ export function KeysGame({
         setPaused(false);
     }, []);
 
+    useEffect(() => { clearDeadKeyInput(); }, [plan.lessonId]);
     useEffect(() => {
         const onKey = (ev: KeyboardEvent) => {
-            if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.getModifierState('AltGraph') || ev.isComposing) return;
+            const altGraph = ev.getModifierState('AltGraph');
+            if (ev.metaKey || ev.isComposing || (altGraph ? !keyFor(ev.key, lang)?.altGraph : ev.ctrlKey || ev.altKey)) return;
             if (reportOpenRef.current) {
                 if (ev.key === 'Escape') {
                     ev.preventDefault();
@@ -450,10 +462,15 @@ export function KeysGame({
                 ev.preventDefault();
                 return;
             } // a wrong key is never accepted: nothing to delete
+            if (ev.key === 'Dead' && Object.keys(TYPING_PROFILES[lang].aliases).length) {
+                focusDeadKeyInput();
+                return;
+            }
             if (ev.key.length !== 1) return;
             ev.preventDefault();
             ev.stopPropagation();
             if (ev.repeat) return;
+            clearDeadKeyInput();
             type(ev.key, typingInputTime(ev.timeStamp));
         };
         // one typed character, from a key or from the on-screen keyboard of a phone
@@ -464,7 +481,7 @@ export function KeysGame({
                 return;
             }
             if (pausedRef.current) return;
-            press(char, time);
+            press(char.normalize('NFC'), time);
         };
         setTouchHandler(type);
         // before the first key of the lesson no time runs, so leaving the window does not need a pause
@@ -489,6 +506,39 @@ export function KeysGame({
     }, [press, togglePause, showLayoutNotice, closeReport, lang]);
 
     const [touch] = useState(isTouchDevice);
+    const [focusMode, setFocusMode] = useState(() => focusModeOn && !isTouchDevice());
+    useEffect(() => {
+        focusModeOn = focusMode;
+        document.body.classList.toggle(FOCUS_CLASS, focusMode);
+        if (!focusMode) return;
+        const leave = (ev: PointerEvent) => {
+            if (!(ev.target as Element | null)?.closest?.('.typing-game')) setFocusMode(false);
+        };
+        document.addEventListener('pointerdown', leave);
+        return () => document.removeEventListener('pointerdown', leave);
+    }, [focusMode]);
+    // between two lessons the next one keeps the mode; on a page without a lesson it ends
+    useEffect(
+        () => () => {
+            window.setTimeout(() => {
+                if (document.querySelector('.keys-game')) return;
+                focusModeOn = false;
+                document.body.classList.remove(FOCUS_CLASS);
+            }, 1500);
+        },
+        [],
+    );
+    // the help of the lesson, behind the "?" of the bar: a click elsewhere closes it
+    const [helpOpen, setHelpOpen] = useState(false);
+    const toolsRef = useRef<HTMLSpanElement>(null);
+    useEffect(() => {
+        if (!helpOpen) return;
+        const close = (ev: PointerEvent) => {
+            if (!toolsRef.current?.contains(ev.target as Node)) setHelpOpen(false);
+        };
+        document.addEventListener('pointerdown', close);
+        return () => document.removeEventListener('pointerdown', close);
+    }, [helpOpen]);
     useEffect(keepCursorVisible, [engine.current.pos]);
 
     const currentIndex = tokenAt[Math.min(engine.current.pos, text.length - 1)] ?? 0;
@@ -528,26 +578,54 @@ export function KeysGame({
                             {t('game.offlineBanner')}
                         </span>
                     )}
+                    <span className="kbar-tools" ref={toolsRef}>
+                        <button
+                            type="button"
+                            className={`kbar-tool${helpOpen ? ' on' : ''}`}
+                            onClick={(ev) => {
+                                setHelpOpen((open) => !open);
+                                ev.currentTarget.blur();
+                            }}
+                            aria-expanded={helpOpen}
+                            aria-label={t('game.helpTitle')}
+                            title={t('game.helpTitle')}
+                            data-testid="keys-help"
+                        >
+                            <i className="pi pi-question" aria-hidden="true" />
+                        </button>
+                        <button
+                            type="button"
+                            className={`kbar-tool${paused ? ' on' : ''}`}
+                            onClick={(ev) => {
+                                togglePause();
+                                ev.currentTarget.blur(); // Enter or Space typed next must not press it again
+                            }}
+                            aria-label={paused ? t('game.resume') : t('game.pause')}
+                            title={`${paused ? t('game.resume') : t('game.pause')} (F2)`}
+                            data-testid="keys-pause"
+                        >
+                            <i className={`pi ${paused ? 'pi-play' : 'pi-pause'}`} aria-hidden="true" />
+                        </button>
+                        {helpOpen && (
+                            <span className="kbar-help" role="note" style={wordStyleVars(wordStyle) as CSSProperties} data-testid="keys-help-text">
+                                {test ? (
+                                    t('test.help')
+                                ) : (
+                                    <Trans
+                                        i18nKey={`game.help_${lang}`}
+                                        components={{ real: <span className="keys-legend real" />, pseudo: <span className="keys-legend pseudo" /> }}
+                                    />
+                                )}
+                            </span>
+                        )}
+                    </span>
                 </div>
                 {test ? (
                     <div className="kbar-grid kbar-grid-test">
                         <div className="kbar-tile kbar-speed" data-testid="kbar-test-speed">
                             <span className="kbar-label">
                                 {t('test.speed')}
-                                <span className="kbar-units" role="group" aria-label={t('common.speedUnit')}>
-                                    {(['cpm', 'wpm'] as const).map((u) => (
-                                        <button
-                                            key={u}
-                                            type="button"
-                                            className={u === unit ? 'on' : ''}
-                                            aria-pressed={u === unit}
-                                            onMouseDown={(ev) => ev.preventDefault()}
-                                            onClick={() => changeUnit(u)}
-                                        >
-                                            {u.toUpperCase()}
-                                        </button>
-                                    ))}
-                                </span>
+                                <SpeedUnitSwitch variant="bar" />
                             </span>
                             <span className="kbar-value">{cpm === null ? '—' : sp(cpm)}</span>
                         </div>
@@ -556,44 +634,58 @@ export function KeysGame({
                             <span className="kbar-value">{e.charsTyped > 0 ? pct(correct / e.charsTyped) : '—'}</span>
                             <span className="kbar-sub">{t('test.errors', { count: e.errors })}</span>
                         </div>
-                        <div className="actions kbar-actions">
-                            <button className="btn" onClick={togglePause} title="F2">
-                                <i className={`pi ${paused ? 'pi-play' : 'pi-pause'}`} aria-hidden="true" /> {paused ? t('game.resume') : t('game.pause')} (F2)
-                            </button>
+                        <div className="kbar-tile kbar-report">
                             <button
-                                className="btn"
+                                type="button"
+                                className="kbar-report-open"
                                 onClick={openReport}
                                 disabled={!testReport || finishing.current}
                                 title={testReport ? t('test.lastReportTitle') : t('test.noReportTitle')}
                                 data-testid="test-last-report"
                             >
-                                <i className="pi pi-chart-bar" aria-hidden="true" /> {t('game.lastReport')}
+                                <i className="pi pi-chart-bar" aria-hidden="true" />
+                                <span className="kbar-label">{t('game.lastReport')}</span>
                             </button>
                         </div>
                     </div>
                 ) : plan.lessonNumber === 1 ? null : ( // before the first lesson there are no figures to show
                     <div className="kbar-grid">
-                        <div className="kbar-tile kbar-letter" title={t('game.focusTitle')} data-testid="kbar-focus">
-                            <span className="kbar-label">{t('game.focusLabel')}</span>
-                            <b className="kbar-big">{focused ?? '—'}</b>
+                        <div className="kbar-letters">
+                            <div className="kbar-tile kbar-letter kbar-mini" title={t('game.focusTitle')} data-testid="kbar-focus">
+                                <span className="kbar-label">{t('game.focusLabel')}</span>
+                                <b className="kbar-big">{focused ?? '—'}</b>
+                            </div>
+                            {bar.nextLetter != null ? (
+                                <div className="kbar-tile kbar-letter kbar-next kbar-mini" title={t('game.nextTitle')} data-testid="kbar-next">
+                                    <span className="kbar-label">{t('game.nextLetter')}</span>
+                                    <b className="kbar-big">{bar.nextLetter}</b>
+                                    <span className="kbar-sub">
+                                        {bar.lessonsToNext != null
+                                            ? t('game.aboutLessons', { count: bar.lessonsToNext })
+                                            : bar.accuracyReached
+                                              ? '\u00a0'
+                                              : t('game.fewerErrors')}
+                                    </span>
+                                </div>
+                            ) : (
+                                <div className="kbar-tile kbar-letter kbar-next kbar-mini" title={t('game.goalTitle')} data-testid="kbar-next">
+                                    <span className="kbar-label">{t('game.goalLabel')}</span>
+                                    <b className="kbar-big kbar-big-speed">{fmtSpeed(plan.goalCpm, unit, false)}</b>
+                                    <span className="kbar-sub">
+                                        {unit.toUpperCase()}
+                                        {bar.lessonsToGoal === 0
+                                            ? ` · ${t('game.reached')}`
+                                            : bar.lessonsToGoal != null
+                                              ? ` · ${t('game.aboutLessons', { count: bar.lessonsToGoal })}`
+                                              : ''}
+                                    </span>
+                                </div>
+                            )}
                         </div>
                         <div className="kbar-tile kbar-speed" title={t('game.avgSpeedTitle')} data-testid="kbar-speed">
                             <span className="kbar-label">
                                 {t('game.avgSpeed')}
-                                <span className="kbar-units" role="group" aria-label={t('common.speedUnit')}>
-                                    {(['cpm', 'wpm'] as const).map((u) => (
-                                        <button
-                                            key={u}
-                                            type="button"
-                                            className={u === unit ? 'on' : ''}
-                                            aria-pressed={u === unit}
-                                            onMouseDown={(ev) => ev.preventDefault()}
-                                            onClick={() => changeUnit(u)}
-                                        >
-                                            {u.toUpperCase()}
-                                        </button>
-                                    ))}
-                                </span>
+                                <SpeedUnitSwitch variant="bar" />
                             </span>
                             <span className={`kbar-value${bar.avgCpm != null && bar.avgCpm >= plan.targetCpm ? ' ok' : ''}`}>
                                 {bar.avgCpm == null ? <small>{t('game.noLessonsYet')}</small> : sp(bar.avgCpm)}
@@ -628,46 +720,19 @@ export function KeysGame({
                                 {t('game.thisLesson', { value: e.charsTyped > 0 ? pct(e.errors / e.charsTyped) : '—' })}
                             </span>
                         </div>
-                        {bar.nextLetter != null ? (
-                            <div className="kbar-tile kbar-letter kbar-next" title={t('game.nextTitle')} data-testid="kbar-next">
-                                <span className="kbar-label">{t('game.nextLetter')}</span>
-                                <b className="kbar-big">{bar.nextLetter}</b>
-                                <span className="kbar-sub">
-                                    {bar.lessonsToNext != null
-                                        ? t('game.aboutLessons', { count: bar.lessonsToNext })
-                                        : bar.accuracyReached
-                                          ? '\u00a0'
-                                          : t('game.fewerErrors')}
-                                </span>
-                            </div>
-                        ) : (
-                            <div className="kbar-tile kbar-letter kbar-next" title={t('game.goalTitle')} data-testid="kbar-next">
-                                <span className="kbar-label">{t('game.goalLabel')}</span>
-                                <b className="kbar-big kbar-big-speed">{fmtSpeed(plan.goalCpm, unit, false)}</b>
-                                <span className="kbar-sub">
-                                    {unit.toUpperCase()}
-                                    {bar.lessonsToGoal === 0
-                                        ? ` · ${t('game.reached')}`
-                                        : bar.lessonsToGoal != null
-                                          ? ` · ${t('game.aboutLessons', { count: bar.lessonsToGoal })}`
-                                          : ''}
-                                </span>
-                            </div>
-                        )}
-                        <div className="actions kbar-actions">
-                            <button className="btn" onClick={togglePause} title="F2">
-                                <i className={`pi ${paused ? 'pi-play' : 'pi-pause'}`} aria-hidden="true" /> {paused ? t('game.resume') : t('game.pause')} (F2)
-                            </button>
+                        <div className={`kbar-tile kbar-report${highlightReport && lastReport ? ' keys-report-hint' : ''}`}>
                             <button
-                                className={`btn${highlightReport && lastReport ? ' keys-report-hint' : ''}`}
+                                type="button"
+                                className="kbar-report-open"
                                 onClick={openReport}
                                 disabled={!lastReport || finishing.current}
                                 title={lastReport ? t('game.lastReportTitle') : t('game.noReportTitle')}
                                 data-testid="keys-last-report"
                             >
-                                <i className="pi pi-chart-bar" aria-hidden="true" /> {t('game.lastReport')}
+                                <i className="pi pi-chart-bar" aria-hidden="true" />
+                                <span className="kbar-label">{t('game.lastReport')}</span>
                             </button>
-                            <ShowStatsToggle checked={showStats} onChange={onShowStats} />
+                            <ShowStatsToggle checked={showStats} onChange={onShowStats} label={t('report.autoOpen')} />
                         </div>
                     </div>
                 )}
@@ -675,11 +740,11 @@ export function KeysGame({
             {test ? (
                 <div
                     className="keys-chips keys-chips-row"
-                    style={{ '--n': TEST_LETTERS[lang].length } as CSSProperties}
+                    style={{ '--n': TYPING_PROFILES[lang].alphabet.length } as CSSProperties}
                     aria-label={t('test.allOpen')}
                     title={t('test.allOpen')}
                 >
-                    {[...TEST_LETTERS[lang]].map((letter, idx) => (
+                    {[...TYPING_PROFILES[lang].alphabet].map((letter, idx) => (
                         <span key={letter} className="keys-chip-cell">
                             <span className="keys-chip keys-heat-key keys-chip-test">{letter}</span>
                             <span className="keys-chip-num">{idx + 1}</span>
@@ -687,14 +752,17 @@ export function KeysGame({
                     ))}
                 </div>
             ) : (
-                <KeyChips keys={plan.keys} targetCpm={plan.targetCpm} goalCpm={plan.goalCpm} />
+                <KeyChips keys={plan.keys} targetCpm={plan.targetCpm} goalCpm={plan.goalCpm} unit={unit} />
             )}
             <div className={`typing-stage${!test && finishing.current ? ' practice-finishing' : ''}`}>
                 <div
                     className={`keys-text${wrongFlash ? ' wrong' : ''}`}
                     style={{ '--typing-font-scale': textSize / 100, ...wordStyleVars(wordStyle) } as CSSProperties}
                     aria-label={t('game.textLabel')}
-                    onClick={focusTouchInput}
+                    onClick={() => {
+                        focusTouchInput();
+                        if (!touch) setFocusMode(true);
+                    }}
                 >
                     {plan.tokens.map((tok, i) => {
                         const start = offset;
@@ -734,11 +802,25 @@ export function KeysGame({
                         {t('game.tapToType')}
                     </button>
                 )}
-                {paused && (
+                {paused && !touch && (
                     <div className="typing-paused" role="status">
                         <i className="pi pi-pause" aria-hidden="true" />
                         <span>{t('game.paused')}</span>
                     </div>
+                )}
+                {paused && touch && !reportOpen && (
+                    <button
+                        type="button"
+                        className="typing-paused"
+                        onClick={() => {
+                            resume();
+                            focusTouchInput(); // in the tap itself, so the phone opens its keyboard
+                        }}
+                        data-testid="keys-paused-resume"
+                    >
+                        <i className="pi pi-play" aria-hidden="true" />
+                        <span>{t('game.pausedTouch')}</span>
+                    </button>
                 )}
                 {layoutNotice && (
                     <div className="typing-toast" role="status">
@@ -746,16 +828,6 @@ export function KeysGame({
                     </div>
                 )}
             </div>
-            <p className="muted small" style={wordStyleVars(wordStyle) as CSSProperties}>
-                {test ? (
-                    t('test.help')
-                ) : (
-                    <Trans
-                        i18nKey={`game.help_${lang}`}
-                        components={{ real: <span className="keys-legend real" />, pseudo: <span className="keys-legend pseudo" /> }}
-                    />
-                )}
-            </p>
             {keyboardView !== 'none' && <TypingKeyboard next={paused ? null : next} prev={text[e.pos - 1] ?? null} lang={lang} geometry={keyboardView} />}
             {reportOpen && test && testReport && (
                 <div className="keys-report-backdrop" role="dialog" aria-modal="true" aria-label={t('game.previousReport')}>
@@ -1146,12 +1218,23 @@ export const saveShowStats = (on: boolean): void => {
     }
 };
 
-export function ShowStatsToggle({ checked, onChange, showIcon = false }: { checked: boolean; onChange: (on: boolean) => void; showIcon?: boolean }) {
+export function ShowStatsToggle({
+    checked,
+    onChange,
+    showIcon = false,
+    label,
+}: {
+    checked: boolean;
+    onChange: (on: boolean) => void;
+    showIcon?: boolean;
+    /** a shorter text, where the room is small */
+    label?: string;
+}) {
     const { t } = useTranslation();
     return (
         <label className="keys-show-stats" title={t('report.showReportTitle')}>
             <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} data-testid="keys-show-stats" />{' '}
-            {showIcon && <i className="pi pi-chart-bar" aria-hidden="true" />} {showIcon ? t('report.showReport') : t('report.showReportShort')}
+            {showIcon && <i className="pi pi-chart-bar" aria-hidden="true" />} {label ?? (showIcon ? t('report.showReport') : t('report.showReportShort'))}
         </label>
     );
 }
@@ -1195,11 +1278,7 @@ export function KeysResultView({
         window.addEventListener('keydown', trap, true);
         return () => window.removeEventListener('keydown', trap, true);
     }, []);
-    const [unit, setUnit] = useState<SpeedUnit>(readUnit);
-    const changeUnit = (u: SpeedUnit) => {
-        saveUnit(u);
-        setUnit(u);
-    };
+    const [unit] = useSpeedUnit();
     const diff = result.previousCpm != null ? result.cpm - result.previousCpm : null;
     const g = result.goalForecast;
     const open = result.keys.filter((k) => k.included).length;
@@ -1211,7 +1290,7 @@ export function KeysResultView({
     ];
     const details = [
         { label: t('common.time'), value: fmtDuration(result.activeMs), tip: t('report.tips.time') },
-        { label: t('report.yourSpeed'), value: `${Math.round(result.currentCpm / 5)} WPM`, tip: t('report.tips.current') },
+        { label: t('report.yourSpeed'), value: fmtSpeed(result.currentCpm, unit), tip: t('report.tips.current') },
         { label: t('report.lessonsToday'), value: String(result.lessonsToday), tip: t('report.tips.today') },
     ];
     return (
@@ -1241,26 +1320,7 @@ export function KeysResultView({
                         <Stat key={st.label} label={st.label} value={st.value} tip={st.tip} />
                     ))}
                 </div>
-                <div className="actions keys-unit-switch" role="group" aria-label={t('common.speedUnit')}>
-                    <button
-                        type="button"
-                        className={`btn${unit === 'cpm' ? ' btn-primary' : ''}`}
-                        aria-pressed={unit === 'cpm'}
-                        onClick={() => changeUnit('cpm')}
-                        title={t('next.cpmTitle')}
-                    >
-                        CPM
-                    </button>
-                    <button
-                        type="button"
-                        className={`btn${unit === 'wpm' ? ' btn-primary' : ''}`}
-                        aria-pressed={unit === 'wpm'}
-                        onClick={() => changeUnit('wpm')}
-                        title={t('next.wpmTitle')}
-                    >
-                        WPM
-                    </button>
-                </div>
+                <SpeedUnitSwitch variant="buttons" />
             </div>
             <LessonTimeline positions={timeline} text={tokens.map((token) => token.text).join(' ')} unit={unit} />
             <NextKeyPanel
@@ -1282,7 +1342,7 @@ export function KeysResultView({
                         ))}
                     </dl>
                     {focus && <p>{t('lessonReport.focus', { key: focus.toUpperCase() })}</p>}
-                    {diff != null && <p>{t('report.compare', { diff: diff >= 0 ? `+${diff}` : diff })}</p>}
+                    {diff != null && <p>{t('report.compare', { diff: `${diff >= 0 ? '+' : '−'}${fmtSpeed(Math.abs(diff), unit)}` })}</p>}
                     <p>
                         {result.nextKey.letter === null
                             ? t('game.goalShort', { speed: fmtSpeed(result.goalCpm, unit) })
@@ -1293,7 +1353,7 @@ export function KeysResultView({
                             {g.lessonsToGoal === 0
                                 ? t('report.goalReached')
                                 : g.lessonsToGoal != null
-                                  ? t('report.goalPace', { lessons: g.lessonsToGoal, hours: g.hoursToGoal, wpm: Math.round(result.goalCpm / 5) })
+                                  ? t('report.goalPace', { lessons: g.lessonsToGoal, hours: g.hoursToGoal, speed: fmtSpeed(result.goalCpm, unit) })
                                   : t('report.noTrend')}
                         </p>
                     )}

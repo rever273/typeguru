@@ -20,7 +20,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (name: string, fallback: number): number => Number(process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? fallback);
 const TOTAL = arg("lessons", 100_000);
 const dir = path.join(root, "content", "typing");
-const data = buildKeyData(readFileSync(path.join(dir, "keybr", "model-en.data")), JSON.parse(readFileSync(path.join(dir, "keybr", "blacklist-en.json"), "utf8")) as string[], readFileSync(path.join(dir, "words-en.txt"), "utf8"));
+const data = buildKeyData(readFileSync(path.join(dir, "models", "model-en.data")), JSON.parse(readFileSync(path.join(dir, "models", "blacklist-en.json"), "utf8")) as string[], readFileSync(path.join(dir, "words-en.txt"), "utf8"));
 
 let seed = 20261128;
 const random = (): number => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);

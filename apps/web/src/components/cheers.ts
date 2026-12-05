@@ -68,7 +68,7 @@ export function pickCheers<T extends Cheer>(list: readonly T[]): T[] {
   return all.length === MOST_CHEERS_AT_ONCE && all.every((c) => importanceOf(c) === 1) ? all : sorted.slice(0, CHEERS_AT_ONCE);
 }
 /** rough public reference points, said as such: an average typist types about 40 WPM; somebody new to touch typing far less */
-const AVERAGE_TYPIST_WPM = 40;
+export const AVERAGE_TYPIST_WPM = 40;
 const BEGINNER_WPM = 20;
 const ACCURATE = 0.95;
 const QUICK_MS = 60_000;

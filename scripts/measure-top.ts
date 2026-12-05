@@ -1,6 +1,6 @@
 /**
  * Level pacing of XP rule v2 (TG_006, D67): how many XP an average lesson pays under typing-keys-xp-v1 and v2 for synthetic learners with a given
- * share of wrong keys, and how many such lessons reach a level under curve-v3. The lesson texts are the real ones (the keybr model, the
+ * share of wrong keys, and how many such lessons reach a level under curve-v3. The lesson texts are the real ones (the model, the
  * word list); the wrong keys are drawn per character. Run: npx tsx scripts/measure-top.ts
  */
 import { readFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import { buildKeyData, lessonText, lessonXpV1, lessonXpV2, offlineLessonTokens, 
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dir = path.join(root, "content", "typing");
-const data = buildKeyData(readFileSync(path.join(dir, "keybr", "model-en.data")), JSON.parse(readFileSync(path.join(dir, "keybr", "blacklist-en.json"), "utf8")) as string[], readFileSync(path.join(dir, "words-en.txt"), "utf8"));
+const data = buildKeyData(readFileSync(path.join(dir, "models", "model-en.data")), JSON.parse(readFileSync(path.join(dir, "models", "blacklist-en.json"), "utf8")) as string[], readFileSync(path.join(dir, "words-en.txt"), "utf8"));
 
 let seed = 11;
 const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);

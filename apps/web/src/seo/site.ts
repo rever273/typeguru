@@ -70,13 +70,13 @@ const url = (path: string): string => SITE_ORIGIN + path;
 const icon = (name: string): string => `<i class="pi ${name}" aria-hidden="true"></i>`;
 const chevron = icon("pi-chevron-down about-chevron");
 
-/** the markup of components/About.tsx, so nothing jumps when the app takes over */
-function aboutHtml(a: AboutTexts, practiceMarkup: string): string {
+/** the markup of components/About.tsx (in the footer, as App.tsx places it), so nothing jumps when the app takes over */
+function aboutHtml(a: AboutTexts): string {
   const e = escape;
   const how = `<section><h2>${icon("pi-compass")}${e(a.howTitle)}</h2><ol>${HOW.map((k) => `<li>${e(a[k])}</li>`).join("")}</ol></section>`;
   const features = `<section><h2>${icon("pi-star")}${e(a.featuresTitle)}</h2><ul class="about-features">${FEATURES.map((k) => `<li>${icon(FEATURE_ICONS[k])}<span>${e(a[k])}</span></li>`).join("")}</ul></section>`;
   const faq = FAQ.map(([q, x]) => `<details class="about-q"><summary><h3>${e(a[q])}</h3>${chevron}</summary><p>${e(a[x])}</p></details>`).join("");
-  return `<main class="shell">${practiceMarkup}<details class="card about"><summary>${icon("pi-info-circle")}<h1>${e(a.title)}</h1>${chevron}</summary><p class="about-intro">${e(a.intro)}</p><div class="about-columns">${how}${features}</div><h2>${icon("pi-question-circle")}${e(a.faqTitle)}</h2>${faq}</details></main>`;
+  return `<details class="card about"><summary>${icon("pi-info-circle")}<h1>${e(a.title)}</h1>${chevron}</summary><p class="about-intro">${e(a.intro)}</p><div class="about-columns">${how}${features}</div><h2>${icon("pi-question-circle")}${e(a.faqTitle)}</h2>${faq}</details>`;
 }
 
 function structuredData(lang: SiteLanguage, texts: PageTexts): string {
@@ -116,7 +116,7 @@ export function homePage(template: string, lang: SiteLanguage, texts: PageTexts,
   html = put(html, /<\/head>/, `${alternates}${structuredData(lang, texts)}</head>`);
   const blogLink = `${lang === "en" ? "" : `/${lang}`}/blog/`;
   const headerSpace = practiceMarkup ? '<div class="topbar practice-static-header" aria-hidden="true"></div>' : "";
-  return put(html, /<div id="root"><\/div>/, `<div id="root">${headerSpace}${aboutHtml(texts.about, practiceMarkup)}<footer class="site-footer"><a href="${blogLink}">${escape(texts.footer.blog)}</a></footer></div>`);
+  return put(html, /<div id="root"><\/div>/, `<div id="root">${headerSpace}<main class="shell">${practiceMarkup}</main><footer class="site-footer">${aboutHtml(texts.about)}<div class="footer-links"><a href="${blogLink}">${escape(texts.footer.blog)}</a></div></footer></div>`);
 }
 
 /** a page with its own title and address but no prerendered text (privacy, terms, licences) */
@@ -128,6 +128,6 @@ export const PLAIN_PAGES = [
   { path: "/privacy", title: "Privacy Policy — TypeGuru", description: "What TypeGuru stores about learners and visitors, and your choices." },
   { path: "/terms", title: "Terms of use and chat rules — TypeGuru", description: "The terms of using the TypeGuru typing trainer and the rules of its chat." },
   { path: "/test", title: "Typing speed test — one minute, free | TypeGuru", description: "A free one-minute typing speed test with common words: see your WPM, accuracy and the speed of every key. No sign-up." },
-  { path: "/world", title: "TypeWorld — a typing game: build a 3D world | TypeGuru", description: "A free typing game: every character you type in TypeGuru lessons earns points to build a shared 3D island with other learners." },
+  { path: "/world", title: "TypeWorld — a typing game: build a 3D world | TypeGuru", description: "Free typing game: every character you type earns points to build roads, castles, pyramids or a spaceship in one shared 3D world with other learners." },
   { path: "/licenses", title: "Licences and source code — TypeGuru", description: "TypeGuru is free software under AGPL-3.0: its source code, data and the licences of what it uses." },
 ] as const;

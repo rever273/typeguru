@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { fmtDuration } from "../format";
+import { fmtSpeed, useSpeedUnit } from "./KeyMeters";
 import i18n from "../i18n";
 import { dismissItem, retryNow, useQueueItems } from "../queue/queueRuntime";
 import { BACKOFF_MS, MAX_ATTEMPTS, TRIES_REASON, type LocalSummary, type QueueItem } from "../queue/resultQueue";
@@ -15,6 +16,7 @@ const failedReason = (item: QueueItem): string => {
 export function UnsavedNotice() {
   const items = useQueueItems();
   const { t } = useTranslation();
+  const [unit] = useSpeedUnit();
   // the wording of "next try" moves on by itself
   const [, tick] = useState(0);
   useEffect(() => {
@@ -28,7 +30,7 @@ export function UnsavedNotice() {
         <div key={i.lessonId} className={`notice ${i.status === "pending" ? "notice-warning" : "notice-info"} small`} role="status">
           {i.status === "pending" && (
             <>
-              <b>{t("unsaved.pendingTitle")}</b> {t("unsaved.pendingText", { wpm: Math.round(i.summary.wpm) })}{" "}
+              <b>{t("unsaved.pendingTitle")}</b> {t("unsaved.pendingText", { speed: fmtSpeed(i.summary.wpm * 5, unit) })}{" "}
               {i.nextAttemptAt === null ? t("unsaved.onNextOpen") : i.nextAttemptAt <= Date.now() ? t("unsaved.tryingNow") : t("unsaved.nextTry", { time: fmtDuration(i.nextAttemptAt - Date.now()) })}{" "}
               <button type="button" className="btn" onClick={() => void retryNow(i.lessonId)}>{t("unsaved.retryNow")}</button>
             </>
@@ -57,6 +59,7 @@ const retrySchedule = (): string => i18n.t("unsaved.schedule", { times: BACKOFF_
 /** the result of a lesson the server did not take (or an offline one): only what the browser counted, plainly marked */
 export function LocalResultView({ summary, mode, onNext, onDone }: { summary: LocalSummary; mode: "unsaved" | "offline"; onNext: () => void; onDone: () => void }) {
   const { t } = useTranslation();
+  const [unit] = useSpeedUnit();
   return (
     <section className="typing-page" aria-label={t("unsaved.resultLabel")} data-testid="local-result">
       <h2>{t("unsaved.finished")}</h2>
@@ -70,7 +73,7 @@ export function LocalResultView({ summary, mode, onNext, onDone }: { summary: Lo
         </p>
       )}
       <div className="stats-row">
-        <div className="stat typing-stat"><span className="stat-num">{summary.wpm}</span><span className="stat-label">WPM</span></div>
+        <div className="stat typing-stat"><span className="stat-num">{fmtSpeed(summary.wpm * 5, unit, false)}</span><span className="stat-label">{unit.toUpperCase()}</span></div>
         <div className="stat typing-stat"><span className="stat-num">{Math.round(summary.accuracy * 1000) / 10}%</span><span className="stat-label">{t("common.accuracy")}</span></div>
         <div className="stat typing-stat"><span className="stat-num">{summary.errors}</span><span className="stat-label">{t("common.errors")}</span></div>
         <div className="stat typing-stat"><span className="stat-num">{fmtDuration(summary.activeMs)}</span><span className="stat-label">{t("common.time")}</span></div>

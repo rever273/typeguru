@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { currentLocale } from "../i18n";
-import { onCheer, pickCheers, type Cheer } from "./cheers";
+import { AVERAGE_TYPIST_WPM, onCheer, pickCheers, type Cheer } from "./cheers";
+import { fmtSpeed, useSpeedUnit } from "./KeyMeters";
 
 const SHOWN_MS = 6000;
 
@@ -25,7 +26,13 @@ export function Toasts({ onNavigate }: { onNavigate: (path: string) => void }) {
       for (const timer of pending) window.clearTimeout(timer);
     };
   }, []);
-  const values = (v: Cheer["values"]) => Object.fromEntries(Object.entries(v ?? {}).map(([k, x]) => [k, typeof x === "number" ? x.toLocaleString(currentLocale()) : x]));
+  const [unit] = useSpeedUnit();
+  // a speed (sent in WPM) is written in the chosen unit
+  const values = (v: Cheer["values"]) => ({
+    ...Object.fromEntries(Object.entries(v ?? {}).map(([k, x]) => [k, typeof x === "number" ? x.toLocaleString(currentLocale()) : x])),
+    ...(typeof v?.wpm === "number" ? { speed: fmtSpeed(v.wpm * 5, unit) } : {}),
+    average: fmtSpeed(AVERAGE_TYPIST_WPM * 5, unit),
+  });
   return (
     <div className="toasts" role="status" aria-live="polite">
       {items.map((c) => (
