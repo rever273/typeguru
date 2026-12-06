@@ -32,8 +32,11 @@ const rngOf = (key: string): (() => number) => {
   };
 };
 
+/** while the relief of a surface is drawn: no bevel (see bumpTexture) */
+let flat = false;
 /** a soft raised edge: the toy look of a block */
 function bevel(g: Ctx, strength = 0.12): void {
+  if (flat) return;
   g.fillStyle = `rgba(255,255,255,${strength})`;
   g.fillRect(0, 0, SIZE, 2);
   g.fillRect(0, 0, 2, SIZE);
@@ -526,8 +529,7 @@ function draw(g: Ctx, face: Face, r: () => number): void {
       // carved signs in rows (a) on sandstone (c)
       fill(g, c);
       noise(g, r, c, 160, 0.06);
-      g.fillStyle = shade(c, -0.12);
-      for (const y of [0, 21, 42]) g.fillRect(0, y, SIZE, 1);
+      // no dark lines between the rows: the relief (a bump map made from this picture) turned them into grooves that looked like gaps
       g.strokeStyle = a;
       g.fillStyle = a;
       g.lineWidth = 1.5;
@@ -586,6 +588,31 @@ const textures = new Map<string, THREE.CanvasTexture>();
 const materials = new Map<string, THREE.Material>();
 const faceKey = (face: Face): string => `${face.p}|${face.c}|${face.a ?? ""}`;
 
+/**
+ * the relief of a surface: its picture without the bevel. With the bevel, the dark bottom and right edge of every face sank into a groove
+ * and the light top and left rose into a ridge, so neighbouring blocks looked split by gaps and the sun drew false shadows along them.
+ * Drawn at the pattern size (the relief needs no more detail): 16 KB per surface.
+ */
+const bumps = new Map<string, THREE.CanvasTexture>();
+function bumpTexture(face: Face): THREE.CanvasTexture {
+  const key = faceKey(face);
+  let t = bumps.get(key);
+  if (!t) {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = SIZE;
+    flat = true;
+    try {
+      draw(canvas.getContext("2d")!, face, rngOf(key));
+    } finally {
+      flat = false;
+    }
+    t = new THREE.CanvasTexture(canvas);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    bumps.set(key, t);
+  }
+  return t;
+}
+
 export function faceTexture(face: Face): THREE.CanvasTexture {
   const key = faceKey(face);
   let t = textures.get(key);
@@ -615,6 +642,10 @@ export function faceMaterial(face: Face): THREE.Material {
     if (face.p === "light" || (face.p === "lava" && rgb(face.c).reduce((x, y) => x + y) > 300)) m = new THREE.MeshBasicMaterial({ map });
     else if (face.p === "glass") m = new THREE.MeshLambertMaterial({ map, transparent: true, opacity: 0.62, depthWrite: false });
     else m = new THREE.MeshLambertMaterial({ map });
+    // the sun's shadow map keeps the faces turned to the sun (three.js keeps the far faces by default): with the far faces, a shadow
+    // thrown on the top of a lower block let a strip of light through along the wall that casts it, and shadows of neighbours had gaps
+    m.shadowSide = THREE.FrontSide;
+    reliefs.set(m, face);
     applyDetail(m);
     materials.set(key, m);
   }
@@ -623,9 +654,11 @@ export function faceMaterial(face: Face): THREE.Material {
 
 /** "beautiful" graphics: the picture of a surface is also its relief (mortar and grooves sink, so the sun draws them) */
 let detail = false;
+const reliefs = new WeakMap<THREE.Material, Face>();
 function applyDetail(m: THREE.Material): void {
   if (!(m instanceof THREE.MeshLambertMaterial) || m.transparent) return;
-  m.bumpMap = detail ? m.map : null;
+  const face = reliefs.get(m);
+  m.bumpMap = detail && face ? bumpTexture(face) : null;
   m.bumpScale = 2.2;
   m.needsUpdate = true;
 }

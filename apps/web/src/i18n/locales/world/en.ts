@@ -61,6 +61,12 @@ const world = {
     "rotateHint": "Turn the block (R)",
     "centre": "World centre",
     "coast": "Explore coast",
+    "map": {
+      "title": "World map",
+      "hint": "Click to move the view there",
+      "show": "Map",
+      "hide": "Hide map"
+    },
     "help": "Controls",
     "about": {
       "title": "TypeWorld: a free typing game where everyone builds one shared 3D world",
@@ -183,6 +189,7 @@ const world = {
       "TOPLESS_UNDER_BLOCK": "This block cannot go under another block."
     },
     "undo": "Undo ({{seconds}} s)",
+    "undoMany": "Undo ({{count}} left · {{seconds}} s)",
     "freeRemoved": "Removed for free: {{points}} points returned.",
     "undoDestroy": "Undo removal ({{seconds}} s)",
     "place": { "outdoor": "Outside", "indoor": "Inside" },

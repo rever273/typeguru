@@ -61,6 +61,12 @@ const world = {
     "rotateHint": "旋转方块（R）",
     "centre": "世界中心",
     "coast": "探索海岸",
+    "map": {
+      "title": "世界地图",
+      "hint": "点击即可移动视角到那里",
+      "show": "地图",
+      "hide": "隐藏地图"
+    },
     "help": "操作说明",
     "about": {
       "title": "TypeWorld：一款免费的打字游戏，大家一起建造同一个 3D 世界",
@@ -183,6 +189,7 @@ const world = {
       "TOPLESS_UNDER_BLOCK": "这个方块不能放在其他方块下面。"
     },
     "undo": "撤销（{{seconds}} 秒）",
+    "undoMany": "撤销（还剩 {{count}} 个 · {{seconds}} 秒）",
     "freeRemoved": "已免费拆除：退还 {{points}} 积分。",
     "undoDestroy": "撤销拆除（{{seconds}} 秒）",
     "place": { "outdoor": "室外", "indoor": "室内" },

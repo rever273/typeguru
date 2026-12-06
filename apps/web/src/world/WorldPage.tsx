@@ -26,8 +26,9 @@ import {
 import { ApiRequestError, fetchWorldBlock, fetchWorldChanges, fetchWorldChunks, fetchWorldState, worldBuild, worldDestroy, worldUndo } from '../api';
 import { currentLocale } from '../i18n';
 import { WorldEngine, type Block, type CameraView, type Hover } from './engine';
-import { WorldSync } from './sync';
+import { isPendingId, PENDING_BASE, WorldSync, type SyncBlock } from './sync';
 import { WorldAdmin } from './WorldAdmin';
+import { WorldMiniMap } from './WorldMiniMap';
 import '../styles/08-world.css';
 
 /**
@@ -56,7 +57,13 @@ const QUALITY_KEY = 'tg_world_quality_v2';
 // D151: an administrator's switch between admin mode and ordinary play, and the one-time note after a person's first block
 const ADMIN_KEY = 'tg_world_admin_mode';
 const FIRST_KEY = 'tg_world_first_block';
+/** D153: whether the small map is shown */
+const MAP_KEY = 'tg_world_map';
 const UNDO_SECONDS = 5;
+/** D152: the last own builds that the Undo button takes back, newest first, one per press */
+const UNDO_BUILDS = 5;
+/** D152: how long the button stays after the last build or undo (each entry must also be under a minute old: the server's limit) */
+const BUILD_UNDO_SECONDS = 8;
 const store = {
     get<T>(key: string, fallback: T): T {
         try {
@@ -158,7 +165,21 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     }, []);
     // the last own build can be taken back for a few seconds (D127)
     // D144: and the last removal, which waits that long before it is sent (actionId: the block id)
-    const [undo, setUndo] = useState<{ kind: 'build' | 'destroy'; actionId: number; left: number } | null>(null);
+    // D152: up to UNDO_BUILDS own builds are taken back one after another (count: how many are left)
+    const [undo, setUndo] = useState<{ kind: 'build' | 'destroy'; actionId: number; left: number; count?: number } | null>(null);
+    const undoable = useRef<Array<{ block: SyncBlock; at: number }>>([]);
+    // D152: changes go to the server one after another (a block on a block just placed needs that one stored first); the page shows them at
+    // once. `owed`: the prices of builds shown but not yet answered, kept off every wallet the server sends meanwhile
+    const queue = useRef<Promise<unknown>>(Promise.resolve());
+    const owed = useRef(0);
+    /** the newest wallet the server sent; the balance shown is it minus `owed` */
+    const serverWallet = useRef<WorldWallet | null>(null);
+    const showBalance = () => {
+        const w = serverWallet.current;
+        if (w) setState((s) => (s ? { ...s, wallet: { ...w, balance: Math.max(0, w.balance - owed.current) } } : s));
+    };
+    const unanswered = useRef(0);
+    const pendingSeq = useRef(0);
     // D151: admin mode (administrators only): no points, land anywhere, blocks signed "admin"
     const [adminMode, setAdminModeState] = useState(() => store.get<boolean>(ADMIN_KEY, true));
     const setAdminMode = (on: boolean) => {
@@ -167,6 +188,16 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     };
     const adminOn = Boolean(state?.admin && adminMode);
     const [adminOpen, setAdminOpen] = useState(false);
+    // D153: the small map of the world; it redraws its frame when the view moves
+    const [mapOpen, setMapOpenState] = useState(() => store.get<boolean>(MAP_KEY, false));
+    const setMapOpen = (on: boolean) => {
+        store.set(MAP_KEY, on);
+        setMapOpenState(on);
+    };
+    const mapDraw = useRef<(() => void) | null>(null);
+    const subscribeMap = useCallback((draw: (() => void) | null) => {
+        mapDraw.current = draw;
+    }, []);
     const [firstBlock, setFirstBlock] = useState(false);
     // D151: the price next to the pointer (with its multiplier)
     const [priceTag, setPriceTag] = useState<{ text: string; bad: boolean } | null>(null);
@@ -201,7 +232,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const applyServer = useCallback((stamp: number, wallet: WorldWallet, figures: WorldFigures) => {
         if (stamp < seq.current.applied) return;
         seq.current.applied = stamp;
-        setState((s) => (s ? { ...s, wallet, figures } : s));
+        serverWallet.current = wallet;
+        const balance = Math.max(0, wallet.balance - owed.current);
+        setState((s) => (s ? { ...s, wallet: { ...wallet, balance }, figures } : s));
     }, []);
 
     // ---------- the view, the map and the timer ----------
@@ -254,6 +287,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         refreshChunks.current = load;
         onView.current = () => {
             load();
+            mapDraw.current?.();
             if (saveTimer) clearTimeout(saveTimer);
             saveTimer = setTimeout(() => store.set(CAMERA_KEY, engine.view), 800);
         };
@@ -263,6 +297,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 const s = await fetchWorldState(!saved);
                 if (closed) return;
                 sync.since = s.revision;
+                serverWallet.current = s.wallet;
                 setState(s);
                 if (saved && Number.isFinite(saved.x)) engine.setView(saved);
                 // D151: a builder's first view opens at their newest block, wherever the world has grown since
@@ -430,6 +465,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const sync = syncRef.current;
         const s = live.current.state;
         if (!engine || !sync || !s) return;
+        // D152: a block shown before the server answered cannot be removed yet (Undo takes it back once it is stored)
+        if (target.kind === 'destroy' && isPendingId(target.block.id)) return;
         // a removal still waiting is sent now; the next change waits for its answer only when it is right next to it (the same cell, its
         // support or its foundation), so a change elsewhere costs no extra round trip
         const waiting = pendingDestroy.current?.block;
@@ -514,7 +551,17 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         };
     }, []);
 
-    /** sends one change and applies the answer; a refused removal brings its block back */
+    /** D152: runs the server part of changes one after another, in the order they were made */
+    const enqueue = <T,>(job: () => Promise<T>): Promise<T> => {
+        const next = queue.current.then(job, job);
+        queue.current = next.catch(() => {});
+        return next;
+    };
+
+    /**
+     * sends one change and applies the answer. D152: a build is shown at once (a block with a temporary id, its price taken off the balance)
+     * and goes only if the server refuses it; a refused removal brings its block back
+     */
     const commit = async (target: Target, price: number, tid: string | null): Promise<boolean> => {
         // read after the answer: a removal sent while the page closes still goes through when the map is already gone
         const syncNow = () => syncRef.current;
@@ -529,6 +576,31 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const id = requestId();
         // D151: an admin change names the plain price (the server charges nothing for it)
         const admin = live.current.adminOn;
+        const rot = target.kind === 'build' && blockType(tid!)?.rotatable ? target.rot : 0;
+        // D152: the build appears now; the server's answer replaces it with the stored block or takes it away
+        let shown: SyncBlock | null = null;
+        const debit = target.kind === 'build' && !admin ? price : 0;
+        if (target.kind === 'build') {
+            shown = { id: PENDING_BASE + ++pendingSeq.current, x: target.x, y: target.y, z: target.z, type: tid!, rot };
+            syncNow()?.addPending(shown);
+            unanswered.current++;
+            if (debit) {
+                if (!serverWallet.current && live.current.state) serverWallet.current = { ...live.current.state.wallet, balance: live.current.state.wallet.balance + owed.current };
+                owed.current += debit;
+                showBalance();
+            }
+            onHover.current(lastHover.current);
+        }
+        // once per build, whichever way its answer went (the balance shown follows the newest server wallet)
+        let settled = false;
+        const settle = () => {
+            if (!shown || settled) return;
+            settled = true;
+            syncNow()?.dropPending(shown.id);
+            unanswered.current--;
+            owed.current -= debit;
+            if (debit) showBalance();
+        };
         const send = (): Promise<WorldActionResult> =>
             target.kind === 'build'
                 ? worldBuild({
@@ -537,7 +609,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                       y: target.y,
                       z: target.z,
                       type: tid!,
-                      rot: blockType(tid!)?.rotatable ? target.rot : 0,
+                      rot,
                       price: admin ? buildPrice(blockType(tid!)!) : price,
                       ...(admin ? { admin: true } : {}),
                   })
@@ -545,92 +617,119 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                   ? worldDestroy({ requestId: id, blockId: target.block.id, x: target.block.x, y: target.block.y, z: target.block.z, price: blockType(target.block.type)?.cost ?? 1, admin: true })
                   : // a free removal (D148) still names the own price: the server takes it back for free, or charges that if the minute has passed
                     worldDestroy({ requestId: id, blockId: target.block.id, x: target.block.x, y: target.block.y, z: target.block.z, price: price || destroyPrice(blockType(target.block.type)!, true) });
-        const stamp = ++seq.current.sent;
-        const balanceBefore = live.current.state?.wallet.balance;
-        try {
-            let res: WorldActionResult;
+        return enqueue(async () => {
+            const stamp = ++seq.current.sent;
+            const balanceBefore = serverWallet.current?.balance;
             try {
-                res = await send();
-            } catch (e) {
-                // a lost answer: the same request id again (the server answers the stored outcome and never charges twice)
-                if (!(e instanceof ApiRequestError) || e.status !== 0) throw e;
-                await new Promise((ok) => setTimeout(ok, 1500));
-                res = await send();
-            }
-            const sync = syncNow();
-            if (!sync) return true;
-            sync.applyOwn(res.change);
-            applyServer(stamp, res.wallet, res.figures);
-            if (target.kind === 'build' && !res.replayed) setUndo({ kind: 'build', actionId: res.change[0], left: UNDO_SECONDS });
-            if (target.kind === 'build') {
-                ownBuilt.current.set(res.change[7], Date.now());
-                mine.current.add(res.change[7]);
-                // D151: after a person's very first block, a word about points and about other people's buildings (once)
-                if (!res.replayed && !admin && res.wallet.built === 1 && !store.get<boolean>(FIRST_KEY, false)) {
-                    store.set(FIRST_KEY, true);
-                    setFirstBlock(true);
+                let res: WorldActionResult;
+                try {
+                    res = await send();
+                } catch (e) {
+                    // a lost answer: the same request id again (the server answers the stored outcome and never charges twice)
+                    if (!(e instanceof ApiRequestError) || e.status !== 0) throw e;
+                    await new Promise((ok) => setTimeout(ok, 1500));
+                    res = await send();
                 }
-            }
-            if (target.kind === 'destroy') {
-                sync.forget(target.block.id);
-                ownBuilt.current.delete(target.block.id);
-                // the refund as the server made it (the price once paid), not as this page guessed it
-                const refund = res.wallet.balance - (balanceBefore ?? res.wallet.balance);
-                if (!res.replayed && refund > 0) show({ key: 'world.freeRemoved', values: { points: fmt(refund) }, tone: 'info' });
-            }
-            if (target.kind === 'build') {
-                setRecent((list) => {
-                    const next = [tid!, ...list.filter((x) => x !== tid)].slice(0, 8);
-                    store.set(RECENT_KEY, next);
-                    return next;
-                });
-            }
-            onHover.current(lastHover.current);
-            return true;
-        } catch (e) {
-            const sync = syncNow();
-            if (!sync) return false;
-            if (target.kind === 'destroy') sync.unhide(target.block);
-            const code = e instanceof ApiRequestError ? e.code : 'NETWORK';
-            const d = (e instanceof ApiRequestError ? e.details : null) as { balance?: number; retryAt?: string } | null;
-            if (code === 'NOT_ENOUGH_POINTS')
-                show({
-                    key: 'world.notEnough',
-                    values: { price: fmt(price), balance: fmt(d?.balance ?? 0), missing: fmt(price - (d?.balance ?? 0)) },
-                    tone: 'bad',
-                    practice: true,
-                });
-            else if (code === 'DESTROY_LIMIT')
-                show({
-                    key: 'world.errors.DESTROY_LIMIT_AT',
-                    values: {
-                        time: d?.retryAt
-                            ? new Date(d.retryAt).toLocaleString(currentLocale(), { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })
-                            : '—',
-                    },
-                    tone: 'bad',
-                });
-            else if (code === 'SIGN_IN_REQUIRED') show({ key: 'world.signIn', tone: 'info', login: true });
-            else show({ key: t(`world.errors.${code}`, { defaultValue: '' }) ? `world.errors.${code}` : 'world.errors.generic', tone: 'bad' });
-            // the map was not what this page thought: catch up
-            if (
-                ['CELL_OCCUPIED', 'STALE_TARGET', 'FOUNDATION_IN_USE', 'NO_ADJACENT_LAND', 'NO_FOUNDATION', 'NO_SUPPORT', 'FIRST_BLOCK_AT_CENTRE'].includes(
-                    code,
+                settle();
+                const sync = syncNow();
+                if (!sync) return true;
+                sync.applyOwn(res.change);
+                applyServer(stamp, res.wallet, res.figures);
+                if (target.kind === 'build') {
+                    const blockId = res.change[7];
+                    ownBuilt.current.set(blockId, Date.now());
+                    mine.current.add(blockId);
+                    if (!res.replayed) {
+                        // D152: one more build the Undo button can take back (the oldest of more than UNDO_BUILDS drops out)
+                        const block: SyncBlock = { id: blockId, x: res.change[2], y: res.change[3], z: res.change[4], type: res.change[5], rot: res.change[6] };
+                        undoable.current = [...undoable.current.filter((u) => u.block.id !== blockId), { block, at: Date.now() }].slice(-UNDO_BUILDS);
+                        showBuildUndo();
+                    }
+                    // D151: after a person's very first block, a word about points and about other people's buildings (once)
+                    if (!res.replayed && !admin && res.wallet.built === 1 && !store.get<boolean>(FIRST_KEY, false)) {
+                        store.set(FIRST_KEY, true);
+                        setFirstBlock(true);
+                    }
+                }
+                if (target.kind === 'destroy') {
+                    sync.forget(target.block.id);
+                    ownBuilt.current.delete(target.block.id);
+                    dropUndoable(target.block.id);
+                    // the refund as the server made it (the price once paid), not as this page guessed it (builds still unanswered left aside)
+                    const refund = res.wallet.balance - (balanceBefore ?? res.wallet.balance);
+                    if (!res.replayed && refund > 0) show({ key: 'world.freeRemoved', values: { points: fmt(refund) }, tone: 'info' });
+                }
+                if (target.kind === 'build') {
+                    setRecent((list) => {
+                        const next = [tid!, ...list.filter((x) => x !== tid)].slice(0, 8);
+                        store.set(RECENT_KEY, next);
+                        return next;
+                    });
+                }
+                onHover.current(lastHover.current);
+                return true;
+            } catch (e) {
+                settle();
+                const sync = syncNow();
+                if (!sync) return false;
+                if (target.kind === 'destroy') sync.unhide(target.block);
+                onHover.current(lastHover.current);
+                const code = e instanceof ApiRequestError ? e.code : 'NETWORK';
+                const d = (e instanceof ApiRequestError ? e.details : null) as { balance?: number; retryAt?: string } | null;
+                if (code === 'NOT_ENOUGH_POINTS')
+                    show({
+                        key: 'world.notEnough',
+                        values: { price: fmt(price), balance: fmt(d?.balance ?? 0), missing: fmt(price - (d?.balance ?? 0)) },
+                        tone: 'bad',
+                        practice: true,
+                    });
+                else if (code === 'DESTROY_LIMIT')
+                    show({
+                        key: 'world.errors.DESTROY_LIMIT_AT',
+                        values: {
+                            time: d?.retryAt
+                                ? new Date(d.retryAt).toLocaleString(currentLocale(), { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })
+                                : '—',
+                        },
+                        tone: 'bad',
+                    });
+                else if (code === 'SIGN_IN_REQUIRED') show({ key: 'world.signIn', tone: 'info', login: true });
+                else show({ key: t(`world.errors.${code}`, { defaultValue: '' }) ? `world.errors.${code}` : 'world.errors.generic', tone: 'bad' });
+                // the map was not what this page thought: catch up
+                if (
+                    ['CELL_OCCUPIED', 'STALE_TARGET', 'FOUNDATION_IN_USE', 'NO_ADJACENT_LAND', 'NO_FOUNDATION', 'NO_SUPPORT', 'FIRST_BLOCK_AT_CENTRE'].includes(
+                        code,
+                    )
                 )
-            )
-                void sync.poll().catch(() => {});
-            // D151: the price depends on whose blocks are around; a mismatch means this page missed something: learn the map again
-            if (code === 'PRICE_CHANGED') void sync.poll().catch(() => {});
-            if (code === 'PRICE_CHANGED' || code === 'NOT_ENOUGH_POINTS') {
-                const again = ++seq.current.sent;
-                void fetchWorldState()
-                    .then((st) => applyServer(again, st.wallet, st.figures))
-                    .catch(() => {});
+                    void sync.poll().catch(() => {});
+                // D151: the price depends on whose blocks are around; a mismatch means this page missed something: learn the map again
+                if (code === 'PRICE_CHANGED') void sync.poll().catch(() => {});
+                if (code === 'PRICE_CHANGED' || code === 'NOT_ENOUGH_POINTS') {
+                    const again = ++seq.current.sent;
+                    void fetchWorldState()
+                        .then((st) => applyServer(again, st.wallet, st.figures))
+                        .catch(() => {});
+                }
+                return false;
+            } finally {
+                inFlight.current.delete(cell);
             }
-            return false;
-        } finally {
-            inFlight.current.delete(cell);
-        }
+        });
+    };
+
+    /** D152: the Undo button for the builds that can still be taken back (under a minute old), or none */
+    const showBuildUndo = () => {
+        const now = Date.now();
+        undoable.current = undoable.current.filter((u) => now - u.at < WORLD.freeRemovalMs);
+        const top = undoable.current[undoable.current.length - 1];
+        // a removal waiting for its own seconds keeps the button
+        if (pendingDestroy.current) return;
+        setUndo(top ? { kind: 'build', actionId: top.block.id, left: BUILD_UNDO_SECONDS, count: undoable.current.length } : null);
+    };
+    const dropUndoable = (blockId: number) => {
+        if (!undoable.current.some((u) => u.block.id === blockId)) return;
+        undoable.current = undoable.current.filter((u) => u.block.id !== blockId);
+        setUndo((u) => (u?.kind === 'build' ? (undoable.current.length ? { ...u, count: undoable.current.length } : null) : u));
     };
 
     const lastHover = useRef<Hover>(null);
@@ -684,7 +783,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
 
     // the block under the cursor: its author and time, asked for once per block after a short pause
     useEffect(() => {
-        if (tipId === null || infos[tipId] || asked.current.has(tipId)) return;
+        if (tipId === null || isPendingId(tipId) || infos[tipId] || asked.current.has(tipId)) return;
         const timer = setTimeout(() => {
             asked.current.add(tipId);
             fetchWorldBlock(tipId)
@@ -737,18 +836,36 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             clearTimeout(p.timer);
             sync.unhide(p.block);
             onHover.current(lastHover.current);
+            showBuildUndo();
             return;
         }
-        const stamp = ++seq.current.sent;
-        try {
-            const res = await worldUndo({ requestId: requestId(), actionId: u.actionId });
-            sync.applyOwn(res.change);
-            applyServer(stamp, res.wallet, res.figures);
-            onHover.current(lastHover.current);
-        } catch (e) {
-            const code = e instanceof ApiRequestError ? e.code : 'NETWORK';
-            show({ key: t(`world.errors.${code}`, { defaultValue: '' }) ? `world.errors.${code}` : 'world.errors.generic', tone: 'bad' });
+        // D152: the newest own build first; one still waiting for its answer is waited for (it is the newest)
+        if (unanswered.current > 0) await queue.current;
+        const entry = undoable.current.pop();
+        if (!entry) return;
+        if (Date.now() - entry.at >= WORLD.freeRemovalMs) {
+            undoable.current = [];
+            return show({ key: 'world.errors.UNDO_EXPIRED', tone: 'bad' });
         }
+        // the next one is offered at once; this block goes now and comes back only if the server refuses
+        showBuildUndo();
+        sync.hide(entry.block.id);
+        onHover.current(lastHover.current);
+        await enqueue(async () => {
+            const stamp = ++seq.current.sent;
+            try {
+                const res = await worldUndo({ requestId: requestId(), actionId: entry.block.id });
+                sync.forget(entry.block.id);
+                sync.applyOwn(res.change);
+                ownBuilt.current.delete(entry.block.id);
+                applyServer(stamp, res.wallet, res.figures);
+            } catch (e) {
+                sync.unhide(entry.block);
+                const code = e instanceof ApiRequestError ? e.code : 'NETWORK';
+                show({ key: t(`world.errors.${code}`, { defaultValue: '' }) ? `world.errors.${code}` : 'world.errors.generic', tone: 'bad' });
+            }
+            onHover.current(lastHover.current);
+        });
     };
 
     // keys: R turns the block, B and X switch the tool, Escape drops a chosen cell
@@ -1036,6 +1153,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         role="application"
                         aria-label={t('world.viewLabel')}
                     />
+                    {mapOpen && state && engineRef.current && <WorldMiniMap engine={engineRef.current} subscribe={subscribeMap} onClose={() => setMapOpen(false)} />}
                     {tipId !== null && (
                         <div
                             className="world-tip"
@@ -1145,7 +1263,10 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             <i className="pi pi-compass" aria-hidden="true" /> <span className="world-tool-label">{t('world.centre')}</span>
                         </button>
                         <button type="button" className="btn" onClick={() => void coast()} title={t('world.coast')}>
-                            <i className="pi pi-map" aria-hidden="true" /> <span className="world-tool-label">{t('world.coast')}</span>
+                            <i className="pi pi-send" aria-hidden="true" /> <span className="world-tool-label">{t('world.coast')}</span>
+                        </button>
+                        <button type="button" className="btn" onClick={() => setMapOpen(!mapOpen)} aria-pressed={mapOpen} title={t(mapOpen ? 'world.map.hide' : 'world.map.show')}>
+                            <i className="pi pi-map" aria-hidden="true" /> <span className="world-tool-label">{t(mapOpen ? 'world.map.hide' : 'world.map.show')}</span>
                         </button>
                         <button type="button" className="btn" onClick={() => setHelp((v) => !v)} aria-expanded={help} title={t('world.help')}>
                             <i className="pi pi-question-circle" aria-hidden="true" /> <span className="world-tool-label">{t('world.help')}</span>
@@ -1208,7 +1329,11 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         <div className="world-undo" role="status">
                             <button type="button" className="btn" onClick={() => void takeBack()}>
                                 <i className="pi pi-undo" aria-hidden="true" />{' '}
-                                {t(undo.kind === 'destroy' ? 'world.undoDestroy' : 'world.undo', { seconds: undo.left })}
+                                {undo.kind === 'destroy'
+                                    ? t('world.undoDestroy', { seconds: undo.left })
+                                    : (undo.count ?? 1) > 1
+                                      ? t('world.undoMany', { seconds: undo.left, count: undo.count })
+                                      : t('world.undo', { seconds: undo.left })}
                             </button>
                         </div>
                     )}

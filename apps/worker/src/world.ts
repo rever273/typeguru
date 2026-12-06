@@ -334,12 +334,36 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     return c.json(out);
   });
 
-  /** the account of a paid change, its idempotency record and request limit; a guest is asked to log in */
+  /**
+   * the account of a paid change; a guest is asked to log in. D152: its request limit is counted while the route reads (one round trip
+   * less for every change): `act` waits for it before anything is written. The promise never rejects (it resolves to the refusal), so a
+   * route that ends before `act` leaves no unhandled rejection.
+   */
+  const gates = new WeakMap<Request, Promise<ApiError | null>>();
   const actor = async (c: Context<AppEnv>): Promise<string> => {
     const account = await accountOf(c);
     if (!account) throw new ApiError(401, "SIGN_IN_REQUIRED", "Log in to build in TypeWorld");
-    if (!(await hit(c.get("store"), LIMITS.worldPerAccount, account.id, deps.now().getTime(), c.env.BETTER_AUTH_SECRET))) throw ruleError("WORLD_RATE_LIMITED");
+    const gate = hit(c.get("store"), LIMITS.worldPerAccount, account.id, deps.now().getTime(), c.env.BETTER_AUTH_SECRET).then(
+      (ok) => (ok ? null : ruleError("WORLD_RATE_LIMITED")),
+      (e: unknown) => (e instanceof ApiError ? e : new ApiError(500, "INTERNAL_ERROR", "The request limit could not be checked")),
+    );
+    gates.set(c.req.raw, gate);
+    // the counter is written even when the route answers before waiting for it
+    try {
+      c.executionCtx.waitUntil(gate);
+    } catch {
+      /* no execution context (tests) */
+    }
     return account.id;
+  };
+  /** D152: a change refused before `act` (a wrong block, a bad shape) still answers the request limit first when it is reached */
+  const limited = async (c: Context<AppEnv>, route: () => Promise<Response>): Promise<Response> => {
+    try {
+      return await route();
+    } catch (e) {
+      const over = await (gates.get(c.req.raw) ?? Promise.resolve(null));
+      throw over ?? e;
+    }
   };
 
   /**
@@ -357,10 +381,22 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
       if (!same(row)) throw new ApiError(409, "REQUEST_REUSED", "This request id was used for another change");
       return { replayed: true, change: changeOf(row), wallet: walletOf(wallet!.results[0]), figures: figuresOf(meta!.results[0]) };
     };
-    const earlier = await stored();
+    // D152: the request limit, the stored outcome of this request id and the route's own reads of the map run side by side (one round
+    // trip instead of three). A retry of a change that went through is answered with its stored outcome even if the price changed since
+    // (the check's refusal is then ignored); a new change must pass the check
+    const [limited, earlier, refused] = await Promise.all([
+      gates.get(c.req.raw) ?? Promise.resolve(null),
+      stored(),
+      (async () => {
+        await check();
+      })().then(
+        () => null,
+        (e: unknown) => e,
+      ),
+    ]);
+    if (limited) throw limited;
     if (earlier) return earlier;
-    // a retry of a change that went through is answered above even if the price changed since; a new change must match today's price
-    await check();
+    if (refused) throw refused;
     let results: Array<D1Result<Record<string, unknown>>>;
     try {
       results = await s.batch([insert(), s.prepare("SELECT id, kind, x, y, z, type, rot, block_id FROM world_actions WHERE owner_id = ?1 AND request_id = ?2", owner, requestId), s.prepare(WALLET_SQL, owner), s.prepare(META_SQL)]);
@@ -388,7 +424,8 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     return { replayed: false, change: changeOf(results[1]!.results[0]!), wallet: walletOf(results[2]!.results[0]), figures: figuresOf(results[3]!.results[0]) };
   };
 
-  app.post("/api/v1/world/build", async (c) => {
+  app.post("/api/v1/world/build", (c) =>
+    limited(c, async () => {
     const body = await smallBody(c, WorldBuildRequestSchema);
     const owner = await actor(c);
     const shape = buildShapeError(body.type, body.x, body.y, body.z, body.rot);
@@ -450,9 +487,11 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
       },
     );
     return c.json(result, result.replayed ? 200 : 201);
-  });
+    }),
+  );
 
-  app.post("/api/v1/world/destroy", async (c) => {
+  app.post("/api/v1/world/destroy", (c) =>
+    limited(c, async () => {
     const body = await smallBody(c, WorldDestroyRequestSchema);
     const owner = await actor(c);
     const s = c.get("store");
@@ -542,10 +581,12 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
       },
     );
     return c.json(result, result.replayed ? 200 : 201);
-  });
+    }),
+  );
 
   // takes back one's own build of the last seconds (D127): the block goes and its price comes back; checked again by the trigger
-  app.post("/api/v1/world/undo", async (c) => {
+  app.post("/api/v1/world/undo", (c) =>
+    limited(c, async () => {
     const body = await smallBody(c, WorldUndoRequestSchema);
     const owner = await actor(c);
     const s = c.get("store");
@@ -562,13 +603,15 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
       (r) => r.kind === "undo" && n(r.block_id) === body.actionId,
       () => undoInsert(s, owner, body.requestId, target, n(target?.price), body.actionId, now, target?.rule),
       async () => {
-        // an undo past its seconds is refused before the area is read
-        if (target && n(target.created_ms) < now.getTime() - 15_000) throw ruleError("UNDO_EXPIRED");
+        // an undo past its time is refused before the area is read (D152: the page takes back up to five builds of the last minute; the
+        // trigger allows the same minute plus the grace for the network)
+        if (target && n(target.created_ms) < now.getTime() - (WORLD.freeRemovalMs + WORLD.freeRemovalGraceMs)) throw ruleError("UNDO_EXPIRED");
         await undoCheck(s, owner, target, now);
       },
     );
     return c.json(result, result.replayed ? 200 : 201);
-  });
+    }),
+  );
 
   // ---------- D151: administrators stop (and let again) the edits of an account; everybody else gets the unknown-route answer ----------
 

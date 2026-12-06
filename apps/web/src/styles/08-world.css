@@ -655,3 +655,38 @@
 .world-admin-error {
     color: var(--err);
 }
+
+/* D153: the small map of the world, at the top of the view */
+.world-minimap {
+    position: absolute;
+    top: 0.6rem;
+    right: 0.6rem;
+    z-index: 4;
+    padding: 0.3rem;
+    border-radius: 10px;
+    background: rgba(15, 18, 24, 0.78);
+    backdrop-filter: blur(4px);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+.world-minimap canvas {
+    display: block;
+    border-radius: 6px;
+    cursor: crosshair;
+}
+.world-minimap .world-notice-close {
+    position: absolute;
+    top: 0.1rem;
+    right: 0.25rem;
+}
+.world-minimap-error {
+    display: block;
+    padding-top: 0.25rem;
+    font-size: 0.8rem;
+    color: var(--danger, #f87171);
+}
+@media (max-width: 640px) {
+    .world-minimap canvas {
+        width: 200px !important;
+        height: 138px !important;
+    }
+}
