@@ -435,7 +435,10 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const waiting = pendingDestroy.current?.block;
         const flushing = flushDestroy();
         const [tx, tz] = target.kind === 'build' ? [target.x, target.z] : [target.block.x, target.block.z];
-        if (waiting && Math.abs(waiting.x - tx) <= 1 && Math.abs(waiting.z - tz) <= 1) await flushing;
+        if (waiting && Math.abs(waiting.x - tx) <= 1 && Math.abs(waiting.z - tz) <= 1) {
+            // a refused removal keeps its own message, and nothing is built in its place
+            if ((await flushing) === false) return;
+        }
         if (!s.signedIn) return show({ key: 'world.signIn', tone: 'info', login: true });
         if (!s.canEdit) return show({ key: s.mode === 'read_only' ? 'world.errors.WORLD_READ_ONLY' : 'world.errors.WORLD_BLOCKED', tone: 'bad' });
         if (target.kind === 'destroy' && s.mode === 'no_destroy') return show({ key: 'world.errors.WORLD_DESTROY_OFF', tone: 'bad' });
@@ -477,19 +480,22 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const deferDestroy = (block: Block, price: number) => {
         const sync = syncRef.current;
         if (!sync) return;
+        // a removal still waiting is sent first: replacing it would leave its block hidden here and never removed (two quick removals)
+        if (pendingDestroy.current) void flushDestroy();
         sync.hide(block.id);
         const timer = setTimeout(() => void flushDestroy(), UNDO_SECONDS * 1000);
         pendingDestroy.current = { block, price, timer };
         setUndo({ kind: 'destroy', actionId: block.id, left: UNDO_SECONDS });
         onHover.current(lastHover.current);
     };
-    const flushDestroy = async (): Promise<void> => {
+    /** true: the removal went through; false: refused (its block is back); undefined: nothing was waiting */
+    const flushDestroy = async (): Promise<boolean | undefined> => {
         const p = pendingDestroy.current;
         if (!p) return;
         pendingDestroy.current = null;
         clearTimeout(p.timer);
         setUndo((u) => (u?.kind === 'destroy' && u.actionId === p.block.id ? null : u));
-        await commit({ kind: 'destroy', block: p.block }, p.price, null);
+        return commit({ kind: 'destroy', block: p.block }, p.price, null);
     };
     const flushRef = useRef(flushDestroy);
     flushRef.current = flushDestroy;
@@ -509,12 +515,16 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     }, []);
 
     /** sends one change and applies the answer; a refused removal brings its block back */
-    const commit = async (target: Target, price: number, tid: string | null) => {
+    const commit = async (target: Target, price: number, tid: string | null): Promise<boolean> => {
         // read after the answer: a removal sent while the page closes still goes through when the map is already gone
         const syncNow = () => syncRef.current;
-        if (target.kind === 'build' && !tid) return;
+        if (target.kind === 'build' && !tid) return false;
         const cell = target.kind === 'build' ? `${target.x},${target.y},${target.z}` : `${target.block.x},${target.block.y},${target.block.z}`;
-        if (inFlight.current.has(cell)) return;
+        if (inFlight.current.has(cell)) {
+            // a removal that cannot be sent now must not stay hidden as if it were done
+            if (target.kind === 'destroy') syncNow()?.unhide(target.block);
+            return false;
+        }
         inFlight.current.add(cell);
         const id = requestId();
         // D151: an admin change names the plain price (the server charges nothing for it)
@@ -548,7 +558,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 res = await send();
             }
             const sync = syncNow();
-            if (!sync) return;
+            if (!sync) return true;
             sync.applyOwn(res.change);
             applyServer(stamp, res.wallet, res.figures);
             if (target.kind === 'build' && !res.replayed) setUndo({ kind: 'build', actionId: res.change[0], left: UNDO_SECONDS });
@@ -576,9 +586,10 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 });
             }
             onHover.current(lastHover.current);
+            return true;
         } catch (e) {
             const sync = syncNow();
-            if (!sync) return;
+            if (!sync) return false;
             if (target.kind === 'destroy') sync.unhide(target.block);
             const code = e instanceof ApiRequestError ? e.code : 'NETWORK';
             const d = (e instanceof ApiRequestError ? e.details : null) as { balance?: number; retryAt?: string } | null;
@@ -616,6 +627,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     .then((st) => applyServer(again, st.wallet, st.figures))
                     .catch(() => {});
             }
+            return false;
         } finally {
             inFlight.current.delete(cell);
         }
