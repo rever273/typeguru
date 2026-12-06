@@ -200,9 +200,6 @@ export function App() {
                     © {new Date().getFullYear()} {SITE_NAME}
                 </span>
                 <a href={blogPath((i18n.language in blog ? i18n.language : 'en') as SiteLanguage)}>{t('footer.blog')}</a>
-                <a href={SOURCE_URL} target="_blank" rel="noreferrer noopener">
-                    {t('footer.source')}
-                </a>
                 <a href="/licenses" onClick={link('/licenses')}>
                     {t('footer.licences')}
                 </a>
@@ -217,6 +214,14 @@ export function App() {
                         {t('footer.analytics')}
                     </button>
                 )}
+                <span className="footer-social">
+                    <a href="https://t.me/typeguru" target="_blank" rel="noreferrer noopener" aria-label="Telegram" title="Telegram">
+                        <i className="pi pi-telegram" aria-hidden="true" />
+                    </a>
+                    <a href={SOURCE_URL} target="_blank" rel="noreferrer noopener" aria-label={`GitHub — ${t('footer.source')}`} title={`GitHub — ${t('footer.source')}`}>
+                        <i className="pi pi-github" aria-hidden="true" />
+                    </a>
+                </span>
                 </div>
             </footer>
             <Consent onNavigate={go} />

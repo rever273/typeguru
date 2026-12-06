@@ -28,6 +28,7 @@ import { currentLocale } from '../i18n';
 import { WorldEngine, type Block, type CameraView, type Hover } from './engine';
 import { isPendingId, PENDING_BASE, WorldSync, type SyncBlock } from './sync';
 import { WorldAdmin } from './WorldAdmin';
+import { WorldIdeas } from './WorldIdeas';
 import { WorldMiniMap } from './WorldMiniMap';
 import '../styles/08-world.css';
 
@@ -188,6 +189,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     };
     const adminOn = Boolean(state?.admin && adminMode);
     const [adminOpen, setAdminOpen] = useState(false);
+    const [ideasOpen, setIdeasOpen] = useState(false);
     // D153: the small map of the world; it redraws its frame when the view moves
     const [mapOpen, setMapOpenState] = useState(() => store.get<boolean>(MAP_KEY, false));
     const setMapOpen = (on: boolean) => {
@@ -1266,6 +1268,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         <button type="button" className="btn" onClick={() => void coast()} title={t('world.coast')}>
                             <i className="pi pi-send" aria-hidden="true" /> <span className="world-tool-label">{t('world.coast')}</span>
                         </button>
+                        <button type="button" className="btn" onClick={() => setIdeasOpen((v) => !v)} aria-expanded={ideasOpen} title={t('world.ideas.title')}>
+                            <i className="pi pi-lightbulb" aria-hidden="true" /> <span className="world-tool-label">{t('world.ideas.button')}</span>
+                        </button>
                         <button type="button" className="btn" onClick={() => setMapOpen(!mapOpen)} aria-pressed={mapOpen} title={t(mapOpen ? 'world.map.hide' : 'world.map.show')}>
                             <i className="pi pi-map" aria-hidden="true" /> <span className="world-tool-label">{t(mapOpen ? 'world.map.hide' : 'world.map.show')}</span>
                         </button>
@@ -1314,6 +1319,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         </div>
                     )}
                     {adminOpen && state?.admin && <WorldAdmin onClose={() => setAdminOpen(false)} />}
+                    {ideasOpen && engineRef.current && <WorldIdeas engine={engineRef.current} onClose={() => setIdeasOpen(false)} />}
                     {firstBlock && (
                         <div className="world-warn world-first" role="alertdialog" aria-label={t('world.firstBlock.title')}>
                             <strong>{t('world.firstBlock.title')}</strong>

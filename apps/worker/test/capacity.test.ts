@@ -272,7 +272,7 @@ describe("rows of the bulk operations", () => {
 /** upper bounds: [rows read, rows written]; the measured value plus a margin, so a change that makes an operation dearer fails here */
 const BOUNDS: Record<string, [number, number]> = {
   "guest: practice lesson (start + complete)": [28, 16], // TypeWorld points (D126): the wallet upsert and the world figures row
-  "account: practice lesson (start + complete)": [43, 26], // two extra index writes support layout-filtered Speed and Accuracy (0027)
+  "account: practice lesson (start + complete)": [43, 27], // two extra index writes support layout-filtered Speed and Accuracy (0027); one for the admin activity report by day (0030)
   "guest: me": [3, 0],
   "guest: keys/overview": [3, 0],
   "account: me": [7, 0],

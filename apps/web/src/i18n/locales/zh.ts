@@ -1,5 +1,6 @@
 import world from "./world/zh.ts";
 const zh = {
+  activity: {"open": "用户活动", "title": "用户活动", "total": "已保存的个人资料", "guests": "访客", "users": "账户", "active1": "24小时内活跃", "active7": "7天内活跃", "active30": "30天内活跃", "last": "最近保存的活动（不含管理员）", "chart": "每天完成课程的人数", "people": "人", "lessons": "课程", "note": "已排除演示和合并的个人资料。访客是浏览器身份，不一定是不同的人；不活跃访客可能被删除。活动指已保存的操作，并非每次访问。图表日期使用学习者的当地日期。", "error": "无法加载活动。", "loading": "正在加载…", "close": "关闭", "none": "没有记录的活动", "hourly": "每日练习总时长", "hourlyNote": "最近30个自然日，包括今天。时间为所有已完成的 Key Builder 课程之和；日期使用每位学习者的当地日期。", "hours": "小时"},
   meta: { title: "TypeGuru — 免费在线盲打练习与打字训练", description: "免费学习盲打：自适应练习一次开放一个按键并提示手指。打字积分可在共享的 3D 世界中建造。支持英文和俄文键盘，无需注册。" },
   about: {
     title: "在线学盲打，一次一个按键",
@@ -557,6 +558,7 @@ const zh = {
     cardLimit: "准确率下限",
   },
   chat: {
+    soundNotifications: "通知声音",
     status: { connecting: "连接中…", connected: "已连接", reconnecting: "重新连接中…", offline: "离线", full: "聊天室已满，请稍后再试", elsewhere: "已在其他标签页打开" },
     banned: "你无法在聊天室发言。",
     muted: "你已被禁言约 {{minutes}} 分钟。",

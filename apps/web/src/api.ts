@@ -129,3 +129,7 @@ export const worldUndo = (body: WorldUndoRequest) => send<WorldActionResult>("PO
 export const worldAdminUsers = (q: string) => send<{ users: WorldAdminUser[] }>("GET", `/api/v1/world/admin/users?q=${encodeURIComponent(q)}`);
 export const worldAdminBans = () => send<{ users: WorldAdminUser[] }>("GET", "/api/v1/world/admin/bans");
 export const worldAdminBan = (userId: string, banned: boolean) => send<{ ok: true }>("POST", "/api/v1/world/admin/ban", { userId, banned });
+
+export type AdminActivityReport = { summary: { total: number; guests: number | null; users: number | null; active1: number | null; active7: number | null; active30: number | null; lastSeen: string | null }; daily: Array<{ day: string; people: number; lessons: number; activeMs: number }>; generatedAt: string; today: string };
+export const fetchAdminActivity = () => send<AdminActivityReport>("GET", `/api/v1/admin/activity?tz=${encodeURIComponent(browserTimeZone())}`);
+export const fetchActivityAccess = () => send<{ admin: boolean }>("GET", "/api/v1/admin/activity-access");

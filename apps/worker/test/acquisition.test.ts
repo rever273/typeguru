@@ -545,6 +545,37 @@ describe("admin report", () => {
   });
 });
 
+describe("private activity dashboard", () => {
+  it("requires an administrator and excludes demo, merged and deleting profiles while deduplicating daily languages", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const jar = await signInByEmail(app, clock, "activity-admin@example.test");
+    const id = (await env.DB.prepare('SELECT id FROM "user" WHERE email = ?1').bind("activity-admin@example.test").first<{ id: string }>())!.id;
+    expect((await raw(app, "GET", "/api/v1/admin/activity-access", { jar })).body).toEqual({ admin: false });
+    expect((await raw(app, "GET", "/api/v1/admin/activity", { jar })).status).toBe(404);
+    expect((await raw(app, "GET", "/api/v1/admin/activity")).status).toBe(404);
+    await env.DB.prepare("INSERT INTO user_roles(user_id, role) VALUES (?1, 'admin')").bind(id).run();
+    expect((await raw(app, "GET", "/api/v1/admin/activity-access", { jar })).body).toEqual({ admin: true });
+    const at = new Date(clock.ms).toISOString();
+    for (const [owner, merged, deleting] of [["guest-1", null, null], ["typeguru-temp-test", null, null], ["guest-merged", id, null], ["guest-deleting", null, at]]) {
+      await env.DB.prepare("INSERT INTO owners(id, kind, created_at, last_seen_at, merged_into, deleting_at) VALUES (?1, 'guest', ?2, ?2, ?3, ?4)").bind(owner, at, merged, deleting).run();
+      await env.DB.prepare("INSERT INTO owner_daily(owner_id, lang, day, lessons, active_ms) VALUES (?1, 'en', '2026-03-02', 2, 3600000)").bind(owner).run();
+    }
+    await env.DB.prepare("INSERT INTO owner_daily(owner_id, lang, day, lessons, active_ms) VALUES ('guest-1', 'ru', '2026-03-02', 1, 1800000)").run();
+    await env.DB.prepare("UPDATE owners SET last_seen_at = '2026-03-01T08:00:00.000Z' WHERE id = 'guest-1'").run();
+    const result = await raw<any>(app, "GET", "/api/v1/admin/activity", { jar });
+    expect(result.status).toBe(200);
+    expect(result.body.summary).toMatchObject({ total: 2, guests: 1, users: 1, active1: 1, active7: 2, active30: 2, lastSeen: '2026-03-01T08:00:00.000Z' });
+    expect(result.body.daily).toEqual([{ day: '2026-03-02', people: 1, lessons: 3, activeMs: 5400000 }]);
+    clock.ms = Date.parse('2026-03-01T15:00:00Z');
+    const brisbane = await raw<any>(app, "GET", "/api/v1/admin/activity?tz=Australia%2FBrisbane", { jar });
+    expect(brisbane.body.today).toBe('2026-03-02');
+    expect(brisbane.body.daily[0].activeMs).toBe(5400000);
+    expect((await raw(app, "GET", "/api/v1/admin/activity?tz=invalid", { jar })).status).toBe(400);
+  });
+
+});
+
 describe("cost", () => {
   it("a lesson of a measured person adds only a few statements, and an unmeasured one reads almost nothing extra", async () => {
     const clock = start();

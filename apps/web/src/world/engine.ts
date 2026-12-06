@@ -585,24 +585,94 @@ export class WorldEngine {
     const cam = new THREE.OrthographicCamera(-0.95, 0.95, 0.95, -0.95, 0.1, 50);
     cam.position.set(4, 4.1, 5);
     cam.lookAt(0, 0.45, 0);
+    const url = this.snapshot(scene, cam, target, size, size);
+    this.iconCache.set(typeId, url);
+    return url;
+  }
+
+  /** renders a scene off screen into a PNG data URL (transparent background) */
+  private snapshot(scene: THREE.Scene, cam: THREE.Camera, target: THREE.WebGLRenderTarget, width: number, height: number): string {
     this.renderer.setRenderTarget(target);
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.clear();
     this.renderer.render(scene, cam);
-    const pixels = new Uint8Array(size * size * 4);
-    this.renderer.readRenderTargetPixels(target, 0, 0, size, size, pixels);
+    const pixels = new Uint8Array(width * height * 4);
+    this.renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels);
     this.renderer.setRenderTarget(null);
     this.renderer.setClearColor(0x000000, 1);
     target.dispose();
     const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = size;
+    canvas.width = width;
+    canvas.height = height;
     const g = canvas.getContext("2d")!;
-    const image = g.createImageData(size, size);
-    for (let row = 0; row < size; row++) image.data.set(pixels.subarray((size - 1 - row) * size * 4, (size - row) * size * 4), row * size * 4);
+    const image = g.createImageData(width, height);
+    for (let row = 0; row < height; row++) image.data.set(pixels.subarray((height - 1 - row) * width * 4, (height - row) * width * 4), row * width * 4);
     g.putImageData(image, 0, 0);
-    const url = canvas.toDataURL("image/png");
-    this.iconCache.set(typeId, url);
     this.requestRender();
+    return canvas.toDataURL("image/png");
+  }
+
+  /**
+   * D155: a picture of a plan of blocks standing on its land (a grass block under every cell of its base), drawn off screen with the world's own
+   * shapes and materials, seen from the front right and above
+   */
+  preview(blocks: ReadonlyArray<Omit<Block, "id">>, width: number, height: number): string {
+    const scene = new THREE.Scene();
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x7f9a86, 2));
+    const sun = new THREE.DirectionalLight(0xfff3dc, 2.3);
+    sun.position.set(0.6, 1, 0.45);
+    scene.add(sun);
+    // the land: the whole rectangle of the plan's base
+    const land = new Map<string, Omit<Block, "id">>();
+    const xs = blocks.map((b) => b.x);
+    const zs = blocks.map((b) => b.z);
+    for (let x = Math.min(...xs); x <= Math.max(...xs); x++) for (let z = Math.min(...zs); z <= Math.max(...zs); z++) land.set(`${x},${z}`, { x, y: 0, z, type: "grass", rot: 0 });
+    const byType = new Map<string, Array<Omit<Block, "id">>>();
+    for (const b of [...blocks, ...land.values()]) {
+      const list = byType.get(b.type);
+      if (list) list.push(b);
+      else byType.set(b.type, [b]);
+    }
+    const box = new THREE.Box3();
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    const one = new THREE.Vector3(1, 1, 1);
+    const p = new THREE.Vector3();
+    const meshes: THREE.InstancedMesh[] = [];
+    for (const [type, list] of byType) {
+      const t = blockType(type);
+      if (!t) continue;
+      const mesh = new THREE.InstancedMesh(shapeGeometry(t), this.materialsOf(t), list.length);
+      list.forEach((b, i) => {
+        mesh.setMatrixAt(i, m.compose(p.set(b.x, b.y, b.z), q.setFromAxisAngle(up, (b.rot * Math.PI) / 2), one));
+        box.expandByPoint(p.set(b.x - 0.5, b.y, b.z - 0.5));
+        box.expandByPoint(p.set(b.x + 0.5, b.y + 1, b.z + 0.5));
+      });
+      scene.add(mesh);
+      meshes.push(mesh);
+    }
+    const centre = box.getCenter(new THREE.Vector3());
+    const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 1000);
+    cam.position.copy(centre).addScaledVector(new THREE.Vector3(0.75, 0.78, 1.05).normalize(), 300);
+    cam.lookAt(centre);
+    cam.updateMatrixWorld();
+    // the frame fits the plan's box as seen from there, with a small margin, in the picture's proportions
+    let [w, h] = [0, 0];
+    for (let i = 0; i < 8; i++) {
+      p.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).applyMatrix4(cam.matrixWorldInverse);
+      w = Math.max(w, Math.abs(p.x));
+      h = Math.max(h, Math.abs(p.y));
+    }
+    const aspect = width / height;
+    if (w / h > aspect) h = w / aspect;
+    else w = h * aspect;
+    [cam.left, cam.right, cam.top, cam.bottom] = [-w * 1.06, w * 1.06, h * 1.06, -h * 1.06];
+    cam.updateProjectionMatrix();
+    const target = new THREE.WebGLRenderTarget(width, height, { samples: 4 });
+    target.texture.colorSpace = THREE.SRGBColorSpace;
+    const url = this.snapshot(scene, cam, target, width, height);
+    for (const mesh of meshes) mesh.dispose();
     return url;
   }
 

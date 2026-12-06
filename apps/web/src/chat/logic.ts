@@ -39,6 +39,11 @@ export function mergeMessages(list: ChatMessage[], incoming: ChatMessage[], dele
   return [...byId.values()].filter((m) => !deleted.has(m.id)).sort((a, b) => a.id - b.id);
 }
 
+/** Only a new live message from somebody else gets a notification. */
+export function shouldNotifyMessage(message: ChatMessage, enabled: boolean, mySeed: string | null, seen: ReadonlySet<number>, deleted: ReadonlySet<number>): boolean {
+  return enabled && message.seed !== mySeed && !seen.has(message.id) && !deleted.has(message.id);
+}
+
 /** the close codes of the room that mean "do not just retry blindly" (see CHAT_CLOSE) */
 export type CloseAction = "retry" | "retry-now" | "stop-full" | "stop";
 export function actionForClose(code: number): CloseAction {

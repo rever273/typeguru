@@ -7,7 +7,8 @@ import i18n, { currentLocale } from "../i18n";
 import { note, type Note } from "../i18n/errors";
 import { Avatar, bumpAvatarVersion } from "../components/Avatar";
 import { ChatModeration } from "../components/ChatModeration";
-import { actionForClose, backoffMs, emptyMeter, MAX_TRIES, mergeMessages, meterStep, meterWpm } from "../chat/logic";
+import { actionForClose, backoffMs, emptyMeter, MAX_TRIES, mergeMessages, meterStep, meterWpm, shouldNotifyMessage } from "../chat/logic";
+import { ChatNotificationSound, readChatSound, saveChatSound } from "../chat/notificationSound";
 
 type Status = "connecting" | "connected" | "reconnecting" | "offline" | "full" | "elsewhere";
 type You = Extract<ChatServerEvent, { t: "hello" }>["you"];
@@ -43,6 +44,11 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [reports, setReports] = useState<ChatReport[] | null>(null);
   const [sanctions, setSanctions] = useState<ChatSanctionRow[] | null>(null);
   const [status, setStatus] = useState<Status>("connecting");
+  const [soundEnabled, setSoundEnabled] = useState(readChatSound);
+  const soundEnabledRef = useRef(soundEnabled);
+  const sound = useRef(new ChatNotificationSound());
+  const mySeed = useRef<string | null>(null);
+  const seen = useRef(new Set<number>());
   const [you, setYou] = useState<You | null>(null);
   const [sanction, setSanction] = useState<ChatSanction | null>(null);
   const [notice, setNotice] = useState<Note | null>(null);
@@ -65,7 +71,19 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
   const list = useRef<HTMLUListElement | null>(null);
   const stick = useRef(true);
 
-  const add = useCallback((incoming: ChatMessage[]) => setMessages((prev) => mergeMessages(prev, incoming, deleted.current)), []);
+  const add = useCallback((incoming: ChatMessage[]) => {
+    incoming.forEach((m) => seen.current.add(m.id));
+    setMessages((prev) => mergeMessages(prev, incoming, deleted.current));
+  }, []);
+
+  useEffect(() => {
+    if (!soundEnabled) return;
+    const unlock = () => sound.current.unlock();
+    window.addEventListener('pointerdown', unlock);
+    window.addEventListener('keydown', unlock);
+    return () => { window.removeEventListener('pointerdown', unlock); window.removeEventListener('keydown', unlock); };
+  }, [soundEnabled]);
+  useEffect(() => () => sound.current.close(), []);
 
   useEffect(() => {
     // authors of the messages and, for a moderator, the people in the reports and the sanctions
@@ -97,6 +115,7 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
       timers.current.ping = window.setInterval(() => ws.readyState === WebSocket.OPEN && ws.send("ping"), PING_MS);
     };
     ws.onmessage = (e) => {
+      if (socket.current !== ws) return;
       if (typeof e.data !== "string" || e.data === "pong") return;
       let ev: ChatServerEvent;
       try {
@@ -106,6 +125,7 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
       }
       if (ev.t === "hello") {
         attempt.current = 0;
+        mySeed.current = ev.you.seed;
         setYou(ev.you);
         setSanction(ev.you.sanction);
         add(ev.messages);
@@ -113,7 +133,11 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
         setMore((m) => (helloSeen.current ? m : ev.more));
         helloSeen.current = true;
         setNotice(null);
-      } else if (ev.t === "msg") add([ev.m]);
+      } else if (ev.t === "msg") {
+        const notify = shouldNotifyMessage(ev.m, soundEnabledRef.current, mySeed.current, seen.current, deleted.current);
+        add([ev.m]);
+        if (notify) sound.current.play();
+      }
       else if (ev.t === "del") {
         deleted.current.add(ev.id);
         setMessages((prev) => prev.filter((m) => m.id !== ev.id));
@@ -235,12 +259,13 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
 
   return (
     <section aria-label={t("nav.chat")} className="chat-page ym-hide-content">
-      <p className="chat-status" data-testid="chat-status" aria-live="polite">
-        <span className={`chat-dot ${statusClass}`} aria-hidden="true" /> {t(`chat.status.${status}`)}
+      <div className="chat-status" data-testid="chat-status">
+        <span aria-live="polite"><span className={`chat-dot ${statusClass}`} aria-hidden="true" /> {t(`chat.status.${status}`)}</span>
         {(status === "offline" || status === "elsewhere" || status === "full") && (
           <button type="button" className="btn chat-reconnect" onClick={() => { attempt.current = 0; connect(); }}>{t("chat.reconnect")}</button>
         )}
-      </p>
+        <label className="chat-sound"><input type="checkbox" checked={soundEnabled} onChange={(e) => { const enabled = e.target.checked; soundEnabledRef.current = enabled; setSoundEnabled(enabled); saveChatSound(enabled); if (enabled) sound.current.unlock(); }} /> {t('chat.soundNotifications')}</label>
+      </div>
       <div className="card chat-card">
         {more && <button type="button" className="btn chat-older" onClick={older}>{t("chat.older")}</button>}
         <ul className="chat-list" ref={list} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }} aria-label={t("chat.messages")} data-testid="chat-list">

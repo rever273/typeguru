@@ -67,6 +67,66 @@ const world = {
       "show": "Map",
       "hide": "Hide map"
     },
+    "ideas": {
+      "button": "Ideas",
+      "title": "Building ideas",
+      "lead": "Ideas to start from. The base is the land a building needs under it.",
+      "size": "Base {{w}} × {{d}} · height {{h}}",
+      "items": {
+        "cottage": {
+          "name": "Cottage",
+          "desc": "A plastered house with timber corners, a gable roof of red tiles and a brick chimney. A good first build."
+        },
+        "shop": {
+          "name": "Corner shop",
+          "desc": "Yellow brick, a wide shop window, striped awnings, a hanging sign and flower boxes."
+        },
+        "modernHouse": {
+          "name": "Modern house",
+          "desc": "Two storeys of glass and concrete; the upper one is set back to leave a terrace with a railing."
+        },
+        "skyscraper": {
+          "name": "Skyscraper",
+          "desc": "A glass tower with dark corners and floor bands, 24 blocks tall, with an antenna on the roof."
+        },
+        "castleTower": {
+          "name": "Castle tower",
+          "desc": "Thick stone walls, battlements, a small turret with a red spire, banners and torches at the gate."
+        },
+        "lighthouse": {
+          "name": "Lighthouse",
+          "desc": "A red and white striped tower with a gallery, a glass lantern and a golden dome. Made for a coast."
+        },
+        "windmill": {
+          "name": "Windmill",
+          "desc": "A stone base, a wooden upper floor, a thatched roof and four sails."
+        },
+        "pagoda": {
+          "name": "Pagoda",
+          "desc": "Three tiers getting smaller towards the top, each with its own roof, on a stone platform."
+        },
+        "temple": {
+          "name": "Ancient temple",
+          "desc": "A stepped marble base, a ring of white columns, an inner hall and a gable roof."
+        },
+        "pyramid": {
+          "name": "Pyramid",
+          "desc": "Six stepped levels of sandstone with a stair up the front and a golden tip."
+        },
+        "fountain": {
+          "name": "Town fountain",
+          "desc": "A round basin, a column with a bowl, benches on four sides and flowers in the corners."
+        },
+        "park": {
+          "name": "Park",
+          "desc": "Paths, a pond, trees, benches, lamps and flower beds. Almost flat, good between houses."
+        },
+        "stadium": {
+          "name": "Stadium",
+          "desc": "A pitch with lines, three rows of stands on every side and floodlights in the corners."
+        }
+      }
+    },
     "help": "Controls",
     "about": {
       "title": "TypeWorld: a free typing game where everyone builds one shared 3D world",

@@ -1,5 +1,6 @@
 import world from "./world/es.ts";
 const es = {
+  activity: {"open": "Actividad de usuarios", "title": "Actividad de usuarios", "total": "Perfiles guardados", "guests": "Invitados", "users": "Cuentas", "active1": "Activos en 24 horas", "active7": "Activos en 7 días", "active30": "Activos en 30 días", "last": "Última actividad guardada (sin administradores)", "chart": "Personas que completaron lecciones por día", "people": "personas", "lessons": "lecciones", "note": "Se excluyen los perfiles Demo y fusionados. Los invitados son perfiles de navegador, no necesariamente personas distintas; los invitados inactivos pueden eliminarse. La actividad es una acción guardada, no cada visita. Los días usan la fecha local del alumno.", "error": "No se pudo cargar la actividad.", "loading": "Cargando…", "close": "Cerrar", "none": "Sin actividad registrada", "hourly": "Tiempo total de práctica por día", "hourlyNote": "Últimos 30 días naturales, incluido hoy. Se suma el tiempo de las lecciones completadas de Key Builder; las fechas son locales para cada alumno.", "hours": "horas"},
   meta: { title: "TypeGuru — Mecanografía online: aprende a escribir al tacto", description: "Curso de mecanografía gratis: lecciones que abren una tecla cada vez y muestran qué dedo usar. Tus puntos construyen un mundo 3D compartido." },
   about: {
     title: "Aprende mecanografía al tacto, tecla a tecla",
@@ -571,6 +572,7 @@ const es = {
     cardLimit: "límite de precisión",
   },
   chat: {
+    soundNotifications: "Sonido de notificaciones",
     status: { connecting: "Conectando…", connected: "Conectado", reconnecting: "Reconectando…", offline: "Sin conexión", full: "El chat está lleno, prueba más tarde", elsewhere: "Abierto en otra pestaña" },
     banned: "No puedes escribir en el chat.",
     muted: "Estás silenciado durante unos {{minutes}} min.",

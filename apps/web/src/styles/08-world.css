@@ -690,3 +690,86 @@
         height: 138px !important;
     }
 }
+
+/* D155: ideas for building, only to look at */
+.world-ideas {
+    position: absolute;
+    top: 0.75rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 7;
+    width: min(44rem, 94%);
+    max-height: calc(100% - 5rem);
+    overflow: auto;
+    display: grid;
+    gap: 0.5rem;
+    align-content: start;
+    background: rgba(15, 18, 24, 0.96);
+    border: 1px solid var(--border);
+    border-radius: 0.6rem;
+    padding: 0.6rem 0.9rem;
+    font-size: 0.88rem;
+}
+.world-ideas p {
+    margin: 0;
+}
+.world-ideas .world-admin-head .pi {
+    color: var(--text-icon);
+}
+.world-ideas-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+}
+.world-ideas-list li + li {
+    border-top: 1px solid var(--border);
+}
+.world-idea {
+    display: flex;
+    gap: 0.8rem;
+    align-items: center;
+    width: 100%;
+    padding: 0.55rem 0.2rem;
+    background: none;
+    border: 0;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: zoom-in;
+    border-radius: 0.5rem;
+}
+.world-idea:hover {
+    background: rgba(255, 255, 255, 0.04);
+}
+.world-idea img,
+.world-idea-wait {
+    flex: none;
+    width: 150px;
+    height: 105px;
+    border-radius: 0.5rem;
+    background: rgba(120, 170, 210, 0.12);
+}
+.world-idea-text {
+    display: grid;
+    gap: 0.15rem;
+    min-width: 0;
+}
+.world-idea-large {
+    display: grid;
+    gap: 0.3rem;
+}
+.world-idea-large img {
+    width: 100%;
+    height: auto;
+    border-radius: 0.5rem;
+    background: rgba(120, 170, 210, 0.12);
+    cursor: zoom-out;
+}
+@media (max-width: 520px) {
+    .world-idea img,
+    .world-idea-wait {
+        width: 88px;
+        height: 62px;
+    }
+}
