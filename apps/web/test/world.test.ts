@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BLOCK_CATEGORIES, BLOCK_TYPES, packChunk, unpackChunk } from "@typeguru/core";
 import type { WorldChangeTuple, WorldChanges } from "@typeguru/contracts";
 import { LANGUAGES, resources } from "../src/i18n";
-import { WorldSync, type SyncBlock } from "../src/world/sync";
+import { isPendingId, PENDING_BASE, WorldSync, type SyncBlock } from "../src/world/sync";
 
 describe("TypeWorld texts", () => {
   it.each(LANGUAGES.map((l) => l.code))("%s names every block type and category, and nothing else", (code) => {
@@ -74,6 +74,29 @@ describe("TypeWorld sync", () => {
     await sync.ensure([[5, 5]]);
     expect(sink.blocks.size).toBe(2);
     expect(sync.loadedChunks).toBe(2);
+  });
+  it("D152: a build shown before the answer survives a snapshot, gives way to a real block in its cell and goes when dropped", async () => {
+    const sink = sinkOf();
+    const sync = new WorldSync(sink, { chunks: async (keys) => ({ revision: 4, chunks: keys.map(([cx, cz]) => ({ cx, cz, revision: 4, types: [], data: [] })) }), changes: async () => ({ revision: 6, changes: [build(6, 2, 0, 2)], more: false, figures: empty, wallet }) });
+    sync.since = 4;
+    await sync.ensure([[0, 0]]);
+    const a = { id: PENDING_BASE + 1, x: 1, y: 0, z: 1, type: "grass", rot: 0 };
+    const b = { id: PENDING_BASE + 2, x: 2, y: 0, z: 2, type: "grass", rot: 0 };
+    sync.addPending(a);
+    sync.addPending(b);
+    expect(isPendingId(a.id) && !isPendingId(6)).toBe(true);
+    // a newer snapshot redraws the chunk: both stay
+    sync.applySnapshot({ cx: 0, cz: 0, revision: 5, types: [], data: [] });
+    expect(sink.blocks.has(a.id) && sink.blocks.has(b.id)).toBe(true);
+    // a real block in b's cell takes its place (b is confirmed, or refused); a stays until its answer
+    await sync.poll();
+    expect(sink.blocks.has(b.id)).toBe(false);
+    expect(sink.blocks.has(6)).toBe(true);
+    sync.dropPending(a.id);
+    expect(sink.blocks.has(a.id)).toBe(false);
+    // dropping again, or dropping one already replaced, changes nothing
+    sync.dropPending(b.id);
+    expect(sink.blocks.has(6)).toBe(true);
   });
   it("D144: a removal waiting for its undo hides the block from snapshots and polls; undo brings it back", async () => {
     const sink = sinkOf();

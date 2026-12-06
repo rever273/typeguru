@@ -51,7 +51,7 @@ interface Events {
 
 const WATER_Y = 0.85;
 const VIEW_HEIGHT = 30;
-const MAX_CHUNKS_SIDE = 12;
+const MAX_CHUNKS_SIDE = 20;
 const TONES = { ok: 0x47d16c, bad: 0xff5a4f, destroy: 0xff3b30 } as const;
 const SKY = 0xa9dcf2;
 const SUN_DISTANCE = 120;
@@ -157,7 +157,7 @@ export class WorldEngine {
     this.controls.target.set(0, 1, 0);
     this.controls.enableDamping = false;
     this.controls.screenSpacePanning = false;
-    this.controls.minZoom = 0.45;
+    this.controls.minZoom = 0.2;
     this.controls.maxZoom = 5;
     this.controls.minPolarAngle = 0.25;
     this.controls.maxPolarAngle = 1.22;
@@ -406,11 +406,14 @@ export class WorldEngine {
     const t = this.controls.target;
     this.sun.target.position.set(t.x, 0, t.z);
     this.sun.position.set(t.x + 0.55 * SUN_DISTANCE, SUN_DISTANCE, t.z + 0.35 * SUN_DISTANCE);
-    const half = Math.min(160, SHADOW_HALF / Math.max(0.45, this.camera.zoom) * Math.max(1, this.camera.right / (VIEW_HEIGHT / 2)));
+    const half = Math.min(220, SHADOW_HALF / Math.max(0.3, this.camera.zoom) * Math.max(1, this.camera.right / (VIEW_HEIGHT / 2)));
     const cam = this.sun.shadow.camera;
     cam.left = cam.bottom = -half;
     cam.right = cam.top = half;
     cam.updateProjectionMatrix();
+    // the offset that keeps a lit face from shadowing itself grows with the size of a shadow-map texel (a wider view, coarser texels);
+    // just enough of it, or shadows lift off the walls that cast them
+    this.sun.shadow.normalBias = Math.max(0.02, ((2 * half) / this.sun.shadow.mapSize.x) * 1.5);
   }
 
   // ---------- camera ----------

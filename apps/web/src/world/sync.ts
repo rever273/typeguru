@@ -33,6 +33,9 @@ const BATCH = 64;
 export const MAX_CHUNKS = 2500;
 export const POLL_FAST_MS = 8_000;
 export const POLL_SLOW_MS = 30_000;
+/** D152: ids of own builds shown before the server answered start here (far above any real block id, still a safe integer) */
+export const PENDING_BASE = 2 ** 52;
+export const isPendingId = (id: number): boolean => id >= PENDING_BASE;
 const QUIET_MS = 120_000;
 
 export class WorldSync {
@@ -47,6 +50,12 @@ export class WorldSync {
   private readonly hidden = new Set<number>();
   /** own blocks confirmed by the server but maybe not yet in a snapshot */
   private readonly own = new Map<number, SyncBlock>();
+  /**
+   * D152: own builds shown before the server answered (ids from PENDING_BASE up: newer than any real block, so the price rules see them
+   * as the latest). A real block arriving in the same cell takes its place (it is this build confirmed, or somebody else's, which makes
+   * this build fail); a snapshot keeps them.
+   */
+  private readonly pending = new Map<number, SyncBlock>();
   /** the poll cursor: every known chunk is complete up to at least this revision */
   since = 0;
   /** chunk requests made (for the measurements) */
@@ -75,6 +84,7 @@ export class WorldSync {
     for (const b of this.sink.blocksInChunk(c.cx, c.cz)) this.sink.remove(b.id);
     for (const b of unpackChunk(c.cx, c.cz, c.types, c.data)) if (!this.removed.has(b.id) && !this.hidden.has(b.id)) this.sink.add(b);
     for (const b of this.own.values()) if (b.id > c.revision && chunkOf(b.x) === c.cx && chunkOf(b.z) === c.cz && !this.removed.has(b.id) && !this.hidden.has(b.id)) this.sink.add(b);
+    for (const b of this.pending.values()) if (chunkOf(b.x) === c.cx && chunkOf(b.z) === c.cz && !this.sink.blocksInChunk(c.cx, c.cz).some((o) => o.x === b.x && o.y === b.y && o.z === b.z)) this.sink.add(b);
     this.chunks.set(key, c.revision);
     this.failedAt.delete(key);
     // the actions after this snapshot must reach this chunk too
@@ -87,7 +97,23 @@ export class WorldSync {
       this.removed.add(blockId);
       this.own.delete(blockId);
       this.sink.remove(blockId);
-    } else if (!this.removed.has(blockId) && !this.hidden.has(blockId)) this.sink.add({ id: blockId, x, y, z, type, rot });
+    } else if (!this.removed.has(blockId) && !this.hidden.has(blockId)) {
+      this.dropPendingAt(x, y, z);
+      this.sink.add({ id: blockId, x, y, z, type, rot });
+    }
+  }
+
+  /** D152: shows an own build at once, before the server answered */
+  addPending(b: SyncBlock): void {
+    this.pending.set(b.id, b);
+    this.sink.add(b);
+  }
+  /** the server answered (either way): the shown-early block goes; a confirmed build is then applied with its real id */
+  dropPending(id: number): void {
+    if (this.pending.delete(id)) this.sink.remove(id);
+  }
+  private dropPendingAt(x: number, y: number, z: number): void {
+    for (const b of this.pending.values()) if (b.x === x && b.y === y && b.z === z) this.dropPending(b.id);
   }
 
   /** D144: takes a block off this page until `unhide` or `forget` */

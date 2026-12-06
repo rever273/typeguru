@@ -265,7 +265,11 @@ describe("TypeWorld map rules", () => {
     await build(app, clock, a, 0, 1, 0);
     expect((await raw(app, "POST", "/api/v1/world/undo", { jar: a.jar, body: { requestId: nextId(), actionId: ground } })).body.error.code).toMatch(/FOUNDATION_IN_USE|UNDO_EXPIRED/);
     const late = (await build(app, clock, a, 1, 0, 0)).body.change[0];
-    clock.ms += 60_000;
+    // D152: half a minute later it still can (the page undoes up to five builds one after another); past the minute and its grace, no
+    const mid = (await build(app, clock, a, 2, 0, 0)).body.change[0];
+    clock.ms += 30_000;
+    expect((await raw(app, "POST", "/api/v1/world/undo", { jar: a.jar, body: { requestId: nextId(), actionId: mid } })).status).toBe(201);
+    clock.ms += 46_000;
     expect((await raw(app, "POST", "/api/v1/world/undo", { jar: a.jar, body: { requestId: nextId(), actionId: late } })).body.error.code).toBe("UNDO_EXPIRED");
     expect((await meta())!.blocks).toBe(3);
     // build and undo again and again: the Builders figure counts this person once

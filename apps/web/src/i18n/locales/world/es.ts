@@ -61,6 +61,12 @@ const world = {
     "rotateHint": "Girar el bloque (R)",
     "centre": "Centro del mundo",
     "coast": "Explorar la costa",
+    "map": {
+      "title": "Mapa del mundo",
+      "hint": "Haz clic para ir allí",
+      "show": "Mapa",
+      "hide": "Ocultar mapa"
+    },
     "help": "Controles",
     "about": {
       "title": "TypeWorld: un juego de mecanografía gratis donde todos construyen un mismo mundo 3D",
@@ -183,6 +189,7 @@ const world = {
       "TOPLESS_UNDER_BLOCK": "Este bloque no puede ir debajo de otro bloque."
     },
     "undo": "Deshacer ({{seconds}} s)",
+    "undoMany": "Deshacer (quedan {{count}} · {{seconds}} s)",
     "freeRemoved": "Quitado gratis: se te devuelven {{points}} puntos.",
     "undoDestroy": "Deshacer borrado ({{seconds}} s)",
     "place": { "outdoor": "Exterior", "indoor": "Interior" },
