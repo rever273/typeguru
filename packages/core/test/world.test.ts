@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { blockType, buildFactor, removalKind, removalPrice, type NeighbourAt, isTopless, BLOCK_CATEGORIES, BLOCK_TYPES, buildShapeError, cellKey, chunkOf, findShore, flatError, holdsDecor, isWallDecor, pickCoastChunk, placementError, removalError, wallBehind, wallError, wallRot, wallRotAt, wouldFloat, WORLD, type LandChunk, type MapView } from "../src/world.js";
+import { blockType, buildFactor, removalKind, removalPrice, type NeighbourAt, isTopless, BLOCK_CATEGORIES, BLOCK_TYPES, buildShapeError, cellKey, chunkOf, findShore, flatError, holdsDecor, isWallDecor, pickCoastChunk, placementError, removalError, slotOf, slotsClash, wallBehind, wallError, wallRot, wallRotAt, wouldFloat, WORLD, type LandChunk, type MapView } from "../src/world.js";
 
 const mapOf = (cells: Array<[number, number, number]>): MapView => {
   const set = new Set(cells.map(([x, y, z]) => cellKey(x, y, z)));
@@ -217,5 +218,47 @@ describe("D151: fair prices around other people's buildings, bridges", () => {
     // an administrator may start land anywhere
     expect(placementError({ ...map, land: 2 }, "grass", 9, 0, 9, 0)).toBe("NO_ADJACENT_LAND");
     expect(placementError({ ...map, land: 2 }, "grass", 9, 0, 9, 0, true)).toBeNull();
+  });
+});
+
+describe("D154: decor on two walls of a cell", () => {
+  it("shares a cell only with decor on another wall, and every piece holds its own wall", () => {
+    const blocks = new Map<string, Array<[string, number]>>([
+      [cellKey(1, 0, 1), [["grass", 0]]],
+      [cellKey(1, 1, 0), [["red_brick", 0]]],
+      [cellKey(0, 1, 1), [["red_brick", 0]]],
+      [cellKey(1, 1, 1), [["ivy", 0]]],
+    ]);
+    const map: MapView = {
+      has: (x, y, z) => blocks.has(cellKey(x, y, z)),
+      typeAt: (x, y, z) => blocks.get(cellKey(x, y, z))?.[0]?.[0],
+      rotAt: (x, y, z) => blocks.get(cellKey(x, y, z))?.[0]?.[1],
+      decorRots: (x, y, z) => (blocks.get(cellKey(x, y, z)) ?? []).filter(([t]) => isWallDecor(t)).map(([, r]) => r),
+      land: 4,
+    };
+    expect(placementError(map, "painting_landscape", 1, 1, 1, 1)).toBeNull();
+    expect(placementError(map, "wall_clock", 1, 1, 1, 0)).toBe("CELL_OCCUPIED");
+    expect(placementError(map, "red_brick", 1, 1, 1, 0)).toBe("CELL_OCCUPIED");
+    // without the list of pieces a page keeps the old rule
+    expect(placementError({ ...map, decorRots: undefined }, "painting_landscape", 1, 1, 1, 1)).toBe("CELL_OCCUPIED");
+    blocks.set(cellKey(1, 1, 1), [["ivy", 0], ["painting_landscape", 1]]);
+    expect(removalError(map, 0, 1, 1)).toBe("HOLDS_DECOR");
+    expect(removalError(map, 1, 1, 0)).toBe("HOLDS_DECOR");
+    // a block held up only by the corner cell: either piece may go while the other stays
+    blocks.set(cellKey(1, 2, 1), [["red_brick", 0]]);
+    expect(removalError({ ...map, decorRots: undefined }, 1, 1, 1)).toBe("WOULD_FLOAT");
+    expect(removalError(map, 1, 1, 1)).toBeNull();
+    expect(slotOf("ivy", 2)).toBe(3);
+    expect(slotOf("red_brick", 2)).toBe(0);
+    expect(slotsClash({ type: "ivy", rot: 0 }, { type: "ivy", rot: 1 })).toBe(false);
+    expect(slotsClash({ type: "ivy", rot: 0 }, { type: "wall_clock", rot: 0 })).toBe(true);
+    expect(slotsClash({ type: "ivy", rot: 0 }, { type: "red_brick", rot: 1 })).toBe(true);
+  });
+
+  it("migration 0029 marks the wall decor of the catalog (all 26 at the time; later types get their slot from the Worker)", () => {
+    const sql = readFileSync(new URL("../../../migrations/0029_world_decor_slots.sql", import.meta.url), "utf8");
+    const listed = [...sql.match(/WHERE type IN \(([^)]*)\)/)![1]!.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();
+    expect(listed.length).toBe(26);
+    expect(listed.every((id) => isWallDecor(id))).toBe(true);
   });
 });

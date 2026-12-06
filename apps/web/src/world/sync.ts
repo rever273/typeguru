@@ -1,5 +1,5 @@
 import type { WorldChangeTuple, WorldChanges, WorldChunk, WorldChunks } from "@typeguru/contracts";
-import { chunkKey, chunkOf, unpackChunk } from "@typeguru/core";
+import { chunkKey, chunkOf, slotsClash, unpackChunk } from "@typeguru/core";
 
 /**
  * Keeps the known part of TypeWorld in step with the server without re-reading whole chunks: a chunk is read once when it first comes into
@@ -84,7 +84,7 @@ export class WorldSync {
     for (const b of this.sink.blocksInChunk(c.cx, c.cz)) this.sink.remove(b.id);
     for (const b of unpackChunk(c.cx, c.cz, c.types, c.data)) if (!this.removed.has(b.id) && !this.hidden.has(b.id)) this.sink.add(b);
     for (const b of this.own.values()) if (b.id > c.revision && chunkOf(b.x) === c.cx && chunkOf(b.z) === c.cz && !this.removed.has(b.id) && !this.hidden.has(b.id)) this.sink.add(b);
-    for (const b of this.pending.values()) if (chunkOf(b.x) === c.cx && chunkOf(b.z) === c.cz && !this.sink.blocksInChunk(c.cx, c.cz).some((o) => o.x === b.x && o.y === b.y && o.z === b.z)) this.sink.add(b);
+    for (const b of this.pending.values()) if (chunkOf(b.x) === c.cx && chunkOf(b.z) === c.cz && !this.sink.blocksInChunk(c.cx, c.cz).some((o) => o.x === b.x && o.y === b.y && o.z === b.z && slotsClash(o, b))) this.sink.add(b);
     this.chunks.set(key, c.revision);
     this.failedAt.delete(key);
     // the actions after this snapshot must reach this chunk too
@@ -98,8 +98,9 @@ export class WorldSync {
       this.own.delete(blockId);
       this.sink.remove(blockId);
     } else if (!this.removed.has(blockId) && !this.hidden.has(blockId)) {
-      this.dropPendingAt(x, y, z);
-      this.sink.add({ id: blockId, x, y, z, type, rot });
+      const b = { id: blockId, x, y, z, type, rot };
+      this.dropPendingAt(b);
+      this.sink.add(b);
     }
   }
 
@@ -112,8 +113,9 @@ export class WorldSync {
   dropPending(id: number): void {
     if (this.pending.delete(id)) this.sink.remove(id);
   }
-  private dropPendingAt(x: number, y: number, z: number): void {
-    for (const b of this.pending.values()) if (b.x === x && b.y === y && b.z === z) this.dropPending(b.id);
+  /** D154: only a pending block in the same place of the cell (decor on another wall stays) */
+  private dropPendingAt(at: SyncBlock): void {
+    for (const b of this.pending.values()) if (b.x === at.x && b.y === at.y && b.z === at.z && slotsClash(b, at)) this.dropPending(b.id);
   }
 
   /** D144: takes a block off this page until `unhide` or `forget` */

@@ -366,6 +366,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             land: s.figures.land,
             typeAt: (x: number, y: number, z: number) => engine.blockAt(x, y, z)?.type,
             rotAt: (x: number, y: number, z: number) => engine.blockAt(x, y, z)?.rot,
+            decorRots: engine.decorRots,
         };
         if (target.kind === 'build') return placementError(map, id!, target.x, target.y, target.z, blockType(id!)?.rotatable ? target.rot : 0, live.current.adminOn);
         return removalError(map, target.block.x, target.block.y, target.block.z);
