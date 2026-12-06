@@ -143,6 +143,19 @@ function make(shape: BlockShape, glyph: readonly string[] = [], remap: readonly 
       b.box(-0.5, 0.28, -0.04, 0.5, 0.38, 0.04, one);
       b.box(-0.5, 0.62, -0.04, 0.5, 0.72, 0.04, one);
       break;
+    case "bridge":
+      // D151: a deck at the height of a road (the land's top is 1, a road adds 0.125) over the water (0.85), running along z:
+      // the deck (0, its top), beams, posts down into the water and a rail on both sides (1)
+      b.box(-0.5, 0.97, -0.5, 0.5, 1.125, 0.5, (dir) => (dir === "top" ? 0 : 1));
+      b.box(-0.42, 0.82, -0.5, -0.3, 0.97, 0.5, () => 1);
+      b.box(0.3, 0.82, -0.5, 0.42, 0.97, 0.5, () => 1);
+      b.box(-0.42, 0, -0.07, -0.28, 0.82, 0.07, () => 1);
+      b.box(0.28, 0, -0.07, 0.42, 0.82, 0.07, () => 1);
+      for (const x of [-0.5, 0.42]) {
+        b.box(x, 1.125, -0.06, x + 0.08, 1.42, 0.06, () => 1);
+        b.box(x, 1.34, -0.5, x + 0.08, 1.42, 0.5, () => 1);
+      }
+      break;
     case "treeOak":
       b.box(-0.09, 0, -0.09, 0.09, 0.5, 0.09, one);
       b.mesh(new THREE.IcosahedronGeometry(0.42, 1), 1, at(0, 0.68, 0, 1, 0.85, 1));

@@ -83,11 +83,11 @@ const world = {
       },
       "rulesTitle": "Building rules",
       "rules": {
-        "land": "New land must touch existing land on a side.",
+        "land": "New land must touch existing land on a side. A bridge is built over the water like land, so it can lead to another island.",
         "support": "Anything above sea level needs land under it in the same column and must touch another block. Up to 25 blocks high.",
         "flat": "Nothing stands on a road, a floor, a slab, a plant, a tree, a lamp, a spire or a pyramid top, and a block that holds others up cannot be removed.",
         "decor": "Wall decor hangs on the side of a wall block and turns to face out by itself.",
-        "remove": "Your own block removed within a minute of building it is free and its points come back. Removing your own block costs half its price. Removing someone else's costs 3× its price and is limited per day."
+        "remove": "Your own block removed within a minute of building it is free and its points come back. Removing your own block costs half its price. Removing someone else's addition to your building costs its price; any other block of someone else costs 3× and is limited per day. Building on top of someone else's building costs 2×."
       },
       "keywords": "A typing game and a typing practice game in one: an online sandbox building game, a voxel world in the browser and a multiplayer building game. Build a castle, a city or a spaceship online for free — no download, on a computer or a phone."
     },
@@ -103,13 +103,37 @@ const world = {
       "rules": "Land grows from land; other blocks need land below"
     },
     "destroyWarnTitle": "Removing blocks costs points",
-    "destroyWarnText": "Changed your mind within a minute? Removing your own new block is free and returns its points. After that, removing your own block costs half its price and has no daily limit, so you can rebuild freely. Removing someone else's costs 3× its price and gives nothing back, at most {{limit}} a day. Someone took time to build them.",
+    "destroyWarnText": "Changed your mind within a minute? Removing your own new block is free and returns its points. After that, removing your own block costs half its price. Someone else's block put onto your building later (on top of your block, between two of your blocks or on your wall) costs its build price to remove. Any other block of someone else costs 3× its price, at most {{limit}} a day. Someone took time to build them.",
+    "banned": "An administrator has stopped your building in TypeWorld. You can still look around the world.",
+    "adminMode": "Admin mode",
+    "adminModeHint": "Admin mode: build and remove without points and start land anywhere; your blocks are signed “admin”. Click to play as yourself.",
+    "admin": {
+      "open": "Bans",
+      "title": "Builder bans",
+      "lead": "A banned person keeps looking at the world but can no longer build or remove blocks.",
+      "search": "Type a builder's name",
+      "found": "Matching builders",
+      "noMatch": "No builder with this name.",
+      "built": "blocks: {{n}}",
+      "since": "banned since {{date}}",
+      "ban": "Ban",
+      "unban": "Unban",
+      "showBanned": "Show banned",
+      "hideBanned": "Hide banned",
+      "banned": "Banned builders",
+      "noBans": "Nobody is banned."
+    },
+    "firstBlock": {
+      "title": "Your first block is in the world!",
+      "points": "Every block is paid with the points you earn by practising, so spend them wisely.",
+      "respect": "Respect other builders: do not spoil their buildings. People who wreck others' work can lose the right to build."
+    },
     "gotIt": "I understand",
     "close": "Close",
     "priceBuild": "build {{price}}",
     "priceDestroy": "remove {{own}} yours · {{price}} others",
     "rotation": "turned {{deg}}°",
-    "destroyMode": "Remove: click a block (yours: half its price, others': 3×)",
+    "destroyMode": "Remove: click a block (yours: ½ its price; someone else's added onto your building: 1×; others: 3×)",
     "hintBuild": "Click to build · {{drag}} · right-drag for the other · wheel to zoom",
     "hintDestroy": "Click a block to destroy it · {{drag}} · wheel to zoom",
     "hover": {
@@ -122,6 +146,8 @@ const world = {
     "notEnough": "Not enough points: {{price}} needed, you have {{balance}} ({{missing}} more). A lesson or two will do it.",
     "noWebgl": "This browser cannot show 3D graphics, so TypeWorld is not available here. Practice works as usual.",
     "errors": {
+      "NOT_ADMIN": "Only an administrator can do that.",
+      "BRIDGE_AT_SEA_LEVEL": "A bridge is built at sea level: point at the water next to land.",
       "generic": "Something went wrong. Try again.",
       "NETWORK": "Could not reach the server. Check your connection and try again.",
       "LOADING": "The world is still loading.",
@@ -148,7 +174,7 @@ const world = {
       "SIGN_IN_REQUIRED": "Log in to build.",
       "ACCOUNT_DELETING": "This account is being deleted.",
       "UNDO_EXPIRED": "It is too late to undo this block.",
-      "ON_FLAT": "Nothing can stand on a road, a floor or a slab.",
+      "ON_FLAT": "Nothing can stand on a road, a floor, a slab or a bridge.",
       "FLAT_UNDER_BLOCK": "A road, a floor or a slab cannot go under a block.",
       "NO_WALL": "Wall decor hangs on a full block: point at the side of a wall.",
       "HOLDS_DECOR": "Wall decor hangs on this block. Remove the decor first.",
@@ -172,6 +198,7 @@ const world = {
     "qualitySimpleHint": "Faster on a slow device: no shadows or relief",
     "slowSwitched": "This device draws slowly, so the simple graphics are on. You can turn shadows back on with the button below.",
     "info": {
+      "admin": "Built by admin",
       "by": "Built by {{name}}",
       "island": "Part of the starting island",
       "unknown": "Builder unknown (the account was deleted)",
@@ -319,6 +346,8 @@ const world = {
     "arch_brick": "Brick arch",
     "fence_wood": "Wooden fence",
     "fence_iron": "Iron fence",
+    "bridge_wood": "Wooden bridge",
+    "bridge_stone": "Stone bridge",
     "oak_tree": "Oak tree",
     "cherry_tree": "Cherry blossom",
     "pine_tree": "Pine tree",

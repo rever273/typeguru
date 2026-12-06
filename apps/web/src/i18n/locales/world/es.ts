@@ -83,11 +83,11 @@ const world = {
       },
       "rulesTitle": "Reglas de construcción",
       "rules": {
-        "land": "La tierra nueva debe tocar por un lado la tierra existente.",
+        "land": "La tierra nueva debe tocar por un lado la tierra existente. Un puente se construye sobre el agua como la tierra, así que puede llevar a otra isla.",
         "support": "Todo lo que está sobre el nivel del mar necesita tierra debajo en la misma columna y tocar otro bloque. Hasta 25 bloques de altura.",
         "flat": "Nada se apoya en una calle, un suelo, una losa, una planta, un árbol, una farola, una aguja o la punta de una pirámide, y no se puede quitar un bloque que sostiene a otros.",
         "decor": "La decoración de pared se cuelga en el lado de un bloque de pared y se orienta hacia fuera sola.",
-        "remove": "Tu propio bloque quitado durante el primer minuto tras construirlo es gratis y te devuelve sus puntos. Quitar un bloque tuyo cuesta la mitad de su precio. Quitar uno ajeno cuesta 3 veces su precio y tiene un límite diario."
+        "remove": "Tu propio bloque quitado durante el primer minuto tras construirlo es gratis y te devuelve sus puntos. Quitar un bloque tuyo cuesta la mitad de su precio. Quitar lo que otro añadió a tu construcción cuesta su precio; cualquier otro bloque ajeno cuesta 3× y tiene un límite diario. Construir encima de la construcción de otro cuesta 2×."
       },
       "keywords": "Un juego de mecanografía y de práctica de escritura en uno: un sandbox de construcción online, un mundo de vóxeles en el navegador y un juego de construcción multijugador. Construye gratis un castillo, una ciudad o una nave espacial online, sin descargas, en ordenador o móvil."
     },
@@ -103,13 +103,37 @@ const world = {
       "rules": "La tierra crece desde la tierra; los demás bloques necesitan tierra debajo"
     },
     "destroyWarnTitle": "Quitar bloques cuesta puntos",
-    "destroyWarnText": "¿Cambiaste de idea en menos de un minuto? Quitar tu bloque nuevo es gratis y te devuelve sus puntos. Después, quitar un bloque tuyo cuesta la mitad de su precio y no tiene límite diario, así puedes reconstruir con libertad. Quitar el de otra persona cuesta 3× su precio y no devuelve nada, como máximo {{limit}} al día. Alguien dedicó tiempo a construirlos.",
+    "destroyWarnText": "¿Cambiaste de idea en menos de un minuto? Quitar tu bloque nuevo es gratis y te devuelve sus puntos. Después, quitar un bloque tuyo cuesta la mitad de su precio. Un bloque ajeno puesto después sobre tu construcción (encima de tu bloque, entre dos tuyos o en tu pared) se quita por su precio de construcción. Cualquier otro bloque ajeno cuesta 3× su precio, como máximo {{limit}} al día. Alguien dedicó tiempo a construirlos.",
+    "banned": "Un administrador ha detenido tus construcciones en TypeWorld. Puedes seguir mirando el mundo.",
+    "adminMode": "Modo admin",
+    "adminModeHint": "Modo admin: construir y quitar sin puntos y empezar tierra en cualquier sitio; tus bloques se firman «admin». Haz clic para jugar como tú.",
+    "admin": {
+      "open": "Bloqueos",
+      "title": "Bloqueo de constructores",
+      "lead": "Una persona bloqueada sigue viendo el mundo, pero ya no puede construir ni quitar bloques.",
+      "search": "Escribe el nombre de un constructor",
+      "found": "Constructores encontrados",
+      "noMatch": "No hay ningún constructor con ese nombre.",
+      "built": "bloques: {{n}}",
+      "since": "bloqueado desde {{date}}",
+      "ban": "Bloquear",
+      "unban": "Desbloquear",
+      "showBanned": "Mostrar bloqueados",
+      "hideBanned": "Ocultar bloqueados",
+      "banned": "Constructores bloqueados",
+      "noBans": "No hay nadie bloqueado."
+    },
+    "firstBlock": {
+      "title": "¡Tu primer bloque ya está en el mundo!",
+      "points": "Cada bloque se paga con los puntos que ganas practicando, así que gástalos con cabeza.",
+      "respect": "Respeta a los demás constructores: no estropees sus construcciones. Quien arruina el trabajo de otros puede perder el derecho a construir."
+    },
     "gotIt": "Entendido",
     "close": "Cerrar",
     "priceBuild": "construir {{price}}",
     "priceDestroy": "quitar: tuyo {{own}} · ajeno {{price}}",
     "rotation": "girado {{deg}}°",
-    "destroyMode": "Destruir: haz clic en un bloque (tuyo: la mitad del precio, ajeno: 3×)",
+    "destroyMode": "Destruir: haz clic en un bloque (tuyo: ½ del precio; ajeno añadido a tu construcción: 1×; ajeno: 3×)",
     "hintBuild": "Clic para construir · {{drag}} · botón derecho para lo otro · rueda para zoom",
     "hintDestroy": "Clic en un bloque para destruirlo · {{drag}} · rueda para zoom",
     "hover": {
@@ -122,6 +146,8 @@ const world = {
     "notEnough": "Faltan puntos: se necesitan {{price}}, tienes {{balance}} (faltan {{missing}}). Una o dos lecciones bastarán.",
     "noWebgl": "Este navegador no puede mostrar gráficos 3D, así que TypeWorld no está disponible aquí. La práctica funciona como siempre.",
     "errors": {
+      "NOT_ADMIN": "Solo un administrador puede hacerlo.",
+      "BRIDGE_AT_SEA_LEVEL": "Un puente se construye al nivel del mar: apunta al agua junto a la tierra.",
       "generic": "Algo salió mal. Inténtalo de nuevo.",
       "NETWORK": "No se pudo conectar con el servidor. Comprueba tu conexión e inténtalo de nuevo.",
       "LOADING": "El mundo aún se está cargando.",
@@ -148,7 +174,7 @@ const world = {
       "SIGN_IN_REQUIRED": "Inicia sesión para construir.",
       "ACCOUNT_DELETING": "Esta cuenta se está eliminando.",
       "UNDO_EXPIRED": "Ya es tarde para deshacer este bloque.",
-      "ON_FLAT": "Nada puede apoyarse en una calle, un suelo o una losa.",
+      "ON_FLAT": "Nada puede apoyarse en una calle, un suelo, una losa o un puente.",
       "FLAT_UNDER_BLOCK": "Una calle, un suelo o una losa no puede ir debajo de un bloque.",
       "NO_WALL": "La decoración de pared se cuelga de un bloque completo: apunta al lado de una pared.",
       "HOLDS_DECOR": "Hay decoración colgada en este bloque. Quítala primero.",
@@ -172,6 +198,7 @@ const world = {
     "qualitySimpleHint": "Más rápido en un dispositivo lento: sin sombras ni relieve",
     "slowSwitched": "Este dispositivo dibuja despacio, así que se activaron los gráficos simples. Puedes volver a activar las sombras con el botón de abajo.",
     "info": {
+      "admin": "Construido por admin",
       "by": "Construido por {{name}}",
       "island": "Parte de la isla inicial",
       "unknown": "Constructor desconocido (la cuenta se eliminó)",
@@ -319,6 +346,8 @@ const world = {
     "arch_brick": "Arco de ladrillo",
     "fence_wood": "Valla de madera",
     "fence_iron": "Verja de hierro",
+    "bridge_wood": "Puente de madera",
+    "bridge_stone": "Puente de piedra",
     "oak_tree": "Roble",
     "cherry_tree": "Cerezo en flor",
     "pine_tree": "Pino",

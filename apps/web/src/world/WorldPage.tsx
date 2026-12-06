@@ -6,6 +6,7 @@ import {
     BLOCK_CATEGORIES,
     BLOCK_TYPES,
     blockType,
+    buildFactor,
     buildPrice,
     destroyPrice,
     findShore,
@@ -13,15 +14,20 @@ import {
     pickCoastChunk,
     placementError,
     removalError,
+    removalKind,
+    removalPrice,
+    REMOVAL_FACTOR,
     wallRot,
     wallRotAt,
     WORLD,
     type BlockCategory,
+    type NeighbourAt,
 } from '@typeguru/core';
 import { ApiRequestError, fetchWorldBlock, fetchWorldChanges, fetchWorldChunks, fetchWorldState, worldBuild, worldDestroy, worldUndo } from '../api';
 import { currentLocale } from '../i18n';
 import { WorldEngine, type Block, type CameraView, type Hover } from './engine';
 import { WorldSync } from './sync';
+import { WorldAdmin } from './WorldAdmin';
 import '../styles/08-world.css';
 
 /**
@@ -47,6 +53,9 @@ const SEED_KEY = 'tg_world_seed';
 const DRAG_KEY = 'tg_world_drag_rotate';
 // D145: a new key, so the plain look saved as a phone's old default is not kept; only a choice (or a slow device) is saved
 const QUALITY_KEY = 'tg_world_quality_v2';
+// D151: an administrator's switch between admin mode and ordinary play, and the one-time note after a person's first block
+const ADMIN_KEY = 'tg_world_admin_mode';
+const FIRST_KEY = 'tg_world_first_block';
 const UNDO_SECONDS = 5;
 const store = {
     get<T>(key: string, fallback: T): T {
@@ -150,10 +159,25 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     // the last own build can be taken back for a few seconds (D127)
     // D144: and the last removal, which waits that long before it is sent (actionId: the block id)
     const [undo, setUndo] = useState<{ kind: 'build' | 'destroy'; actionId: number; left: number } | null>(null);
+    // D151: admin mode (administrators only): no points, land anywhere, blocks signed "admin"
+    const [adminMode, setAdminModeState] = useState(() => store.get<boolean>(ADMIN_KEY, true));
+    const setAdminMode = (on: boolean) => {
+        store.set(ADMIN_KEY, on);
+        setAdminModeState(on);
+    };
+    const adminOn = Boolean(state?.admin && adminMode);
+    const [adminOpen, setAdminOpen] = useState(false);
+    const [firstBlock, setFirstBlock] = useState(false);
+    // D151: the price next to the pointer (with its multiplier)
+    const [priceTag, setPriceTag] = useState<{ text: string; bad: boolean } | null>(null);
+    const tagEl = useRef<HTMLDivElement | null>(null);
+    const cursor = useRef<{ x: number; y: number } | null>(null);
+    // D151: the blocks this person built (from the chunks and their own builds): prices depend on whose blocks are around
+    const mine = useRef(new Set<number>());
     // the newest answer wins: wallet and figures from an older request never replace newer ones
     const seq = useRef({ sent: 0, applied: 0 });
-    const live = useRef({ mode, typeId, rot, state });
-    live.current = { mode, typeId, rot, state };
+    const live = useRef({ mode, typeId, rot, state, adminOn });
+    live.current = { mode, typeId, rot, state, adminOn };
     const inFlight = useRef(new Set<string>());
     const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const lastNotice = useRef({ text: '', at: 0 });
@@ -203,7 +227,11 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const sync = new WorldSync(
             engine,
             {
-                chunks: fetchWorldChunks,
+                chunks: (keys) =>
+                    fetchWorldChunks(keys).then((r) => {
+                        for (const id of r.mine ?? []) mine.current.add(id);
+                        return r;
+                    }),
                 changes: (since) => {
                     const stamp = ++seq.current.sent;
                     return fetchWorldChanges(since).then((c) => (((c as WorldChanges & { stamp?: number }).stamp = stamp), c));
@@ -237,6 +265,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 sync.since = s.revision;
                 setState(s);
                 if (saved && Number.isFinite(saved.x)) engine.setView(saved);
+                // D151: a builder's first view opens at their newest block, wherever the world has grown since
+                else if (s.home) await goHome(engine, sync, s.home);
                 else await goCoast(engine, sync, s, seedOf());
                 sync.start();
             } catch {
@@ -302,7 +332,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             typeAt: (x: number, y: number, z: number) => engine.blockAt(x, y, z)?.type,
             rotAt: (x: number, y: number, z: number) => engine.blockAt(x, y, z)?.rot,
         };
-        if (target.kind === 'build') return placementError(map, id!, target.x, target.y, target.z, blockType(id!)?.rotatable ? target.rot : 0);
+        if (target.kind === 'build') return placementError(map, id!, target.x, target.y, target.z, blockType(id!)?.rotatable ? target.rot : 0, live.current.adminOn);
         return removalError(map, target.block.x, target.block.y, target.block.z);
     };
     /** D148: one's own block of the last minute is taken back for free (the server allows a little more, for the wait before sending) */
@@ -313,15 +343,37 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const known = infosRef.current[block.id];
         return Boolean(known && known !== 'gone' && known.mine && Date.now() - Date.parse(known.createdAt) < WORLD.freeRemovalMs);
     };
-    const priceOf = (target: Target): number => {
+    const isMine = (id: number): boolean => {
+        if (mine.current.has(id) || ownBuilt.current.has(id)) return true;
+        const known = infosRef.current[id];
+        return Boolean(known && known !== 'gone' && known.mine);
+    };
+    /** D151: the blocks around a change as this person sees them (whose they are and in which order they were built) */
+    const neighbours: NeighbourAt = (x, y, z) => {
+        const b = engineRef.current?.blockAt(x, y, z);
+        return b ? { id: b.id, mine: isMine(b.id) } : undefined;
+    };
+    /** the price this page expects and its multiplier of the build price (null: free or admin, no multiplier shown) */
+    const quoteOf = (target: Target): { price: number; factor: number | null } => {
+        if (live.current.adminOn) return { price: 0, factor: null };
         if (target.kind === 'destroy') {
             const bt = blockType(target.block.type);
-            const known = infosRef.current[target.block.id];
-            if (freeRemoval(target.block)) return 0;
-            return bt ? destroyPrice(bt, Boolean(known && known !== 'gone' && known.mine)) : 0;
+            if (freeRemoval(target.block)) return { price: 0, factor: null };
+            if (!bt) return { price: 0, factor: null };
+            const kind = removalKind(target.block, isMine(target.block.id), neighbours);
+            return { price: removalPrice(bt, kind), factor: REMOVAL_FACTOR[kind] };
         }
         const bt = live.current.typeId ? blockType(live.current.typeId) : undefined;
-        return bt ? buildPrice(bt) : 0;
+        if (!bt) return { price: 0, factor: null };
+        const factor = buildFactor(bt.id, target.x, target.y, target.z, bt.rotatable ? target.rot : 0, neighbours);
+        return { price: buildPrice(bt) * factor, factor };
+    };
+    const priceOf = (target: Target): number => quoteOf(target).price;
+    const factorText = (f: number) => (f === 0.5 ? '½' : String(f));
+    const placeTag = (el: HTMLElement) => {
+        const at = cursor.current;
+        if (!at) return;
+        el.style.transform = `translate(${at.x + 14}px, ${at.y + 14}px)`;
     };
 
     const preview = (target: Target | null) => {
@@ -330,11 +382,18 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         if (!target) {
             engine.setGhost(null);
             setHoverLine(null);
+            setPriceTag(null);
             return;
         }
         const why = refusal(target);
-        const price = priceOf(target);
+        const { price, factor } = quoteOf(target);
         const short = (live.current.state?.wallet.balance ?? 0) < price;
+        // D151: the real price at the pointer, the multiplier in brackets (an admin's change shows "admin")
+        setPriceTag(
+            why || !cursor.current
+                ? null
+                : { text: `${fmt(price)}${live.current.adminOn ? ' (admin)' : factor !== null ? ` (×${factorText(factor)})` : ''}`, bad: short },
+        );
         if (target.kind === 'build') {
             engine.setGhost({
                 x: target.x,
@@ -399,7 +458,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             }
         }
         const price = priceOf(target);
-        if (s.wallet.balance < price)
+        if (!live.current.adminOn && s.wallet.balance < price)
             return show({
                 key: 'world.notEnough',
                 values: { price: fmt(price), balance: fmt(s.wallet.balance), missing: fmt(price - s.wallet.balance) },
@@ -458,11 +517,24 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         if (inFlight.current.has(cell)) return;
         inFlight.current.add(cell);
         const id = requestId();
+        // D151: an admin change names the plain price (the server charges nothing for it)
+        const admin = live.current.adminOn;
         const send = (): Promise<WorldActionResult> =>
             target.kind === 'build'
-                ? worldBuild({ requestId: id, x: target.x, y: target.y, z: target.z, type: tid!, rot: blockType(tid!)?.rotatable ? target.rot : 0, price })
-                : // a free removal (D148) still names the own price: the server takes it back for free, or charges that if the minute has passed
-                  worldDestroy({ requestId: id, blockId: target.block.id, x: target.block.x, y: target.block.y, z: target.block.z, price: price || destroyPrice(blockType(target.block.type)!, true) });
+                ? worldBuild({
+                      requestId: id,
+                      x: target.x,
+                      y: target.y,
+                      z: target.z,
+                      type: tid!,
+                      rot: blockType(tid!)?.rotatable ? target.rot : 0,
+                      price: admin ? buildPrice(blockType(tid!)!) : price,
+                      ...(admin ? { admin: true } : {}),
+                  })
+                : admin
+                  ? worldDestroy({ requestId: id, blockId: target.block.id, x: target.block.x, y: target.block.y, z: target.block.z, price: blockType(target.block.type)?.cost ?? 1, admin: true })
+                  : // a free removal (D148) still names the own price: the server takes it back for free, or charges that if the minute has passed
+                    worldDestroy({ requestId: id, blockId: target.block.id, x: target.block.x, y: target.block.y, z: target.block.z, price: price || destroyPrice(blockType(target.block.type)!, true) });
         const stamp = ++seq.current.sent;
         const balanceBefore = live.current.state?.wallet.balance;
         try {
@@ -480,7 +552,15 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             sync.applyOwn(res.change);
             applyServer(stamp, res.wallet, res.figures);
             if (target.kind === 'build' && !res.replayed) setUndo({ kind: 'build', actionId: res.change[0], left: UNDO_SECONDS });
-            if (target.kind === 'build') ownBuilt.current.set(res.change[7], Date.now());
+            if (target.kind === 'build') {
+                ownBuilt.current.set(res.change[7], Date.now());
+                mine.current.add(res.change[7]);
+                // D151: after a person's very first block, a word about points and about other people's buildings (once)
+                if (!res.replayed && !admin && res.wallet.built === 1 && !store.get<boolean>(FIRST_KEY, false)) {
+                    store.set(FIRST_KEY, true);
+                    setFirstBlock(true);
+                }
+            }
             if (target.kind === 'destroy') {
                 sync.forget(target.block.id);
                 ownBuilt.current.delete(target.block.id);
@@ -528,6 +608,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 )
             )
                 void sync.poll().catch(() => {});
+            // D151: the price depends on whose blocks are around; a mismatch means this page missed something: learn the map again
+            if (code === 'PRICE_CHANGED') void sync.poll().catch(() => {});
             if (code === 'PRICE_CHANGED' || code === 'NOT_ENOUGH_POINTS') {
                 const again = ++seq.current.sent;
                 void fetchWorldState()
@@ -542,15 +624,24 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const lastHover = useRef<Hover>(null);
     const shiftRef = useRef(false);
     const toDestroyRef = useRef<() => void>(() => {});
+    const releaseRef = useRef<() => void>(() => {});
     const onHover = useRef<(h: Hover, at?: { x: number; y: number }) => void>(() => {});
     const onClick = useRef<(h: Hover, touch: boolean) => void>(() => {});
     const onView = useRef<() => void>(() => {});
     onHover.current = (h, at) => {
         lastHover.current = h;
-        // looking around (no block chosen): the block under the cursor tells who built it and when
-        if (live.current.mode === 'build' && !live.current.typeId && h?.kind === 'block' && at) {
+        if (at) {
             const rect = stage.current?.getBoundingClientRect();
-            tipPos.current = { x: at.x - (rect?.left ?? 0), y: at.y - (rect?.top ?? 0) };
+            cursor.current = { x: at.x - (rect?.left ?? 0), y: at.y - (rect?.top ?? 0) };
+            if (tagEl.current) placeTag(tagEl.current);
+        } else if (!h) cursor.current = null;
+        // looking around (no block chosen): the block under the cursor tells who built it and when
+        // a hover re-run by the page (no pointer position, e.g. when the block's details arrive) keeps the tip where it is
+        if (live.current.mode === 'build' && !live.current.typeId && h?.kind === 'block' && (at || cursor.current)) {
+            if (at) {
+                const rect = stage.current?.getBoundingClientRect();
+                tipPos.current = { x: at.x - (rect?.left ?? 0), y: at.y - (rect?.top ?? 0) };
+            }
             if (tipEl.current) placeTip(tipEl.current);
             setTipId((v) => (v === h.block.id ? v : h.block.id));
         } else setTipId((v) => (v === null ? v : null));
@@ -599,7 +690,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         if (pending) preview(pending);
         else onHover.current(lastHover.current);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [mode, typeId, rot, state?.wallet.balance, infos]);
+    }, [mode, typeId, rot, state?.wallet.balance, infos, adminOn]);
 
     useEffect(() => {
         const engine = engineRef.current;
@@ -665,8 +756,10 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             else if (k === 'b') setMode('build');
             else if (k === 'x') toDestroyRef.current();
             else if (k === 'escape') {
+                // Esc lets go of everything: back to the looking cursor
                 setPending(null);
                 engineRef.current?.setGhost(null);
+                releaseRef.current();
             } else return;
             e.preventDefault();
         };
@@ -700,10 +793,18 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         if (!store.get<boolean>(DESTROY_KEY, false)) setWarnDestroy(true);
     };
     toDestroyRef.current = toDestroy;
+    /** back to looking around; the card keeps no focus ring (a key press would otherwise show it as if still chosen) */
+    const release = () => {
+        setTypeId(null);
+        setMode('build');
+        const el = document.activeElement;
+        if (el instanceof HTMLElement && el.closest('.world-palette')) el.blur();
+    };
+    releaseRef.current = release;
     // a click on the chosen block lets go of it (back to looking around)
     const choose = (id: string) => {
         if (id === live.current.typeId && live.current.mode === 'build') {
-            setTypeId(null);
+            release();
             return;
         }
         setTypeId(id);
@@ -940,7 +1041,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                                     <>
                                         <strong>{t(`worldBlocks.${info.type}`)}</strong>
                                         <span>
-                                            {info.creatorName
+                                            {info.admin
+                                                ? t('world.info.admin')
+                                                : info.creatorName
                                                 ? t('world.info.by', { name: info.creatorName })
                                                 : info.island
                                                   ? t('world.info.island')
@@ -956,6 +1059,18 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             })()}
                         </div>
                     )}
+                    {priceTag && (
+                        <div
+                            className={`world-price-tag${priceTag.bad ? ' bad' : ''}`}
+                            aria-hidden="true"
+                            ref={(el) => {
+                                tagEl.current = el;
+                                if (el) placeTag(el);
+                            }}
+                        >
+                            <i className="pi pi-star-fill" /> {priceTag.text}
+                        </div>
+                    )}
                     {!state && !failed && <div className="world-overlay">{t('common.loading')}</div>}
                     {failed === 'load' && <div className="world-overlay">{t('world.errors.NETWORK')}</div>}
                     {state && state.figures.land === 0 && <div className="world-empty">{t('world.empty')}</div>}
@@ -967,7 +1082,28 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             </button>
                         </div>
                     )}
+                    {state?.blocked && (
+                        <div className="world-guest world-banned" role="status">
+                            <i className="pi pi-ban" aria-hidden="true" /> <span>{t('world.banned')}</span>
+                        </div>
+                    )}
                     <div className="world-tools">
+                        {state?.admin && (
+                            <>
+                                <button
+                                    type="button"
+                                    className={`btn world-toggle${adminMode ? ' on' : ''}`}
+                                    aria-pressed={adminMode}
+                                    onClick={() => setAdminMode(!adminMode)}
+                                    title={t('world.adminModeHint')}
+                                >
+                                    <i className="pi pi-shield" aria-hidden="true" /> <span className="world-tool-label">{t('world.adminMode')}</span>
+                                </button>
+                                <button type="button" className="btn" onClick={() => setAdminOpen((v) => !v)} aria-expanded={adminOpen} title={t('world.admin.title')}>
+                                    <i className="pi pi-ban" aria-hidden="true" /> <span className="world-tool-label">{t('world.admin.open')}</span>
+                                </button>
+                            </>
+                        )}
                         <button
                             type="button"
                             className={`btn world-toggle${dragRotate ? ' on' : ''}`}
@@ -1039,6 +1175,19 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                                     }}
                                 >
                                     {t('common.cancel')}
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                    {adminOpen && state?.admin && <WorldAdmin onClose={() => setAdminOpen(false)} />}
+                    {firstBlock && (
+                        <div className="world-warn world-first" role="alertdialog" aria-label={t('world.firstBlock.title')}>
+                            <strong>{t('world.firstBlock.title')}</strong>
+                            <p>{t('world.firstBlock.points')}</p>
+                            <p>{t('world.firstBlock.respect')}</p>
+                            <div>
+                                <button type="button" className="btn btn-primary" onClick={() => setFirstBlock(false)}>
+                                    {t('world.gotIt')}
                                 </button>
                             </div>
                         </div>
@@ -1123,6 +1272,16 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             </footer>
         </section>
     );
+}
+
+/** D151: moves the camera to a builder's newest block (its chunks first, so the view does not open on an empty sea) */
+async function goHome(engine: WorldEngine, sync: WorldSync, [x, z]: [number, number]): Promise<void> {
+    const cx = Math.floor(x / WORLD.chunk);
+    const cz = Math.floor(z / WORLD.chunk);
+    const around: Array<[number, number]> = [];
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) around.push([cx + dx, cz + dz]);
+    await sync.ensure(around, [cx, cz]).catch(() => {});
+    engine.setView({ x, z, zoom: 1.4 });
 }
 
 /** moves the camera to a real coast: the less built side of the centre, a shore cell of a loaded chunk, with water in view */

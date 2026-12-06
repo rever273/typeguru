@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isTopless, BLOCK_CATEGORIES, BLOCK_TYPES, buildShapeError, cellKey, chunkOf, findShore, flatError, holdsDecor, isWallDecor, pickCoastChunk, placementError, removalError, wallBehind, wallError, wallRot, wallRotAt, wouldFloat, WORLD, type LandChunk, type MapView } from "../src/world.js";
+import { blockType, buildFactor, removalKind, removalPrice, type NeighbourAt, isTopless, BLOCK_CATEGORIES, BLOCK_TYPES, buildShapeError, cellKey, chunkOf, findShore, flatError, holdsDecor, isWallDecor, pickCoastChunk, placementError, removalError, wallBehind, wallError, wallRot, wallRotAt, wouldFloat, WORLD, type LandChunk, type MapView } from "../src/world.js";
 
 const mapOf = (cells: Array<[number, number, number]>): MapView => {
   const set = new Set(cells.map(([x, y, z]) => cellKey(x, y, z)));
@@ -14,7 +14,8 @@ describe("TypeWorld catalog", () => {
     for (const t of BLOCK_TYPES) {
       expect(t.id).toMatch(/^[a-z0-9_]{1,40}$/);
       expect(Number.isInteger(t.cost) && t.cost > 0).toBe(true);
-      expect(t.terrain).toBe(t.cat === "terrain");
+      // D151: bridges stand at sea level like land
+      expect(t.terrain).toBe(t.cat === "terrain" || t.shape === "bridge");
       expect(t.faces.length).toBeGreaterThan(0);
     }
     for (const c of BLOCK_CATEGORIES) expect(BLOCK_TYPES.some((t) => t.cat === c)).toBe(true);
@@ -163,5 +164,58 @@ describe("TypeWorld first view", () => {
     expect(shore.x).toBe(-16);
     expect(m.has(shore.x - 1, 0, shore.z)).toBe(false);
     expect(findShore(mapOf([]), 0, 0, [1, 0])).toBeNull();
+  });
+});
+
+describe("D151: fair prices around other people's buildings, bridges", () => {
+  const brick = blockType("red_brick")!;
+  // a little map: id and whether the person acting built it, by cell
+  const mapOf = (cells: Record<string, { id: number; mine: boolean }>): NeighbourAt => (x, y, z) => cells[`${x},${y},${z}`];
+
+  it("removing somebody else's later addition onto one's own building costs the build price; anything else of others costs 3x", () => {
+    const target = { id: 50, x: 0, y: 2, z: 0, type: "red_brick", rot: 0 };
+    // on top of my older block
+    expect(removalKind(target, false, mapOf({ "0,1,0": { id: 10, mine: true } }))).toBe("restore");
+    // my block below is newer than theirs: they were there first
+    expect(removalKind(target, false, mapOf({ "0,1,0": { id: 60, mine: true } }))).toBe("foreign");
+    // between two of my blocks on its level
+    expect(removalKind(target, false, mapOf({ "1,2,0": { id: 10, mine: true }, "-1,2,0": { id: 11, mine: true } }))).toBe("restore");
+    expect(removalKind(target, false, mapOf({ "1,2,0": { id: 10, mine: true } }))).toBe("foreign");
+    // on the first level the land below is common: one side of mine is not enough
+    expect(removalKind({ ...target, y: 1 }, false, mapOf({ "0,0,0": { id: 1, mine: true }, "1,1,0": { id: 2, mine: true } }))).toBe("foreign");
+    // wall decor on my wall
+    const [dx, dz] = wallBehind(0);
+    expect(removalKind({ ...target, type: "ivy" }, false, mapOf({ [`${dx},2,${dz}`]: { id: 5, mine: true } }))).toBe("restore");
+    // one's own block is always "own"
+    expect(removalKind(target, true, mapOf({}))).toBe("own");
+    expect(removalPrice(brick, "own")).toBe(Math.ceil(brick.cost / 2));
+    expect(removalPrice(brick, "restore")).toBe(brick.cost);
+    expect(removalPrice(brick, "foreign")).toBe(brick.cost * 3);
+  });
+
+  it("building onto somebody else's building costs twice; on the land, beside it or on one's own it costs the plain price", () => {
+    expect(buildFactor("red_brick", 0, 2, 0, 0, mapOf({ "0,1,0": { id: 1, mine: false } }))).toBe(2);
+    expect(buildFactor("red_brick", 0, 2, 0, 0, mapOf({ "0,1,0": { id: 1, mine: true } }))).toBe(1);
+    expect(buildFactor("red_brick", 0, 1, 0, 0, mapOf({ "0,0,0": { id: 1, mine: false } }))).toBe(1);
+    expect(buildFactor("red_brick", 0, 2, 0, 0, mapOf({ "1,2,0": { id: 1, mine: false } }))).toBe(1);
+    const [dx, dz] = wallBehind(0);
+    expect(buildFactor("ivy", 0, 1, 0, 0, mapOf({ [`${dx},1,${dz}`]: { id: 1, mine: false } }))).toBe(2);
+  });
+
+  it("a bridge is built only at sea level, counts as land for new land and carries nothing", () => {
+    const land = new Set(["0,0,0"]);
+    const map = { has: (x: number, y: number, z: number) => land.has(`${x},${y},${z}`), typeAt: (x: number, y: number, z: number) => (land.has(`${x},${y},${z}`) ? (x === 1 ? "bridge_wood" : "grass") : undefined), land: 1 };
+    expect(buildShapeError("bridge_wood", 1, 0, 0, 1)).toBeNull();
+    expect(buildShapeError("bridge_wood", 1, 1, 0, 0)).toBe("BRIDGE_AT_SEA_LEVEL");
+    expect(placementError(map, "bridge_wood", 1, 0, 0, 0)).toBeNull();
+    land.add("1,0,0");
+    // the next bridge cell, or land, may follow a bridge
+    expect(placementError({ ...map, land: 2 }, "bridge_wood", 2, 0, 0, 0)).toBeNull();
+    expect(placementError({ ...map, land: 2 }, "grass", 2, 0, 0, 0)).toBeNull();
+    expect(flatError(map, "red_brick", 1, 1, 0)).toBe("ON_FLAT");
+    expect(flatError(map, "red_brick", 0, 1, 0)).toBeNull();
+    // an administrator may start land anywhere
+    expect(placementError({ ...map, land: 2 }, "grass", 9, 0, 9, 0)).toBe("NO_ADJACENT_LAND");
+    expect(placementError({ ...map, land: 2 }, "grass", 9, 0, 9, 0, true)).toBeNull();
   });
 });
