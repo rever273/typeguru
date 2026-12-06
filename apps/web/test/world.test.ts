@@ -98,6 +98,20 @@ describe("TypeWorld sync", () => {
     sync.dropPending(b.id);
     expect(sink.blocks.has(6)).toBe(true);
   });
+  it("D154: a real piece of decor on another wall of the cell leaves a pending piece in place", async () => {
+    const sink = sinkOf();
+    const decor = (id: number, rot: number): WorldChangeTuple => [id, "build", 1, 1, 1, "ivy", rot, id];
+    const sync = new WorldSync(sink, { chunks: async (keys) => ({ revision: 4, chunks: keys.map(([cx, cz]) => ({ cx, cz, revision: 4, types: [], data: [] })) }), changes: async () => ({ revision: 6, changes: [decor(5, 0), decor(6, 1)], more: false, figures: empty, wallet }) });
+    sync.since = 4;
+    await sync.ensure([[0, 0]]);
+    const a = { id: PENDING_BASE + 1, x: 1, y: 1, z: 1, type: "painting_landscape", rot: 2 };
+    const b = { id: PENDING_BASE + 2, x: 1, y: 1, z: 1, type: "painting_landscape", rot: 1 };
+    sync.addPending(a);
+    sync.addPending(b);
+    await sync.poll();
+    expect(sink.blocks.has(a.id)).toBe(true);
+    expect(sink.blocks.has(b.id)).toBe(false);
+  });
   it("D144: a removal waiting for its undo hides the block from snapshots and polls; undo brings it back", async () => {
     const sink = sinkOf();
     const block = { id: 3, x: 0, y: 0, z: 0, type: "grass", rot: 0 };

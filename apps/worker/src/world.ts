@@ -1,6 +1,6 @@
 import type { Context, Hono } from "hono";
 import { WorldBanRequestSchema, WorldBuildRequestSchema, WorldDestroyRequestSchema, WorldUndoRequestSchema, type WorldActionResult, type WorldAdminUser, type WorldBlockInfo, type WorldChangeTuple, type WorldChanges, type WorldChunks, type WorldFigures, type WorldMode, type WorldState, type WorldWallet } from "@typeguru/contracts";
-import { blockType, buildFactor, buildPrice, buildShapeError, CATALOG_VERSION, cellKey, chunkOf, flatError, holdsDecor, isWallDecor, packChunk, removalKind, removalPrice, wallBehind, wallError, wouldFloat, WORLD, type Neighbour, type NeighbourAt, type PlacedBlock } from "@typeguru/core";
+import { blockType, buildFactor, buildPrice, buildShapeError, CATALOG_VERSION, cellKey, chunkOf, flatError, holdsDecor, isWallDecor, packChunk, removalKind, removalPrice, slotOf, wallBehind, wallError, wouldFloat, WORLD, type Neighbour, type NeighbourAt, type PlacedBlock } from "@typeguru/core";
 import type { ZodType } from "zod";
 import { isAdmin } from "./acquisition.js";
 import { ApiError } from "./errors.js";
@@ -87,6 +87,7 @@ const RULE_STATUS: Record<string, 403 | 409 | 422 | 429> = {
   DESTROY_LIMIT: 429,
   UNDO_EXPIRED: 409,
   NOT_ADMIN: 403,
+  ROTATION_INVALID: 422,
 };
 const RULE_TEXT: Record<string, string> = {
   WORLD_READ_ONLY: "The world is read-only for now",
@@ -104,6 +105,7 @@ const RULE_TEXT: Record<string, string> = {
   DESTROY_LIMIT: "You have destroyed enough of other people's blocks for today",
   UNDO_EXPIRED: "It is too late to undo this block",
   NOT_ADMIN: "Only an administrator can do that",
+  ROTATION_INVALID: "This block cannot be turned that way",
 };
 /** the trigger's code inside a D1 error message, or null for any other failure */
 export const ruleCodeOf = (e: unknown): string | null => {
@@ -126,7 +128,9 @@ const neighboursRead = (s: Store, x: number, y: number, z: number): D1PreparedSt
   s.prepare("SELECT x, z, type, rot FROM world_blocks WHERE y = ?3 AND ((x = ?1 + 1 AND z = ?2) OR (x = ?1 - 1 AND z = ?2) OR (x = ?1 AND z = ?2 + 1) OR (x = ?1 AND z = ?2 - 1))", x, z, y);
 const decorIn = (rows: Array<Record<string, unknown>>, x: number, y: number, z: number): boolean => {
   const at = (a: number, c: number) => rows.find((r) => n(r.x) === a && n(r.z) === c);
-  return holdsDecor({ typeAt: (a, _b, c) => (at(a, c) ? String(at(a, c)!.type) : undefined), rotAt: (a, _b, c) => (at(a, c) ? n(at(a, c)!.rot) : undefined) }, x, y, z);
+  // D154: a cell may hold decor on two walls: every piece is looked at
+  const decorRots = (a: number, _b: number, c: number) => rows.filter((r) => n(r.x) === a && n(r.z) === c && isWallDecor(String(r.type))).map((r) => n(r.rot));
+  return holdsDecor({ typeAt: (a, _b, c) => (at(a, c) ? String(at(a, c)!.type) : undefined), rotAt: (a, _b, c) => (at(a, c) ? n(at(a, c)!.rot) : undefined), decorRots }, x, y, z);
 };
 
 /** D129: the blocks above the ground in the 3×3 chunks around a cell (one round trip of 9 indexed reads), for the floating check */
@@ -164,10 +168,16 @@ async function removalRefusal(s: Store, x: number, y: number, z: number): Promis
   const dense = new Set<string>();
   const [around, ...results] = await s.batch([neighboursRead(s, x, y, z), ...reads]);
   if (decorIn(around!.results, x, y, z)) return "HOLDS_DECOR";
+  // D154: a cell holding two pieces of decor stays taken when one goes
+  let here = 0;
   results.forEach((r, i) => {
     if (r.results.length > FLOAT_READ) dense.add(`${cx + Math.floor(i / 3) - 1}:${cz + (i % 3) - 1}`);
-    for (const b of r.results) cells.add(cellKey(n(b.x), n(b.y), n(b.z)));
+    for (const b of r.results) {
+      cells.add(cellKey(n(b.x), n(b.y), n(b.z)));
+      if (n(b.x) === x && n(b.y) === y && n(b.z) === z) here++;
+    }
   });
+  if (here > 1) return null;
   const inside = (a: number, c: number): boolean => Math.abs(chunkOf(a) - cx) <= 1 && Math.abs(chunkOf(c) - cz) <= 1 && !dense.has(`${chunkOf(a)}:${chunkOf(c)}`);
   return wouldFloat({ has: (a, b, c) => cells.has(cellKey(a, b, c)) }, x, y, z, inside) ? "WOULD_FLOAT" : null;
 }
@@ -445,7 +455,7 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
       (r) => r.kind === "build" && n(r.x) === body.x && n(r.y) === body.y && n(r.z) === body.z && r.type === body.type && n(r.rot) === body.rot,
       () =>
         s.prepare(
-          "INSERT INTO world_actions(owner_id, request_id, kind, x, y, z, cx, cz, type, rot, price, created_at, created_ms, rule) VALUES (?1, ?2, 'build', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+          "INSERT INTO world_actions(owner_id, request_id, kind, x, y, z, cx, cz, type, rot, price, created_at, created_ms, rule, slot) VALUES (?1, ?2, 'build', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
           owner,
           body.requestId,
           body.x,
@@ -459,6 +469,8 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
           now.toISOString(),
           now.getTime(),
           admin ? "admin" : null,
+          // D154: wall decor takes the place of its wall in the cell (the trigger lets decor on another wall share it)
+          slotOf(body.type, body.rot),
         ),
       async () => {
         // D129: nothing on a thin block, no thin block under a block

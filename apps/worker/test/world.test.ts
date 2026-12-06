@@ -331,6 +331,34 @@ describe("TypeWorld map rules", () => {
     expect((await destroy(app, clock, a, wall.id, 0, 2, 0, "red_brick")).status).toBe(201);
   });
 
+  it("D154: the inner corner of two walls holds decor on each wall, never two on one wall or a block with decor", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 10_000);
+    await build(app, clock, a, 0, 0, 0);
+    await build(app, clock, a, 1, 0, 0);
+    await build(app, clock, a, 0, 0, 1);
+    await build(app, clock, a, 1, 0, 1);
+    // walls at -z (rot 0) and at -x (rot 1) of the corner cell (1, 1, 1)
+    await build(app, clock, a, 1, 1, 0);
+    await build(app, clock, a, 0, 1, 1);
+    expect((await build(app, clock, a, 1, 1, 1, "ivy", { rot: 0 })).status).toBe(201);
+    expect((await build(app, clock, a, 1, 1, 1, "painting_landscape", { rot: 1 })).status).toBe(201);
+    expect((await build(app, clock, a, 1, 1, 1, "wall_clock", { rot: 0 })).body.error.code).toBe("CELL_OCCUPIED");
+    expect((await build(app, clock, a, 1, 1, 1)).body.error.code).toBe("CELL_OCCUPIED");
+    const cell = await db.prepare("SELECT id, type, rot, slot FROM world_blocks WHERE x = 1 AND y = 1 AND z = 1 ORDER BY id").all<Record<string, any>>();
+    expect(cell.results.map((r) => [r.type, r.rot, r.slot])).toEqual([["ivy", 0, 1], ["painting_landscape", 1, 2]]);
+    // the second piece holds its own wall
+    const wall = (await blockAt(0, 1, 1))!;
+    expect((await destroy(app, clock, a, wall.id, 0, 1, 1, "red_brick")).body.error.code).toBe("HOLDS_DECOR");
+    // a block held up only by the corner cell: one piece may go, the other keeps the cell
+    expect((await build(app, clock, a, 1, 2, 1)).status).toBe(201);
+    expect((await destroy(app, clock, a, cell.results[1]!.id, 1, 1, 1, "painting_landscape")).status).toBe(201);
+    expect((await destroy(app, clock, a, wall.id, 0, 1, 1, "red_brick")).status).toBe(201);
+    // with that wall gone, nothing hangs on it
+    expect((await build(app, clock, a, 1, 1, 1, "wall_clock", { rot: 1 })).body.error.code).toBe("NO_WALL");
+  });
+
   it("two copies of one request in parallel: one change, one charge, both answers succeed; an unknown stored type is never priced by the client", async () => {
     const clock = start();
     const app = makeApp(clock);

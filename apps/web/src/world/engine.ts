@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { blockType, cellKey, chunkKey, chunkOf, WORLD, type BlockType } from "@typeguru/core";
+import { blockType, cellKey, chunkKey, chunkOf, slotOf, slotsClash, wallBehind, WORLD, type BlockType } from "@typeguru/core";
 import { disposeShapes, shapeGeometry } from "./shapes";
 import { disposeTextures, faceMaterial, setSurfaceDetail, waterTexture } from "./textures";
 
@@ -73,6 +73,19 @@ const solid = (type: string): boolean => {
   return v;
 };
 
+/** D154: how far wall decor reaches out from its wall (from its shape), for picking: a ray passing farther from the wall goes on */
+const reachCache = new Map<string, number>();
+const decorReach = (t: BlockType): number => {
+  let v = reachCache.get(t.id);
+  if (v === undefined) {
+    const g = shapeGeometry(t);
+    if (!g.boundingBox) g.computeBoundingBox();
+    v = Math.min(1, Math.max(0.15, (g.boundingBox?.max.z ?? 0.5) + 0.5));
+    reachCache.set(t.id, v);
+  }
+  return v;
+};
+
 export class WorldEngine {
   readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
@@ -80,7 +93,10 @@ export class WorldEngine {
   private readonly controls: OrbitControls;
   private readonly water: THREE.Mesh;
   private readonly waterMap: THREE.CanvasTexture;
+  /** the blocks that take a whole cell */
   private readonly cells = new Map<string, Block>();
+  /** D154: wall decor, up to one per wall of a cell (a cell holds either a whole-cell block or decor) */
+  private readonly decor = new Map<string, Block[]>();
   private readonly byId = new Map<number, Block>();
   private readonly byGroup = new Map<string, Set<Block>>();
   private readonly byChunk = new Map<string, Set<Block>>();
@@ -187,8 +203,15 @@ export class WorldEngine {
 
   // ---------- the map ----------
 
-  has = (x: number, y: number, z: number): boolean => this.cells.has(cellKey(x, y, z));
-  blockAt = (x: number, y: number, z: number): Block | undefined => this.cells.get(cellKey(x, y, z));
+  has = (x: number, y: number, z: number): boolean => this.cells.has(cellKey(x, y, z)) || this.decor.has(cellKey(x, y, z));
+  /** the block in a cell: the whole-cell one, else a piece of its decor */
+  blockAt = (x: number, y: number, z: number): Block | undefined => this.cells.get(cellKey(x, y, z)) ?? this.decor.get(cellKey(x, y, z))?.[0];
+  /** D154: the turns of the decor in a cell */
+  decorRots = (x: number, y: number, z: number): number[] => this.decor.get(cellKey(x, y, z))?.map((b) => b.rot) ?? [];
+  private occupants(key: string): Block[] {
+    const whole = this.cells.get(key);
+    return whole ? [whole] : (this.decor.get(key) ?? []);
+  }
   blockById = (id: number): Block | undefined => this.byId.get(id);
   get blockCount(): number {
     return this.byId.size;
@@ -211,27 +234,20 @@ export class WorldEngine {
   /** neighbours may become hidden or visible: their meshes are rebuilt too */
   private touch(b: Block): void {
     this.dirty.add(this.groupOf(b));
-    for (const [dx, dy, dz] of SIDES) {
-      const n = this.cells.get(cellKey(b.x + dx, b.y + dy, b.z + dz));
-      if (n) this.dirty.add(this.groupOf(n));
-    }
-    for (const [dx, dz] of RING) {
-      const n = this.cells.get(cellKey(b.x + dx, b.y - 1, b.z + dz));
-      if (n) this.dirty.add(this.groupOf(n));
-    }
+    for (const [dx, dy, dz] of SIDES) for (const n of this.occupants(cellKey(b.x + dx, b.y + dy, b.z + dz))) this.dirty.add(this.groupOf(n));
+    for (const [dx, dz] of RING) for (const n of this.occupants(cellKey(b.x + dx, b.y - 1, b.z + dz))) this.dirty.add(this.groupOf(n));
   }
 
 
-  /** puts a block in; a newer block (higher id) replaces whatever stood in its cell */
+  /** puts a block in; a newer block (higher id) replaces whatever stood in its place (D154: decor on another wall of the cell stays) */
   add(b: Block): void {
     if (this.byId.has(b.id)) return;
     const key = cellKey(b.x, b.y, b.z);
-    const old = this.cells.get(key);
-    if (old) {
-      if (old.id > b.id) return;
-      this.remove(old.id);
-    }
-    this.cells.set(key, b);
+    const clash = this.occupants(key).filter((o) => slotsClash(o, b));
+    if (clash.some((o) => o.id > b.id)) return;
+    for (const o of clash) this.remove(o.id);
+    if (slotOf(b.type, b.rot) === 0) this.cells.set(key, b);
+    else this.decor.set(key, [...(this.decor.get(key) ?? []), b]);
     this.byId.set(b.id, b);
     const g = this.groupOf(b);
     let set = this.byGroup.get(g);
@@ -249,7 +265,11 @@ export class WorldEngine {
     const b = this.byId.get(id);
     if (!b) return;
     this.byId.delete(id);
-    this.cells.delete(cellKey(b.x, b.y, b.z));
+    const key = cellKey(b.x, b.y, b.z);
+    if (this.cells.get(key) === b) this.cells.delete(key);
+    const rest = this.decor.get(key)?.filter((o) => o !== b);
+    if (rest?.length) this.decor.set(key, rest);
+    else this.decor.delete(key);
     this.byGroup.get(this.groupOf(b))?.delete(b);
     this.byChunk.get(chunkKey(chunkOf(b.x), chunkOf(b.z)))?.delete(b);
     this.touch(b);
@@ -316,8 +336,8 @@ export class WorldEngine {
     // soft contact darkening: a block with others close above it gets less sky (cheap, computed only when its region changes)
     const tint = new THREE.Color();
     shown.forEach((b, i) => {
-      let near = this.cells.has(cellKey(b.x, b.y + 1, b.z)) ? 2 : 0;
-      for (const [dx, dz] of RING) if (this.cells.has(cellKey(b.x + dx, b.y + 1, b.z + dz))) near++;
+      let near = this.has(b.x, b.y + 1, b.z) ? 2 : 0;
+      for (const [dx, dz] of RING) if (this.has(b.x + dx, b.y + 1, b.z + dz)) near++;
       const k = 1 - Math.min(0.32, near * 0.045);
       entry!.mesh.setColorAt(i, tint.setRGB(k, k, k));
     });
@@ -516,6 +536,14 @@ export class WorldEngine {
         if (h >= 1) return { kind: "block", block: b, normal };
         const yIn = o.y + d.y * tIn - j;
         if (Math.min(yIn, o.y + d.y * next - j) <= h) return { kind: "block", block: b, normal: yIn > h ? [0, 1, 0] : normal };
+      } else {
+        // D154: wall decor is hit only near its wall, so a ray past it reaches the other wall of an inner corner
+        for (const p of this.decor.get(cellKey(i, j, k)) ?? []) {
+          const bt = blockType(p.type);
+          const [wx, wz] = wallBehind(p.rot);
+          const out = (s: number) => 0.5 - (wx * (o.x + d.x * s - i) + wz * (o.z + d.z * s - k));
+          if (!bt || Math.min(out(tIn), out(next)) <= decorReach(bt)) return { kind: "block", block: p, normal };
+        }
       }
       tIn = next;
       if (next > tWater) return water();

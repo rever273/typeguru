@@ -556,6 +556,16 @@ export const isWallDecor = (typeId: string | undefined): boolean => {
   const t = typeId ? byId.get(typeId) : undefined;
   return !!t && t.cat === "decor";
 };
+/**
+ * D154: the place a block takes in its cell. 0 is the whole cell; wall decor takes 1–4, one per wall it can hang on (its turn), so the
+ * inner corner of two walls holds a piece on each wall. Two blocks share a cell only when both are decor on different walls.
+ */
+export const slotOf = (typeId: string | undefined, rot: number): number => (isWallDecor(typeId) ? 1 + (rot & 3) : 0);
+export const slotsClash = (a: { type: string; rot: number }, b: { type: string; rot: number }): boolean => {
+  const s = slotOf(a.type, a.rot);
+  const t = slotOf(b.type, b.rot);
+  return s === 0 || t === 0 || s === t;
+};
 /** the cell offset of the wall a decoration with this turn hangs on */
 export const wallBehind = (rot: number): readonly [number, number] => ([[0, -1], [-1, 0], [0, 1], [1, 0]] as const)[rot & 3]!;
 /** the turn that makes a decoration face away from a wall whose face points along (nx, nz); null for a top or bottom face */
@@ -596,6 +606,8 @@ export interface MapView {
   typeAt?(x: number, y: number, z: number): string | undefined;
   /** the turn of the block in a cell (for wall decor hanging on a block); without it that rule is not checked */
   rotAt?(x: number, y: number, z: number): number | undefined;
+  /** D154: the turns of all wall decor in a cell (a cell may hold one per wall); without it only `typeAt`/`rotAt` are read */
+  decorRots?(x: number, y: number, z: number): readonly number[];
   /** foundation blocks in the whole world (y = 0) */
   land: number;
 }
@@ -604,7 +616,8 @@ export interface MapView {
 export function placementError(map: MapView, typeId: string, x: number, y: number, z: number, rot: number, admin = false): WorldRuleCode | null {
   const shape = buildShapeError(typeId, x, y, z, rot);
   if (shape) return shape;
-  if (map.has(x, y, z)) return "CELL_OCCUPIED";
+  // D154: decor goes next to decor on another wall of the same cell (`typeAt` names whole-cell blocks first)
+  if (map.has(x, y, z) && !(map.decorRots && isWallDecor(typeId) && isWallDecor(map.typeAt?.(x, y, z)) && !map.decorRots(x, y, z).includes(rot))) return "CELL_OCCUPIED";
   if (y === 0 && admin) return null;
   if (map.land === 0) return y === 0 && x === 0 && z === 0 ? null : "FIRST_BLOCK_AT_CENTRE";
   if (y === 0) return map.has(x + 1, 0, z) || map.has(x - 1, 0, z) || map.has(x, 0, z + 1) || map.has(x, 0, z - 1) ? null : "NO_ADJACENT_LAND";
@@ -664,18 +677,22 @@ export function wouldFloat(map: Pick<MapView, "has">, x: number, y: number, z: n
 }
 
 /** D144: does a decoration hang on the block at (x, y, z)? (a neighbour on its level whose wall is this cell) */
-export function holdsDecor(map: Required<Pick<MapView, "typeAt" | "rotAt">>, x: number, y: number, z: number): boolean {
+export function holdsDecor(map: Required<Pick<MapView, "typeAt" | "rotAt">> & Pick<MapView, "decorRots">, x: number, y: number, z: number): boolean {
   for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-    if (!isWallDecor(map.typeAt(x + dx, y, z + dz))) continue;
-    const [bx, bz] = wallBehind(map.rotAt(x + dx, y, z + dz) ?? 0);
-    if (bx === -dx && bz === -dz) return true;
+    const rots = map.decorRots ? map.decorRots(x + dx, y, z + dz) : isWallDecor(map.typeAt(x + dx, y, z + dz)) ? [map.rotAt(x + dx, y, z + dz) ?? 0] : [];
+    for (const r of rots) {
+      const [bx, bz] = wallBehind(r);
+      if (bx === -dx && bz === -dz) return true;
+    }
   }
   return false;
 }
 
 /** a foundation block cannot go while anything stands above it in its column; a wall cannot go while decor hangs on it */
 export function removalError(map: MapView, x: number, y: number, z: number): WorldRuleCode | null {
-  if (y !== 0 && map.typeAt && map.rotAt && holdsDecor({ typeAt: map.typeAt, rotAt: map.rotAt }, x, y, z)) return "HOLDS_DECOR";
+  if (y !== 0 && map.typeAt && map.rotAt && holdsDecor({ typeAt: map.typeAt, rotAt: map.rotAt, decorRots: map.decorRots }, x, y, z)) return "HOLDS_DECOR";
+  // D154: one of two pieces of decor in a cell: the other keeps the cell taken, nothing can come loose
+  if (y !== 0 && (map.decorRots?.(x, y, z).length ?? 0) > 1) return null;
   if (y !== 0) return wouldFloat(map, x, y, z) ? "WOULD_FLOAT" : null;
   // 63: the database's own bound, so blocks built before the 25-level limit still count
   for (let h = 1; h <= 63; h++) if (map.has(x, h, z)) return "FOUNDATION_IN_USE";
