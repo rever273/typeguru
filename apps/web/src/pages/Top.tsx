@@ -1,3 +1,4 @@
+import { AdminActivity } from './AdminActivity';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TOP_ACCURACY_MIN_WPM, TOP_MIN_OPEN, TOP_WINDOW } from '@typeguru/core';
@@ -113,6 +114,9 @@ function TopCard({ row, board, onClose }: { row: TopRow; board: TopBoard; onClos
 
 /** The three boards of the accounts: Level, Speed and Accuracy. A guest sees them too and is told how to appear. */
 export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
+    const [admin, setAdmin] = useState(false);
+    const [activityOpen, setActivityOpen] = useState(false);
+    useEffect(() => { let live = true; api.fetchActivityAccess().then((s) => { if (live) setAdmin(s.admin); }).catch(() => {}); return () => { live = false; }; }, []);
     const [board, setBoard] = useState<TopBoard>('level');
     const [hideGuests, setHideGuests] = useState(false);
     const [layout, setLayout] = useState<TypingLanguage>();
@@ -210,6 +214,7 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
 
     return (
         <section aria-label={t('nav.top')} className="top-page ym-hide-content">
+            {admin && activityOpen && <AdminActivity onClose={() => setActivityOpen(false)} />}
             <div className="tab-group" role="tablist" aria-label={t('top.board')}>
                 {BOARDS.map((b) => (
                     <button
@@ -243,6 +248,7 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
             {error && <p role="alert">{error.text()}</p>}
             {!data && !error && <p className="muted">{t('common.loading')}</p>}
             <div className="top-toolbar">
+                {admin && <button type="button" className="btn" onClick={() => setActivityOpen(true)}>{t('activity.open')}</button>}
                 {board === 'level' && (
                     <label className="top-filter">
                         <input type="checkbox" checked={hideGuests} onChange={(e) => setHideGuests(e.target.checked)} /> {t('top.hideGuests')}

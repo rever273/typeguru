@@ -1,5 +1,6 @@
 /* ---------- chat (TG_007): the existing look with a light web-chat feel ---------- */
-.chat-status { display: flex; align-items: center; gap: 0.4rem; margin: 0.25rem 0 0; }
+.chat-status { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.25rem 0 0; }
+.chat-sound { display: inline-flex; align-items: center; gap: 0.3rem; margin-left: auto; }
 .chat-dot { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--muted); }
 .chat-dot-on { background: var(--ok); }
 .chat-dot-wait { background: var(--warn); }

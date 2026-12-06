@@ -1,0 +1,315 @@
+import { isWallDecor } from "@typeguru/core";
+
+/**
+ * D155: ideas for building in TypeWorld: small voxel plans made of the catalog's blocks, shown as pictures (never placed in the world).
+ * A plan stands on land: y = 1 is the first level above the ground, the land under it (its base) is not part of the plan. x grows to the
+ * right, z towards the viewer (the front of a building faces +z). Roof and stairs turns follow the catalog: a roof with turn 0 rises
+ * towards -z, 1 towards -x, 2 towards +z, 3 towards +x.
+ */
+
+export interface IdeaBlock {
+  x: number;
+  y: number;
+  z: number;
+  type: string;
+  rot: number;
+}
+
+export interface Idea {
+  id: string;
+  blocks: IdeaBlock[];
+}
+
+class Plan {
+  private readonly cells = new Map<string, IdeaBlock>();
+  put(x: number, y: number, z: number, type: string, rot = 0): this {
+    this.cells.set(`${x},${y},${z}${isWallDecor(type) ? `#${rot}` : ""}`, { x, y, z, type, rot });
+    return this;
+  }
+  fill(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, type: string, rot = 0): this {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) this.put(x, y, z, type, rot);
+    return this;
+  }
+  /** the outline of a rectangle on levels y0..y1 (without its corners when `cut`) */
+  ring(x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, type: string | ((x: number, y: number, z: number) => string), cut = false): this {
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++)
+        for (let z = z0; z <= z1; z++) {
+          if (x !== x0 && x !== x1 && z !== z0 && z !== z1) continue;
+          if (cut && (x === x0 || x === x1) && (z === z0 || z === z1)) continue;
+          this.put(x, y, z, typeof type === "string" ? type : type(x, y, z));
+        }
+    return this;
+  }
+  /** roof pieces round a rectangle on level y, each rising towards the inside */
+  eaves(x0: number, z0: number, x1: number, z1: number, y: number, type: string): this {
+    for (let x = x0; x <= x1; x++) {
+      this.put(x, y, z0, type, 2);
+      this.put(x, y, z1, type, 0);
+    }
+    for (let z = z0 + 1; z < z1; z++) {
+      this.put(x0, y, z, type, 3);
+      this.put(x1, y, z, type, 1);
+    }
+    return this;
+  }
+  /** a gable roof over x0..x1 × z0..z1 from level y, its ridge along x; the gable ends at x = g0 and g1 are walls of `wall` */
+  gableX(x0: number, z0: number, x1: number, z1: number, y: number, roof: string, ridge: string, wall: string, g0: number, g1: number): this {
+    for (let k = 0; z0 + k <= z1 - k; k++) {
+      const a = z0 + k;
+      const b = z1 - k;
+      for (let x = x0; x <= x1; x++) {
+        if (a === b) this.put(x, y + k, a, ridge);
+        else {
+          this.put(x, y + k, a, roof, 2);
+          this.put(x, y + k, b, roof, 0);
+        }
+      }
+      for (let z = a + 1; z < b; z++) {
+        this.put(g0, y + k, z, wall);
+        this.put(g1, y + k, z, wall);
+      }
+    }
+    return this;
+  }
+  /** the same with the ridge along z (the slopes face the sides) */
+  gableZ(x0: number, z0: number, x1: number, z1: number, y: number, roof: string, ridge: string, wall: string, g0: number, g1: number): this {
+    for (let k = 0; x0 + k <= x1 - k; k++) {
+      const a = x0 + k;
+      const b = x1 - k;
+      for (let z = z0; z <= z1; z++) {
+        if (a === b) this.put(a, y + k, z, ridge);
+        else {
+          this.put(a, y + k, z, roof, 3);
+          this.put(b, y + k, z, roof, 1);
+        }
+      }
+      for (let x = a + 1; x < b; x++) {
+        this.put(x, y + k, g0, wall);
+        this.put(x, y + k, g1, wall);
+      }
+    }
+    return this;
+  }
+  blocks(): IdeaBlock[] {
+    return [...this.cells.values()];
+  }
+}
+
+const cottage = (): Plan => {
+  const p = new Plan();
+  p.ring(0, 0, 6, 4, 1, 3, (x, _y, z) => ((x === 0 || x === 6) && (z === 0 || z === 4) ? "oak_log" : "plaster_white"));
+  p.put(3, 1, 4, "door_wood");
+  for (const [x, z] of [[1, 4], [5, 4], [1, 0], [5, 0]] as Array<[number, number]>) p.put(x, 2, z, "window_wood");
+  p.put(0, 2, 2, "window_wood").put(6, 2, 2, "window_wood");
+  p.gableX(-1, -1, 7, 5, 4, "roof_red", "roof_tiles", "plaster_white", 0, 6);
+  p.fill(5, 1, 1, 5, 8, 1, "red_brick");
+  p.put(1, 1, 5, "flowers_red").put(5, 1, 5, "flowers_yellow");
+  return p;
+};
+
+const shop = (): Plan => {
+  const p = new Plan();
+  p.ring(0, 0, 6, 4, 1, 3, "yellow_brick");
+  p.fill(1, 1, 4, 5, 2, 4, "window_white");
+  p.put(3, 1, 4, "door_red").put(3, 2, 4, "yellow_brick");
+  p.fill(0, 4, 0, 6, 4, 4, "dark_brick");
+  for (let x = 0; x <= 6; x++) p.put(x, 3, 5, x % 2 ? "awning_red" : "awning_green");
+  p.put(-1, 2, 2, "shop_sign", 3);
+  p.put(1, 1, 5, "planter_red").put(5, 1, 5, "planter_red");
+  p.put(-1, 1, 5, "street_lamp");
+  return p;
+};
+
+const modernHouse = (): Plan => {
+  const p = new Plan();
+  p.ring(0, 0, 8, 6, 1, 3, (x, _y, z) => (z === 6 && x > 0 && x < 8 ? "glass_block" : x === 0 ? "teak_planks" : "plaster_white"));
+  p.put(2, 1, 6, "door_glass").fill(2, 2, 6, 2, 3, 6, "glass_block");
+  p.fill(0, 4, 0, 8, 4, 6, "concrete");
+  p.ring(3, 0, 8, 6, 5, 7, (x, _y, z) => (z === 6 && x > 3 && x < 8 ? "glass_block" : x === 8 && z > 0 && z < 6 ? "glass_block" : "concrete_panel"));
+  p.fill(3, 8, 0, 8, 8, 6, "concrete");
+  for (let z = 0; z <= 6; z++) p.put(0, 5, z, "fence_iron", 1);
+  for (let x = 1; x <= 2; x++) p.put(x, 5, 6, "fence_iron");
+  p.put(1, 5, 1, "bush");
+  p.put(-1, 1, 6, "bush").put(9, 1, 6, "palm_tree");
+  return p;
+};
+
+const skyscraper = (): Plan => {
+  const p = new Plan();
+  const corner = (x: number, z: number) => (x === 0 || x === 6) && (z === 0 || z === 6);
+  p.ring(0, 0, 6, 6, 1, 3, (x, _y, z) => (corner(x, z) ? "dark_concrete" : "glass_block"));
+  p.put(3, 1, 6, "door_glass");
+  p.ring(0, 0, 6, 6, 4, 22, (x, y, z) => (corner(x, z) || y % 4 === 0 ? "dark_concrete" : "glass_block"));
+  p.fill(0, 23, 0, 6, 23, 6, "dark_concrete");
+  p.put(3, 24, 3, "antenna");
+  p.put(1, 24, 1, "solar_panel").put(5, 24, 5, "solar_panel");
+  return p;
+};
+
+const castleTower = (): Plan => {
+  const p = new Plan();
+  p.ring(0, 0, 6, 6, 1, 9, (_x, y) => (y <= 2 ? "castle_wall_mossy" : "castle_wall"));
+  p.put(3, 1, 6, "arch_stone");
+  for (const y of [4, 7]) p.put(3, y, 6, "window_shutters").put(0, y, 3, "window_shutters").put(6, y, 3, "window_shutters");
+  p.fill(0, 10, 0, 6, 10, 6, "castle_wall");
+  p.ring(0, 0, 6, 6, 11, 11, (x, _y, z) => ((x + z) % 2 === 0 ? "battlement" : ""));
+  p.ring(2, 2, 4, 4, 11, 13, "castle_wall_dark");
+  p.fill(2, 14, 2, 4, 14, 4, "castle_wall_dark");
+  p.put(3, 15, 3, "spire_red");
+  p.put(1, 5, 7, "banner_red").put(5, 5, 7, "banner_red");
+  p.put(2, 1, 7, "torch").put(4, 1, 7, "torch");
+  return p;
+};
+
+const lighthouse = (): Plan => {
+  const p = new Plan();
+  p.fill(0, 1, 0, 6, 1, 6, "stone");
+  p.ring(1, 1, 5, 5, 2, 11, (_x, y) => (Math.floor((y - 2) / 2) % 2 ? "color_white" : "color_red"), true);
+  p.put(3, 2, 5, "door_wood");
+  p.fill(0, 12, 0, 6, 12, 6, "polished_stone");
+  for (let k = 1; k <= 5; k++) p.put(k, 13, 0, "fence_iron").put(k, 13, 6, "fence_iron").put(0, 13, k, "fence_iron", 1).put(6, 13, k, "fence_iron", 1);
+  p.ring(2, 2, 4, 4, 13, 14, "glass_block");
+  p.fill(2, 15, 2, 4, 15, 4, "metal_sheet");
+  p.put(3, 16, 3, "dome_gold");
+  p.put(-1, 1, 5, "boulder").put(7, 1, 1, "boulder");
+  return p;
+};
+
+const windmill = (): Plan => {
+  const p = new Plan();
+  p.ring(0, 0, 4, 4, 1, 5, "cobblestone");
+  p.put(2, 1, 4, "door_wood");
+  p.put(2, 3, 4, "window_wood").put(0, 3, 2, "window_wood");
+  p.fill(0, 6, 0, 4, 6, 4, "cobblestone");
+  p.ring(1, 1, 3, 3, 7, 8, "white_wood");
+  p.eaves(1, 1, 3, 3, 9, "roof_thatch").put(2, 9, 2, "oak_planks");
+  p.put(2, 10, 2, "roof_thatch");
+  p.put(2, 8, 4, "dark_planks").put(2, 8, 5, "dark_planks");
+  for (let k = 1; k <= 3; k++) {
+    p.put(2, 8 + k, 5, "white_wood").put(2, 8 - k, 5, "white_wood");
+    p.put(2 - k, 8, 5, "white_wood").put(2 + k, 8, 5, "white_wood");
+  }
+  p.put(-2, 1, 1, "bush").put(6, 1, 0, "bush");
+  return p;
+};
+
+const pagoda = (): Plan => {
+  const p = new Plan();
+  p.fill(0, 1, 0, 10, 1, 10, "stone_bricks");
+  const body = (a: number, b: number, y0: number, y1: number) =>
+    p.ring(a, a, b, b, y0, y1, (x, _y, z) => ((x === a || x === b) && (z === a || z === b) ? "color_red" : (x + z) % 2 ? "dark_planks" : "color_red"));
+  body(2, 8, 2, 4);
+  p.put(5, 2, 8, "door_red");
+  p.eaves(1, 1, 9, 9, 5, "roof_slate").fill(2, 5, 2, 8, 5, 8, "dark_planks");
+  body(3, 7, 6, 7);
+  p.eaves(2, 2, 8, 8, 8, "roof_slate").fill(3, 8, 3, 7, 8, 7, "dark_planks");
+  body(4, 6, 9, 10);
+  p.eaves(3, 3, 7, 7, 11, "roof_slate").fill(4, 11, 4, 6, 11, 6, "dark_planks");
+  p.eaves(4, 4, 6, 6, 12, "roof_slate").put(5, 12, 5, "dark_planks");
+  p.put(5, 13, 5, "spire_red");
+  p.put(1, 2, 10, "torch").put(9, 2, 10, "torch");
+  p.put(-1, 1, 1, "cherry_tree").put(11, 1, 9, "cherry_tree");
+  return p;
+};
+
+const temple = (): Plan => {
+  const p = new Plan();
+  p.fill(0, 1, 0, 10, 1, 14, "marble");
+  p.fill(1, 2, 1, 9, 2, 13, "marble");
+  for (let x = 1; x <= 9; x += 2) for (const z of [1, 13]) p.fill(x, 3, z, x, 6, z, "column_white");
+  for (let z = 3; z <= 11; z += 2) for (const x of [1, 9]) p.fill(x, 3, z, x, 6, z, "column_white");
+  p.ring(3, 4, 7, 10, 3, 6, "white_brick");
+  p.put(5, 3, 10, "door_wood");
+  p.ring(1, 1, 9, 13, 7, 7, "marble");
+  p.gableZ(1, 1, 9, 13, 8, "roof_slate", "marble", "marble", 1, 13);
+  return p;
+};
+
+const pyramid = (): Plan => {
+  const p = new Plan();
+  for (let k = 0; k <= 5; k++) p.fill(k, 1 + k, k, 12 - k, 1 + k, 12 - k, "sandstone");
+  for (let k = 0; k <= 5; k++) p.put(6, 1 + k, 12 - k, "stairs_sandstone");
+  p.put(6, 7, 6, "pyramid_gold");
+  p.put(-1, 1, 13, "obelisk").put(13, 1, 13, "obelisk");
+  p.put(-2, 1, 4, "palm_tree").put(14, 1, 2, "palm_tree");
+  return p;
+};
+
+const fountain = (): Plan => {
+  const p = new Plan();
+  p.fill(1, 1, 1, 7, 1, 7, "color_sky");
+  p.ring(0, 0, 8, 8, 1, 1, "stone_bricks", true);
+  p.fill(4, 2, 4, 4, 3, 4, "column_white");
+  p.ring(3, 3, 5, 5, 4, 4, "stone_bricks").put(4, 4, 4, "color_sky");
+  p.put(4, 5, 4, "column_white").put(4, 6, 4, "crystal_blue");
+  for (const [x, z] of [[0, 0], [8, 0], [0, 8], [8, 8]] as Array<[number, number]>) p.put(x, 1, z, x === z ? "flowers_red" : "flowers_yellow");
+  for (const [x, z, r] of [[4, -1, 0], [4, 9, 2], [-1, 4, 3], [9, 4, 1]] as Array<[number, number, number]>) p.put(x, 1, z, "bench", r);
+  return p;
+};
+
+const park = (): Plan => {
+  const p = new Plan();
+  p.fill(0, 1, 5, 12, 1, 5, "garden_path").fill(6, 1, 0, 6, 1, 10, "garden_path");
+  p.fill(1, 1, 1, 3, 1, 3, "color_sky");
+  p.ring(0, 0, 4, 4, 1, 1, "stone_bricks");
+  for (const [x, z] of [[9, 2], [11, 8], [2, 8], [9, 9]] as Array<[number, number]>) p.put(x, 1, z, x % 2 ? "oak_tree" : "cherry_tree");
+  p.put(11, 1, 2, "pine_tree").put(0, 1, 10, "birch_tree");
+  for (const x of [8, 10]) p.put(x, 1, 6, "bench", 2).put(x, 1, 4, "bench", 0);
+  p.put(5, 1, 4, "street_lamp").put(7, 1, 6, "street_lamp");
+  for (const [x, z] of [[4, 7], [8, 3], [10, 3], [3, 9], [8, 8]] as Array<[number, number]>) p.put(x, 1, z, (x + z) % 2 ? "flowers_red" : "flowers_yellow");
+  p.put(12, 1, 10, "bush").put(12, 1, 0, "bush").put(0, 1, 6, "bush");
+  return p;
+};
+
+const stadium = (): Plan => {
+  const p = new Plan();
+  p.fill(3, 1, 3, 19, 1, 13, "color_green");
+  p.ring(3, 3, 19, 13, 1, 1, "color_white").fill(11, 1, 3, 11, 1, 13, "color_white");
+  const seats = (a: number, z0: number, b: number, z1: number, y: number) => {
+    for (let x = a; x <= b; x++) {
+      p.put(x, y, z0, "stairs_stone", 0);
+      p.put(x, y, z1, "stairs_stone", 2);
+    }
+    for (let z = z0 + 1; z < z1; z++) {
+      p.put(a, y, z, "stairs_stone", 1);
+      p.put(b, y, z, "stairs_stone", 3);
+    }
+  };
+  seats(2, 2, 20, 14, 1);
+  p.ring(1, 1, 21, 15, 1, 1, "concrete");
+  seats(1, 1, 21, 15, 2);
+  p.ring(0, 0, 22, 16, 1, 2, "concrete");
+  seats(0, 0, 22, 16, 3);
+  for (const [x, z] of [[0, 0], [22, 0], [0, 16], [22, 16]] as Array<[number, number]>) p.put(x, 3, z, "concrete").put(x, 4, z, "street_lamp");
+  return p;
+};
+
+export const IDEAS: Idea[] = [
+  { id: "cottage", blocks: cottage().blocks() },
+  { id: "shop", blocks: shop().blocks() },
+  { id: "modernHouse", blocks: modernHouse().blocks() },
+  { id: "skyscraper", blocks: skyscraper().blocks() },
+  { id: "castleTower", blocks: castleTower().blocks() },
+  { id: "lighthouse", blocks: lighthouse().blocks() },
+  { id: "windmill", blocks: windmill().blocks() },
+  { id: "pagoda", blocks: pagoda().blocks() },
+  { id: "temple", blocks: temple().blocks() },
+  { id: "pyramid", blocks: pyramid().blocks() },
+  { id: "fountain", blocks: fountain().blocks() },
+  { id: "park", blocks: park().blocks() },
+  { id: "stadium", blocks: stadium().blocks() },
+].map((i) => ({ ...i, blocks: i.blocks.filter((b) => b.type) }));
+
+/** the base (the land under the plan) and the height, in blocks */
+export function ideaSize(idea: Idea): { width: number; depth: number; height: number } {
+  let [x0, x1, z0, z1, h] = [Infinity, -Infinity, Infinity, -Infinity, 0];
+  for (const b of idea.blocks) {
+    x0 = Math.min(x0, b.x);
+    x1 = Math.max(x1, b.x);
+    z0 = Math.min(z0, b.z);
+    z1 = Math.max(z1, b.z);
+    h = Math.max(h, b.y);
+  }
+  return { width: x1 - x0 + 1, depth: z1 - z0 + 1, height: h };
+}

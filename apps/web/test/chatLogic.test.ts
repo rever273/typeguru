@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionForClose, backoffMs, mergeMessages } from "../src/chat/logic";
+import { actionForClose, backoffMs, mergeMessages, shouldNotifyMessage } from "../src/chat/logic";
 
 const m = (id: number) => ({ id, seed: "s", name: "n", level: 1, text: `t${id}`, at: id });
 
@@ -21,5 +21,13 @@ describe("chat client logic", () => {
     expect(actionForClose(4003)).toBe("retry-now");
     expect(actionForClose(4004)).toBe("stop");
     expect(actionForClose(1006)).toBe("retry");
+  });
+  it("notifies only for a new message from another person when enabled", () => {
+    expect(shouldNotifyMessage(m(1), true, 'other', new Set(), new Set())).toBe(true);
+    expect(shouldNotifyMessage(m(1), true, null, new Set(), new Set())).toBe(true);
+    expect(shouldNotifyMessage(m(1), false, 'other', new Set(), new Set())).toBe(false);
+    expect(shouldNotifyMessage(m(1), true, 's', new Set(), new Set())).toBe(false);
+    expect(shouldNotifyMessage(m(1), true, 'other', new Set([1]), new Set())).toBe(false);
+    expect(shouldNotifyMessage(m(1), true, 'other', new Set(), new Set([1]))).toBe(false);
   });
 });

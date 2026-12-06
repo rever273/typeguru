@@ -67,6 +67,66 @@ const world = {
       "show": "Mapa",
       "hide": "Ocultar mapa"
     },
+    "ideas": {
+      "button": "Ideas",
+      "title": "Ideas para construir",
+      "lead": "Ideas para empezar. La base es el terreno que necesita la construcción debajo.",
+      "size": "Base {{w}} × {{d}} · altura {{h}}",
+      "items": {
+        "cottage": {
+          "name": "Casita",
+          "desc": "Una casa enlucida con esquinas de madera, tejado a dos aguas de teja roja y chimenea de ladrillo. Una buena primera obra."
+        },
+        "shop": {
+          "name": "Tienda de barrio",
+          "desc": "Ladrillo amarillo, un escaparate ancho, toldos de rayas, un letrero colgante y jardineras."
+        },
+        "modernHouse": {
+          "name": "Casa moderna",
+          "desc": "Dos plantas de vidrio y hormigón; la de arriba está retranqueada y deja una terraza con barandilla."
+        },
+        "skyscraper": {
+          "name": "Rascacielos",
+          "desc": "Una torre de vidrio con esquinas oscuras y franjas en cada piso, de 24 bloques de alto, con antena en el tejado."
+        },
+        "castleTower": {
+          "name": "Torre de castillo",
+          "desc": "Gruesos muros de piedra, almenas, un torreón con aguja roja, estandartes y antorchas en la puerta."
+        },
+        "lighthouse": {
+          "name": "Faro",
+          "desc": "Una torre a rayas rojas y blancas con galería, linterna de vidrio y cúpula dorada. Ideal para la costa."
+        },
+        "windmill": {
+          "name": "Molino de viento",
+          "desc": "Una base de piedra, un piso superior de madera, tejado de paja y cuatro aspas."
+        },
+        "pagoda": {
+          "name": "Pagoda",
+          "desc": "Tres niveles que se estrechan hacia arriba, cada uno con su tejado, sobre una plataforma de piedra."
+        },
+        "temple": {
+          "name": "Templo antiguo",
+          "desc": "Una base escalonada de mármol, un anillo de columnas blancas, una sala interior y un tejado a dos aguas."
+        },
+        "pyramid": {
+          "name": "Pirámide",
+          "desc": "Seis niveles escalonados de arenisca, una escalera en la fachada y una punta dorada."
+        },
+        "fountain": {
+          "name": "Fuente de plaza",
+          "desc": "Un estanque redondo, una columna con copa, bancos en los cuatro lados y flores en las esquinas."
+        },
+        "park": {
+          "name": "Parque",
+          "desc": "Senderos, un estanque, árboles, bancos, farolas y parterres. Casi plano, ideal entre casas."
+        },
+        "stadium": {
+          "name": "Estadio",
+          "desc": "Un campo con líneas, tres filas de gradas en cada lado y focos en las esquinas."
+        }
+      }
+    },
     "help": "Controles",
     "about": {
       "title": "TypeWorld: un juego de mecanografía gratis donde todos construyen un mismo mundo 3D",

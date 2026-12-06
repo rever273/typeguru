@@ -275,6 +275,40 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
     return c.json(await acquisitionReport(s, q.data.from, q.data.to, quoraEnabled(c.env)));
   });
 
+  // Lightweight role probe for the Top page; no profile or World data is returned.
+  app.get("/api/v1/admin/activity-access", async (c) => {
+    const account = await accountOf(c);
+    const admin = !!account && await isAdmin(c.get("store"), account.id);
+    c.header("Cache-Control", "no-store");
+    return c.json({ admin });
+  });
+
+  // Private aggregate dashboard: only the existing administrator role can read it.
+  app.get("/api/v1/admin/activity", async (c) => {
+    const s = c.get("store");
+    const account = await accountOf(c);
+    if (!account || !(await isAdmin(s, account.id))) throw new ApiError(404, "NOT_FOUND", "Unknown API route");
+    const now = deps.now();
+    const since = (days: number) => new Date(now.getTime() - days * 86400000).toISOString();
+    const requestedZone = c.req.query('tz') ?? 'UTC';
+    if (!isValidTimeZone(requestedZone)) throw new ApiError(400, 'VALIDATION_ERROR', 'Invalid time zone');
+    const dateParts = new Intl.DateTimeFormat('en-CA', { timeZone: requestedZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
+    const part = (name: string) => dateParts.find((p) => p.type === name)!.value;
+    const today = `${part('year')}-${part('month')}-${part('day')}`;
+    const day = new Date(Date.parse(`${today}T00:00:00Z`) - 29 * 86400000).toISOString().slice(0, 10);
+    const filter = "o.merged_into IS NULL AND o.deleting_at IS NULL AND o.id NOT GLOB 'typeguru-temp-*'";
+    const [summary, daily] = await s.batch([
+      s.prepare(`SELECT COUNT(*) total, SUM(o.kind = 'guest') guests, SUM(o.kind = 'user') users,
+        SUM(o.last_seen_at >= ?1) active1, SUM(o.last_seen_at >= ?2) active7, SUM(o.last_seen_at >= ?3) active30,
+        MAX(CASE WHEN NOT EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = o.id AND r.role = 'admin') THEN o.last_seen_at END) lastSeen FROM owners o WHERE ${filter}`, since(1), since(7), since(30)),
+      s.prepare(`SELECT d.day, COUNT(DISTINCT d.owner_id) people, SUM(d.lessons) lessons, SUM(d.active_ms) activeMs
+        FROM owner_daily d JOIN owners o ON o.id = d.owner_id
+        WHERE ${filter} AND d.day >= ?1 AND d.day <= ?2 AND d.lessons > 0 GROUP BY d.day ORDER BY d.day`, day, today),
+    ]);
+    c.header("Cache-Control", "no-store");
+    return c.json({ summary: summary!.results[0], daily: daily!.results, generatedAt: now.toISOString(), today });
+  });
+
   // ---------- settings ----------
 
   app.get("/api/v1/settings", async (c) => {
