@@ -570,3 +570,88 @@
 .world-about-ideas li {
     margin: 0;
 }
+
+/* D151: the price next to the pointer, its multiplier in brackets */
+.world-price-tag {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 6;
+    padding: 0.15rem 0.45rem;
+    border-radius: 0.4rem;
+    background: rgba(15, 18, 24, 0.88);
+    border: 1px solid var(--border);
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+}
+.world-price-tag .pi {
+    font-size: 0.7rem;
+    color: var(--warn-fg, #ffd666);
+}
+.world-price-tag.bad {
+    border-color: var(--err);
+    color: var(--err);
+}
+.world-first {
+    border-color: var(--accent);
+}
+/* D151: the administrator's ban window */
+.world-admin {
+    position: absolute;
+    top: 0.75rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 7;
+    width: min(26rem, 92%);
+    max-height: calc(100% - 5rem);
+    overflow: auto;
+    display: grid;
+    gap: 0.5rem;
+    background: rgba(15, 18, 24, 0.95);
+    border: 1px solid var(--border);
+    border-radius: 0.6rem;
+    padding: 0.6rem 0.9rem;
+    font-size: 0.88rem;
+}
+.world-admin p {
+    margin: 0;
+}
+.world-admin-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+.world-admin-head .pi {
+    color: var(--text-icon);
+}
+.world-admin-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.3rem;
+}
+.world-admin-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+}
+.world-admin-name {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+.world-admin-name strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.world-admin-row .btn {
+    white-space: nowrap;
+}
+.world-admin-error {
+    color: var(--err);
+}

@@ -609,13 +609,26 @@ const Level = z.number().int().min(0).max(63); // blocks above 25 (D129) are ref
 /** a random id the page makes per click; a retry sends the same one */
 const RequestId = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 
-export const WorldBuildRequestSchema = z.object({ requestId: RequestId, x: Coord, y: Level, z: Coord, type: z.string().regex(/^[a-z0-9_]{1,40}$/), rot: z.number().int().min(0).max(3), price: z.number().int().min(1).max(1_000_000) }).strict();
+export const WorldBuildRequestSchema = z.object({ requestId: RequestId, x: Coord, y: Level, z: Coord, type: z.string().regex(/^[a-z0-9_]{1,40}$/), rot: z.number().int().min(0).max(3), price: z.number().int().min(1).max(1_000_000), admin: z.boolean().optional() }).strict();
 export type WorldBuildRequest = z.infer<typeof WorldBuildRequestSchema>;
-export const WorldDestroyRequestSchema = z.object({ requestId: RequestId, blockId: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER), x: Coord, y: Level, z: Coord, price: z.number().int().min(1).max(1_000_000) }).strict();
+export const WorldDestroyRequestSchema = z.object({ requestId: RequestId, blockId: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER), x: Coord, y: Level, z: Coord, price: z.number().int().min(1).max(1_000_000), admin: z.boolean().optional() }).strict();
 export type WorldDestroyRequest = z.infer<typeof WorldDestroyRequestSchema>;
 /** takes back one's own build of the last seconds (D127), refunded; actionId is the build's revision (= its block id) */
 export const WorldUndoRequestSchema = z.object({ requestId: RequestId, actionId: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER) }).strict();
 export type WorldUndoRequest = z.infer<typeof WorldUndoRequestSchema>;
+/** D151: an administrator stops (or lets again) an account's edits of the world */
+export const WorldBanRequestSchema = z.object({ userId: z.string().min(1).max(64), banned: z.boolean() }).strict();
+export type WorldBanRequest = z.infer<typeof WorldBanRequestSchema>;
+/** D151: an account as an administrator sees it in the ban window */
+export interface WorldAdminUser {
+  id: string;
+  name: string;
+  /** blocks built (0 when the account never built) */
+  built: number;
+  banned: boolean;
+  /** banned since (ISO), when banned */
+  since?: string;
+}
 
 /** a block as the page draws it: [id, x, y, z, type, rot] */
 export type WorldBlockTuple = [number, number, number, number, string, number];
@@ -647,6 +660,12 @@ export interface WorldState {
   signedIn: boolean;
   /** the account may edit now (signed in, not blocked, world not read-only) */
   canEdit: boolean;
+  /** D151: an administrator stopped this account's edits; it still sees the world */
+  blocked: boolean;
+  /** D151: an administrator (user_roles 'admin'): may build and remove without points, anywhere */
+  admin: boolean;
+  /** D151, with ?coast=1 for an account: the cell of its newest standing block, where the first view opens */
+  home?: [number, number];
   mode: WorldMode;
   catalogVersion: string;
   foreignDestroyLimit: number;
@@ -666,6 +685,8 @@ export interface WorldChunk {
 export interface WorldChunks {
   revision: number;
   chunks: WorldChunk[];
+  /** D151: ids of the blocks in these chunks that the signed-in person built (for the prices that depend on it) */
+  mine?: number[];
 }
 export interface WorldChanges {
   revision: number;
@@ -683,6 +704,8 @@ export interface WorldBlockInfo {
   /** null: a block of the starting island, or its author deleted the account */
   creatorName: string | null;
   island: boolean;
+  /** D151: built by an administrator in admin mode: shown as "admin", without the account's name */
+  admin?: boolean;
   /** the signed-in person built it: removing it costs half its price (D140) */
   mine: boolean;
 }

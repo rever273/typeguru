@@ -369,21 +369,23 @@ describe("TypeWorld map rules", () => {
     await build(app, clock, a, 0, 0, 0);
     const ids: number[] = [];
     for (let y = 1; y <= 4; y++) ids.push((await build(app, clock, a, 0, y, 0)).body.change[7]);
-    const own = (await build(app, clock, b, 0, 5, 0)).body.change[7];
+    // D151: on top of somebody else's block a block costs twice
+    expect((await build(app, clock, b, 0, 5, 0)).body.error.code).toBe("PRICE_CHANGED");
+    const own = (await build(app, clock, b, 0, 5, 0, "red_brick", { price: 30 })).body.change[7];
     // past the free minute (D148)
     clock.ms += 80_000;
     // own blocks do not count against the limit
     expect((await destroy(app, clock, b, own, 0, 5, 0, "red_brick")).status).toBe(201);
     const r1 = await destroy(app, clock, b, ids[3]!, 0, 4, 0, "red_brick");
     expect(r1.status).toBe(201);
-    // own: 15 to build, 8 (half of 15, rounded up) to remove; somebody else's: 45
-    expect(r1.body.wallet.balance).toBe(1000 - 15 - 8 - 45);
+    // own: 30 to build on A's tower, 8 (half of 15, rounded up) to remove; somebody else's: 45
+    expect(r1.body.wallet.balance).toBe(1000 - 30 - 8 - 45);
     expect((await destroy(app, clock, b, ids[2]!, 0, 3, 0, "red_brick")).status).toBe(201);
     const third = await destroy(app, clock, b, ids[1]!, 0, 2, 0, "red_brick");
     expect(third.status).toBe(429);
     expect(third.body.error.code).toBe("DESTROY_LIMIT");
     expect(third.body.error.details.retryAt).toBeTruthy();
-    expect((await wallet(b.id))!.balance).toBe(1000 - 15 - 8 - 45 * 2);
+    expect((await wallet(b.id))!.balance).toBe(1000 - 30 - 8 - 45 * 2);
     // a day later the limit is free again
     clock.ms += 86_400_000;
     expect((await destroy(app, clock, b, ids[1]!, 0, 2, 0, "red_brick")).status).toBe(201);
@@ -494,7 +496,8 @@ describe("TypeWorld map rules", () => {
     // somebody else's fresh block costs the full rate; one's own after the minute costs half
     await build(app, clock, a, 0, 0, 0);
     const other = (await build(app, clock, b, 0, 1, 0)).body.change[7];
-    const late = (await build(app, clock, a, 0, 2, 0)).body.change[7];
+    // D151: on top of B's block it costs twice
+    const late = (await build(app, clock, a, 0, 2, 0, "red_brick", { price: 30 })).body.change[7];
     expect((await destroy(app, clock, a, other, 0, 1, 0, "red_brick", { price: 8 })).body.error.code).toBe("PRICE_CHANGED");
     clock.ms += 80_000;
     const w = (await wallet(a.id))!.balance;
@@ -591,5 +594,146 @@ describe("TypeWorld sync, audit and deletion", () => {
     expect(await count("world_actions", `owner_id = '${a.id}'`)).toBe(0);
     expect(await count("world_actions")).toBe(1);
     expect((await meta())!.builders).toBe(1);
+  });
+});
+
+describe("D151: administrators, bans, fair removals, the first view and bridges", () => {
+  const makeAdmin = (id: string) => db.prepare("INSERT INTO user_roles(user_id, role) VALUES (?1, 'admin')").bind(id).run();
+
+  it("an administrator in admin mode builds and removes without points, starts islands anywhere, and the blocks are signed admin", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 1000);
+    const boss = await player(app, clock, "boss@example.test");
+    await build(app, clock, a, 0, 0, 0);
+    const tower = (await build(app, clock, a, 0, 1, 0)).body.change[7];
+    // without the role the flag is refused, and nothing is written
+    const refused = await build(app, clock, boss, 50, 0, 50, "grass", { admin: true });
+    expect(refused.status).toBe(403);
+    expect(refused.body.error.code).toBe("NOT_ADMIN");
+    await makeAdmin(boss.id);
+    expect((await raw(app, "GET", "/api/v1/world/state", { jar: boss.jar })).body).toMatchObject({ admin: true, canEdit: true, blocked: false });
+    expect((await raw(app, "GET", "/api/v1/world/state", { jar: a.jar })).body.admin).toBe(false);
+    // an island far from any land, with no points at all
+    const island = await build(app, clock, boss, 50, 0, 50, "grass", { admin: true });
+    expect(island.status).toBe(201);
+    const top = await build(app, clock, boss, 50, 1, 50, "red_brick", { admin: true, price: 1 });
+    expect(top.status).toBe(201);
+    expect((await db.prepare("SELECT rule, price FROM world_actions WHERE id = ?1").bind(top.body.change[0]).first<Record<string, any>>())).toMatchObject({ rule: "admin", price: 15 });
+    // without admin mode it is an ordinary build: the points apply (this administrator has none)
+    expect((await build(app, clock, boss, 60, 0, 60)).body.error.code).toBe("NOT_ENOUGH_POINTS");
+    const info = (await raw(app, "GET", `/api/v1/world/block/${top.body.change[7]}`)).body;
+    expect(info).toMatchObject({ admin: true, creatorName: null });
+    // removing somebody else's block: free, not counted against the daily limit
+    clock.ms += 80_000;
+    const gone = await destroy(app, clock, boss, tower, 0, 1, 0, "red_brick", { admin: true, price: 15 });
+    expect(gone.status).toBe(201);
+    expect(await count("world_actions", "foreign_destroy = 1")).toBe(0);
+    expect(await wallet(boss.id)).toBeNull();
+    // the trigger checks the role too
+    await expect(
+      db.prepare("INSERT INTO world_actions(owner_id, request_id, kind, x, y, z, cx, cz, type, rot, price, created_at, created_ms, rule) VALUES (?1, 'manual-1', 'build', 70, 0, 70, 4, 4, 'grass', 0, 10, 'x', 1, 'admin')").bind(a.id).run(),
+    ).rejects.toThrow(/NOT_ADMIN/);
+    // an undo of an admin build gives no points back
+    const fresh = await build(app, clock, boss, 51, 0, 50, "grass", { admin: true });
+    const undone = await raw(app, "POST", "/api/v1/world/undo", { jar: boss.jar, body: { requestId: nextId(), actionId: fresh.body.change[0] } });
+    expect(undone.status).toBe(201);
+    expect(await wallet(boss.id)).toBeNull();
+  });
+
+  it("an administrator bans and unbans by name; a banned account still looks but cannot change anything; others never see the routes", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 1000);
+    const boss = await player(app, clock, "boss@example.test");
+    await db.prepare('UPDATE "user" SET name = ?2 WHERE id = ?1').bind(a.id, "Vandal_50%").run();
+    await build(app, clock, a, 0, 0, 0);
+    // a person without the role: the unknown-route answer
+    expect((await raw(app, "GET", "/api/v1/world/admin/users?q=van", { jar: a.jar })).status).toBe(404);
+    expect((await raw(app, "POST", "/api/v1/world/admin/ban", { jar: a.jar, body: { userId: boss.id, banned: true } })).status).toBe(404);
+    await makeAdmin(boss.id);
+    const found = (await raw(app, "GET", "/api/v1/world/admin/users?q=dal_5", { jar: boss.jar })).body.users;
+    expect(found).toEqual([{ id: a.id, name: "Vandal_50%", built: 1, banned: false }]);
+    // LIKE's own characters are matched literally
+    expect((await raw(app, "GET", "/api/v1/world/admin/users?q=%25", { jar: boss.jar })).body.users.map((u: any) => u.id)).toEqual([a.id]);
+    expect((await raw(app, "POST", "/api/v1/world/admin/ban", { jar: boss.jar, body: { userId: a.id, banned: true } })).status).toBe(200);
+    expect((await raw(app, "POST", "/api/v1/world/admin/ban", { jar: boss.jar, body: { userId: boss.id, banned: true } })).status).toBe(403);
+    expect((await raw(app, "POST", "/api/v1/world/admin/ban", { jar: boss.jar, body: { userId: "nobody", banned: true } })).status).toBe(404);
+    const bans = (await raw(app, "GET", "/api/v1/world/admin/bans", { jar: boss.jar })).body.users;
+    expect(bans).toHaveLength(1);
+    expect(bans[0]).toMatchObject({ id: a.id, name: "Vandal_50%", banned: true });
+    const state = (await raw(app, "GET", "/api/v1/world/state", { jar: a.jar })).body;
+    expect(state).toMatchObject({ blocked: true, canEdit: false });
+    expect((await build(app, clock, a, 1, 0, 0)).body.error.code).toBe("WORLD_BLOCKED");
+    // looking is still open
+    expect((await raw(app, "GET", "/api/v1/world/chunks?keys=0:0", { jar: a.jar })).status).toBe(200);
+    expect((await raw(app, "POST", "/api/v1/world/admin/ban", { jar: boss.jar, body: { userId: a.id, banned: false } })).status).toBe(200);
+    expect((await build(app, clock, a, 1, 0, 0)).status).toBe(201);
+  });
+
+  it("an addition put onto one's building later is removed at its build price, outside the daily limit; the limit is 15", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    expect((await meta())!.foreign_destroy_limit).toBe(15);
+    const a = await player(app, clock, "a@example.test", 1000);
+    const b = await player(app, clock, "b@example.test", 1000);
+    await build(app, clock, a, 0, 0, 0);
+    await build(app, clock, a, 1, 0, 0);
+    await build(app, clock, a, 2, 0, 0);
+    await build(app, clock, a, 0, 1, 0);
+    await build(app, clock, a, 2, 1, 0);
+    // B fills the gap between A's two walls (land below is common: a plain build) and adds a block on top of A's wall (twice the price)
+    const gapRes = await build(app, clock, b, 1, 1, 0);
+    expect(gapRes.body.error ?? null).toBeNull();
+    const gap = gapRes.body.change[7];
+    const onTop = (await build(app, clock, b, 0, 2, 0, "red_brick", { price: 30 })).body.change[7];
+    clock.ms += 80_000;
+    // 3x would be 45: A pays 15 for each, and nothing counts against the limit
+    expect((await destroy(app, clock, a, onTop, 0, 2, 0, "red_brick")).body.error.code).toBe("PRICE_CHANGED");
+    const before = (await wallet(a.id))!.balance;
+    const r1 = await destroy(app, clock, a, onTop, 0, 2, 0, "red_brick", { price: 15 });
+    expect(r1.status).toBe(201);
+    const r2 = await destroy(app, clock, a, gap, 1, 1, 0, "red_brick", { price: 15 });
+    expect(r2.status).toBe(201);
+    expect(before - (await wallet(a.id))!.balance).toBe(30);
+    expect(await count("world_actions", "rule = 'restore' AND foreign_destroy = 0")).toBe(2);
+    // B taking A's wall down is the full rate
+    const wall = (await blockAt(2, 1, 0))!.id;
+    expect((await destroy(app, clock, b, wall, 2, 1, 0, "red_brick", { price: 15 })).body.error.code).toBe("PRICE_CHANGED");
+    // a page may not claim the cheap rule for itself
+    await expect(
+      db
+        .prepare("INSERT INTO world_actions(owner_id, request_id, kind, x, y, z, cx, cz, type, rot, price, block_id, block_creator, foreign_destroy, created_at, created_ms, rule) VALUES (?1, 'manual-2', 'destroy', 2, 1, 0, 0, 0, 'red_brick', 0, 15, ?2, ?3, 1, 'x', 1, 'restore')")
+        .bind(b.id, wall, a.id)
+        .run(),
+    ).rejects.toThrow(/STALE_TARGET/);
+  });
+
+  it("a builder's first view opens at their newest block; chunks tell the signed-in person which blocks are theirs", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 1000);
+    const b = await player(app, clock, "b@example.test", 1000);
+    await build(app, clock, a, 0, 0, 0);
+    await build(app, clock, a, 1, 0, 0);
+    const bs = (await build(app, clock, b, 2, 0, 0)).body.change[7];
+    expect((await raw(app, "GET", "/api/v1/world/state?coast=1", { jar: a.jar })).body.home).toEqual([1, 0]);
+    expect((await raw(app, "GET", "/api/v1/world/state", { jar: a.jar })).body.home).toBeUndefined();
+    expect((await raw(app, "GET", "/api/v1/world/state?coast=1", { jar: new Jar() })).body.home).toBeUndefined();
+    const chunks = (await raw(app, "GET", "/api/v1/world/chunks?keys=0:0", { jar: b.jar })).body;
+    expect(chunks.mine).toEqual([bs]);
+    expect((await raw(app, "GET", "/api/v1/world/chunks?keys=0:0", { jar: new Jar() })).body.mine).toBeUndefined();
+  });
+
+  it("a bridge goes over the water next to land, land may follow it, and nothing stands on it", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 1000);
+    await build(app, clock, a, 0, 0, 0);
+    expect((await build(app, clock, a, 1, 1, 0, "bridge_wood")).body.error.code).toBe("BRIDGE_AT_SEA_LEVEL");
+    expect((await build(app, clock, a, 1, 0, 0, "bridge_wood")).status).toBe(201);
+    expect((await build(app, clock, a, 2, 0, 0, "bridge_stone", { rot: 1 })).status).toBe(201);
+    expect((await build(app, clock, a, 3, 0, 0, "grass")).status).toBe(201);
+    expect((await build(app, clock, a, 1, 1, 0)).body.error.code).toBe("ON_FLAT");
   });
 });

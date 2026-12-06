@@ -109,6 +109,9 @@ export class WorldEngine {
   private hoverFrame = 0;
   private lastPointer: { x: number; y: number } | null = null;
   private down: { x: number; y: number; t: number; id: number; touch: boolean } | null = null;
+  /** D151: the view is being dragged (turned, moved or zoomed): the preview would jump across the map, so it is hidden until the drag ends */
+  private dragging = false;
+  private dragMoved = false;
   private readonly iconCache = new Map<string, string>();
   private disposed = false;
 
@@ -130,7 +133,8 @@ export class WorldEngine {
     this.sun = new THREE.DirectionalLight(0xfff3dc, 2.2);
     this.sun.position.set(0.55, 1, 0.35).multiplyScalar(SUN_DISTANCE);
     this.scene.add(this.sun, this.sun.target);
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // PCFSoftShadowMap was removed from three.js (it fell back to PCF with a warning)
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     const shadow = this.sun.shadow;
     shadow.mapSize.set(2048, 2048);
     shadow.bias = -0.0004;
@@ -160,6 +164,8 @@ export class WorldEngine {
     this.controls.zoomToCursor = true;
     this.setDragMode("pan");
     this.controls.addEventListener("change", this.onControls);
+    this.controls.addEventListener("start", this.onDragStart);
+    this.controls.addEventListener("end", this.onDragEnd);
     this.controls.update();
 
     this.ghostLine = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.04, 1.04, 1.04)), new THREE.LineBasicMaterial({ color: TONES.ok }));
@@ -599,7 +605,23 @@ export class WorldEngine {
     });
   };
 
+  private onDragStart = (): void => {
+    this.dragging = true;
+    this.dragMoved = false;
+  };
+  private onDragEnd = (): void => {
+    this.dragging = false;
+    if (!this.dragMoved) return;
+    this.dragMoved = false;
+    // the preview comes back under the pointer where the view stopped
+    if (this.lastPointer) this.events.onHover(this.pick(this.lastPointer.x, this.lastPointer.y), { ...this.lastPointer });
+  };
+
   private onControls = (): void => {
+    if (this.dragging && !this.dragMoved) {
+      this.dragMoved = true;
+      this.events.onHover(null);
+    }
     // the water follows the camera in whole tiles, so its ripples stay put
     const t = this.controls.target;
     this.water.position.x = Math.round(t.x / 10) * 10;
@@ -629,7 +651,7 @@ export class WorldEngine {
     if (this.hoverFrame) return;
     this.hoverFrame = requestAnimationFrame(() => {
       this.hoverFrame = 0;
-      if (!this.lastPointer || e.pointerType === "touch") return;
+      if (!this.lastPointer || e.pointerType === "touch" || this.dragMoved) return;
       this.events.onHover(this.pick(this.lastPointer.x, this.lastPointer.y), { x: this.lastPointer.x, y: this.lastPointer.y });
     });
   };
@@ -663,6 +685,8 @@ export class WorldEngine {
     el.removeEventListener("pointerleave", this.onPointerLeave);
     el.removeEventListener("contextmenu", this.onContextMenu);
     this.controls.removeEventListener("change", this.onControls);
+    this.controls.removeEventListener("start", this.onDragStart);
+    this.controls.removeEventListener("end", this.onDragEnd);
     this.controls.dispose();
     for (const { mesh } of this.meshes.values()) mesh.dispose();
     this.meshes.clear();

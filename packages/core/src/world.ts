@@ -19,6 +19,10 @@ export const WORLD = {
   freeRemovalMs: 60_000,
   /** D148: the server's extra allowance on top of freeRemovalMs (the page sends a removal 5 s after the click, plus the network) */
   freeRemovalGraceMs: 15_000,
+  /** D151: removing somebody else's block that was added onto one's own building costs this many times the build price (no daily limit) */
+  restoreFactor: 1,
+  /** D151: a block put onto somebody else's building (on top of their block, or wall decor on their wall) costs this many times its price */
+  onForeignFactor: 2,
 } as const;
 
 export type BlockCategory = "terrain" | "stone" | "wood" | "construction" | "colors" | "roads" | "architecture" | "decor" | "nature" | "letters" | "fantasy" | "space";
@@ -74,7 +78,9 @@ export type BlockShape =
   | "cactus"
   | "dome"
   | "antenna"
-  | "saucer";
+  | "saucer"
+  // D151: a bridge deck over the water at sea level, as high as a road; it counts as land, so it links islands
+  | "bridge";
 
 /** a procedural surface: pattern, base colour, accent colour */
 export type Pattern =
@@ -310,6 +316,9 @@ arch("arch_stone", "arch", [STONE_B]);
 arch("arch_brick", "arch", [BRICK]);
 arch("fence_wood", "fence", [f("planks", "#a8794a", "#8a6238")]);
 arch("fence_iron", "fence", [f("metal", "#3a3d42", "#2a2d31")]);
+// D151: bridges (deck on top, beams, posts and rails): built at sea level like land, nothing stands on them
+arch("bridge_wood", "bridge", [f("planks", "#b5895a", "#946d44"), f("planks", "#6e4a32", "#5a3a26")]);
+arch("bridge_stone", "bridge", [f("paving", "#a5a29b", "#8a8780"), f("stoneBricks", "#9e9e98", "#7c7c76")]);
 
 // ---- wall decor (26, D143): pieces hung on a wall; each fills the cell in front of the wall it hangs on ----
 const dec = (id: string, shape: BlockShape, faces: Face[], place: "outdoor" | "indoor") => {
@@ -435,6 +444,8 @@ list.push({ id: "keyboard_statue", cat: "letters", shape: "keyboard", cost: 100,
 // D148: the stones of a pyramid cost like land, so a whole pyramid is affordable (owner's request)
 const PRICE_OVERRIDES: Record<string, number> = { sandstone: 10, hieroglyphs: 10, stairs_sandstone: 10, pyramid_sandstone: 10 };
 for (const t of list) t.cost = PRICE_OVERRIDES[t.id] ?? t.cost;
+// D151: a bridge stands at sea level like land (and only there)
+for (const t of list) if (t.shape === "bridge") t.terrain = true;
 
 export const BLOCK_TYPES: readonly BlockType[] = list;
 const byId = new Map(list.map((t) => [t.id, t]));
@@ -450,6 +461,52 @@ export const CATALOG_VERSION: string = (() => {
 export const buildPrice = (t: BlockType): number => t.cost;
 /** `own`: the person who destroys is the one who built the block (a block of the starting island, or of a deleted account, is nobody's own) */
 export const destroyPrice = (t: BlockType, own = false): number => (own ? Math.ceil(t.cost / WORLD.ownDestroyDivisor) : t.cost * WORLD.destroyFactor);
+
+/** D151: a block next to a change as the person acting sees it: its id (= the time order of the builds) and whether that person built it */
+export interface Neighbour {
+  id: number;
+  mine: boolean;
+}
+export type NeighbourAt = (x: number, y: number, z: number) => Neighbour | undefined;
+const SIDES4 = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+
+/**
+ * D151: what removing a block costs. One's own: half. Somebody else's block that was put onto one's own building later than it (on top of
+ * one's block above the ground, wall decor on one's wall, or between two of one's blocks on the same level): the build price and no daily
+ * limit, so a builder can clean up an unwanted addition. Any other block of somebody else (or of nobody): 3× and the daily limit.
+ * The ground level (y = 0) is common land and never counts as anybody's building.
+ */
+export type RemovalKind = "own" | "restore" | "foreign";
+export function removalKind(target: { id: number; x: number; y: number; z: number; type: string; rot: number }, mine: boolean, at: NeighbourAt): RemovalKind {
+  if (mine) return "own";
+  if (target.y < 1) return "foreign";
+  const older = (n: Neighbour | undefined): boolean => !!n && n.mine && n.id < target.id;
+  if (target.y >= 2 && older(at(target.x, target.y - 1, target.z))) return "restore";
+  if (isWallDecor(target.type)) {
+    const [dx, dz] = wallBehind(target.rot);
+    if (older(at(target.x + dx, target.y, target.z + dz))) return "restore";
+  }
+  let sides = 0;
+  for (const [dx, dz] of SIDES4) if (older(at(target.x + dx, target.y, target.z + dz))) sides++;
+  return sides >= 2 ? "restore" : "foreign";
+}
+/** the multiplier of the build price a removal costs (own: half, rounded up) */
+export const REMOVAL_FACTOR: Readonly<Record<RemovalKind, number>> = { own: 1 / WORLD.ownDestroyDivisor, restore: WORLD.restoreFactor, foreign: WORLD.destroyFactor };
+export const removalPrice = (t: BlockType, kind: RemovalKind): number => (kind === "own" ? Math.ceil(t.cost / WORLD.ownDestroyDivisor) : t.cost * REMOVAL_FACTOR[kind]);
+
+/**
+ * D151: a block put onto somebody else's building costs WORLD.onForeignFactor times its price: on top of their block above the ground, or
+ * wall decor hung on their wall. Building on the common land, next to anything, or onto one's own blocks costs the plain price.
+ */
+export function buildFactor(typeId: string, x: number, y: number, z: number, rot: number, at: NeighbourAt): number {
+  if (y < 1) return 1;
+  const foreign = (n: Neighbour | undefined): boolean => !!n && !n.mine;
+  if (isWallDecor(typeId)) {
+    const [dx, dz] = wallBehind(rot);
+    return foreign(at(x + dx, y, z + dz)) ? WORLD.onForeignFactor : 1;
+  }
+  return y >= 2 && foreign(at(x, y - 1, z)) ? WORLD.onForeignFactor : 1;
+}
 
 /** floor division into chunk coordinates (correct for negative cells) */
 export const chunkOf = (n: number): number => Math.floor(n / WORLD.chunk);
@@ -473,13 +530,16 @@ export type WorldRuleCode =
   | "HOLDS_DECOR"
   | "WOULD_FLOAT"
   | "NOTHING_ON_TOP"
-  | "TOPLESS_UNDER_BLOCK";
+  | "TOPLESS_UNDER_BLOCK"
+  | "BRIDGE_AT_SEA_LEVEL";
 
 /** thin shapes: nothing stands on them (it would hang in the air above their top) */
 export const isFlat = (typeId: string | undefined): boolean => {
   const t = typeId ? byId.get(typeId) : undefined;
-  return !!t && (t.shape === "floor" || t.shape === "slab");
+  return !!t && (t.shape === "floor" || t.shape === "slab" || t.shape === "bridge");
 };
+/** D151: a bridge deck at sea level */
+export const isBridge = (typeId: string | undefined): boolean => byId.get(typeId ?? "")?.shape === "bridge";
 
 /**
  * D148: shapes without a flat top (plants, trees, lamps, spires, pyramid tops, domes, monuments...): nothing stands on them, and they do
@@ -525,6 +585,7 @@ export function buildShapeError(typeId: string, x: number, y: number, z: number,
   if (![x, y, z, rot].every(Number.isInteger) || Math.abs(x) > WORLD.maxXZ || Math.abs(z) > WORLD.maxXZ || y < 0 || y > WORLD.maxY) return "OUT_OF_BOUNDS";
   if (rot < 0 || rot > 3 || (!t.rotatable && rot !== 0)) return "ROTATION_INVALID";
   if (y === 0 && !t.terrain) return "TERRAIN_ONLY_AT_GROUND";
+  if (y !== 0 && t.shape === "bridge") return "BRIDGE_AT_SEA_LEVEL";
   return null;
 }
 
@@ -539,11 +600,12 @@ export interface MapView {
   land: number;
 }
 
-/** the map rules of migration 0020's trigger, for the local preview (the server decides) */
-export function placementError(map: MapView, typeId: string, x: number, y: number, z: number, rot: number): WorldRuleCode | null {
+/** the map rules of migration 0020's trigger, for the local preview (the server decides); `admin` (D151) may start land anywhere */
+export function placementError(map: MapView, typeId: string, x: number, y: number, z: number, rot: number, admin = false): WorldRuleCode | null {
   const shape = buildShapeError(typeId, x, y, z, rot);
   if (shape) return shape;
   if (map.has(x, y, z)) return "CELL_OCCUPIED";
+  if (y === 0 && admin) return null;
   if (map.land === 0) return y === 0 && x === 0 && z === 0 ? null : "FIRST_BLOCK_AT_CENTRE";
   if (y === 0) return map.has(x + 1, 0, z) || map.has(x - 1, 0, z) || map.has(x, 0, z + 1) || map.has(x, 0, z - 1) ? null : "NO_ADJACENT_LAND";
   if (!map.has(x, 0, z)) return "NO_FOUNDATION";
@@ -556,7 +618,9 @@ export function placementError(map: MapView, typeId: string, x: number, y: numbe
 export function flatError(map: Pick<MapView, "typeAt">, typeId: string, x: number, y: number, z: number): WorldRuleCode | null {
   if (!map.typeAt || y < 1) return null;
   // D143: a decoration hangs on its wall, so a floor below it or under it leaves no gap
-  const below = y > 1 && !isWallDecor(typeId) ? map.typeAt(x, y - 1, z) : undefined;
+  const under = isWallDecor(typeId) ? undefined : map.typeAt(x, y - 1, z);
+  // the ground level carries blocks, except a bridge (D151)
+  const below = y > 1 || isBridge(under) ? under : undefined;
   if (isFlat(below)) return "ON_FLAT";
   if (isTopless(below)) return "NOTHING_ON_TOP";
   const above = map.typeAt(x, y + 1, z);
