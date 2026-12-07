@@ -1,13 +1,13 @@
 import type { Context, Hono } from "hono";
-import { WorldBanRequestSchema, WorldBuildRequestSchema, WorldDestroyRequestSchema, WorldUndoRequestSchema, type WorldActionResult, type WorldAdminUser, type WorldBlockInfo, type WorldChangeTuple, type WorldChanges, type WorldChunks, type WorldFigures, type WorldMode, type WorldState, type WorldWallet } from "@typeguru/contracts";
+import { WorldBanRequestSchema, WorldPerfReportSchema, type WorldPerfReport, type WorldPerfReportRow, WorldBuildRequestSchema, WorldDestroyRequestSchema, WorldUndoRequestSchema, type WorldActionResult, type WorldAdminUser, type WorldBlockInfo, type WorldChangeTuple, type WorldChanges, type WorldChunks, type WorldFigures, type WorldMode, type WorldState, type WorldTile, type WorldTileIndex, type WorldWallet, WORLD_TILE_CHUNKS } from "@typeguru/contracts";
 import { blockType, buildFactor, buildPrice, buildShapeError, CATALOG_VERSION, cellKey, chunkOf, flatError, holdsDecor, isWallDecor, packChunk, removalKind, removalPrice, slotOf, wallBehind, wallError, wouldFloat, WORLD, type Neighbour, type NeighbourAt, type PlacedBlock } from "@typeguru/core";
 import type { ZodType } from "zod";
 import { isAdmin } from "./acquisition.js";
 import { ApiError } from "./errors.js";
 import { hit, LIMITS } from "./limits.js";
-import { accountOf, readBatch } from "./owner.js";
+import { accountOf, readBatch, readOwner } from "./owner.js";
 import type { Store } from "./store.js";
-import type { AppEnv, Deps } from "./types.js";
+import type { AppEnv, Deps, TileCache } from "./types.js";
 
 /**
  * TypeWorld (D126, migration 0020). Reads are open to everybody (the map has no personal data); a paid change needs an account. The rules
@@ -15,9 +15,37 @@ import type { AppEnv, Deps } from "./types.js";
  */
 
 /** chunks one request may ask for, changes one poll returns, land chunks the first view looks at */
-export const WORLD_LIMITS = { chunksPerRequest: 64, changesPerPoll: 500, landChunks: 2000 } as const;
+export const WORLD_LIMITS = { chunksPerRequest: 64, changesPerPoll: 500, landChunks: 2000, tilesPerIndex: 64 } as const;
+/**
+ * the first part of every tile key. A tile key is (last action id in the tile, its block count): unique as long as action ids only grow. After
+ * a whole-world rollback (D1 Time Travel) ids are given again, so raise this number in the same deploy: every cached tile is then left behind.
+ */
+export const WORLD_TILE_EPOCH = 1;
+/** how long a browser and the edge keep a tile under its key (it never changes under that key; the epoch covers a rollback) */
+export const WORLD_TILE_MAX_AGE = 7 * 86_400;
+/** the per-data-centre cache of tiles (the Cache API of Cloudflare; tests replace it) */
+export const cloudflareTileCache: TileCache = {
+  async match(key) {
+    try {
+      const hit = await caches.default.match(new Request(key));
+      return hit ? new Response(hit.body, hit) : undefined;
+    } catch {
+      return undefined;
+    }
+  },
+  async put(key, res) {
+    try {
+      await caches.default.put(new Request(key), res);
+    } catch {
+      /* unavailable cache: the next request reads D1 */
+    }
+  },
+};
 
 const MAX_BODY_BYTES = 2048;
+/** D157: a lag report carries up to 24 request timings, and the cap on all reports of the last day */
+const REPORT_BODY_BYTES = 8192;
+const REPORTS_PER_DAY = 300;
 
 /** the award of a completed lesson, in its completion batch: once per lesson (UNIQUE xp_events.lesson_id), only after activation */
 export function worldAwardStatements(s: Store, owner: string, chars: number, nowIso: string): D1PreparedStatement[] {
@@ -58,6 +86,7 @@ export function worldForgetStatements(s: Store, owner: string): D1PreparedStatem
     s.prepare("UPDATE world_blocks SET creator_id = NULL WHERE creator_id = ?1", owner),
     s.prepare("UPDATE world_actions SET owner_id = NULL WHERE owner_id = ?1", owner),
     s.prepare("UPDATE world_actions SET block_creator = NULL WHERE block_creator = ?1", owner),
+    s.prepare("DELETE FROM world_perf_reports WHERE owner_id = ?1", owner),
   ];
 }
 
@@ -219,10 +248,10 @@ const adminOnly = (): ApiError => new ApiError(403, "NOT_ADMIN", RULE_TEXT.NOT_A
 
 const ruleError = (code: string, details?: unknown): ApiError => new ApiError(RULE_STATUS[code] ?? 409, code, RULE_TEXT[code] ?? code, details);
 
-async function smallBody<T>(c: Context<AppEnv>, schema: ZodType<T>): Promise<T> {
-  if (Number(c.req.header("Content-Length") ?? 0) > MAX_BODY_BYTES) throw new ApiError(413, "PAYLOAD_TOO_LARGE", "The request is too large");
+async function smallBody<T>(c: Context<AppEnv>, schema: ZodType<T>, max = MAX_BODY_BYTES): Promise<T> {
+  if (Number(c.req.header("Content-Length") ?? 0) > max) throw new ApiError(413, "PAYLOAD_TOO_LARGE", "The request is too large");
   const text = await c.req.text();
-  if (text.length > MAX_BODY_BYTES) throw new ApiError(413, "PAYLOAD_TOO_LARGE", "The request is too large");
+  if (text.length > max) throw new ApiError(413, "PAYLOAD_TOO_LARGE", "The request is too large");
   let json: unknown;
   try {
     json = JSON.parse(text);
@@ -292,22 +321,133 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     });
     const s = c.get("store");
     const json = JSON.stringify(keys);
-    // D151: the signed-in person learns which of these blocks are theirs (prices depend on it); nobody learns anybody else's
-    const account = await accountOf(c);
-    const [meta, blocks] = await s.batch([
-      s.prepare("SELECT revision FROM world_meta WHERE id = 1"),
-      s.prepare("SELECT b.id, b.x, b.y, b.z, b.cx, b.cz, b.type, b.rot, b.creator_id = ?2 AS mine FROM json_each(?1) k JOIN world_blocks b ON b.cx = json_extract(k.value, '$[0]') AND b.cz = json_extract(k.value, '$[1]')", json, account?.id ?? ""),
+    // D151: the signed-in person learns which of these blocks are theirs (prices depend on it); nobody learns anybody else's. The session
+    // and the blocks are read side by side (one round trip less); the creator is compared here and never leaves the Worker
+    const [account, [meta, blocks]] = await Promise.all([
+      accountOf(c),
+      s.batch([
+        s.prepare("SELECT revision FROM world_meta WHERE id = 1"),
+        s.prepare("SELECT b.id, b.x, b.y, b.z, b.cx, b.cz, b.type, b.rot, b.creator_id FROM json_each(?1) k JOIN world_blocks b ON b.cx = json_extract(k.value, '$[0]') AND b.cz = json_extract(k.value, '$[1]')", json),
+      ]),
     ]);
     const revision = n(meta!.results[0]?.revision);
     const byChunk = new Map<string, PlacedBlock[]>(keys.map(([cx, cz]) => [`${cx}:${cz}`, []]));
     const mine: number[] = [];
     for (const r of blocks!.results) {
       byChunk.get(`${n(r.cx)}:${n(r.cz)}`)?.push({ id: n(r.id), x: n(r.x), y: n(r.y), z: n(r.z), type: String(r.type), rot: n(r.rot) });
-      if (n(r.mine) === 1) mine.push(n(r.id));
+      if (account && r.creator_id != null && String(r.creator_id) === account.id) mine.push(n(r.id));
     }
     const out: WorldChunks = { revision, chunks: keys.map(([cx, cz]) => ({ cx, cz, revision, ...packChunk(cx, cz, byChunk.get(`${cx}:${cz}`)!) })) };
     if (account) out.mine = mine;
     return c.json(out);
+  });
+
+  // ---------- tiles: the cacheable way to read the map (2026-12-07, typeworld-performance-plan.md Phase 2) ----------
+
+  /** the chunk keys of a tile, as the JSON the joins below read */
+  const tileChunks = (tx: number, tz: number): Array<[number, number]> => {
+    const out: Array<[number, number]> = [];
+    for (let i = 0; i < WORLD_TILE_CHUNKS; i++) for (let j = 0; j < WORLD_TILE_CHUNKS; j++) out.push([tx * WORLD_TILE_CHUNKS + i, tz * WORLD_TILE_CHUNKS + j]);
+    return out;
+  };
+  const tileLimit = Math.ceil((WORLD.maxXZ / WORLD.chunk + 1) / WORLD_TILE_CHUNKS) + 1;
+  const tileOf = (k: string): readonly [number, number] => {
+    const m = /^(-?\d{1,6}):(-?\d{1,6})$/.exec(k);
+    const tx = Number(m?.[1]);
+    const tz = Number(m?.[2]);
+    if (!m || Math.abs(tx) > tileLimit || Math.abs(tz) > tileLimit) throw new ApiError(400, "VALIDATION_ERROR", "A tile key is invalid");
+    return [tx, tz] as const;
+  };
+  /** a tile's key from its chunks' rows: the last action in it and its block count (a hand restore changes the count) */
+  const tileKey = (rev: unknown, blocks: unknown): string => `${WORLD_TILE_EPOCH}.${n(rev)}.${n(blocks)}`;
+
+  // the keys of the asked tiles (never cached: it is what tells a page which cached tiles are still current) and the person's own blocks
+  app.get("/api/v1/world/tiles", async (c) => {
+    const raw = [...new Set((c.req.query("tiles") ?? "").split(",").filter(Boolean))];
+    if (raw.length === 0 || raw.length > WORLD_LIMITS.tilesPerIndex) throw new ApiError(400, "VALIDATION_ERROR", `Ask for 1 to ${WORLD_LIMITS.tilesPerIndex} tiles`);
+    const tiles = raw.map(tileOf);
+    const chunks = tiles.flatMap(([tx, tz]) => tileChunks(tx, tz));
+    const s = c.get("store");
+    const txs = tiles.map(([tx]) => tx);
+    const tzs = tiles.map(([, tz]) => tz);
+    const asked = new Set(tiles.map(([tx, tz]) => `${tx}:${tz}`));
+    // D151: the signed-in person learns which blocks of these tiles are theirs (prices depend on it); nobody learns anybody else's. Read by
+    // the creator index (their own blocks only) within the bounds of the asked tiles, side by side with the keys
+    const mineRead = accountOf(c).then((account) =>
+      account
+        ? s.batch([
+            s.prepare(
+              "SELECT id, cx, cz FROM world_blocks WHERE creator_id = ?1 AND cx BETWEEN ?2 AND ?3 AND cz BETWEEN ?4 AND ?5",
+              account.id,
+              Math.min(...txs) * WORLD_TILE_CHUNKS,
+              Math.max(...txs) * WORLD_TILE_CHUNKS + WORLD_TILE_CHUNKS - 1,
+              Math.min(...tzs) * WORLD_TILE_CHUNKS,
+              Math.max(...tzs) * WORLD_TILE_CHUNKS + WORLD_TILE_CHUNKS - 1,
+            ),
+          ])
+        : null,
+    );
+    const [mineRows, [meta, rows]] = await Promise.all([
+      mineRead,
+      s.batch([
+        s.prepare("SELECT revision FROM world_meta WHERE id = 1"),
+        s.prepare("SELECT c.cx, c.cz, c.revision, c.blocks FROM json_each(?1) k JOIN world_chunks c ON c.cx = json_extract(k.value, '$[0]') AND c.cz = json_extract(k.value, '$[1]')", JSON.stringify(chunks)),
+      ]),
+    ]);
+    const byTile = new Map<string, { tx: number; tz: number; rev: number; blocks: number }>();
+    for (const r of rows!.results) {
+      const tx = Math.floor(n(r.cx) / WORLD_TILE_CHUNKS);
+      const tz = Math.floor(n(r.cz) / WORLD_TILE_CHUNKS);
+      const t = byTile.get(`${tx}:${tz}`) ?? { tx, tz, rev: Number.MIN_SAFE_INTEGER, blocks: 0 };
+      t.rev = Math.max(t.rev, n(r.revision));
+      t.blocks += n(r.blocks);
+      byTile.set(`${tx}:${tz}`, t);
+    }
+    const out: WorldTileIndex = { revision: n(meta!.results[0]?.revision), tiles: [...byTile.values()].map((t) => [t.tx, t.tz, tileKey(t.rev, t.blocks)]) };
+    if (mineRows) out.mine = mineRows[0]!.results.filter((r) => asked.has(`${Math.floor(n(r.cx) / WORLD_TILE_CHUNKS)}:${Math.floor(n(r.cz) / WORLD_TILE_CHUNKS)}`)).map((r) => n(r.id));
+    return c.json(out);
+  });
+
+  /**
+   * one tile under its key: the same answer for everybody and never different under that key, so the browser and the edge keep it (no
+   * database read for a tile already seen). An old key is sent on to the tile's current key.
+   */
+  app.get("/api/v1/world/tile/:tx/:tz/:key", async (c) => {
+    const [tx, tz] = tileOf(`${c.req.param("tx")}:${c.req.param("tz")}`);
+    const key = c.req.param("key");
+    if (!/^\d{1,4}\.-?\d{1,16}\.-?\d{1,9}$/.test(key)) throw new ApiError(400, "VALIDATION_ERROR", "A tile key is invalid");
+    const cache = deps.tileCache ?? cloudflareTileCache;
+    const url = new URL(c.req.url);
+    const cacheKey = `https://world-tiles.typeguru.invalid${url.pathname}`;
+    const cached = await cache.match(cacheKey);
+    if (cached) return cached;
+    // a tile not seen in this data centre: whole chunks are the dearest read of the world, limited per network
+    const ip = c.req.header("CF-Connecting-IP");
+    if (ip && !(await hit(c.get("store"), LIMITS.worldTilesPerIp, ip, deps.now().getTime(), c.env.BETTER_AUTH_SECRET))) throw ruleError("WORLD_RATE_LIMITED");
+    const s = c.get("store");
+    const json = JSON.stringify(tileChunks(tx, tz));
+    const [meta, keyRow, blocks] = await s.batch([
+      s.prepare("SELECT revision FROM world_meta WHERE id = 1"),
+      s.prepare("SELECT MAX(c.revision) AS rev, SUM(c.blocks) AS blocks, COUNT(*) AS n FROM json_each(?1) k JOIN world_chunks c ON c.cx = json_extract(k.value, '$[0]') AND c.cz = json_extract(k.value, '$[1]')", json),
+      s.prepare("SELECT b.id, b.x, b.y, b.z, b.cx, b.cz, b.type, b.rot FROM json_each(?1) k JOIN world_blocks b ON b.cx = json_extract(k.value, '$[0]') AND b.cz = json_extract(k.value, '$[1]')", json),
+    ]);
+    const k = keyRow!.results[0];
+    const current = n(k?.n) > 0 ? tileKey(k!.rev, k!.blocks) : null;
+    if (current === null) throw new ApiError(404, "NOT_FOUND", "This tile is empty");
+    // the tile changed since the page read its key: the current one (that answer is cached under its own address)
+    if (current !== key) return c.redirect(`/api/v1/world/tile/${tx}/${tz}/${current}`, 307);
+    const revision = n(meta!.results[0]?.revision);
+    const byChunk = new Map<string, PlacedBlock[]>(tileChunks(tx, tz).map(([cx, cz]) => [`${cx}:${cz}`, []]));
+    for (const r of blocks!.results) byChunk.get(`${n(r.cx)}:${n(r.cz)}`)?.push({ id: n(r.id), x: n(r.x), y: n(r.y), z: n(r.z), type: String(r.type), rot: n(r.rot) });
+    const out: WorldTile = { tx, tz, key, revision, chunks: tileChunks(tx, tz).map(([cx, cz]) => ({ cx, cz, revision, ...packChunk(cx, cz, byChunk.get(`${cx}:${cz}`)!) })) };
+    const res = new Response(JSON.stringify(out), { headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${WORLD_TILE_MAX_AGE}, immutable` } });
+    const put = cache.put(cacheKey, res.clone());
+    try {
+      c.executionCtx.waitUntil(put);
+    } catch {
+      await put;
+    }
+    return res;
   });
 
   // who built a block and when: the public display name (as in the leaderboard) and the time; nothing else about the account
@@ -317,10 +457,13 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const ip = c.req.header("CF-Connecting-IP");
     if (ip && !(await hit(c.get("store"), LIMITS.worldInfoPerIp, ip, deps.now().getTime(), c.env.BETTER_AUTH_SECRET))) throw ruleError("WORLD_RATE_LIMITED");
     // D151: a block an administrator built in admin mode is signed "admin" (the build action of the block has the same id)
-    const row = await c.get("store").prepare('SELECT b.id, b.type, b.created_at, b.creator_id, u.name, a.rule FROM world_blocks b LEFT JOIN "user" u ON u.id = b.creator_id LEFT JOIN world_actions a ON a.id = b.id WHERE b.id = ?1', id).first<Record<string, unknown>>();
+    // the block and the session side by side (one round trip less)
+    const [row, account] = await Promise.all([
+      c.get("store").prepare('SELECT b.id, b.type, b.created_at, b.creator_id, u.name, a.rule FROM world_blocks b LEFT JOIN "user" u ON u.id = b.creator_id LEFT JOIN world_actions a ON a.id = b.id WHERE b.id = ?1', id).first<Record<string, unknown>>(),
+      accountOf(c),
+    ]);
     if (!row) throw new ApiError(404, "STALE_TARGET", "This block is gone");
     // `mine` lets the page show the price of removing it (D140); a guest, or somebody else, is never the creator
-    const account = await accountOf(c);
     const byAdmin = row.rule === "admin";
     const info: WorldBlockInfo = { id, type: String(row.type), createdAt: String(row.created_at), creatorName: row.name == null || byAdmin ? null : String(row.name), island: id < 0, mine: Boolean(account && row.creator_id != null && String(row.creator_id) === account.id) };
     if (byAdmin) info.admin = true;
@@ -624,6 +767,60 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     return c.json(result, result.replayed ? 200 : 201);
     }),
   );
+
+  // ---------- D157: lag reports, sent only when a person presses "Lag report" ----------
+
+  // one validated report: numbers measured by the browser, the owner of the session (nothing is created for a visitor without a cookie),
+  // and Cloudflare's country and data centre; at most 3 per IP in 10 minutes and 300 a day in all, kept 30 days (cleanup.ts)
+  app.post("/api/v1/world/report", async (c) => {
+    const body = await smallBody(c, WorldPerfReportSchema, REPORT_BODY_BYTES);
+    const s = c.get("store");
+    const nowMs = deps.now().getTime();
+    const ip = c.req.header("CF-Connecting-IP");
+    const [allowed, owner] = await Promise.all([ip ? hit(s, LIMITS.worldReportPerIp, ip, nowMs, c.env.BETTER_AUTH_SECRET) : Promise.resolve(true), readOwner(c)]);
+    if (!allowed) throw ruleError("WORLD_RATE_LIMITED");
+    const cf = (c.req.raw as Request & { cf?: { country?: unknown; colo?: unknown } }).cf;
+    const code = (v: unknown, re: RegExp): string | null => (typeof v === "string" && re.test(v) ? v : null);
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(5)), (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+    const [res] = await s.batch([
+      s.prepare(
+        `INSERT INTO world_perf_reports(id, owner_id, created_at, country, colo, report) SELECT ?1, ?2, ?3, ?4, ?5, ?6
+         WHERE (SELECT COUNT(*) FROM world_perf_reports WHERE created_at >= ?7) < ?8`,
+        id,
+        owner,
+        new Date(nowMs).toISOString(),
+        code(cf?.country, /^[A-Z]{2}$/),
+        code(cf?.colo, /^[A-Z]{3,4}$/),
+        JSON.stringify(body),
+        new Date(nowMs - 86_400_000).toISOString(),
+        REPORTS_PER_DAY,
+      ),
+    ]);
+    if (!res!.meta.changes) throw ruleError("WORLD_RATE_LIMITED");
+    return c.json({ id });
+  });
+
+  // the newest reports for an administrator (everybody else gets the unknown-route answer)
+  app.get("/api/v1/world/admin/reports", async (c) => {
+    await administrator(c);
+    const rows = await c
+      .get("store")
+      .prepare(
+        `SELECT r.id, r.created_at, r.country, r.colo, r.report, o.kind, u.name FROM world_perf_reports r LEFT JOIN owners o ON o.id = r.owner_id
+         LEFT JOIN "user" u ON u.id = r.owner_id ORDER BY r.created_at DESC LIMIT 100`,
+      )
+      .all<Record<string, unknown>>();
+    const reports: WorldPerfReportRow[] = rows.results.map((r) => {
+      let report: WorldPerfReport | null = null;
+      try {
+        report = WorldPerfReportSchema.parse(JSON.parse(String(r.report)));
+      } catch {
+        /* a report of an older shape: shown without its numbers */
+      }
+      return { id: String(r.id), at: String(r.created_at), name: r.name == null ? "" : String(r.name), kind: r.kind === "user" ? "user" : r.kind === "guest" ? "guest" : "none", country: r.country == null ? null : String(r.country), colo: r.colo == null ? null : String(r.colo), report };
+    });
+    return c.json({ reports });
+  });
 
   // ---------- D151: administrators stop (and let again) the edits of an account; everybody else gets the unknown-route answer ----------
 

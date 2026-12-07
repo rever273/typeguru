@@ -16,6 +16,8 @@ export class Store {
   rowsRead = 0;
   rowsWritten = 0;
   queries = 0;
+  /** milliseconds spent waiting for batches (summed: batches run side by side count each), for the Server-Timing header */
+  dbMs = 0;
   /** the database size after the latest statement (D1 result metadata), null until a statement reported it */
   dbBytes: number | null = null;
 
@@ -44,7 +46,9 @@ export class Store {
   /** runs the statements in one round trip (reads) or one atomic transaction (writes) */
   async batch(statements: D1PreparedStatement[]): Promise<Array<D1Result<Record<string, unknown>>>> {
     this.queries++;
+    const started = Date.now();
     const results = (await this.db.batch(statements)) as Array<D1Result<Record<string, unknown>>>;
+    this.dbMs += Date.now() - started;
     this.count(results);
     return results;
   }

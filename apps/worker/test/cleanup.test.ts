@@ -193,17 +193,21 @@ describe("guest clean-up", () => {
       statements.push(env.DB.prepare("INSERT INTO verification(id, identifier, value, expiresAt, createdAt, updatedAt) VALUES (?1, ?2, 'v', ?3, ?3, ?3)").bind(`o-${i}`, `x-${i}`, past));
     }
     statements.push(env.DB.prepare("INSERT INTO rate_limits(key, window_end, count) VALUES ('live', ?1, 1)").bind(nowMs + 60_000));
+    // D157: lag reports older than 30 days go, younger ones stay
+    statements.push(env.DB.prepare("INSERT INTO world_perf_reports(id, created_at, report) VALUES ('old', ?1, '{}'), ('new', ?2, '{}')").bind(new Date(nowMs - 31 * DAY).toISOString(), new Date(nowMs - 29 * DAY).toISOString()));
     statements.push(env.DB.prepare("INSERT INTO verification(id, identifier, value, expiresAt, createdAt, updatedAt) VALUES ('keep', 'k', 'v', ?1, ?1, ?1)").bind(live));
     await env.DB.batch(statements);
     const first = await runCleanup(e, new Date(nowMs));
     // 2 statements of 200 per table in a run
     expect(first.rateLimits).toBe(400);
     expect(first.verification).toBe(400);
+    expect(first.perfReports).toBe(1);
     const second = await runCleanup(e, new Date(nowMs));
     expect(second.rateLimits).toBe(50);
     expect(second.verification).toBe(50);
     expect(await count("rate_limits")).toBe(1);
     expect(await count("verification")).toBe(1);
+    expect((await env.DB.prepare("SELECT id FROM world_perf_reports").all()).results).toEqual([{ id: "new" }]);
   });
 
   it("warns at 70% and 90% of the database size and stays quiet below", async () => {

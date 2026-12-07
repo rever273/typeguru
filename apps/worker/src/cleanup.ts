@@ -43,6 +43,8 @@ export interface CleanupReport {
   verification: number;
   /** expired sign-in sessions */
   sessions: number;
+  /** TypeWorld lag reports older than 30 days (D157) */
+  perfReports: number;
   rowsWritten: number;
   rowsRead: number;
   queries: number;
@@ -75,15 +77,16 @@ const FINISH_SQL = [
 
 export async function runCleanup(env: Env, now: Date, tuning: CleanupTuning = CLEANUP): Promise<CleanupReport> {
   const s = new Store(env.DB, env);
-  const report: CleanupReport = { owners: 0, lessons: 0, rateLimits: 0, verification: 0, sessions: 0, rowsWritten: 0, rowsRead: 0, queries: 0, dbBytes: null, stop: "done", more: false };
+  const report: CleanupReport = { owners: 0, lessons: 0, rateLimits: 0, verification: 0, sessions: 0, perfReports: 0, rowsWritten: 0, rowsRead: 0, queries: 0, dbBytes: null, stop: "done", more: false };
   const full = (): boolean => s.rowsWritten >= tuning.writeBudget || s.queries >= tuning.maxQueries;
   const stopFor = (): CleanupReport["stop"] => (s.rowsWritten >= tuning.writeBudget ? "budget" : "queries");
   try {
     // expired counters and library rows first: small, and they should never wait behind a long list of guests
-    const sweeps: Array<[string, unknown, "rateLimits" | "verification" | "sessions"]> = [
+    const sweeps: Array<[string, unknown, "rateLimits" | "verification" | "sessions" | "perfReports"]> = [
       ["DELETE FROM rate_limits WHERE key IN (SELECT key FROM rate_limits WHERE window_end < ?1 LIMIT ?2)", now.getTime(), "rateLimits"],
       ["DELETE FROM verification WHERE id IN (SELECT id FROM verification WHERE expiresAt < ?1 LIMIT ?2)", now.toISOString(), "verification"],
       ["DELETE FROM session WHERE id IN (SELECT id FROM session WHERE expiresAt < ?1 LIMIT ?2)", now.toISOString(), "sessions"],
+      ["DELETE FROM world_perf_reports WHERE id IN (SELECT id FROM world_perf_reports WHERE created_at < ?1 LIMIT ?2)", new Date(now.getTime() - 30 * 86_400_000).toISOString(), "perfReports"],
     ];
     for (const [sql, cutoff, field] of sweeps) {
       for (let i = 0; i < tuning.sweepRounds && !full(); i++) {

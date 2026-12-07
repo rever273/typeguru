@@ -630,6 +630,74 @@ export interface WorldAdminUser {
   since?: string;
 }
 
+/**
+ * D157: a lag report, sent only when a person presses "Lag report" in TypeWorld. Numbers the browser measured, plus the graphics card
+ * name and the browser's user agent (printable ASCII, cut short); nothing typed by the person. Times are milliseconds.
+ */
+const PerfMs = z.number().finite().min(0).max(600_000);
+const PerfCount = z.number().int().min(0).max(1_000_000_000);
+const PerfText = (max: number) => z.string().max(max).regex(/^[\x20-\x7e]*$/);
+export const WORLD_PERF_ROUTES = ["state", "chunks", "changes", "tiles", "tile", "build", "destroy", "undo", "block"] as const;
+export const WorldPerfRequestSchema = z
+  .object({ route: z.enum(WORLD_PERF_ROUTES), ms: PerfMs, app: PerfMs.optional(), db: PerfMs.optional(), cached: z.boolean(), ago: PerfMs })
+  .strict();
+export type WorldPerfRequest = z.infer<typeof WorldPerfRequestSchema>;
+export const WorldPerfReportSchema = z
+  .object({
+    v: z.literal(1),
+    /** seconds the world page has been open */
+    seconds: PerfCount,
+    /** gaps between frames while the view moved (the last few hundred): median, 90th percentile, worst; and how many */
+    frameP50: PerfMs,
+    frameP90: PerfMs,
+    frameMax: PerfMs,
+    movingFrames: PerfCount,
+    /** the browser's own time to issue one frame (median, 90th percentile) */
+    renderP50: PerfMs,
+    renderP90: PerfMs,
+    /** map rebuilds after new blocks: how many, the last and the worst */
+    rebuilds: PerfCount,
+    rebuildLast: PerfMs,
+    rebuildMax: PerfMs,
+    /** times the page lowered the resolution or switched to the simple look because it was slow */
+    slowSteps: PerfCount,
+    drawCalls: PerfCount,
+    triangles: PerfCount,
+    meshes: PerfCount,
+    blocks: PerfCount,
+    drawn: PerfCount,
+    quality: z.enum(["beautiful", "simple"]),
+    shadows: z.boolean(),
+    pixelRatio: z.number().finite().min(0).max(16),
+    devicePixelRatio: z.number().finite().min(0).max(16),
+    width: PerfCount,
+    height: PerfCount,
+    gpu: PerfText(160),
+    software: z.boolean(),
+    cores: PerfCount.optional(),
+    memoryGb: z.number().finite().min(0).max(4096).optional(),
+    netType: PerfText(16).optional(),
+    netRtt: PerfMs.optional(),
+    chunks: PerfCount,
+    chunkRequests: PerfCount,
+    /** the latest world requests (newest last) */
+    requests: z.array(WorldPerfRequestSchema).max(24),
+    ua: PerfText(240),
+  })
+  .strict();
+export type WorldPerfReport = z.infer<typeof WorldPerfReportSchema>;
+/** D157: a stored lag report as an administrator sees it */
+export interface WorldPerfReportRow {
+  id: string;
+  at: string;
+  /** account name, or "" for a guest or a visitor without a cookie */
+  name: string;
+  kind: "user" | "guest" | "none";
+  country: string | null;
+  colo: string | null;
+  report: WorldPerfReport | null;
+}
+
 /** a block as the page draws it: [id, x, y, z, type, rot] */
 export type WorldBlockTuple = [number, number, number, number, string, number];
 /** one change after a revision: [revision (= action id), kind, x, y, z, type, rot, block id] (a build's block id is its revision) */
@@ -687,6 +755,28 @@ export interface WorldChunks {
   chunks: WorldChunk[];
   /** D151: ids of the blocks in these chunks that the signed-in person built (for the prices that depend on it) */
   mine?: number[];
+}
+/**
+ * 2026-12-07: the cacheable way to read the map. A tile is TILE_CHUNKS × TILE_CHUNKS chunks; its key changes with every change inside it,
+ * so a tile answer under its key never changes and is cached by the browser and the edge (typeworld-performance-plan.md, Phase 2).
+ */
+export const WORLD_TILE_CHUNKS = 4;
+export interface WorldTileIndex {
+  /** the world revision the keys were read at */
+  revision: number;
+  /** the asked tiles that hold anything, as [tx, tz, key]; a tile not listed is empty sea up to `revision` */
+  tiles: Array<[number, number, string]>;
+  /** the signed-in person's own blocks in the asked tiles (for the prices that depend on it) */
+  mine?: number[];
+}
+export interface WorldTile {
+  tx: number;
+  tz: number;
+  key: string;
+  /** the world revision when this answer was made (every chunk is complete up to it) */
+  revision: number;
+  /** all chunks of the tile, empty ones included */
+  chunks: WorldChunk[];
 }
 export interface WorldChanges {
   revision: number;

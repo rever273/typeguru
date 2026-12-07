@@ -40,6 +40,8 @@ export async function deleteAccount(c: Context<AppEnv>, account: Account, nowIso
   const email = account.email.toLowerCase();
   await s.batch([
     // a merge that has not finished is cancelled: the guest's rows that were not moved yet stay with it, and it is a guest again (D60)
+    // lag reports this person sent as a guest before logging in (D157; the merge leaves them on the guest id)
+    s.prepare("DELETE FROM world_perf_reports WHERE owner_id IN (SELECT guest_id FROM merges WHERE user_id = ?1)", id),
     s.prepare("UPDATE owners SET merged_into = NULL WHERE merged_into = ?1 AND merged_at IS NULL AND id IN (SELECT guest_id FROM merges WHERE user_id = ?1 AND status <> 'done')", id),
     s.prepare("DELETE FROM merges WHERE user_id = ?1 AND status <> 'done'", id),
     s.prepare("DELETE FROM owner_settings WHERE owner_id = ?1", id),

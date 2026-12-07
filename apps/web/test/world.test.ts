@@ -75,6 +75,150 @@ describe("TypeWorld sync", () => {
     expect(sink.blocks.size).toBe(2);
     expect(sync.loadedChunks).toBe(2);
   });
+  it("loads chunk requests a few at a time, nearest part first, and keeps the rest when one fails", async () => {
+    const sink = sinkOf();
+    let inFlight = 0;
+    let most = 0;
+    const asked: string[] = [];
+    let fail = false;
+    const sync = new WorldSync(sink, {
+      chunks: async (keys) => {
+        asked.push(`${keys[0]![0]}:${keys[0]![1]}`);
+        inFlight++;
+        most = Math.max(most, inFlight);
+        await new Promise((ok) => setTimeout(ok, 5));
+        inFlight--;
+        if (fail) throw new Error("limit");
+        return { revision: 1, chunks: keys.map(([cx, cz]) => ({ cx, cz, revision: 1, types: [], data: [] })) };
+      },
+      changes: async () => ({ revision: 1, changes: [], more: false, figures: empty, wallet }),
+    });
+    const keys: Array<[number, number]> = [];
+    for (let cx = 0; cx < 20; cx++) for (let cz = 0; cz < 20; cz++) keys.push([cx, cz]);
+    await sync.ensure(keys);
+    expect(sync.loadedChunks).toBe(400);
+    expect(sync.requests).toBe(7);
+    expect(most).toBe(3);
+    expect(asked[0]).toBe("0:0");
+    // a failure is reported once; the chunks of the failed part wait for their pause, nothing stays "loading"
+    fail = true;
+    const more: Array<[number, number]> = [];
+    for (let cx = 30; cx < 50; cx++) for (let cz = 0; cz < 10; cz++) more.push([cx, cz]);
+    await expect(sync.ensure(more)).rejects.toThrow("limit");
+    fail = false;
+    await sync.ensure(more);
+    expect(sync.loadedChunks).toBeLessThan(600);
+    expect(sync.isLoaded(30, 0)).toBe(false);
+  });
+
+  it("reads new ground by tiles: one key request, sea tiles need nothing more, a tile under the read key is current up to the key request", async () => {
+    const sink = sinkOf();
+    const asked: string[] = [];
+    const tile = (tx: number, tz: number, key: string, revision: number, blocks: SyncBlock[]) => ({
+      tx,
+      tz,
+      key,
+      revision,
+      chunks: Array.from({ length: 16 }, (_, i) => {
+        const cx = tx * 4 + Math.floor(i / 4);
+        const cz = tz * 4 + (i % 4);
+        return { cx, cz, revision, ...packChunk(cx, cz, blocks.filter((b) => Math.floor(b.x / 16) === cx && Math.floor(b.z / 16) === cz)) };
+      }),
+    });
+    const sync = new WorldSync(sink, {
+      chunks: async () => {
+        throw new Error("not used");
+      },
+      changes: async () => ({ revision: 50, changes: [], more: false, figures: empty, wallet }),
+      tileIndex: async (tiles) => {
+        asked.push(`index ${tiles.map((t) => t.join(":")).join(",")}`);
+        return { revision: 50, tiles: [[0, 0, "1.10.1"], [1, 0, "1.12.1"]] };
+      },
+      tile: async (tx, tz, key) => {
+        asked.push(`tile ${tx}:${tz}`);
+        // tile 0:0 is served under the key read (an old cached answer made at revision 20); tile 1:0 changed since (sent on to a newer key)
+        return tx === 0 ? tile(0, 0, key, 20, [{ id: 10, x: 1, y: 0, z: 1, type: "grass", rot: 0 }]) : tile(1, 0, "1.60.2", 60, [{ id: 12, x: 70, y: 0, z: 1, type: "grass", rot: 0 }, { id: 60, x: 71, y: 0, z: 1, type: "grass", rot: 0 }]);
+      },
+    });
+    sync.since = 50;
+    await sync.ensure([[0, 0], [4, 0], [8, 0], [1, 0]]);
+    expect(asked[0]).toBe("index 0:0,1:0,2:0");
+    expect(asked.filter((a) => a.startsWith("tile")).sort()).toEqual(["tile 0:0", "tile 1:0"]);
+    expect([...sink.blocks.keys()].sort((a, b) => a - b)).toEqual([10, 12, 60]);
+    // only the asked chunks are known; the sea tile's chunk is known and empty
+    expect(sync.isLoaded(8, 0) && sync.isLoaded(1, 0) && !sync.isLoaded(2, 0)).toBe(true);
+    // labels: the old cached tile counts up to the key request (50), the newer one up to its own revision: the poll cursor never goes back
+    expect(sync.since).toBe(50);
+  });
+
+  it("a snapshot landing while a poll is in flight keeps the cursor down, so the next poll brings the actions it missed", async () => {
+    const sink = sinkOf();
+    let release: () => void = () => {};
+    const asked: number[] = [];
+    const sync = new WorldSync(sink, {
+      chunks: async () => ({ revision: 0, chunks: [] }),
+      changes: async (since) => {
+        asked.push(since);
+        if (asked.length === 1) await new Promise<void>((ok) => (release = ok));
+        return since < 101 ? { revision: 102, changes: [build(101, 1, 0, 1), build(102, 40, 0, 40)], more: false, figures: empty, wallet } : { revision: 102, changes: [build(102, 40, 0, 40)], more: false, figures: empty, wallet };
+      },
+    });
+    sync.since = 101;
+    sync.applySnapshot({ cx: 2, cz: 2, revision: 101, types: [], data: [] });
+    const first = sync.poll();
+    await Promise.resolve();
+    // a slow tile: chunk 0:0 complete up to 100 only
+    sync.applySnapshot({ cx: 0, cz: 0, revision: 100, types: [], data: [] });
+    release();
+    await first;
+    expect(sync.since).toBe(100);
+    await sync.poll();
+    expect(asked).toEqual([101, 100]);
+    expect(sink.blocks.has(101)).toBe(true);
+  });
+
+  it("a confirmed own build takes its real id in place; a build stored differently is replaced as before", async () => {
+    const blocks = new Map<number, SyncBlock>();
+    let adds = 0;
+    let removes = 0;
+    const sink = {
+      add: (b: SyncBlock) => {
+        if (blocks.has(b.id)) return;
+        adds++;
+        blocks.set(b.id, b);
+      },
+      remove: (id: number) => void (blocks.delete(id) && removes++),
+      blocksInChunk: (cx: number, cz: number) => [...blocks.values()].filter((b) => Math.floor(b.x / 16) === cx && Math.floor(b.z / 16) === cz),
+      rekey: (from: number, to: number) => {
+        const b = blocks.get(from);
+        if (!b || blocks.has(to)) return false;
+        blocks.delete(from);
+        b.id = to;
+        blocks.set(to, b);
+        return true;
+      },
+    };
+    const sync = new WorldSync(sink, { chunks: async (keys) => ({ revision: 4, chunks: keys.map(([cx, cz]) => ({ cx, cz, revision: 4, types: [], data: [] })) }), changes: async () => ({ revision: 6, changes: [], more: false, figures: empty, wallet }) });
+    sync.since = 4;
+    await sync.ensure([[0, 0]]);
+    const a = { id: PENDING_BASE + 1, x: 1, y: 0, z: 1, type: "grass", rot: 0 };
+    sync.addPending(a);
+    adds = 0;
+    sync.confirmPending(PENDING_BASE + 1, build(7, 1, 0, 1));
+    sync.dropPending(PENDING_BASE + 1);
+    sync.applyOwn(build(7, 1, 0, 1));
+    expect([...blocks.keys()]).toEqual([7]);
+    expect(adds + removes).toBe(0);
+    // stored with another turn: the shown block goes and the stored one comes
+    const b = { id: PENDING_BASE + 2, x: 2, y: 0, z: 2, type: "grass", rot: 1 };
+    sync.addPending(b);
+    sync.confirmPending(PENDING_BASE + 2, build(8, 2, 0, 2));
+    sync.dropPending(PENDING_BASE + 2);
+    sync.applyOwn(build(8, 2, 0, 2));
+    expect([...blocks.keys()].sort()).toEqual([7, 8]);
+    expect(blocks.get(8)!.rot).toBe(0);
+  });
+
   it("D152: a build shown before the answer survives a snapshot, gives way to a real block in its cell and goes when dropped", async () => {
     const sink = sinkOf();
     const sync = new WorldSync(sink, { chunks: async (keys) => ({ revision: 4, chunks: keys.map(([cx, cz]) => ({ cx, cz, revision: 4, types: [], data: [] })) }), changes: async () => ({ revision: 6, changes: [build(6, 2, 0, 2)], more: false, figures: empty, wallet }) });

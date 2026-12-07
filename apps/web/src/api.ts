@@ -1,7 +1,7 @@
 import { rememberKeys } from "./offline/lastKeys";
 import { sendFirstTouch } from "./attribution";
 import type { RecommendationAction } from "@typeguru/contracts";
-import type { AcquisitionReport, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldChunks, WorldDestroyRequest, WorldState, WorldUndoRequest, WorldAdminUser, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, KeysOverview, TopBoard, TopProfile, TopResponse, TypingLanguage, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
+import type { AcquisitionReport, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldChunks, WorldDestroyRequest, WorldTile, WorldTileIndex, WorldState, WorldUndoRequest, WorldAdminUser, WorldPerfReport, WorldPerfReportRow, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, KeysOverview, TopBoard, TopProfile, TopResponse, TypingLanguage, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
 
 /** The API client: same-origin JSON calls; the guest cookie is sent by the browser and never touched here. */
 
@@ -119,6 +119,9 @@ export type { AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysResult, 
 
 export const fetchWorldState = (coast = false) => send<WorldState>("GET", `/api/v1/world/state${coast ? "?coast=1" : ""}`);
 export const fetchWorldChunks = (keys: ReadonlyArray<readonly [number, number]>) => send<WorldChunks>("GET", `/api/v1/world/chunks?keys=${keys.map(([cx, cz]) => `${cx}:${cz}`).join(",")}`);
+// the cacheable map (2026-12-07): the keys of tiles (never cached), then each tile under its key (kept by the browser and the edge)
+export const fetchWorldTileIndex = (tiles: ReadonlyArray<readonly [number, number]>) => send<WorldTileIndex>("GET", `/api/v1/world/tiles?tiles=${tiles.map(([tx, tz]) => `${tx}:${tz}`).join(",")}`);
+export const fetchWorldTile = (tx: number, tz: number, key: string) => send<WorldTile>("GET", `/api/v1/world/tile/${tx}/${tz}/${key}`);
 export const fetchWorldChanges = (since: number) => send<WorldChanges>("GET", `/api/v1/world/changes?since=${since}`);
 export const fetchWorldBlock = (id: number) => send<WorldBlockInfo>("GET", `/api/v1/world/block/${id}`);
 export const worldBuild = (body: WorldBuildRequest) => send<WorldActionResult>("POST", "/api/v1/world/build", body);
@@ -129,6 +132,9 @@ export const worldUndo = (body: WorldUndoRequest) => send<WorldActionResult>("PO
 export const worldAdminUsers = (q: string) => send<{ users: WorldAdminUser[] }>("GET", `/api/v1/world/admin/users?q=${encodeURIComponent(q)}`);
 export const worldAdminBans = () => send<{ users: WorldAdminUser[] }>("GET", "/api/v1/world/admin/bans");
 export const worldAdminBan = (userId: string, banned: boolean) => send<{ ok: true }>("POST", "/api/v1/world/admin/ban", { userId, banned });
+/** D157: a lag report (sent only from the button) and the administrator's list of them */
+export const sendWorldReport = (report: WorldPerfReport) => send<{ id: string }>("POST", "/api/v1/world/report", report);
+export const worldAdminReports = () => send<{ reports: WorldPerfReportRow[] }>("GET", "/api/v1/world/admin/reports");
 
 export type AdminActivityReport = { summary: { total: number; guests: number | null; users: number | null; active1: number | null; active7: number | null; active30: number | null; lastSeen: string | null }; daily: Array<{ day: string; people: number; lessons: number; activeMs: number }>; generatedAt: string; today: string };
 export const fetchAdminActivity = () => send<AdminActivityReport>("GET", `/api/v1/admin/activity?tz=${encodeURIComponent(browserTimeZone())}`);

@@ -5,6 +5,10 @@
   // must not be later than the date of the installed workerd (check with `npx wrangler --version` after upgrades)
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_als"],
+  // the D1 primary is in Oceania and every API request makes several queries in a row: Smart Placement runs the Worker's fetch handler
+  // where requests finish fastest (next to the database), so a player far away pays one long hop instead of one per query.
+  // Static assets are still served next to the player. Enabled in the dashboard on 2026-12-07; kept here so a deploy keeps it.
+  "placement": { "mode": "smart" },
   "assets": {
     // the built SPA is served by Workers Static Assets; only /api/* runs the Worker first, so an unknown API path never gets the SPA page
     "not_found_handling": "404-page",

@@ -23,13 +23,15 @@ import {
     type BlockCategory,
     type NeighbourAt,
 } from '@typeguru/core';
-import { ApiRequestError, fetchWorldBlock, fetchWorldChanges, fetchWorldChunks, fetchWorldState, worldBuild, worldDestroy, worldUndo } from '../api';
+import { ApiRequestError, fetchWorldBlock, fetchWorldChanges, fetchWorldChunks, fetchWorldTile, fetchWorldTileIndex, fetchWorldState, worldBuild, worldDestroy, worldUndo } from '../api';
 import { currentLocale } from '../i18n';
 import { WorldEngine, type Block, type CameraView, type Hover } from './engine';
 import { isPendingId, PENDING_BASE, WorldSync, type SyncBlock } from './sync';
 import { WorldAdmin } from './WorldAdmin';
 import { WorldIdeas } from './WorldIdeas';
 import { WorldMiniMap } from './WorldMiniMap';
+import { buildReport, RequestLog } from './perfReport';
+import { WorldReport } from './WorldReport';
 import '../styles/08-world.css';
 
 /**
@@ -55,6 +57,10 @@ const SEED_KEY = 'tg_world_seed';
 const DRAG_KEY = 'tg_world_drag_rotate';
 // D145: a new key, so the plain look saved as a phone's old default is not kept; only a choice (or a slow device) is saved
 const QUALITY_KEY = 'tg_world_quality_v2';
+/** ?worldDebug in the address: the measurements panel over the map (technical, not translated; nothing is sent anywhere) */
+const DEBUG_PANEL = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('worldDebug');
+/** two small plain values (a hover line, a price tag) are the same */
+const sameValue = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
 // D151: an administrator's switch between admin mode and ordinary play, and the one-time note after a person's first block
 const ADMIN_KEY = 'tg_world_admin_mode';
 const FIRST_KEY = 'tg_world_first_block';
@@ -129,6 +135,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const host = useRef<HTMLDivElement>(null);
     const engineRef = useRef<WorldEngine | null>(null);
     const syncRef = useRef<WorldSync | null>(null);
+    // D157: the timings of recent world requests and the opening time, for a lag report (kept in the page, sent only from its button)
+    const requestLog = useRef<RequestLog | null>(null);
+    const openedAt = useRef(performance.now());
     const [state, setState] = useState<WorldState | null>(null);
     const [failed, setFailed] = useState<'webgl' | 'load' | null>(null);
     const [mode, setMode] = useState<Mode>('build');
@@ -148,7 +157,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const [search, setSearch] = useState('');
     const [recent, setRecent] = useState<string[]>(() => store.get<string[]>(RECENT_KEY, []).filter((id) => blockType(id)));
     const [icons, setIcons] = useState<Record<string, string>>({});
-    const [hoverLine, setHoverLine] = useState<{ key: string; values?: Record<string, unknown>; bad: boolean } | null>(null);
+    const [hoverLine, setHoverLineState] = useState<{ key: string; values?: Record<string, unknown>; bad: boolean } | null>(null);
+    // the pointer moves many times a second: an unchanged line or price keeps the page as it is (no re-render of the whole World page)
+    const setHoverLine = useCallback((v: typeof hoverLine) => setHoverLineState((p) => (sameValue(p, v) ? p : v)), []);
     const [pending, setPending] = useState<Target | null>(null);
     const [notice, setNotice] = useState<Notice | null>(null);
     const [details, setDetails] = useState(false);
@@ -160,6 +171,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const [dragRotate, setDragRotate] = useState(() => store.get<boolean>(DRAG_KEY, false));
     // D145: shadows and relief by default on every device; one that really cannot keep up falls back to the plain look by itself
     const [quality, setQualityState] = useState<'beautiful' | 'simple'>(() => store.get<'beautiful' | 'simple'>(QUALITY_KEY, 'beautiful'));
+    const softwareChecked = useRef(false);
     const setQuality = useCallback((q: 'beautiful' | 'simple') => {
         store.set(QUALITY_KEY, q);
         setQualityState(q);
@@ -190,6 +202,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const adminOn = Boolean(state?.admin && adminMode);
     const [adminOpen, setAdminOpen] = useState(false);
     const [ideasOpen, setIdeasOpen] = useState(false);
+    const [reportOpen, setReportOpen] = useState(false);
     // D153: the small map of the world; it redraws its frame when the view moves
     const [mapOpen, setMapOpenState] = useState(() => store.get<boolean>(MAP_KEY, false));
     const setMapOpen = (on: boolean) => {
@@ -202,7 +215,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     }, []);
     const [firstBlock, setFirstBlock] = useState(false);
     // D151: the price next to the pointer (with its multiplier)
-    const [priceTag, setPriceTag] = useState<{ text: string; bad: boolean } | null>(null);
+    const debugEl = useRef<HTMLPreElement | null>(null);
+    const [priceTag, setPriceTagState] = useState<{ text: string; bad: boolean } | null>(null);
+    const setPriceTag = useCallback((v: typeof priceTag) => setPriceTagState((p) => (sameValue(p, v) ? p : v)), []);
     const tagEl = useRef<HTMLDivElement | null>(null);
     const cursor = useRef<{ x: number; y: number } | null>(null);
     // D151: the blocks this person built (from the chunks and their own builds): prices depend on whose blocks are around
@@ -256,6 +271,10 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             return;
         }
         engineRef.current = engine;
+        const log = new RequestLog();
+        log.start();
+        requestLog.current = log;
+        openedAt.current = performance.now();
         // development, or ?worldDebug on any build: the measurements (docs/internal/typeworld-plan.md) read the renderer and the sync from here
         const debug = import.meta.env.DEV || new URLSearchParams(window.location.search).has('worldDebug');
         if (debug) (window as unknown as { __world?: WorldEngine }).__world = engine;
@@ -267,6 +286,13 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         for (const id of r.mine ?? []) mine.current.add(id);
                         return r;
                     }),
+                // the cacheable map: tiles kept by the browser and the edge; the keys tell which are current
+                tileIndex: (tiles) =>
+                    fetchWorldTileIndex(tiles).then((r) => {
+                        for (const id of r.mine ?? []) mine.current.add(id);
+                        return r;
+                    }),
+                tile: fetchWorldTile,
                 changes: (since) => {
                     const stamp = ++seq.current.sent;
                     return fetchWorldChanges(since).then((c) => (((c as WorldChanges & { stamp?: number }).stamp = stamp), c));
@@ -322,16 +348,79 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             iconTimer = setTimeout(next, 30);
         };
         iconTimer = setTimeout(next, 50);
+        // ?worldDebug: the measurements panel (docs/internal/typeworld-performance-plan.md, Phase 0), written straight into its element
+        let debugTimer: ReturnType<typeof setInterval> | null = null;
+        if (DEBUG_PANEL) {
+            let frames = engine.frames;
+            let at = performance.now();
+            debugTimer = setInterval(() => {
+                const el = debugEl.current;
+                if (!el) return;
+                const now = performance.now();
+                const fps = ((engine.frames - frames) * 1000) / (now - at);
+                frames = engine.frames;
+                at = now;
+                const info = engine.renderer.info;
+                const calls = (path: string) => {
+                    const list = performance.getEntriesByType('resource').filter((e) => e.name.includes(path)) as PerformanceResourceTiming[];
+                    const e = list[list.length - 1];
+                    if (!e) return '-';
+                    const server = e.serverTiming?.map((s) => `${s.name} ${Math.round(s.duration)}${s.description ? ` (${s.description})` : ''}`).join(', ');
+                    return `${Math.round(e.duration)} ms${server ? ` [${server}]` : ''} x${list.length}`;
+                };
+                el.textContent = [
+                    `fps ${fps.toFixed(0)} (frames drawn only while something changes)`,
+                    `draw calls ${info.render.calls}, triangles ${info.render.triangles}, meshes ${engine.meshCount}`,
+                    `blocks ${engine.blockCount}, drawn ${engine.drawnCount}, last rebuild ${engine.lastRebuildMs.toFixed(1)} ms`,
+                    `pixel ratio ${engine.renderer.getPixelRatio()}, shadows ${engine.renderer.shadowMap.enabled ? 'on' : 'off'}`,
+                    `gpu ${engine.gpu || '?'}${engine.softwareRendering ? ' (SOFTWARE)' : ''}`,
+                    `chunks ${sync.loadedChunks}, chunk requests ${sync.requests}`,
+                    `last tile keys ${calls('/world/tiles')}`,
+                    `last tile ${calls('/world/tile/')}`,
+                    `last build ${calls('/world/build')}`,
+                    `last poll ${calls('/world/changes')}`,
+                ].join('\n');
+            }, 500);
+        }
         return () => {
             closed = true;
             sync.stop();
             for (const timer of [loadTimer, saveTimer, iconTimer]) if (timer) clearTimeout(timer);
+            if (debugTimer) clearInterval(debugTimer);
+            log.stop();
+            requestLog.current = null;
             store.set(CAMERA_KEY, engine.view);
             engine.dispose();
             engineRef.current = null;
             syncRef.current = null;
         };
     }, [applyServer]);
+
+    /** D157: the lag report of this moment (null while the world is not drawn) */
+    const collectReport = useCallback(() => {
+        const engine = engineRef.current;
+        const sync = syncRef.current;
+        if (!engine || !sync) return null;
+        const now = performance.now();
+        return buildReport({
+            openedAt: openedAt.current,
+            now,
+            perf: engine.perf,
+            lastRebuildMs: engine.lastRebuildMs,
+            render: engine.renderer.info.render,
+            meshes: engine.meshCount,
+            blocks: engine.blockCount,
+            drawn: engine.drawnCount,
+            quality: engine.look,
+            shadows: engine.renderer.shadowMap.enabled,
+            pixelRatio: engine.renderer.getPixelRatio(),
+            gpu: engine.gpu,
+            software: engine.softwareRendering,
+            chunks: sync.loadedChunks,
+            chunkRequests: sync.requests,
+            requests: requestLog.current?.requests(now) ?? [],
+        });
+    }, []);
 
     // ---------- hover, click and the paid change ----------
 
@@ -596,10 +685,12 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         }
         // once per build, whichever way its answer went (the balance shown follows the newest server wallet)
         let settled = false;
+        // the temporary id (the shown block may take its real id in place, see confirmPending)
+        const shownId = shown?.id ?? 0;
         const settle = () => {
             if (!shown || settled) return;
             settled = true;
-            syncNow()?.dropPending(shown.id);
+            syncNow()?.dropPending(shownId);
             unanswered.current--;
             owed.current -= debit;
             if (debit) showBalance();
@@ -633,6 +724,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     await new Promise((ok) => setTimeout(ok, 1500));
                     res = await send();
                 }
+                // the block shown at once becomes the stored one in place (no second rebuild of the map)
+                if (shown) syncNow()?.confirmPending(shownId, res.change);
                 settle();
                 const sync = syncNow();
                 if (!sync) return true;
@@ -809,6 +902,17 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     useEffect(() => {
         const engine = engineRef.current;
         if (!engine) return;
+        // a browser drawing on the CPU (hardware acceleration off): simple graphics unless the person chose a look, and a word on why it is slow
+        if (!softwareChecked.current) {
+            softwareChecked.current = true;
+            if (engine.softwareRendering) {
+                show({ key: 'world.softwareRender', tone: 'info' });
+                if (store.get<string | null>(QUALITY_KEY, null) === null && quality === 'beautiful') {
+                    setQuality('simple');
+                    return;
+                }
+            }
+        }
         engine.setQuality(quality);
         engine.onSlow = () => {
             setQuality('simple');
@@ -917,6 +1021,39 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     }, [search, category, name]);
     const selected = typeId ? blockType(typeId) : undefined;
     const wallet = state?.wallet ?? EMPTY_WALLET;
+    // the block cards change only with the list, the choice, the pictures or the balance: not on every move of the pointer over the map
+    const chooseRef = useRef<(id: string) => void>(() => {});
+    const balance = wallet.balance;
+    const grid = useMemo(
+        () => (
+            <div className="world-grid" role="listbox" aria-label={t('world.blocksLabel')}>
+                {shown.map((b, i) => (
+                    <Fragment key={b.id}>
+                        {/* D144: wall decor in two groups, for the facade and for a room */}
+                        {b.place && !search && b.place !== shown[i - 1]?.place && (
+                            <div className="world-subcat" role="presentation">
+                                {t(`world.place.${b.place}`)}
+                            </div>
+                        )}
+                        <button
+                            type="button"
+                            role="option"
+                            aria-selected={b.id === typeId}
+                            className={`world-card${b.id === typeId && mode === 'build' ? ' on' : ''}`}
+                            onClick={() => chooseRef.current(b.id)}
+                            data-testid={`block-${b.id}`}
+                        >
+                            {icons[b.id] ? <img src={icons[b.id]} alt="" /> : <span className="world-icon-empty" />}
+                            <span className="world-card-name">{name(b.id)}</span>
+                            <span className={`world-card-price${balance < b.cost ? ' short' : ''}`}>{fmt(b.cost)}</span>
+                        </button>
+                    </Fragment>
+                ))}
+                {shown.length === 0 && <p className="muted">{t('world.searchEmpty')}</p>}
+            </div>
+        ),
+        [shown, search, typeId, mode, icons, name, balance, fmt, t],
+    );
     const figures = state?.figures;
 
     // the first switch to destroying explains its price and limit once
@@ -934,6 +1071,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     };
     releaseRef.current = release;
     // a click on the chosen block lets go of it (back to looking around)
+    chooseRef.current = (id: string) => choose(id);
     const choose = (id: string) => {
         if (id === live.current.typeId && live.current.mode === 'build') {
             release();
@@ -1120,31 +1258,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                                     ))}
                                 </div>
                             )}
-                            <div className="world-grid" role="listbox" aria-label={t('world.blocksLabel')}>
-                                {shown.map((b, i) => (
-                                    <Fragment key={b.id}>
-                                        {/* D144: wall decor in two groups, for the facade and for a room */}
-                                        {b.place && !search && b.place !== shown[i - 1]?.place && (
-                                            <div className="world-subcat" role="presentation">
-                                                {t(`world.place.${b.place}`)}
-                                            </div>
-                                        )}
-                                        <button
-                                            type="button"
-                                            role="option"
-                                            aria-selected={b.id === typeId}
-                                            className={`world-card${b.id === typeId && mode === 'build' ? ' on' : ''}`}
-                                            onClick={() => choose(b.id)}
-                                            data-testid={`block-${b.id}`}
-                                        >
-                                            {icons[b.id] ? <img src={icons[b.id]} alt="" /> : <span className="world-icon-empty" />}
-                                            <span className="world-card-name">{name(b.id)}</span>
-                                            <span className={`world-card-price${wallet.balance < b.cost ? ' short' : ''}`}>{fmt(b.cost)}</span>
-                                        </button>
-                                    </Fragment>
-                                ))}
-                                {shown.length === 0 && <p className="muted">{t('world.searchEmpty')}</p>}
-                            </div>
+                            {grid}
                         </>
                     )}
                 </aside>
@@ -1204,6 +1318,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             <i className="pi pi-star-fill" /> {priceTag.text}
                         </div>
                     )}
+                    {DEBUG_PANEL && <pre className="world-debug" ref={debugEl} />}
                     {!state && !failed && <div className="world-overlay">{t('common.loading')}</div>}
                     {failed === 'load' && <div className="world-overlay">{t('world.errors.NETWORK')}</div>}
                     {state && state.figures.land === 0 && <div className="world-empty">{t('world.empty')}</div>}
@@ -1274,6 +1389,10 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         <button type="button" className="btn" onClick={() => setMapOpen(!mapOpen)} aria-pressed={mapOpen} title={t(mapOpen ? 'world.map.hide' : 'world.map.show')}>
                             <i className="pi pi-map" aria-hidden="true" /> <span className="world-tool-label">{t(mapOpen ? 'world.map.hide' : 'world.map.show')}</span>
                         </button>
+                        {/* D157: an icon only, the toolbar is full; the tooltip and the screen-reader name say what it does */}
+                        <button type="button" className="btn" onClick={() => setReportOpen((v) => !v)} aria-expanded={reportOpen} title={t('world.report.hint')} aria-label={t('world.report.open')}>
+                            <i className="pi pi-chart-line" aria-hidden="true" />
+                        </button>
                         <button type="button" className="btn" onClick={() => setHelp((v) => !v)} aria-expanded={help} title={t('world.help')}>
                             <i className="pi pi-question-circle" aria-hidden="true" /> <span className="world-tool-label">{t('world.help')}</span>
                         </button>
@@ -1319,6 +1438,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         </div>
                     )}
                     {adminOpen && state?.admin && <WorldAdmin onClose={() => setAdminOpen(false)} />}
+                    {reportOpen && <WorldReport collect={collectReport} onClose={() => setReportOpen(false)} />}
                     {ideasOpen && engineRef.current && <WorldIdeas engine={engineRef.current} onClose={() => setIdeasOpen(false)} />}
                     {firstBlock && (
                         <div className="world-warn world-first" role="alertdialog" aria-label={t('world.firstBlock.title')}>

@@ -48,7 +48,7 @@ export interface RawOptions {
   https?: boolean;
   noOrigin?: boolean;
   /** Cloudflare's answer about the request (request.cf), e.g. { country: "DE" } */
-  cf?: { country?: string };
+  cf?: { country?: string; colo?: string };
 }
 
 /** one call as a browser with a cookie jar would make it (the jar is updated from the answer) */

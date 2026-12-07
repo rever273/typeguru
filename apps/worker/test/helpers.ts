@@ -11,7 +11,7 @@ export interface Clock {
 export function makeApp(clock: Clock, extra: Partial<Deps> = {}) {
   let n = 0;
   let seed = 17;
-  const app = createApp({ now: () => new Date(clock.ms), newId: () => `id-${String(++n).padStart(5, "0")}`, random: () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648), ...extra });
+  const app = createApp({ now: () => new Date(clock.ms), newId: () => `id-${String(++n).padStart(5, "0")}`, random: () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648), tileCache: { match: async () => undefined, put: async () => {} }, ...extra });
   return app;
 }
 
@@ -61,6 +61,6 @@ const migrations = (env as unknown as { TEST_MIGRATIONS: Parameters<typeof apply
  * and created again by the migrations).
  */
 export async function resetDb(): Promise<void> {
-  for (const table of ["quora_conversions", "acq_events", "acq_attribution", "leaderboard_test", "typing_tests", "world_actions", "world_blocks", "world_chunks", "world_wallet", "world_blocked", "world_meta", "merges", "leaderboard_lang", "leaderboard", "user_profile", "user_roles", "rate_limits", "verification", "account", "session", "user", "owner_daily", "owner_state", "xp_events", "key_lessons", "owner_settings", "owners", "top_cache_epoch", "d1_migrations"]) await env.DB.prepare(`DROP TABLE IF EXISTS ${table}`).run();
+  for (const table of ["quora_conversions", "acq_events", "acq_attribution", "leaderboard_test", "typing_tests", "world_actions", "world_blocks", "world_chunks", "world_wallet", "world_blocked", "world_perf_reports", "world_meta", "merges", "leaderboard_lang", "leaderboard", "user_profile", "user_roles", "rate_limits", "verification", "account", "session", "user", "owner_daily", "owner_state", "xp_events", "key_lessons", "owner_settings", "owners", "top_cache_epoch", "d1_migrations"]) await env.DB.prepare(`DROP TABLE IF EXISTS ${table}`).run();
   await applyD1Migrations(env.DB, migrations);
 }

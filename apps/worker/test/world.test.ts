@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { blockType, destroyPrice, lessonText, unpackChunk } from "@typeguru/core";
 import { guestOwnerId } from "../src/guest.js";
 import { Jar, raw, signInByEmail } from "./authHelpers.js";
+import { slowPath } from "../src/app.js";
 import { count, makeApp, resetDb, typed, type App, type Clock } from "./helpers.js";
 
 const start = (): Clock => ({ ms: Date.parse("2026-12-02T12:00:00Z") });
@@ -592,6 +593,52 @@ describe("TypeWorld sync, audit and deletion", () => {
     expect(coast.landChunks).toEqual([[0, 0, 1]]);
   });
 
+  it("tiles: keys for the asked tiles, one answer per key (cached, the same for everybody), an old key sent on, own blocks only to their builder", async () => {
+    const clock = start();
+    const stored = new Map<string, Response>();
+    const app = makeApp(clock, { tileCache: { match: async (k) => stored.get(k)?.clone(), put: async (k, r) => void stored.set(k, r) } });
+    const a = await player(app, clock, "a@example.test", 1000);
+    const b = await player(app, clock, "b@example.test", 1000);
+    await build(app, clock, a, 0, 0, 0);
+    await build(app, clock, a, -1, 0, 0);
+    await build(app, clock, a, 0, 0, 1);
+    // tile 0:0 holds chunk 0:0 (cells 0..63), tile -1:0 holds chunk -1:0; tile 5:5 is sea
+    const index = (await raw(app, "GET", "/api/v1/world/tiles?tiles=0:0,-1:0,5:5", { jar: a.jar })).body;
+    expect(index.tiles.map((t: any) => `${t[0]}:${t[1]}`).sort()).toEqual(["-1:0", "0:0"]);
+    expect(index.mine.length).toBe(3);
+    const other = (await raw(app, "GET", "/api/v1/world/tiles?tiles=0:0,-1:0", { jar: b.jar })).body;
+    expect(other.mine).toEqual([]);
+    const guest = (await raw(app, "GET", "/api/v1/world/tiles?tiles=0:0")).body;
+    expect(guest.mine).toBeUndefined();
+    const key0 = index.tiles.find((t: any) => t[0] === 0)[2];
+    const tile = await raw(app, "GET", `/api/v1/world/tile/0/0/${key0}`);
+    expect(tile.status).toBe(200);
+    expect(tile.res.headers.get("Cache-Control")).toMatch(/^public, max-age=\d+, immutable$/);
+    expect(tile.body.chunks.length).toBe(16);
+    expect(tile.body.chunks.reduce((s: number, c: any) => s + c.data.length / 5, 0)).toBe(2);
+    expect(JSON.stringify(tile.body)).not.toContain(a.id);
+    // the second ask is the cached answer (no database read)
+    await db.prepare("UPDATE world_blocks SET type = 'sand' WHERE x = 0 AND z = 1").run();
+    expect((await raw(app, "GET", `/api/v1/world/tile/0/0/${key0}`)).body).toEqual(tile.body);
+    // a change gives the tile a new key; the old key is sent on to it
+    await build(app, clock, b, 1, 0, 0);
+    const key1 = (await raw(app, "GET", "/api/v1/world/tiles?tiles=0:0")).body.tiles[0][2];
+    expect(key1).not.toBe(key0);
+    stored.clear();
+    const moved = await raw(app, "GET", `/api/v1/world/tile/0/0/${index.tiles.find((t: any) => t[0] === 0)[2].replace(/\.\d+$/, ".999")}`);
+    expect(moved.status).toBe(307);
+    expect(moved.res.headers.get("Location")).toBe(`/api/v1/world/tile/0/0/${key1}`);
+    expect(moved.res.headers.get("Cache-Control")).toBe("no-store");
+    // a removal changes the key too, also when the block count comes back to an earlier number
+    const one = (await blockAt(1, 0, 0))!;
+    await destroy(app, clock, b, one.id, 1, 0, 0, "grass");
+    const key2 = (await raw(app, "GET", "/api/v1/world/tiles?tiles=0:0")).body.tiles[0][2];
+    expect(new Set([key0, key1, key2]).size).toBe(3);
+    expect((await raw(app, "GET", "/api/v1/world/tile/5/5/1.1.1")).status).toBe(404);
+    expect((await raw(app, "GET", "/api/v1/world/tile/0/0/abc")).status).toBe(400);
+    expect((await raw(app, "GET", "/api/v1/world/tiles?tiles=x:1")).status).toBe(400);
+  });
+
   it("pointing at a block tells its author's public name and time, never an id; the island and deleted authors have no name", async () => {
     const clock = start();
     const app = makeApp(clock);
@@ -767,5 +814,90 @@ describe("D151: administrators, bans, fair removals, the first view and bridges"
     expect((await build(app, clock, a, 2, 0, 0, "bridge_stone", { rot: 1 })).status).toBe(201);
     expect((await build(app, clock, a, 3, 0, 0, "grass")).status).toBe(201);
     expect((await build(app, clock, a, 1, 1, 0)).body.error.code).toBe("ON_FLAT");
+  });
+});
+
+describe("D157: lag reports", () => {
+  const makeAdmin = (id: string) => db.prepare("INSERT INTO user_roles(user_id, role) VALUES (?1, 'admin')").bind(id).run();
+  const report = (extra: Record<string, unknown> = {}) => ({
+    v: 1, seconds: 120, frameP50: 16.7, frameP90: 40, frameMax: 220, movingFrames: 300, renderP50: 2.1, renderP90: 6, rebuilds: 12, rebuildLast: 3.9, rebuildMax: 18,
+    slowSteps: 1, drawCalls: 80, triangles: 120000, meshes: 60, blocks: 12000, drawn: 4000, quality: "simple", shadows: false, pixelRatio: 1, devicePixelRatio: 2,
+    width: 1400, height: 900, gpu: "ANGLE (Intel, Intel(R) UHD Graphics 620)", software: false, cores: 8, memoryGb: 8, netType: "4g", netRtt: 250, chunks: 40, chunkRequests: 3,
+    requests: [{ route: "tiles", ms: 820, app: 310, db: 300, cached: false, ago: 5000 }, { route: "tile", ms: 12, cached: true, ago: 4000 }], ua: "Mozilla/5.0 (Windows NT 10.0) Test",
+    ...extra,
+  });
+
+  it("a guest or account sends a validated report; only an administrator reads them, with country and data centre", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test");
+    const sent = await raw(app, "POST", "/api/v1/world/report", { jar: a.jar, ip: "198.51.100.7", body: report(), cf: { country: "IN", colo: "BOM" } });
+    expect(sent.status).toBe(200);
+    expect(sent.body.id).toMatch(/^[0-9A-F]{10}$/);
+    const row = await db.prepare("SELECT owner_id, country, colo, report FROM world_perf_reports WHERE id = ?1").bind(sent.body.id).first<Record<string, any>>();
+    expect(row).toMatchObject({ owner_id: a.id, country: "IN", colo: "BOM" });
+    expect(JSON.parse(row!.report).gpu).toContain("UHD");
+    // a visitor without a cookie: stored without an owner, and no guest is created
+    const owners = await count("owners");
+    expect((await raw(app, "POST", "/api/v1/world/report", { ip: "198.51.100.8", body: report() })).status).toBe(200);
+    expect(await count("owners")).toBe(owners);
+    expect(await count("world_perf_reports", "owner_id IS NULL")).toBe(1);
+    // the shape is strict: free text, unknown routes or fields are refused
+    expect((await raw(app, "POST", "/api/v1/world/report", { ip: "198.51.100.9", body: report({ note: "hello" }) })).status).toBe(400);
+    expect((await raw(app, "POST", "/api/v1/world/report", { ip: "198.51.100.9", body: report({ requests: [{ route: "admin", ms: 1, cached: false, ago: 0 }] }) })).status).toBe(400);
+    expect((await raw(app, "POST", "/api/v1/world/report", { ip: "198.51.100.9", body: report({ gpu: "Привет" }) })).status).toBe(400);
+    // only administrators read them
+    expect((await raw(app, "GET", "/api/v1/world/admin/reports", { jar: a.jar })).status).toBe(404);
+    expect((await raw(app, "GET", "/api/v1/world/admin/reports")).status).toBe(404);
+    const boss = await player(app, clock, "boss@example.test");
+    await makeAdmin(boss.id);
+    const list = (await raw(app, "GET", "/api/v1/world/admin/reports", { jar: boss.jar })).body.reports;
+    expect(list).toHaveLength(2);
+    expect(list.find((r: any) => r.id === sent.body.id)).toMatchObject({ kind: "user", country: "IN", colo: "BOM", report: { frameP90: 40 } });
+    expect(list.find((r: any) => r.id !== sent.body.id)).toMatchObject({ kind: "none", name: "" });
+  });
+
+  it("is limited per IP and per day, and goes with the account", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test");
+    for (let i = 0; i < 3; i++) expect((await raw(app, "POST", "/api/v1/world/report", { jar: a.jar, ip: "198.51.100.7", body: report() })).status).toBe(200);
+    expect((await raw(app, "POST", "/api/v1/world/report", { jar: a.jar, ip: "198.51.100.7", body: report() })).status).toBe(429);
+    // the day's cap of all reports
+    const stmt = db.prepare("INSERT INTO world_perf_reports(id, owner_id, created_at, report) VALUES (?1, NULL, ?2, '{}')");
+    await db.batch(Array.from({ length: 297 }, (_, i) => stmt.bind(`fill-${i}`, new Date(clock.ms).toISOString())));
+    expect((await raw(app, "POST", "/api/v1/world/report", { ip: "198.51.100.20", body: report() })).status).toBe(429);
+    // an account deletion removes its reports
+    let done = false;
+    for (let i = 0; i < 10 && !done; i++) done = (await raw(app, "POST", "/api/v1/account/delete", { jar: a.jar, body: { confirm: "DELETE" } })).body?.done === true;
+    expect(done).toBe(true);
+    expect(await count("world_perf_reports", `owner_id = '${a.id}'`)).toBe(0);
+    expect(await count("world_perf_reports")).toBe(297);
+  });
+});
+
+describe("D157: lag reports of a guest and the slow-request log", () => {
+  it("reports sent as a guest go when the account it merged into is deleted", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const jar = new Jar();
+    const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+    expect((await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: typed(clock, plan, 150) })).status).toBe(200);
+    const g = await guestOwnerId(jar.get("tg_guest")!);
+    const body = { v: 1, seconds: 1, frameP50: 1, frameP90: 1, frameMax: 1, movingFrames: 1, renderP50: 1, renderP90: 1, rebuilds: 0, rebuildLast: 0, rebuildMax: 0, slowSteps: 0, drawCalls: 1, triangles: 1, meshes: 1, blocks: 1, drawn: 1, quality: "simple", shadows: false, pixelRatio: 1, devicePixelRatio: 1, width: 1, height: 1, gpu: "", software: false, chunks: 0, chunkRequests: 0, requests: [], ua: "" };
+    expect((await raw(app, "POST", "/api/v1/world/report", { jar, ip: "198.51.100.30", body })).status).toBe(200);
+    expect(await count("world_perf_reports", `owner_id = '${g}'`)).toBe(1);
+    await signInByEmail(app, clock, "ada@example.test", jar);
+    for (let i = 0; i < 4; i++) await raw(app, "GET", "/api/v1/me", { jar });
+    let done = false;
+    for (let i = 0; i < 10 && !done; i++) done = (await raw(app, "POST", "/api/v1/account/delete", { jar, body: { confirm: "DELETE" } })).body?.done === true;
+    expect(done).toBe(true);
+    expect(await count("world_perf_reports")).toBe(0);
+  });
+
+  it("logs paths without ids", () => {
+    expect(slowPath("/api/v1/world/tile/-1/3/1.2965.679")).toBe("/api/v1/world/tile/:n/:n/:n");
+    expect(slowPath("/api/v1/keys/0f3c2a4e-aaaa-bbbb-cccc-1234567890ab/complete")).toBe("/api/v1/keys/:n/complete");
+    expect(slowPath("/api/v1/world/changes")).toBe("/api/v1/world/changes");
   });
 });

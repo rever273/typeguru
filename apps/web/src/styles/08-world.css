@@ -655,6 +655,22 @@
 .world-admin-error {
     color: var(--err);
 }
+/* D157: the lag reports in the admin window */
+.world-admin-report {
+    display: grid;
+    gap: 0.2rem;
+    padding-top: 0.3rem;
+    border-top: 1px solid var(--border);
+    font-size: 0.85rem;
+}
+.world-admin-report pre {
+    margin: 0.2rem 0 0;
+    max-height: 16rem;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+    font-size: 0.75rem;
+}
 
 /* D153: the small map of the world, at the top of the view */
 .world-minimap {
@@ -772,4 +788,21 @@
         width: 88px;
         height: 62px;
     }
+}
+
+/* ?worldDebug: the measurements panel (technical, see WorldPage) */
+.world-debug {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  z-index: 5;
+  margin: 0;
+  padding: 6px 8px;
+  max-width: min(92%, 640px);
+  font: 11px/1.35 ui-monospace, Consolas, monospace;
+  white-space: pre-wrap;
+  color: #e8f6ff;
+  background: rgba(10, 20, 30, 0.72);
+  border-radius: 6px;
+  pointer-events: none;
 }

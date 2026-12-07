@@ -47,7 +47,10 @@ export function Privacy() {
         in a log with the account that made it, the place, the block, the price and the time, so that abuse can be investigated and damage
         repaired. Pointing at a block in the world shows its type, the display name of the account that built it and when, like the name on the
         leaderboard; nothing else about the account is shown. When you delete your account, your points are deleted and your name is
-        removed from that log and from the blocks you built, which stay in the world without an author.
+        removed from that log and from the blocks you built, which stay in the world without an author. If the world is slow, you can send a
+        lag report with its button: it holds what your browser measured (frame and request times, graphics card, screen size, browser
+        description), your country and the Cloudflare data centre, and your account or guest. It is sent only when you press Send, is read only
+        by the administrator to fix slowness, is deleted after 30 days and is deleted with your account.
       </p>
       <h3>What other people can see</h3>
       <p>
