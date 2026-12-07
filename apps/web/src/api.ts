@@ -136,6 +136,6 @@ export const worldAdminBan = (userId: string, banned: boolean) => send<{ ok: tru
 export const sendWorldReport = (report: WorldPerfReport) => send<{ id: string }>("POST", "/api/v1/world/report", report);
 export const worldAdminReports = () => send<{ reports: WorldPerfReportRow[] }>("GET", "/api/v1/world/admin/reports");
 
-export type AdminActivityReport = { summary: { total: number; guests: number | null; users: number | null; active1: number | null; active7: number | null; active30: number | null; lastSeen: string | null }; daily: Array<{ day: string; people: number; lessons: number; activeMs: number }>; generatedAt: string; today: string };
+export type AdminActivityReport = { summary: { total: number; guests: number | null; guestsCompleted: number | null; users: number | null; active1: number | null; active7: number | null; active30: number | null; lastSeen: string | null }; daily: Array<{ day: string; people: number; lessons: number; activeMs: number }>; generatedAt: string; today: string };
 export const fetchAdminActivity = () => send<AdminActivityReport>("GET", `/api/v1/admin/activity?tz=${encodeURIComponent(browserTimeZone())}`);
 export const fetchActivityAccess = () => send<{ admin: boolean }>("GET", "/api/v1/admin/activity-access");

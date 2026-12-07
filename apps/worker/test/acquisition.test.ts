@@ -560,17 +560,22 @@ describe("private activity dashboard", () => {
     for (const [owner, merged, deleting] of [["guest-1", null, null], ["typeguru-temp-test", null, null], ["guest-merged", id, null], ["guest-deleting", null, at]]) {
       await env.DB.prepare("INSERT INTO owners(id, kind, created_at, last_seen_at, merged_into, deleting_at) VALUES (?1, 'guest', ?2, ?2, ?3, ?4)").bind(owner, at, merged, deleting).run();
       await env.DB.prepare("INSERT INTO owner_daily(owner_id, lang, day, lessons, active_ms) VALUES (?1, 'en', '2026-03-02', 2, 3600000)").bind(owner).run();
+      if (!merged && !deleting) await env.DB.prepare("INSERT INTO key_lessons(id, owner_id, status, rules_version, target_cpm, keys_json, text_json, started_at, ended_at, facts_json) VALUES (?1, ?1, 'completed', 'test', 100, '{}', '[]', ?2, ?2, '[]')").bind(owner, at).run();
     }
     await env.DB.prepare("INSERT INTO owner_daily(owner_id, lang, day, lessons, active_ms) VALUES ('guest-1', 'ru', '2026-03-02', 1, 1800000)").run();
+    await env.DB.prepare("INSERT INTO owners(id, kind, created_at, last_seen_at) VALUES ('guest-no-completion', 'guest', ?1, ?1)").bind(at).run();
+    await env.DB.prepare("INSERT INTO owner_daily(owner_id, lang, day, lessons, interrupted) VALUES ('guest-no-completion', 'en', '2026-03-02', 0, 1)").run();
     await env.DB.prepare("UPDATE owners SET last_seen_at = '2026-03-01T08:00:00.000Z' WHERE id = 'guest-1'").run();
     const result = await raw<any>(app, "GET", "/api/v1/admin/activity", { jar });
     expect(result.status).toBe(200);
-    expect(result.body.summary).toMatchObject({ total: 2, guests: 1, users: 1, active1: 1, active7: 2, active30: 2, lastSeen: '2026-03-01T08:00:00.000Z' });
+    expect(result.body.summary).toMatchObject({ total: 3, guests: 2, guestsCompleted: 1, users: 1, active1: 2, active7: 3, active30: 3, lastSeen: at });
     expect(result.body.daily).toEqual([{ day: '2026-03-02', people: 1, lessons: 3, activeMs: 5400000 }]);
+    await env.DB.prepare("DELETE FROM owner_daily WHERE owner_id = 'guest-1'").run();
+    expect((await raw<any>(app, "GET", "/api/v1/admin/activity", { jar })).body.summary.guestsCompleted).toBe(1);
     clock.ms = Date.parse('2026-03-01T15:00:00Z');
     const brisbane = await raw<any>(app, "GET", "/api/v1/admin/activity?tz=Australia%2FBrisbane", { jar });
     expect(brisbane.body.today).toBe('2026-03-02');
-    expect(brisbane.body.daily[0].activeMs).toBe(5400000);
+    expect(brisbane.body.daily).toEqual([]);
     expect((await raw(app, "GET", "/api/v1/admin/activity?tz=invalid", { jar })).status).toBe(400);
   });
 

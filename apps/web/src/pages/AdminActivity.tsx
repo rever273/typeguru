@@ -16,7 +16,7 @@ export function AdminActivity({ onClose }: { onClose: () => void }) {
     const maxHours = Math.max(0.01, ...days.map((d) => d.activeMs / 3600000));
     const x = (index: number) => 30 + index * 420 / 29;
     const y = (ms: number) => 130 - 110 * (ms / 3600000) / maxHours;
-    const cards = summary && (['total', 'guests', 'users', 'active1', 'active7', 'active30'] as const).map((key) => <div className="activity-metric" key={key}><span>{t(`activity.${key}`)}</span><strong>{(summary[key] ?? 0).toLocaleString(currentLocale())}</strong></div>);
+    const cards = summary && (['total', 'guests', 'users', 'active1', 'active7', 'active30'] as const).map((key) => <div className="activity-metric" key={key}><span>{t(`activity.${key}`)}</span><strong>{(summary[key] ?? 0).toLocaleString(currentLocale())}</strong>{key === 'guests' && <small>{t('activityGuestsCompleted', { count: (summary.guestsCompleted ?? 0).toLocaleString(currentLocale()) })}</small>}</div>);
     return <div className="top-card-backdrop" onClick={onClose}><div className="card activity-dialog" role="dialog" aria-modal="true" aria-label={t('activity.title')} onClick={(e) => e.stopPropagation()}>
         <div className="activity-heading"><h2>{t('activity.title')}</h2><button ref={close} className="btn top-card-close" type="button" onClick={onClose} aria-label={t('activity.close')}><i className="pi pi-times" aria-hidden="true" /></button></div>
         {failed ? <p role="alert">{t('activity.error')}</p> : !report ? <p>{t('activity.loading')}</p> : <><div className="activity-grid">{cards}</div><p>{t('activity.last')}: <strong>{summary?.lastSeen ? new Date(summary.lastSeen).toLocaleString(currentLocale()) : '—'}</strong></p>
