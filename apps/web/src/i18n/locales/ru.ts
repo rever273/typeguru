@@ -582,6 +582,7 @@ const ru = {
     cardTarget: "цель по скорости, {{unit}} · цель {{goal}}",
     cardLimit: "порог точности",
   },
+  activityGuestsCompleted: "{{count}} завершили урок",
   chat: {
     soundNotifications: "Звук уведомлений",
     status: { connecting: "Подключаемся…", connected: "Подключено", reconnecting: "Переподключаемся…", offline: "Нет связи", full: "Чат переполнен, загляните позже", elsewhere: "Чат открыт в другой вкладке" },

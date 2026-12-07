@@ -557,6 +557,7 @@ const zh = {
     cardTarget: "速度目标 {{unit}} · 目标 {{goal}}",
     cardLimit: "准确率下限",
   },
+  activityGuestsCompleted: "{{count}} 人完成了课程",
   chat: {
     soundNotifications: "通知声音",
     status: { connecting: "连接中…", connected: "已连接", reconnecting: "重新连接中…", offline: "离线", full: "聊天室已满，请稍后再试", elsewhere: "已在其他标签页打开" },

@@ -1,6 +1,7 @@
 /** The source language: every other locale has the same keys (test/i18n.test.ts checks it). */
 import world from './world/en.ts';
 const en = {
+    activityGuestsCompleted: '{{count}} completed a lesson',
   activity: {"open": "User activity", "title": "User activity", "total": "Saved profiles", "guests": "Guests", "users": "Accounts", "active1": "Active in 24 hours", "active7": "Active in 7 days", "active30": "Active in 30 days", "last": "Latest recorded activity (excluding admins)", "chart": "People completing lessons by day", "people": "people", "lessons": "lessons", "note": "Demo and merged profiles are excluded. Guest profiles are browser identities, not necessarily distinct people; inactive guests may be removed. Activity means a saved action, not every visit. Chart days use each learner’s local date.", "error": "Could not load activity.", "loading": "Loading…", "close": "Close", "none": "No recorded activity", "hourly": "Total training time by day", "hourlyNote": "Last 30 calendar days, including today. Time is summed across completed Key Builder lessons; dates are local to each learner.", "hours": "hours"},
     meta: {
         title: 'TypeGuru — Free Touch Typing Trainer & Typing Practice',

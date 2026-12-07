@@ -571,6 +571,7 @@ const es = {
     cardTarget: "objetivo de velocidad {{unit}} · meta {{goal}}",
     cardLimit: "límite de precisión",
   },
+  activityGuestsCompleted: "{{count}} completaron una lección",
   chat: {
     soundNotifications: "Sonido de notificaciones",
     status: { connecting: "Conectando…", connected: "Conectado", reconnecting: "Reconectando…", offline: "Sin conexión", full: "El chat está lleno, prueba más tarde", elsewhere: "Abierto en otra pestaña" },
