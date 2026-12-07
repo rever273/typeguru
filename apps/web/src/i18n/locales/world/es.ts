@@ -187,7 +187,16 @@ const world = {
       "showBanned": "Mostrar bloqueados",
       "hideBanned": "Ocultar bloqueados",
       "banned": "Constructores bloqueados",
-      "noBans": "No hay nadie bloqueado."
+      "noBans": "No hay nadie bloqueado.",
+      "showReports": "Mostrar informes de lentitud",
+      "hideReports": "Ocultar informes de lentitud",
+      "reports": "Informes de lentitud",
+      "noReports": "No hay informes en los últimos 30 días.",
+      "guest": "invitado",
+      "visitor": "visitante",
+      "reportLine": "fotogramas {{p50}}/{{p90}} ms, reconstrucción hasta {{rebuild}} ms",
+      "reportWorst": "más lenta {{route}} {{ms}} ms (servidor {{server}} ms)",
+      "reportAll": "Todos los datos"
     },
     "firstBlock": {
       "title": "¡Tu primer bloque ya está en el mundo!",
@@ -264,6 +273,17 @@ const world = {
     "qualityBeautifulHint": "Sombras y relieve de las superficies",
     "qualitySimpleHint": "Más rápido en un dispositivo lento: sin sombras ni relieve",
     "slowSwitched": "Este dispositivo dibuja despacio, así que se activaron los gráficos simples. Puedes volver a activar las sombras con el botón de abajo.",
+    "softwareRender": "Este navegador dibuja sin la tarjeta gráfica (la aceleración por hardware está desactivada), así que el mundo puede ir lento. Se activaron los gráficos simples; activa la aceleración por hardware en los ajustes del navegador para que vaya fluido.",
+    "report": {
+      "open": "¿Va lento?",
+      "hint": "¿El mundo va lento? Envía un informe",
+      "title": "Informe de lentitud",
+      "lead": "Si el mundo va lento o los bloques aparecen tarde, envía un informe: contiene lo que este navegador midió en los últimos minutos.",
+      "privacy": "Incluye la tasa de fotogramas, los tiempos de dibujo del mapa, la tarjeta gráfica, el tamaño de pantalla, el navegador, los tiempos de las últimas peticiones al mundo, tu país y el centro de datos de Cloudflare, vinculado a tu cuenta o invitado. Nada de lo que escribiste ni la dirección IP; se guarda 30 días.",
+      "send": "Enviar informe",
+      "sent": "Enviado, gracias. Código del informe: {{code}}. Menciónalo si nos escribes sobre la lentitud.",
+      "failed": "No se envió el informe. Inténtalo de nuevo en unos minutos."
+    },
     "info": {
       "admin": "Construido por admin",
       "by": "Construido por {{name}}",

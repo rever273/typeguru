@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { WorldAdminUser } from '@typeguru/contracts';
-import { worldAdminBan, worldAdminBans, worldAdminUsers } from '../api';
+import type { WorldAdminUser, WorldPerfReportRow } from '@typeguru/contracts';
+import { worldAdminBan, worldAdminBans, worldAdminReports, worldAdminUsers } from '../api';
 import { currentLocale } from '../i18n';
 
 /**
@@ -13,6 +13,8 @@ export function WorldAdmin({ onClose }: { onClose: () => void }) {
     const [query, setQuery] = useState('');
     const [found, setFound] = useState<WorldAdminUser[]>([]);
     const [bans, setBans] = useState<WorldAdminUser[] | null>(null);
+    // D157: the lag reports people sent (the newest 100)
+    const [reports, setReports] = useState<WorldPerfReportRow[] | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(false);
     const fmt = (n: number) => n.toLocaleString(currentLocale());
@@ -69,6 +71,39 @@ export function WorldAdmin({ onClose }: { onClose: () => void }) {
         </li>
     );
 
+    const reportRow = (r: WorldPerfReportRow) => {
+        const p = r.report;
+        // the slowest request the report remembers, with the server's own share of it
+        const worst = p?.requests.reduce<(typeof p.requests)[number] | null>((a, b) => (!a || b.ms > a.ms ? b : a), null);
+        return (
+            <li key={r.id} className="world-admin-report">
+                <span className="world-admin-name">
+                    <strong>
+                        {r.id} · {r.name || t(r.kind === 'guest' ? 'world.admin.guest' : 'world.admin.visitor')}
+                    </strong>
+                    <span className="muted">
+                        {new Date(r.at).toLocaleString(currentLocale())} · {r.country ?? '?'} · {r.colo ?? '?'}
+                    </span>
+                    {p && (
+                        <span>
+                            {t('world.admin.reportLine', { p50: fmt(p.frameP50), p90: fmt(p.frameP90), rebuild: fmt(p.rebuildMax) })}
+                            {worst && <> · {t('world.admin.reportWorst', { route: worst.route, ms: fmt(worst.ms), server: worst.app === undefined ? '?' : fmt(worst.app) })}</>}
+                            {' · '}
+                            {p.gpu || '?'}
+                            {p.software && ' (software)'}
+                        </span>
+                    )}
+                </span>
+                {p && (
+                    <details>
+                        <summary>{t('world.admin.reportAll')}</summary>
+                        <pre>{JSON.stringify(p, null, 1)}</pre>
+                    </details>
+                )}
+            </li>
+        );
+    };
+
     return (
         <div className="world-admin" role="dialog" aria-label={t('world.admin.title')}>
             <div className="world-admin-head">
@@ -108,6 +143,25 @@ export function WorldAdmin({ onClose }: { onClose: () => void }) {
             {bans && (
                 <ul className="world-admin-list" aria-label={t('world.admin.banned')}>
                     {bans.length ? bans.map(row) : <li className="muted">{t('world.admin.noBans')}</li>}
+                </ul>
+            )}
+            <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                    if (reports) setReports(null);
+                    else
+                        worldAdminReports()
+                            .then((r) => setReports(r.reports))
+                            .catch(() => setError(true));
+                }}
+                aria-expanded={reports !== null}
+            >
+                <i className="pi pi-chart-line" aria-hidden="true" /> {t(reports ? 'world.admin.hideReports' : 'world.admin.showReports')}
+            </button>
+            {reports && (
+                <ul className="world-admin-list" aria-label={t('world.admin.reports')}>
+                    {reports.length ? reports.map(reportRow) : <li className="muted">{t('world.admin.noReports')}</li>}
                 </ul>
             )}
             {error && <p className="world-admin-error">{t('world.errors.generic')}</p>}

@@ -1,4 +1,4 @@
-import type { WorldChangeTuple, WorldChanges, WorldChunk, WorldChunks } from "@typeguru/contracts";
+import { WORLD_TILE_CHUNKS, type WorldChangeTuple, type WorldChanges, type WorldChunk, type WorldChunks, type WorldTile, type WorldTileIndex } from "@typeguru/contracts";
 import { chunkKey, chunkOf, slotsClash, unpackChunk } from "@typeguru/core";
 
 /**
@@ -21,14 +21,45 @@ export interface MapSink {
   add(b: SyncBlock): void;
   remove(id: number): void;
   blocksInChunk(cx: number, cz: number): SyncBlock[];
+  /** gives a shown block another id in place (nothing is redrawn); false when it cannot */
+  rekey?(from: number, to: number): boolean;
 }
 export interface SyncApi {
   chunks(keys: ReadonlyArray<readonly [number, number]>): Promise<WorldChunks>;
   changes(since: number): Promise<WorldChanges>;
+  /**
+   * 2026-12-07, the cacheable map: the keys of tiles, then each tile under its key (the browser and the edge keep it). When given, new ground
+   * is read this way; `chunks` stays for the reload after a long absence.
+   */
+  tileIndex?(tiles: ReadonlyArray<readonly [number, number]>): Promise<WorldTileIndex>;
+  tile?(tx: number, tz: number, key: string): Promise<WorldTile>;
 }
 
 /** chunks per request (the server's maximum) */
 const BATCH = 64;
+/** chunk requests in flight at once */
+const PARALLEL = 3;
+/** tile requests in flight at once (most come from the browser cache or the edge, not the database) */
+const PARALLEL_TILES = 4;
+/** tiles per key request (the server maximum) */
+const TILES_PER_INDEX = 64;
+
+/** runs the jobs, `n` at a time, in their order; the first failure is reported after all have run */
+async function runParallel(jobs: ReadonlyArray<() => Promise<void>>, n: number): Promise<unknown> {
+  let next = 0;
+  let failure: unknown = null;
+  const worker = async (): Promise<void> => {
+    while (next < jobs.length) {
+      try {
+        await jobs[next++]!();
+      } catch (e) {
+        failure ??= e;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(n, jobs.length) }, worker));
+  return failure;
+}
 /** known chunks at most (about the area of a 50×50-chunk world); beyond it the farthest from the view are forgotten */
 export const MAX_CHUNKS = 2500;
 export const POLL_FAST_MS = 8_000;
@@ -109,6 +140,17 @@ export class WorldSync {
     this.pending.set(b.id, b);
     this.sink.add(b);
   }
+  /**
+   * the server stored a build exactly as it was shown: the shown block takes the real id in place, so the map is not rebuilt twice
+   * (remove + add) for one block. Anything else (another place, type or turn) leaves it to dropPending + applyOwn.
+   */
+  confirmPending(pendingId: number, ch: WorldChangeTuple): void {
+    const b = this.pending.get(pendingId);
+    const [, kind, x, y, z, type, rot, blockId] = ch;
+    if (!b || kind !== "build" || b.x !== x || b.y !== y || b.z !== z || b.type !== type || b.rot !== rot) return;
+    if (this.removed.has(blockId) || this.hidden.has(blockId)) return;
+    if (this.sink.rekey?.(pendingId, blockId)) this.pending.delete(pendingId);
+  }
   /** the server answered (either way): the shown-early block goes; a confirmed build is then applied with its real id */
   dropPending(id: number): void {
     if (this.pending.delete(id)) this.sink.remove(id);
@@ -156,21 +198,102 @@ export class WorldSync {
       const key = chunkKey(cx, cz);
       return !this.chunks.has(key) && !this.loading.has(key) && now - (this.failedAt.get(key) ?? 0) > 15_000;
     });
-    for (let i = 0; i < missing.length; i += BATCH) {
-      const part = missing.slice(i, i + BATCH);
-      for (const [cx, cz] of part) this.loading.add(chunkKey(cx, cz));
+    if (this.api.tileIndex && this.api.tile) {
+      for (const [cx, cz] of missing) this.loading.add(chunkKey(cx, cz));
+      let failure: unknown;
+      try {
+        failure = await this.loadTiles(missing);
+      } finally {
+        for (const [cx, cz] of missing) this.loading.delete(chunkKey(cx, cz));
+      }
+      if (failure !== null) throw failure;
+      this.trim(centre);
+      return;
+    }
+    const parts: Array<ReadonlyArray<readonly [number, number]>> = [];
+    for (let i = 0; i < missing.length; i += BATCH) parts.push(missing.slice(i, i + BATCH));
+    for (const part of parts) for (const [cx, cz] of part) this.loading.add(chunkKey(cx, cz));
+    // a few requests in flight at once (nearest parts first), each drawn as it lands: the view fills several times faster than one by one
+    let next = 0;
+    let failure: unknown = null;
+    const worker = async (): Promise<void> => {
+      while (next < parts.length) {
+        const part = parts[next++]!;
+        if (failure !== null) {
+          for (const [cx, cz] of part) this.loading.delete(chunkKey(cx, cz));
+          continue;
+        }
+        try {
+          this.requests++;
+          const res = await this.api.chunks(part);
+          for (const c of res.chunks) this.applySnapshot(c);
+        } catch (e) {
+          for (const [cx, cz] of part) this.failedAt.set(chunkKey(cx, cz), Date.now());
+          failure ??= e;
+        } finally {
+          for (const [cx, cz] of part) this.loading.delete(chunkKey(cx, cz));
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(PARALLEL, parts.length) }, worker));
+    if (failure !== null) throw failure;
+    this.trim(centre);
+  }
+
+  /**
+   * reads the tiles holding the missing chunks: their keys in one request (sea tiles need nothing more), then the tiles a few at a time,
+   * nearest first. A tile under the key just read is complete up to the key request's revision; a newer one (the server sent the page on)
+   * up to its own. Only the missing chunks are applied. Returns the first failure (or null); a failed chunk waits for its pause.
+   */
+  private async loadTiles(missing: ReadonlyArray<readonly [number, number]>): Promise<unknown> {
+    const T = WORLD_TILE_CHUNKS;
+    const tiles = new Map<string, { tx: number; tz: number; chunks: Array<readonly [number, number]> }>();
+    for (const [cx, cz] of missing) {
+      const tx = Math.floor(cx / T);
+      const tz = Math.floor(cz / T);
+      const k = `${tx}:${tz}`;
+      const t = tiles.get(k) ?? { tx, tz, chunks: [] };
+      t.chunks.push([cx, cz]);
+      tiles.set(k, t);
+    }
+    const list = [...tiles.values()];
+    const failed = (chunks: ReadonlyArray<readonly [number, number]>) => {
+      for (const [cx, cz] of chunks) this.failedAt.set(chunkKey(cx, cz), Date.now());
+    };
+    let failure: unknown = null;
+    for (let i = 0; i < list.length; i += TILES_PER_INDEX) {
+      const part = list.slice(i, i + TILES_PER_INDEX);
+      let index: WorldTileIndex;
       try {
         this.requests++;
-        const res = await this.api.chunks(part);
-        for (const c of res.chunks) this.applySnapshot(c);
+        index = await this.api.tileIndex!(part.map((t) => [t.tx, t.tz] as const));
       } catch (e) {
-        for (const [cx, cz] of part) this.failedAt.set(chunkKey(cx, cz), Date.now());
-        throw e;
-      } finally {
-        for (const [cx, cz] of part) this.loading.delete(chunkKey(cx, cz));
+        for (const t of part) failed(t.chunks);
+        failure ??= e;
+        continue;
       }
+      const keys = new Map(index.tiles.map(([tx, tz, key]) => [`${tx}:${tz}`, key]));
+      // sea: nothing there up to the index's revision
+      for (const t of part) if (!keys.has(`${t.tx}:${t.tz}`)) for (const [cx, cz] of t.chunks) this.applySnapshot({ cx, cz, revision: index.revision, types: [], data: [] });
+      const jobs = part
+        .filter((t) => keys.has(`${t.tx}:${t.tz}`))
+        .map((t) => async () => {
+          const key = keys.get(`${t.tx}:${t.tz}`)!;
+          try {
+            this.requests++;
+            const tile = await this.api.tile!(t.tx, t.tz, key);
+            const revision = tile.key === key ? Math.max(index.revision, tile.revision) : tile.revision;
+            const want = new Set(t.chunks.map(([cx, cz]) => chunkKey(cx, cz)));
+            for (const c of tile.chunks) if (want.has(chunkKey(c.cx, c.cz))) this.applySnapshot({ ...c, revision });
+          } catch (e) {
+            failed(t.chunks);
+            throw e;
+          }
+        });
+      const f = await runParallel(jobs, PARALLEL_TILES);
+      failure ??= f;
     }
-    this.trim(centre);
+    return failure;
   }
 
   /** forgets the farthest known chunks beyond MAX_CHUNKS */
@@ -206,14 +329,18 @@ export class WorldSync {
     if (this.polling) return;
     this.polling = true;
     try {
-      const res = await this.api.changes(this.since);
+      const asked = this.since;
+      const res = await this.api.changes(asked);
+      // a snapshot that landed meanwhile (a slow tile) lowered the cursor below what this poll asked from: its chunk still needs the actions
+      // between, so the cursor stays down and the next poll fetches them
+      const lowered = this.since < asked;
       for (const ch of res.changes) this.applyChange(ch);
       if (res.changes.length) this.lastChange = Date.now();
       if (res.more) {
         // the cursor moves only when every known chunk was read again; a failed reload is tried again at the next poll
         await this.reloadAll();
-        this.since = Math.max(this.since, res.revision);
-      } else this.since = Math.max(this.since, res.revision);
+        if (!lowered) this.since = Math.max(this.since, res.revision);
+      } else if (!lowered) this.since = Math.max(this.since, res.revision);
       this.onChanges(res);
     } finally {
       this.polling = false;

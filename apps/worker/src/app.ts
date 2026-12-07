@@ -111,6 +111,11 @@ async function recoverReportedOpen(state: OwnerState, row: Record<string, unknow
   for (const key of await legacyOpenedLetters(row)) if (!state.openEver.includes(key)) state.openEver.push(key);
 }
 
+/** D157: requests slower than this are written to Workers Logs */
+const SLOW_REQUEST_MS = 500;
+/** the path of a slow request without its ids: after the /api/v1 prefix, every segment with a digit becomes ":n" */
+export const slowPath = (path: string): string => path.replace(/^(\/api\/v\d+)?(.*)$/, (_, prefix: string | undefined, rest: string) => (prefix ?? "") + rest.replace(/\/[^/]*\d[^/]*/g, "/:n"));
+
 export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
   const deps: Deps = { ...defaultDeps, ...overrides };
   const app = new Hono<AppEnv>();
@@ -164,6 +169,16 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
     // everything is private to its request, except a found avatar, which sets its own public lifetime
     if (!c.res.headers.get("Cache-Control")?.startsWith("public,")) c.header("Cache-Control", "no-store");
     const s = c.get("store");
+    // Server-Timing (shown in the browser's developer tools, nothing is stored): the whole request and the time spent waiting for
+    // database batches with their number (batches of the auth library are not counted). Measures the cost of distance to the database.
+    const took = Date.now() - started;
+    c.header("Server-Timing", `app;dur=${took}, db;dur=${s.dbMs};desc="${s.queries} batches"`);
+    // D157: a slow request leaves one line in Workers Logs (free, kept 3 days): the route with numbers in its path hidden, the times and the
+    // Cloudflare data centre; no owner, IP or query string (every path segment with a digit is hidden: coordinates, lesson ids, avatar seeds)
+    if (took >= SLOW_REQUEST_MS) {
+      const colo = (c.req.raw as Request & { cf?: { colo?: unknown } }).cf?.colo;
+      console.log(JSON.stringify({ slow: `${c.req.method} ${slowPath(new URL(c.req.url).pathname)}`, status: c.res.status, ms: took, dbMs: s.dbMs, batches: s.queries, colo: typeof colo === "string" ? colo : null }));
+    }
     if (c.env.LOG_DB_META === "1") {
       c.header("X-Db-Rows", `read=${s.rowsRead};written=${s.rowsWritten};queries=${s.queries}`);
       console.log(JSON.stringify({ route: `${c.req.method} ${new URL(c.req.url).pathname}`, status: c.res.status, rowsRead: s.rowsRead, rowsWritten: s.rowsWritten, queries: s.queries, ms: Date.now() - started }));
@@ -173,8 +188,10 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
   // an account with an unfinished guest merge continues it here, a few pages per request (D59); a failure never stops the request itself
   app.use("/api/v1/*", async (c, next) => {
     const path = new URL(c.req.url).pathname;
-    // not on the lesson's own writes (they are correct meanwhile), not on the deletion (which cancels the merge), not for anonymous config, not on the public Top read and avatars (one page asks for many)
-    if (!path.startsWith("/api/v1/avatars/") && path !== "/api/v1/auth/config" && path !== "/api/v1/attribution" && path !== "/api/v1/account/delete" && path !== "/api/v1/top" && path !== "/api/v1/top/profile" && path !== "/api/v1/world/changes" && path !== "/api/v1/world/chunks" && !path.startsWith("/api/v1/world/block/") && !(path.startsWith("/api/v1/keys/") && (path.endsWith("/complete") || path.endsWith("/abort")))) {
+    // not on the lesson's own writes (they are correct meanwhile), not on the deletion (which cancels the merge), not for anonymous config, not on the public Top read and avatars (one page asks for many).
+    // TypeWorld: only /world/state (opening the page, the map every minute) moves a merge on; the poll, chunk reads and every change skip
+    // the check, one database round trip less per block (a merge never changes the map; the guest's points join the wallet when it ends)
+    if (!path.startsWith("/api/v1/avatars/") && path !== "/api/v1/auth/config" && path !== "/api/v1/attribution" && path !== "/api/v1/account/delete" && path !== "/api/v1/top" && path !== "/api/v1/top/profile" && !(path.startsWith("/api/v1/world/") && path !== "/api/v1/world/state") && !(path.startsWith("/api/v1/keys/") && (path.endsWith("/complete") || path.endsWith("/abort")))) {
       const account = await accountOf(c);
       if (account) {
         try {

@@ -187,7 +187,16 @@ const world = {
       "showBanned": "显示已封禁",
       "hideBanned": "隐藏已封禁",
       "banned": "已封禁的建造者",
-      "noBans": "目前没有人被封禁。"
+      "noBans": "目前没有人被封禁。",
+      "showReports": "显示卡顿报告",
+      "hideReports": "隐藏卡顿报告",
+      "reports": "卡顿报告",
+      "noReports": "最近 30 天没有卡顿报告。",
+      "guest": "游客",
+      "visitor": "访客",
+      "reportLine": "帧 {{p50}}/{{p90}} 毫秒，重建最长 {{rebuild}} 毫秒",
+      "reportWorst": "最慢 {{route}} {{ms}} 毫秒（服务器 {{server}} 毫秒）",
+      "reportAll": "全部数据"
     },
     "firstBlock": {
       "title": "你的第一个方块已经出现在世界里！",
@@ -264,6 +273,17 @@ const world = {
     "qualityBeautifulHint": "阴影和表面浮雕",
     "qualitySimpleHint": "在较慢的设备上更流畅：无阴影和浮雕",
     "slowSwitched": "此设备绘制较慢，已切换为简洁画面。可用下方按钮重新开启阴影。",
+    "softwareRender": "此浏览器未使用显卡绘制（硬件加速已关闭），世界可能会卡顿。已切换为简洁画面；在浏览器设置中开启硬件加速即可流畅运行。",
+    "report": {
+      "open": "卡顿报告",
+      "hint": "世界卡顿？发送卡顿报告",
+      "title": "卡顿报告",
+      "lead": "如果世界卡顿或方块出现得慢，请发送报告：其中是此浏览器在最近几分钟内测得的数据。",
+      "privacy": "包括帧率、地图绘制时间、显卡、屏幕尺寸、浏览器、最近的世界请求耗时、你的国家和 Cloudflare 数据中心，并与你的账号或游客身份关联。不包含你输入的任何内容，也不包含 IP 地址；保存 30 天。",
+      "send": "发送报告",
+      "sent": "已发送，谢谢。报告编号：{{code}}。如果你就卡顿问题联系我们，请提供此编号。",
+      "failed": "报告未发送。请几分钟后再试。"
+    },
     "info": {
       "admin": "由 admin 建造",
       "by": "建造者：{{name}}",

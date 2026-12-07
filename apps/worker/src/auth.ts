@@ -93,7 +93,9 @@ export function createAuth(env: Env, fetchFn: typeof fetch) {
       defaultCookieAttributes: { httpOnly: true, sameSite: "lax", path: "/" },
       ipAddress: { disableIpTracking: true },
       // the tables are made by migration 0003 and checked by the tests; the library's own check would run PRAGMA queries on every cold start
-      database: { validateSchema: false },
+      // joins: the session and its user are read in ONE query (without it two queries in a row: one more round trip to the database
+      // on every signed-in request)
+      database: { validateSchema: false, joins: true },
     },
     databaseHooks: {
       user: {

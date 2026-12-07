@@ -10,6 +10,12 @@ export interface TopCache {
   put(key: string, value: string, seconds: number): Promise<void>;
 }
 
+/** where TypeWorld tiles are kept per data centre (the Cache API of Cloudflare; tests replace it) */
+export interface TileCache {
+  match(key: string): Promise<Response | undefined>;
+  put(key: string, res: Response): Promise<void>;
+}
+
 /** the sources of time, ids and chance, and the outside world; tests replace them */
 export interface Deps {
   now: () => Date;
@@ -27,6 +33,8 @@ export interface Deps {
   quoraDelaysMs?: readonly number[];
   /** the cache of the Top boards (default: the Cache API) */
   topCache?: TopCache;
+  /** the cache of TypeWorld tiles (default: the Cache API) */
+  tileCache?: TileCache;
 }
 
 export type AppEnv = { Bindings: Env; Variables: { store: Store; auth: () => Auth; deps: Deps; mergeBusy?: boolean; lessonSaveStage?: "body" | "timezone" | "lookup" | "rebuild" | "validation" | "report" | "write" | "write-readback" | "replay" } };

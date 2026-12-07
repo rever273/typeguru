@@ -57,6 +57,8 @@ const SKY = 0xa9dcf2;
 const SUN_DISTANCE = 120;
 /** half the side of the sun's shadow area at zoom 1 (it shrinks as the camera zooms in: sharper shadows near) */
 const SHADOW_HALF = 48;
+/** cells the sun's shadow area moves by (see placeSun) */
+const SHADOW_STEP = 8;
 /** cells per side of a mesh region (4×4 chunks) */
 const REGION = 64;
 const SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
@@ -86,6 +88,12 @@ const decorReach = (t: BlockType): number => {
   return v;
 };
 
+/** D157: keeps the newest 300 measurements */
+const keepLast = (list: number[], value: number): void => {
+  list.push(value);
+  if (list.length > 300) list.splice(0, list.length - 300);
+};
+
 export class WorldEngine {
   readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
@@ -112,6 +120,10 @@ export class WorldEngine {
   private readonly sky: THREE.HemisphereLight;
   /** "beautiful": sun shadows and surface relief; "simple": the plain look for slow devices */
   private quality: "beautiful" | "simple" = "simple";
+  /** the look now (D157: in a lag report) */
+  get look(): "beautiful" | "simple" {
+    return this.quality;
+  }
   /** times between frames while the view moves, to notice a device that cannot keep up */
   private frameGaps: number[] = [];
   /** D145: slow measuring windows in a row (one is not enough: loading chunks or a first shader can stall a few frames) */
@@ -120,6 +132,17 @@ export class WorldEngine {
   private lastHeavy = false;
   private lastFrame = 0;
   onSlow: (() => void) | null = null;
+  /** the shadow map is drawn only when something it shows changed (the map, the sun's area, the look), not on every frame */
+  private shadowDirty = true;
+  private shadowArea = "";
+  /** the graphics card the browser reports (the measurements panel; a software renderer means hardware acceleration is off) */
+  readonly gpu: string;
+  /** the last mesh rebuild, for the measurements panel */
+  lastRebuildMs = 0;
+  /** frames drawn, for the measurements panel */
+  frames = 0;
+  /** D157: the latest measurements for a lag report (frame gaps while the view moves, the time to issue a frame, map rebuilds) */
+  readonly perf = { gaps: [] as number[], renders: [] as number[], rebuilds: 0, rebuildMax: 0, slowSteps: 0 };
   private readonly observer: ResizeObserver;
   private frame = 0;
   private hoverFrame = 0;
@@ -137,6 +160,7 @@ export class WorldEngine {
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "low-power" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    this.gpu = gpuName(this.renderer.getContext());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.domElement.className = "world-canvas";
     host.appendChild(this.renderer.domElement);
@@ -151,6 +175,7 @@ export class WorldEngine {
     this.scene.add(this.sun, this.sun.target);
     // PCFSoftShadowMap was removed from three.js (it fell back to PCF with a warning)
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
     const shadow = this.sun.shadow;
     shadow.mapSize.set(2048, 2048);
     shadow.bias = -0.0004;
@@ -274,6 +299,19 @@ export class WorldEngine {
     this.byChunk.get(chunkKey(chunkOf(b.x), chunkOf(b.z)))?.delete(b);
     this.touch(b);
     this.requestRender();
+  }
+
+  /** a shown block takes another id (an own build the server confirmed): same place, type and turn, so no mesh changes */
+  rekey(from: number, to: number): boolean {
+    const b = this.byId.get(from);
+    if (!b || this.byId.has(to)) return false;
+    this.byId.delete(from);
+    b.id = to;
+    this.byId.set(to, b);
+    const entry = this.meshes.get(this.groupOf(b));
+    const i = entry ? entry.ids.indexOf(from) : -1;
+    if (i >= 0) entry!.ids[i] = to;
+    return true;
   }
 
   /** every block of a chunk (to replace it with a newer snapshot or to forget it) */
@@ -417,16 +455,31 @@ export class WorldEngine {
     }
     this.frameGaps = [];
     this.slowWindows = 0;
+    this.shadowDirty = true;
     this.placeSun();
     this.requestRender();
   }
 
+  /** true when the browser draws on the CPU (no graphics card): everything is slow there, whatever the look */
+  get softwareRendering(): boolean {
+    return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(this.gpu);
+  }
+
   /** the sun's shadow area follows the view: as large as the view, never larger than needed */
   private placeSun(): void {
+    // the area moves in steps of SHADOW_STEP cells and grows in steps too (with a step of margin), so while the view pans the shadow map
+    // stays valid and is not drawn again on every frame
     const t = this.controls.target;
-    this.sun.target.position.set(t.x, 0, t.z);
-    this.sun.position.set(t.x + 0.55 * SUN_DISTANCE, SUN_DISTANCE, t.z + 0.35 * SUN_DISTANCE);
-    const half = Math.min(220, SHADOW_HALF / Math.max(0.3, this.camera.zoom) * Math.max(1, this.camera.right / (VIEW_HEIGHT / 2)));
+    const sx = Math.round(t.x / SHADOW_STEP) * SHADOW_STEP;
+    const sz = Math.round(t.z / SHADOW_STEP) * SHADOW_STEP;
+    const want = Math.min(220, SHADOW_HALF / Math.max(0.3, this.camera.zoom) * Math.max(1, this.camera.right / (VIEW_HEIGHT / 2)));
+    const half = Math.ceil(want / (2 * SHADOW_STEP)) * 2 * SHADOW_STEP + SHADOW_STEP;
+    const area = `${sx},${sz},${half}`;
+    if (area === this.shadowArea) return;
+    this.shadowArea = area;
+    this.shadowDirty = true;
+    this.sun.target.position.set(sx, 0, sz);
+    this.sun.position.set(sx + 0.55 * SUN_DISTANCE, SUN_DISTANCE, sz + 0.35 * SUN_DISTANCE);
     const cam = this.sun.shadow.camera;
     cam.left = cam.bottom = -half;
     cam.right = cam.top = half;
@@ -683,11 +736,18 @@ export class WorldEngine {
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
       const heavy = this.dirty.size > 0;
-      for (const group of this.dirty) this.rebuild(group);
-      this.dirty.clear();
+      if (heavy) {
+        const t0 = performance.now();
+        for (const group of this.dirty) this.rebuild(group);
+        this.dirty.clear();
+        this.lastRebuildMs = performance.now() - t0;
+        this.perf.rebuilds++;
+        this.perf.rebuildMax = Math.max(this.perf.rebuildMax, this.lastRebuildMs);
+      }
       // a "beautiful" view that moves slower than about 20 frames a second on this device, in two measuring windows in a row (48 frames
       // while the view moves, frames that rebuilt the map left out), falls back to the simple one (D145)
       const now = performance.now();
+      if (this.lastFrame && !this.lastHeavy && now - this.lastFrame < 250) keepLast(this.perf.gaps, now - this.lastFrame);
       if (this.quality === "beautiful" && this.lastFrame && !this.lastHeavy && now - this.lastFrame < 250) {
         this.frameGaps.push(now - this.lastFrame);
         if (this.frameGaps.length >= 24) {
@@ -696,13 +756,23 @@ export class WorldEngine {
           this.slowWindows = sorted[12]! > 50 ? this.slowWindows + 1 : 0;
           if (this.slowWindows >= 2) {
             this.slowWindows = 0;
-            this.onSlow?.();
+            this.perf.slowSteps++;
+            // first fewer pixels (a sharp screen at full resolution is often what is slow), then the simple look
+            if (this.renderer.getPixelRatio() > 1) {
+              this.renderer.setPixelRatio(1);
+              this.resize();
+            } else this.onSlow?.();
           }
         }
       }
       this.lastFrame = now;
       this.lastHeavy = heavy;
+      this.renderer.shadowMap.needsUpdate = this.shadowDirty || heavy;
+      this.shadowDirty = false;
+      this.frames++;
+      const r0 = performance.now();
       this.renderer.render(this.scene, this.camera);
+      keepLast(this.perf.renders, performance.now() - r0);
     });
   };
 
@@ -743,6 +813,7 @@ export class WorldEngine {
     this.camera.top = half;
     this.camera.bottom = -half;
     this.camera.updateProjectionMatrix();
+    if (this.quality === "beautiful") this.placeSun();
     this.requestRender();
     this.events.onView();
   }
@@ -805,5 +876,15 @@ export class WorldEngine {
     disposeTextures();
     this.renderer.dispose();
     el.remove();
+  }
+}
+
+/** the name of the graphics card as the browser reports it (masked by some browsers; empty when unknown) */
+function gpuName(gl: WebGLRenderingContext | WebGL2RenderingContext): string {
+  try {
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    return String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? "");
+  } catch {
+    return "";
   }
 }

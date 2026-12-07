@@ -187,7 +187,16 @@ const world = {
       "showBanned": "Show banned",
       "hideBanned": "Hide banned",
       "banned": "Banned builders",
-      "noBans": "Nobody is banned."
+      "noBans": "Nobody is banned.",
+      "showReports": "Show lag reports",
+      "hideReports": "Hide lag reports",
+      "reports": "Lag reports",
+      "noReports": "No lag reports in the last 30 days.",
+      "guest": "guest",
+      "visitor": "visitor",
+      "reportLine": "frames {{p50}}/{{p90}} ms, rebuild up to {{rebuild}} ms",
+      "reportWorst": "slowest {{route}} {{ms}} ms (server {{server}} ms)",
+      "reportAll": "All numbers"
     },
     "firstBlock": {
       "title": "Your first block is in the world!",
@@ -264,6 +273,17 @@ const world = {
     "qualityBeautifulHint": "Shadows and surface relief",
     "qualitySimpleHint": "Faster on a slow device: no shadows or relief",
     "slowSwitched": "This device draws slowly, so the simple graphics are on. You can turn shadows back on with the button below.",
+    "softwareRender": "This browser draws without the graphics card (hardware acceleration is off), so the world can be slow. Simple graphics are on; turning hardware acceleration on in the browser settings makes it smooth.",
+    "report": {
+      "open": "Lag report",
+      "hint": "The world is slow? Send a lag report",
+      "title": "Lag report",
+      "lead": "If the world is slow or blocks appear late, send a report: it holds what this browser measured in the last minutes.",
+      "privacy": "It contains the frame rate, map drawing times, the graphics card, screen size, browser, the times of recent world requests, your country and Cloudflare data centre, linked to your account or guest. Nothing you typed and no IP address; it is kept for 30 days.",
+      "send": "Send report",
+      "sent": "Sent, thank you. Report code: {{code}}. Mention it if you write to us about the lag.",
+      "failed": "The report was not sent. Try again in a few minutes."
+    },
     "info": {
       "admin": "Built by admin",
       "by": "Built by {{name}}",
