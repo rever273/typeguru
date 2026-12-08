@@ -55,6 +55,7 @@ export function setLanguage(code: Language): void {
     /* unavailable */
   }
   void i18n.changeLanguage(code);
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('tg:interface-language', { detail: code }));
 }
 
 export const currentLocale = (): string => LANGUAGES.find((l) => l.code === i18n.language)?.locale ?? "en-AU";

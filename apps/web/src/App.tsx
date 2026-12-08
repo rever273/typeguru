@@ -118,7 +118,7 @@ export function App() {
                 <div className="topbar-inner">
                     <a className="brand" href={home} onClick={link(home)} aria-label={t('nav.home', { site: SITE_NAME })}>
                         <img className="brand-mark" src="/brand/logo.webp" alt="" />
-                        <img className="brand-wordmark" src="/brand/logo-text.webp" alt="TypeGuru" />
+                        <img className="brand-wordmark" src="/brand/logo-text.webp" alt="TypeGuru" width={852} height={219} />
                     </a>
                     <nav aria-label={t('nav.main')}>
                         <div className="tab-group">

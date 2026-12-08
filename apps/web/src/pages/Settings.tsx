@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import * as api from '../api';
 import { errorNote, note as message, type Note } from '../i18n/errors';
@@ -42,12 +42,14 @@ async function avatarImage(file: File): Promise<string> {
 
 type Draft = {
     typingLanguage: TypingLanguage;
+    typingLanguageAuto: boolean;
     trainingTargets: Record<TypingLanguage, Required<TrainingTargets>>;
     trainingRecommendations: boolean;
     typingKeysWords: number;
     typingKeysCapitals: number;
     typingKeysPunctuation: number;
     typingKeysNumbers: number;
+    typingKeysPseudoPercent: number | null;
     typingDailyGoalMinutes: number;
     typingSoundsEnabled: boolean;
 };
@@ -60,12 +62,14 @@ const targetsOf = (v: TypingSettings): Required<TrainingTargets> => ({
 
 const pick = (v: TypingSettings): Draft => ({
     typingLanguage: v.typingLanguage ?? 'en',
+    typingLanguageAuto: v.typingLanguageAuto ?? false,
     trainingTargets: layoutRecord((lang) => targetsOf(settingsForLayout(v, lang))),
     trainingRecommendations: v.trainingRecommendations ?? true,
     typingKeysWords: v.typingKeysWords ?? 0,
     typingKeysCapitals: v.typingKeysCapitals ?? 0,
     typingKeysPunctuation: v.typingKeysPunctuation ?? 0,
     typingKeysNumbers: v.typingKeysNumbers ?? 0,
+    typingKeysPseudoPercent: v.typingKeysPseudoPercent ?? null,
     typingDailyGoalMinutes: v.typingDailyGoalMinutes ?? DEFAULT_DAILY_GOAL_MINUTES,
     typingSoundsEnabled: v.typingSoundsEnabled ?? true,
 });
@@ -135,12 +139,14 @@ function WordLookRow({
     themeColor,
     onChange,
     testId,
+    children,
 }: {
     label: string;
     look: WordLook;
     themeColor: string;
     onChange: (look: WordLook) => void;
     testId: string;
+    children?: ReactNode;
 }) {
     const { t } = useTranslation();
     return (
@@ -178,6 +184,7 @@ function WordLookRow({
             >
                 <i>I</i>
             </button>
+            {children}
         </div>
     );
 }
@@ -261,6 +268,11 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
     const complete = alphabet[draft.typingLanguage] ?? false;
     const speed = (wpm: number) => `${wpm} WPM · ${wpm * 5} CPM`;
     const percent = (value: number) => `${value}%`;
+    const pseudoControl = <label className="pseudo-percent">
+        <span className="visually-hidden">{t('settings.pseudoPercent')}</span>
+        <input type="number" className="settings-keyboard-size" min={0} max={100} value={draft.typingKeysPseudoPercent ?? ''} placeholder={t('settings.pseudoAuto')} aria-label={t('settings.pseudoPercent')} title={t('settings.pseudoPercentHelp')} onChange={(e) => set({ typingKeysPseudoPercent: e.target.value === '' ? null : Math.min(100, Math.max(0, Math.round(Number(e.target.value)))) })} />
+        <span>%</span>
+    </label>;
 
     return (
         <section aria-label={t('nav.settings')} className="settings-page ym-hide-content">
@@ -268,7 +280,7 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
                 <Title icon="pi-language" text={t('settings.layout')} />
                 <TypingSwitch
                     value={draft.typingLanguage}
-                    onChange={(typingLanguage) => set({ typingLanguage })}
+                    onChange={(typingLanguage) => set({ typingLanguage, typingLanguageAuto: false })}
                     label={t('settings.layout')}
                     group="set-layout"
                 />
@@ -503,8 +515,12 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
                                     themeColor={THEME_COLORS.pseudo}
                                     onChange={(pseudo) => changeWordStyle({ ...wordStyle, pseudo })}
                                     testId="set-style-pseudo"
-                                />
+                                >
+                                    {pseudoControl}
+                                </WordLookRow>
                             )}
+                            {!wordStyle.markPseudo && <div className="word-style-row"><span>{t('settings.pseudoPercent')}</span>{pseudoControl}</div>}
+                            <p className="muted small">{t('settings.pseudoPercentHelp')}</p>
                             <div className="word-style-row">
                                 <label className="check">
                                     <input

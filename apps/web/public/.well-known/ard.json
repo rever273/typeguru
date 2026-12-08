@@ -1,0 +1,15 @@
+{
+  "specVersion": "1.0",
+  "entries": [
+    {
+      "identifier": "urn:air:typeguru.org:docs:typing-guide",
+      "displayName": "TypeGuru public guide",
+      "type": "text/markdown",
+      "url": "https://typeguru.org/llms.txt",
+      "representativeQueries": [
+        "Find a free adaptive touch typing trainer",
+        "Find a typing speed test and guides to words per minute"
+      ]
+    }
+  ]
+}

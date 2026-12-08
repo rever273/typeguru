@@ -39,6 +39,11 @@ describe("interface languages", () => {
     expect([...m].filter(([, v]) => v.trim() === "")).toEqual([]);
   });
 
+  it.each(LANGUAGES.map((l) => l.code))("%s has no visibly corrupted translations", (code) => {
+    const broken = [...texts.get(code)!].filter(([, value]) => /\?{3,}|\uFFFD/.test(value));
+    expect(broken.map(([key]) => key)).toEqual([]);
+  });
+
   it.each(LANGUAGES.map((l) => l.code))("%s has every plural form its grammar needs", (code) => {
     const m = texts.get(code)!;
     const categories = new Intl.PluralRules(code).resolvedOptions().pluralCategories;

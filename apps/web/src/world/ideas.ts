@@ -130,7 +130,6 @@ const modernHouse = (): Plan => {
   p.fill(3, 8, 0, 8, 8, 6, "concrete");
   for (let z = 0; z <= 6; z++) p.put(0, 5, z, "fence_iron", 1);
   for (let x = 1; x <= 2; x++) p.put(x, 5, 6, "fence_iron");
-  p.put(1, 5, 1, "bush");
   p.put(-1, 1, 6, "bush").put(9, 1, 6, "palm_tree");
   return p;
 };
@@ -281,7 +280,7 @@ const stadium = (): Plan => {
   seats(1, 1, 21, 15, 2);
   p.ring(0, 0, 22, 16, 1, 2, "concrete");
   seats(0, 0, 22, 16, 3);
-  for (const [x, z] of [[0, 0], [22, 0], [0, 16], [22, 16]] as Array<[number, number]>) p.put(x, 3, z, "concrete").put(x, 4, z, "street_lamp");
+  for (const [x, z] of [[-1, -1], [23, -1], [-1, 17], [23, 17]] as Array<[number, number]>) p.put(x, 1, z, "street_lamp");
   return p;
 };
 

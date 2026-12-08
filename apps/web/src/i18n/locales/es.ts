@@ -123,6 +123,7 @@ const es = {
     saveFailed: "No se pudo guardar la lección. Inténtalo de nuevo.",
   },
   game: {
+    firstLessonHint: "Empieza a escribir el texto de arriba. Intenta no mirar las teclas.",
     tapToType: "Toca para escribir",
     layoutHint_en: "Cambia tu teclado a inglés",
     layoutHint_ru: "Cambia tu teclado a ruso", layoutHint_es: "Cambia el teclado a español (España)", help_es: "Escribe la línea y pulsa Espacio entre palabras. Si te equivocas, pulsa la tecla correcta. Las <real>palabras reales</real> son frecuentes en español y las <pseudo>pseudopalabras</pseudo> entrenan combinaciones de letras.",
@@ -692,6 +693,9 @@ const es = {
     advanced: "Avanzado",
   },
   settings: {
+    pseudoPercent: "Porcentaje de pseudopalabras",
+    pseudoAuto: "Auto",
+    pseudoPercentHelp: "Auto se adapta a las palabras disponibles. El porcentaje elegido es aproximado; pueden hacer falta pseudopalabras si hay pocas palabras reales.",
     saved: "Guardado. Los cambios se aplican desde la próxima lección.",
     layout: "Distribución de teclado",
     layoutHelp: "Las letras que practicas. La XP y el nivel son comunes; teclas, estadísticas y clasificación van por distribución.",

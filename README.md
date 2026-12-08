@@ -14,15 +14,15 @@ Practise in English, Russian or Spanish (Spain), with separate progress for each
 
 ## Site menu
 
-| Section | What you can do |
-| --- | --- |
-| [Practice](https://typeguru.org/) | Learn one key at a time with adaptive lessons, finger hints and feedback on what to work on next. |
-| [Test](https://typeguru.org/test) | Measure speed and accuracy using common words and the full alphabet of the chosen layout. Tests have their own results and leaderboard. |
-| [World](https://typeguru.org/world) | Explore a shared 3D world and spend points earned in lessons to build in it. |
-| [Statistics](https://typeguru.org/stats) | See lesson history, speed, accuracy, per-key progress and letter pairs that need work. |
-| [Top](https://typeguru.org/top) | Compare results on the Level, Speed, Accuracy and Test leaderboards. |
-| [Chat](https://typeguru.org/chat) | Talk with other learners. Sign in to post. |
-| [Settings](https://typeguru.org/settings) | Choose a layout, set training targets and adjust lesson length, text, sounds and keyboard hints. |
+| Section                                   | What you can do                                                                                                                         |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| [Practice](https://typeguru.org/)         | Learn one key at a time with adaptive lessons, finger hints and feedback on what to work on next.                                       |
+| [Test](https://typeguru.org/test)         | Measure speed and accuracy using common words and the full alphabet of the chosen layout. Tests have their own results and leaderboard. |
+| [World](https://typeguru.org/world)       | Explore a shared 3D world and spend points earned in lessons to build in it.                                                            |
+| [Statistics](https://typeguru.org/stats)  | See lesson history, speed, accuracy, per-key progress and letter pairs that need work.                                                  |
+| [Top](https://typeguru.org/top)           | Compare results on the Level, Speed, Accuracy and Test leaderboards.                                                                    |
+| [Chat](https://typeguru.org/chat)         | Talk with other learners. Sign in to post.                                                                                              |
+| [Settings](https://typeguru.org/settings) | Choose a layout, set training targets and adjust lesson length, text, sounds and keyboard hints.                                        |
 
 The footer links to the Blog, source code, licences, privacy, terms and analytics settings.
 
@@ -36,15 +36,15 @@ Everyone builds in the same world. Start with land and a road, or build a town, 
 
 ## More screenshots
 
-| Test | Statistics |
-| --- | --- |
+| Test                                                                 | Statistics                                                                             |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | ![Typing test with all letters available](docs/screenshots/test.png) | ![Statistics with speed, accuracy and lesson history](docs/screenshots/statistics.png) |
 
-| Per-key statistics | Settings |
-| --- | --- |
+| Per-key statistics                                                                  | Settings                                                                                                |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | ![Keyboard statistics and progress by lesson](docs/screenshots/statistics-keys.png) | ![Settings for the practice layout, training targets and lesson options](docs/screenshots/settings.png) |
 
-*Screenshots use synthetic local practice and world data.*
+_Screenshots use synthetic local practice and world data._
 
 ## Run it locally
 
@@ -58,11 +58,11 @@ npm run dev
 
 Open `http://127.0.0.1:5173`. Practice works without credentials. For local sign-in, use the variables listed in `.dev.vars.example` and run `npm run dev:vars`. With `APP_ENV=development`, read the email code using `npm run dev:mail -- you@example.test`. For Google sign-in, configure `{APP_URL}/api/auth/callback/google` in your OAuth client.
 
-| Command | What it does |
-| --- | --- |
-| `npm run build` | Build the client and Worker and check the output. |
-| `npm run typecheck` | Check TypeScript across the workspaces. |
-| `npm test` | Run the unit tests and local Worker tests. |
+| Command                           | What it does                                          |
+| --------------------------------- | ----------------------------------------------------- |
+| `npm run build`                   | Build the client and Worker and check the output.     |
+| `npm run typecheck`               | Check TypeScript across the workspaces.               |
+| `npm test`                        | Run the unit tests and local Worker tests.            |
 | `node scripts/build-wordlist.mjs` | Rebuild the English word list. Pass `ru` for Russian. |
 
 See the [architecture](docs/architecture.md), [deployment guide](docs/deployment.md) and [capacity notes](docs/capacity.md). Report bugs and suggest improvements in [GitHub Issues](https://github.com/rever273/typeguru/issues).
@@ -73,6 +73,6 @@ The browser processes keystrokes locally. When a lesson finishes, TypeGuru saves
 
 ## Licences
 
-TypeGuru is available under the [GNU Affero General Public License v3.0](LICENSE). Its approach to learning one key at a time was inspired by [Keybr](https://github.com/aradzie/keybr.com). TypeGuru adapts selected parts of that project's source code for lesson generation and analysis and uses its English and Russian letter models and word filters. TypeGuru has its own application, interface and TypeWorld.
+TypeGuru is available under the [GNU Affero General Public License v3.0](LICENSE).
 
 See [Third-party notices](THIRD_PARTY_NOTICES.md) for details on the components and licence terms. The hosted application also has a [Licences page](https://typeguru.org/licenses).

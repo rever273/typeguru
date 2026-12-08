@@ -123,6 +123,7 @@ const zh = {
     saveFailed: "课程无法保存，请重试。",
   },
   game: {
+    firstLessonHint: "开始输入上方文字，尽量不要看键盘。",
     tapToType: "点击开始输入",
     layoutHint_en: "请将键盘切换为英文输入",
     layoutHint_ru: "请将键盘切换为俄文输入", layoutHint_es: "请将键盘切换为西班牙语（西班牙）", help_es: "输入整行，单词之间按空格。按错时请按正确的键。<real>真实单词</real>是常见西班牙语词汇，<pseudo>拟词</pseudo>用来练习字母组合。",
@@ -672,6 +673,9 @@ const zh = {
     advanced: "高级",
   },
   settings: {
+    pseudoPercent: "伪词百分比",
+    pseudoAuto: "自动",
+    pseudoPercentHelp: "自动模式根据可用词语调整。所选百分比为近似值；真实词语不足时仍可能需要伪词。",
     saved: "已保存。更改从下一课起生效。",
     layout: "打字键盘布局",
     layoutHelp: "选择练习的字母。XP 和等级共用；按键、统计和排行按布局分别记录。",

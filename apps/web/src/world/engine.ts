@@ -203,6 +203,12 @@ export class WorldEngine {
     this.controls.minPolarAngle = 0.25;
     this.controls.maxPolarAngle = 1.22;
     this.controls.zoomToCursor = true;
+    // D158: moving the view along the ground: OrbitControls moves the target by the dragged screen distance, but a step on the tilted ground
+    // looks shorter on screen (by the cosine of the tilt), so a drag up or down lagged behind the pointer (a third of its speed at the
+    // flattest tilt). Stretched back, the ground under the pointer stays under it.
+    const controls = this.controls as unknown as { _panUp(distance: number, matrix: THREE.Matrix4): void };
+    const panUp = controls._panUp.bind(this.controls);
+    controls._panUp = (distance, matrix) => panUp(distance / Math.max(0.25, Math.cos(this.controls.getPolarAngle())), matrix);
     this.setDragMode("pan");
     this.controls.addEventListener("change", this.onControls);
     this.controls.addEventListener("start", this.onDragStart);

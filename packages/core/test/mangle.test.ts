@@ -100,5 +100,8 @@ describe("numbers", () => {
     expect(trainingConfiguration({}).split(":")).toHaveLength(6);
     expect(trainingConfiguration({ typingKeysNumbers: 20 }).split(":")).toHaveLength(7);
     expect(issuedTrainingTargets(trainingConfiguration({ typingKeysNumbers: 20, typingKeysMinAccuracy: 90 })).typingKeysMinAccuracy).toBe(90);
+    expect(trainingConfiguration({ typingKeysPseudoPercent: null })).toBe(trainingConfiguration({}));
+    expect(trainingConfiguration({ typingKeysPseudoPercent: 0 })).not.toBe(trainingConfiguration({}));
+    expect(issuedTrainingTargets(trainingConfiguration({ typingKeysPseudoPercent: 50, typingKeysMinAccuracy: 90 })).typingKeysMinAccuracy).toBe(90);
   });
 });

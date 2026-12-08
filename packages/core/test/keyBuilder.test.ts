@@ -41,6 +41,20 @@ describe("lesson model data", () => {
     expect(pseudoShare(1500)).toBe(0.2);
     expect(pseudoShare(5000)).toBe(0.2);
   });
+  it("honours an explicit pseudo-word share and falls back when no real word fits", () => {
+    const all = { letters: new Set(data.lettersByFrequency), focused: null };
+    const real = keyLessonText(data.words, data.wordSet, data.model, all, 80, seeded(31), 0);
+    expect(real).toHaveLength(80);
+    expect(real.every((token) => token.kind === 'word')).toBe(true);
+    const invented = keyLessonText(data.words, data.wordSet, data.model, all, 80, seeded(31), 100);
+    expect(invented).toHaveLength(80);
+    expect(invented.filter((token) => token.kind === 'pseudo').length).toBeGreaterThan(40);
+    const mixed = keyLessonText(data.words, data.wordSet, data.model, all, 300, seeded(31), 50);
+    expect(mixed.filter((token) => token.kind === 'pseudo').length).toBeGreaterThan(110);
+    expect(mixed.filter((token) => token.kind === 'pseudo').length).toBeLessThan(190);
+    const sparse = { letters: new Set(data.lettersByFrequency.slice(0, 6)), focused: null };
+    expect(keyLessonText([], new Set(), data.model, sparse, 20, seeded(32), 0)).toHaveLength(20);
+  });
 });
 
 describe("guided keys", () => {

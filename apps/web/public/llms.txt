@@ -1,0 +1,25 @@
+# TypeGuru
+
+> TypeGuru is a free, open-source touch typing trainer. Adaptive lessons introduce keys gradually and practise weaker keys. You can practise without an account.
+
+The training layouts are English, Russian, and Spanish (Spain). A physical keyboard is recommended. The typing speed test is a separate activity from adaptive practice.
+
+## Practice and tests
+
+- [English practice](https://typeguru.org/): Adaptive touch typing lessons.
+- [Russian interface](https://typeguru.org/ru/): The adaptive trainer in Russian.
+- [Spanish interface](https://typeguru.org/es/): The adaptive trainer in Spanish.
+- [Typing speed test](https://typeguru.org/test): Measure typing speed and accuracy.
+- [TypeWorld](https://typeguru.org/world): A shared building game powered by points earned in typing lessons.
+
+## Typing guides
+
+- [Typing guides](https://typeguru.org/blog/): Articles on touch typing and typing speed.
+- [How to type faster](https://typeguru.org/blog/how-to-type-faster/): How to practise touch typing.
+- [Average typing speed](https://typeguru.org/blog/average-typing-speed/): What WPM means and how to interpret it.
+- [WPM calculator](https://typeguru.org/blog/wpm-calculator/): Calculate words per minute and characters per minute.
+
+## Optional
+
+- [Licences and attribution](https://typeguru.org/licenses): TypeGuru's licence and third-party notices.
+- [Privacy policy](https://typeguru.org/privacy): How practice data and visit statistics are handled.

@@ -101,13 +101,30 @@ export function realWordPool(words: readonly string[], filter: KeyFilter): strin
 }
 
 /** `count` tokens; never the same text twice in a row */
-export function keyLessonText(words: readonly string[], wordSet: ReadonlySet<string>, model: PhoneticModel, filter: KeyFilter, count: number, random: Rng): KeyToken[] {
+export function keyLessonText(words: readonly string[], wordSet: ReadonlySet<string>, model: PhoneticModel, filter: KeyFilter, count: number, random: Rng, requestedPercent?: number | null): KeyToken[] {
   const pool = realWordPool(words, filter);
   const common = pool.slice(0, COMMON_TOP);
   // Use mostly pseudo-words when the pool has fewer than 15 real words.
-  const share = pool.length < 15 ? Math.max(pseudoShare(pool.length), 1 - pool.length / 15) : pseudoShare(pool.length);
+  const share = requestedPercent == null ? (pool.length < 15 ? Math.max(pseudoShare(pool.length), 1 - pool.length / 15) : pseudoShare(pool.length)) : requestedPercent / 100;
   const out: KeyToken[] = [];
   let last = "";
+  if (requestedPercent != null) {
+    for (let guard = 0; out.length < count && guard < count * 20; guard++) {
+      const pseudo = pool.length === 0 || (pool.length === 1 && last === pool[0]) || random() < share;
+      let text = "";
+      if (pseudo) {
+        for (let tries = 0; tries < 30; tries++) {
+          const candidate = model.nextWord(filter, random);
+          if (candidate && candidate !== last && (!wordSet.has(candidate) || pool.length < 2)) { text = candidate; break; }
+        }
+      }
+      if (!text && pool.length) text = randomSample(random() < COMMON_SHARE ? common : pool, random);
+      if (!text || text === last) continue;
+      last = text;
+      out.push({ text, kind: wordSet.has(text) ? "word" : "pseudo" });
+    }
+    return out;
+  }
   for (let guard = 0; out.length < count && guard < count * 20; guard++) {
     const pseudo = pool.length === 0 || random() < share;
     const text = pseudo ? model.nextWord(filter, random) : randomSample(random() < COMMON_SHARE ? common : pool, random);

@@ -2,6 +2,7 @@ export * from "./calendar.js";
 export * from "./data.js";
 export * from "./guided.js";
 export * from "./leaderboard.js";
+export * from "./letterOrder.js";
 export * from "./lessons.js";
 export * from "./mangle.js";
 export * from "./phonetic.js";

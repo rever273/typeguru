@@ -262,3 +262,18 @@ describe("D154: decor on two walls of a cell", () => {
     expect(listed.every((id) => isWallDecor(id))).toBe(true);
   });
 });
+
+describe("D158: nature pieces stand on the land", () => {
+  const at = (cells: Record<string, string>) => ({ typeAt: (x: number, y: number, z: number) => cells[`${x},${y},${z}`] });
+  it("trees, plants, lamps and benches only on a block of land, at any height; a hedge is a block", () => {
+    expect(buildShapeError("oak_tree", 0, 5, 0, 0)).toBeNull();
+    expect(flatError(at({ "0,0,0": "grass" }), "oak_tree", 0, 1, 0)).toBeNull();
+    // a hill of earth carries a tree
+    expect(flatError(at({ "0,4,0": "dirt" }), "oak_tree", 0, 5, 0)).toBeNull();
+    // beside a wall in the air, on a wall, on a roof of planks
+    expect(flatError(at({}), "oak_tree", 0, 5, 0)).toBe("ON_GROUND_ONLY");
+    expect(flatError(at({ "0,1,0": "red_brick" }), "street_lamp", 0, 2, 0)).toBe("ON_GROUND_ONLY");
+    expect(flatError(at({ "0,2,0": "red_brick" }), "hedge", 0, 3, 0)).toBeNull();
+    expect(flatError(at({ "0,2,0": "red_brick" }), "crystal_blue", 0, 3, 0)).toBeNull();
+  });
+});

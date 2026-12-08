@@ -64,6 +64,14 @@ export function trackPage(): void {
   lastPage = window.location.href;
 }
 
+export type PracticeFunnelEvent = 'practice_shown' | 'practice_typing_started' | 'practice_halfway' | 'practice_completed' | 'practice_second_started';
+/** Anonymous milestones only: no text, key, lesson ID, or personal data. */
+export function trackPracticeFunnel(event: PracticeFunnelEvent): void {
+  if (!loaded || !analyticsAvailable() || readChoice() === 'denied') return;
+  function gtag(..._args: unknown[]) { window.dataLayer?.push(arguments); }
+  gtag('event', event, { send_to: 'G-KWJGEJGT2M' });
+}
+
 export function loadAnalytics(): void {
   if (loaded || !analyticsAvailable() || readChoice() === "denied") return;
   loaded = true;

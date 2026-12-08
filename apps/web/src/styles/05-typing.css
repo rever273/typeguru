@@ -910,6 +910,12 @@ kbd {
 .word-style-btn[aria-pressed='true'] {
     outline: 2px solid var(--accent);
 }
+.pseudo-percent { display: inline-flex; align-items: center; gap: .25rem; }
+.keys-intro { text-align: center; margin: .5rem 0; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+    .keys-text-intro { animation: keys-intro-pulse 1s steps(3, end) 2; }
+    @keyframes keys-intro-pulse { 50% { box-shadow: 0 0 22px 9px var(--accent); } }
+}
 @media (max-width: 640px) {
     .keys-word {
         font-size: calc(1.2rem * var(--typing-font-scale, 1));
