@@ -5,6 +5,19 @@ import { call, makeApp, typed } from "./helpers.js";
 import { DAY0 } from "./seed.js";
 
 describe("adaptive training", () => {
+  it("persists provisional and explicit layouts with revision protection", async () => {
+    const cookie = "fc".repeat(32);
+    const app = makeApp({ ms: DAY0 });
+    const initial = await call(app, "GET", "/api/v1/settings/practice", { cookie });
+    const provisional = await call(app, "PUT", "/api/v1/settings/practice", { cookie, body: { revision: initial.body.revision, values: { typingLanguage: "ru", typingLanguageAuto: true } } });
+    expect(provisional.status).toBe(200);
+    expect((await call(app, "POST", "/api/v1/keys/start", { cookie, body: {} })).body.lang).toBe("ru");
+    const manual = await call(app, "PUT", "/api/v1/settings/practice", { cookie, body: { revision: provisional.body.revision, values: { typingLanguage: "es", typingLanguageAuto: false } } });
+    expect(manual.status).toBe(200);
+    const stale = await call(app, "PUT", "/api/v1/settings/practice", { cookie, body: { revision: provisional.body.revision, values: { typingLanguage: "en", typingLanguageAuto: true } } });
+    expect(stale.status).toBe(409);
+    expect((await call(app, "POST", "/api/v1/keys/start", { cookie, body: {} })).body.lang).toBe("es");
+  });
   it("keeps manual thresholds separate, validates the new floor and rejects a stale save", async () => {
     const cookie = "f".repeat(64);
     const app = makeApp({ ms: DAY0 });

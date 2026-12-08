@@ -2,9 +2,10 @@ import type { Stats, TypingKeyboardAnalytics } from "@typeguru/contracts";
 import type { KeyData } from "./data.js";
 import { localDateIn } from "./calendar.js";
 import { accuracyScore, confidence, DEFAULT_MIN_ACCURACY, goalForecast, keyTimingCpm } from "./guided.js";
-import { currentKeysOf, DEFAULT_GOAL_WPM, keyState, keyStatsFrom, stateOf, type KeySettings, type LessonRecord } from "./lessons.js";
+import { currentKeysOf, DEFAULT_GOAL_WPM, letterOrderOf, keyState, keyStatsFrom, stateOf, type KeySettings, type LessonRecord } from "./lessons.js";
 import { byEnd, dailyOfRecords, lessonAccuracyPct, lessonWpm, type DailyRow, type OwnerState } from "./state.js";
 import { issuedTrainingTargets } from "./recommendations.js";
+import { ownerLetterOrder } from "./letterOrder.js";
 
 /**
  * Key Builder statistics include the per-key view (each key's time per press smoothed over lessons, its confidence against the
@@ -78,7 +79,7 @@ export function keyInsights(pairs: OwnerState["pairs"]): Stats["keyInsights"] {
 function keyboardAnalytics(data: KeyData, settings: KeySettings, state: OwnerState, completed: readonly LessonRecord[]): TypingKeyboardAnalytics {
   const goalCpm = Math.round((settings.typingKeysGoalWpm ?? DEFAULT_GOAL_WPM) * 5);
   const minAccuracy = (settings.typingKeysMinAccuracy ?? DEFAULT_MIN_ACCURACY * 100) / 100;
-  const keys = data.lettersByFrequency.map((letter) => {
+  const keys = ownerLetterOrder(letterOrderOf(data, settings), state.openEver).map((letter) => {
     const st = keyStatsFrom(state, letter);
     const conf = confidence(st.timeToType, goalCpm);
     const best = confidence(st.bestTimeToType, goalCpm);

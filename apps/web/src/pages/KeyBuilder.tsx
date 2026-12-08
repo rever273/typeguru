@@ -21,6 +21,8 @@ import { HOTKEYS, useEnterContinue } from '../components/hotkeys';
 import { playSound } from '../practiceSounds';
 import { isRetryable, keepUnsaved } from '../queue/queueRuntime';
 import { localSummary, type LocalSummary } from '../queue/resultQueue';
+import { trackPracticeFunnel } from '../analytics';
+import { isLayoutSwitching, markTypingStarted } from '../typingLanguageDefault';
 
 /** a short, unobtrusive message: `show()` displays it for `ms`, then it disappears by itself */
 function useToast(ms = 3000): [boolean, () => void] {
@@ -174,6 +176,7 @@ export type LocalMode = 'unsaved' | 'offline';
 
 export function KeysGame({
     plan,
+    active = true,
     offline = false,
     onResult,
     onLocal,
@@ -188,6 +191,7 @@ export function KeysGame({
     testReport,
 }: {
     plan: TypingKeysStartResponse;
+    active?: boolean;
     offline?: boolean;
     onResult: (report: KeysReport) => void;
     onLocal: (summary: LocalSummary, mode: LocalMode, tokens: TypingKeyToken[]) => void;
@@ -205,6 +209,14 @@ export function KeysGame({
 }) {
     const test = onTestResult != null;
     const { t } = useTranslation();
+    const funnelStarted = useRef(false);
+    const funnelHalfway = useRef(false);
+    const funnelShown = useRef(false);
+    useEffect(() => { if (active && !test && !offline && plan.lessonNumber === 1 && !funnelShown.current) { funnelShown.current = true; trackPracticeFunnel('practice_shown'); } }, [active, test, offline, plan.lessonId, plan.lessonNumber]);
+    const [introCompleted] = useState(() => {
+        try { return localStorage.getItem('tg.firstLessonCompleted') === '1' || lastReport !== null; }
+        catch { return lastReport !== null; }
+    });
     const [dailySeconds, setDailySeconds] = useState<number | null>(null);
     // minutes from Settings; 0 = no daily goal, nothing is shown
     const [dailyGoal, setDailyGoal] = useState(DEFAULT_DAILY_GOAL_MINUTES);
@@ -321,6 +333,7 @@ export function KeysGame({
             void save(2);
             return;
         }
+        try { localStorage.setItem('tg.firstLessonCompleted', '1'); } catch { /* storage unavailable */ }
         // offline practice never reaches the server and never enters the queue
         if (offline) {
             onLocal(localSummary(body), 'offline', plan.tokens);
@@ -328,6 +341,7 @@ export function KeysGame({
         }
         api.sendComplete(plan.lessonId, body)
             .then((result) => {
+                if (plan.lessonNumber === 1) trackPracticeFunnel('practice_completed');
                 api.announceXp();
                 cheer(dailyGoalCheer(dailySeconds, body.activeMs, dailyGoal));
                 onResult({ result, tokens: plan.tokens, presses: Object.fromEntries(e.presses), timeline: e.timeline });
@@ -404,6 +418,10 @@ export function KeysGame({
             e.positionErrors = 0;
             e.missedHere = false;
             e.pos++;
+            if (!test && !offline && plan.lessonNumber === 1 && !funnelHalfway.current && e.pos >= Math.ceil(text.length / 2)) {
+                funnelHalfway.current = true;
+                trackPracticeFunnel('practice_halfway');
+            }
             setTick((t) => t + 1);
             if (e.pos >= text.length) finish();
         },
@@ -475,7 +493,12 @@ export function KeysGame({
         };
         // one typed character, from a key or from the on-screen keyboard of a phone
         const type = (char: string, time: TypingInputTime) => {
-            if (reportOpenRef.current || finishing.current) return;
+            if (reportOpenRef.current || finishing.current || (!test && isLayoutSwitching())) return;
+            if (!test && !pausedRef.current && !funnelStarted.current) {
+                funnelStarted.current = true;
+                markTypingStarted();
+                if (!offline && plan.lessonNumber <= 2) trackPracticeFunnel(plan.lessonNumber === 2 ? 'practice_second_started' : 'practice_typing_started');
+            }
             if (isForeignLetter(char, lang)) {
                 showLayoutNotice();
                 return;
@@ -756,7 +779,7 @@ export function KeysGame({
             )}
             <div className={`typing-stage${!test && finishing.current ? ' practice-finishing' : ''}`}>
                 <div
-                    className={`keys-text${wrongFlash ? ' wrong' : ''}`}
+                    className={`keys-text${wrongFlash ? ' wrong' : ''}${!test && !introCompleted && plan.lessonNumber === 1 && e.pos === 0 && e.errors === 0 ? ' keys-text-intro' : ''}`}
                     style={{ '--typing-font-scale': textSize / 100, ...wordStyleVars(wordStyle) } as CSSProperties}
                     aria-label={t('game.textLabel')}
                     onClick={() => {
@@ -828,6 +851,7 @@ export function KeysGame({
                     </div>
                 )}
             </div>
+            {!test && !introCompleted && plan.lessonNumber === 1 && e.pos === 0 && e.errors === 0 && <p className="keys-intro">{t('game.firstLessonHint')}</p>}
             {keyboardView !== 'none' && <TypingKeyboard next={paused ? null : next} prev={text[e.pos - 1] ?? null} lang={lang} geometry={keyboardView} />}
             {reportOpen && test && testReport && (
                 <div className="keys-report-backdrop" role="dialog" aria-modal="true" aria-label={t('game.previousReport')}>

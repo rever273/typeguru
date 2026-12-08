@@ -403,6 +403,22 @@ describe("capital letters and punctuation", () => {
   });
 });
 
+describe("pseudo-word share", () => {
+  it("validates, saves and resets the share and still accepts a completed lesson", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const saved = await call(app, "PUT", "/api/v1/settings", { body: { typingKeysPseudoPercent: 0 } });
+    expect(saved.status).toBe(200);
+    expect((await call(app, "PUT", "/api/v1/settings", { cookie: saved.cookie, body: { typingKeysPseudoPercent: 101 } })).status).toBe(400);
+    const settings = await call(app, "GET", "/api/v1/settings", { cookie: saved.cookie });
+    expect(settings.body.values.typingKeysPseudoPercent).toBe(0);
+    const lesson = (await call<TypingKeysStartResponse>(app, "POST", "/api/v1/keys/start", { cookie: saved.cookie, body: {} })).body;
+    expect(lesson.tokens.length).toBeGreaterThan(0);
+    expect((await call(app, "POST", `/api/v1/keys/${lesson.lessonId}/complete`, { cookie: saved.cookie, body: typed(clock, lesson, 300) })).status).toBe(200);
+    expect((await call(app, "PUT", "/api/v1/settings", { cookie: saved.cookie, body: { typingKeysPseudoPercent: null } })).status).toBe(200);
+  });
+});
+
 describe("add numbers", () => {
   it("a lesson with numbers is completed by an honest result and a number adds no XP of its own", async () => {
     const clock = start();

@@ -223,6 +223,7 @@ const world = {
     "errors": {
       "NOT_ADMIN": "Only an administrator can do that.",
       "BRIDGE_AT_SEA_LEVEL": "A bridge is built at sea level: point at the water next to land.",
+      "ON_GROUND_ONLY": "Trees, plants, lamps and benches stand only on a block of land (a hill of earth works too).",
       "generic": "Something went wrong. Try again.",
       "NETWORK": "Could not reach the server. Check your connection and try again.",
       "LOADING": "The world is still loading.",

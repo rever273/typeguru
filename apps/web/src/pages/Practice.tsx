@@ -18,6 +18,8 @@ import { TYPING_PROFILES, type TrainingRecommendation } from '@typeguru/contract
 import { PracticeLoading } from '../components/PracticeLoading';
 import { readKeyboardView, TypingKeyboard } from '../components/TypingKeyboard';
 import { lastKeys } from '../offline/lastKeys';
+import { followInterfaceLanguage, hasStartedTyping, setLayoutSwitching } from '../typingLanguageDefault';
+import i18n from '../i18n';
 
 type Screen =
     | { kind: 'overview' }
@@ -35,7 +37,7 @@ const arrivedInRussian = typeof window !== 'undefined' && pathLanguage(window.lo
 async function offerRussianLayout(): Promise<void> {
     if (!arrivedInRussian) return;
     const me = await api.fetchMe();
-    if (me.guest && !me.ownerTag) await api.saveSettings({ typingLanguage: 'ru' });
+    if (me.guest && !me.ownerTag) await api.saveSettings({ typingLanguage: 'ru', typingLanguageAuto: true });
 }
 
 /** a start already on its way: Enter pressed again meanwhile joins it instead of starting (and interrupting) another lesson */
@@ -106,6 +108,7 @@ export function shouldWarnGuest(lessons: number, today = new Date().toDateString
 /** Practice: the Key Builder start card, the lesson and its report. A guest practises without signing in; the server keeps the progress. */
 export function Practice({ onNavigate }: { onNavigate: (path: string) => void }) {
     const [screen, setScreen] = useState<Screen>({ kind: 'overview' });
+    const [syncingLayout, setSyncingLayout] = useState(false);
     const [error, setError] = useState<Note | null>(null);
     const { t } = useTranslation();
     const gameFrame = useRef<HTMLDivElement>(null);
@@ -224,6 +227,30 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
     useEffect(() => {
         void start();
     }, [start]);
+    useEffect(() => {
+        let cancelled = false;
+        let serial = Promise.resolve();
+        let pending = 0;
+        const update = (code: string) => {
+            if (hasStartedTyping() || !['en', 'ru', 'es'].includes(code)) return;
+            pending++;
+            setLayoutSwitching(true);
+            setSyncingLayout(true);
+            serial = serial.then(async () => {
+                if (starting) await starting.catch(() => undefined);
+                if (!cancelled && await followInterfaceLanguage(code) && !cancelled && !(await start(false))) setScreen({ kind: 'overview' });
+            }).catch((e: unknown) => {
+                if (!cancelled) { setError(errorNote(e)); setDown(serverDown(e)); setScreen({ kind: 'overview' }); }
+            }).finally(() => {
+                pending--;
+                if (!cancelled && pending === 0) { setLayoutSwitching(false); setSyncingLayout(false); }
+            });
+        };
+        const onLanguage = (event: Event) => update((event as CustomEvent<string>).detail);
+        window.addEventListener('tg:interface-language', onLanguage);
+        update(i18n.language);
+        return () => { cancelled = true; setLayoutSwitching(false); window.removeEventListener('tg:interface-language', onLanguage); };
+    }, [start]);
     const toOverview = useCallback(() => {
         setScreen({ kind: 'overview' });
     }, []);
@@ -308,7 +335,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                 </>
             )}
             <div className="practice-frame" ref={gameFrame}>
-                {screen.kind === 'overview' && !error && (
+                {(syncingLayout || (screen.kind === 'overview' && !error)) && (
                     <PracticeLoading
                         keyCount={TYPING_PROFILES[loadingLayout].alphabet.length}
                         bar={(lastKeys()?.lessonNumber ?? 1) > 1}
@@ -337,10 +364,11 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                     </p>
                 )}
                 {screen.kind === 'keys' && (
-                    <>
+                    <div style={{ display: syncingLayout ? 'none' : 'contents' }}>
                         <KeysGame
                             key={screen.plan.lessonId}
                             plan={screen.plan}
+                            active={!syncingLayout}
                             offline={screen.offline}
                             onLocal={(summary, mode) => setScreen({ kind: 'local', summary, mode })}
                             showStats={showStats}
@@ -374,7 +402,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                                 else nextAfterResult();
                             }}
                         />
-                    </>
+                    </div>
                 )}
             </div>
         </section>

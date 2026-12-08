@@ -92,12 +92,16 @@ export const TypingSettingsSchema = z
     typingKeysPunctuation: z.number().int().min(0).max(100).optional(),
     /** the share of words (percent) replaced by numbers of 1-3 digits; 100 = numbers only; missing means 0 */
     typingKeysNumbers: z.number().int().min(0).max(100).optional(),
+    /** null or missing uses the adaptive share. */
+    typingKeysPseudoPercent: z.number().int().min(0).max(100).nullable().optional(),
     /** longer lessons, percent added to the base length (up to four times as long); missing means 0 */
     typingKeysWords: z.number().int().min(0).max(300).optional(),
     /** the practice goal of a day in minutes, 0 = none; missing means DEFAULT_DAILY_GOAL_MINUTES */
     typingDailyGoalMinutes: z.number().int().min(0).max(60).optional(),
     /** missing means "en" */
     typingLanguage: TypingLanguageSchema.optional(),
+    /** A provisional layout follows the interface until the learner starts or explicitly chooses a layout. */
+    typingLanguageAuto: z.boolean().optional(),
   })
   .strict();
 export type TypingSettings = z.infer<typeof TypingSettingsSchema>;

@@ -229,6 +229,7 @@ describe("offlineLessonTokens (practice without the server)", () => {
     expect(a.length).toBeGreaterThan(5);
     const letters = new Set(plan.open);
     for (const t of a) for (const ch of t.text) expect(letters.has(ch)).toBe(true);
-    expect(lessonText(a).length).toBeGreaterThanOrEqual(150);
+    // words are added while the text with a space after each is shorter than LESSON_CHARS, so the text itself may be one shorter
+    expect(lessonText(a).length).toBeGreaterThanOrEqual(149);
   });
 });

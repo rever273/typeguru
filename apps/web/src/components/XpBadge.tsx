@@ -187,8 +187,8 @@ export function XpBadge({ onNavigate }: { onNavigate?: (path: string) => void })
   const nextBadge = nextShapeAt(p.level);
   const guestWarning = me.guest && p.level >= GUEST_WARNING_FROM_LEVEL;
   return (
-    <div className="xp-tracks" aria-label={t("xp.yourLevel")}>
-      <div className={`xp-track xp-typing${fx?.levelUp ? " xp-levelup" : ""}`} style={{ "--tier": tier.color } as React.CSSProperties} tabIndex={0} aria-label={guestWarning ? `${label} ${t("xp.guestWarning")}` : label} data-testid="xp-typing">
+    <div className="xp-tracks">
+      <div role="group" className={`xp-track xp-typing${fx?.levelUp ? " xp-levelup" : ""}`} style={{ "--tier": tier.color } as React.CSSProperties} tabIndex={0} aria-label={guestWarning ? `${label} ${t("xp.guestWarning")}` : label} data-testid="xp-typing">
         <LevelEmblem level={p.level} />
         <span className="xp-body" aria-hidden="true">
           <span className="xp-lv">

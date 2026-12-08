@@ -149,6 +149,7 @@ const MAP_RULES: Record<string, string> = {
   WOULD_FLOAT: "Removing this block would leave blocks hanging in the air",
   NOTHING_ON_TOP: "Nothing can stand on this block",
   TOPLESS_UNDER_BLOCK: "This block cannot go under another block",
+  ON_GROUND_ONLY: "This stands only on a block of land",
 };
 const mapRuleError = (code: string): ApiError => new ApiError(code === "WOULD_FLOAT" || code === "HOLDS_DECOR" ? 409 : 422, code, MAP_RULES[code] ?? code);
 

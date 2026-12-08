@@ -223,6 +223,7 @@ const world = {
     "errors": {
       "NOT_ADMIN": "只有管理员可以这样做。",
       "BRIDGE_AT_SEA_LEVEL": "桥建在海平面上：请指向土地旁边的水面。",
+      "ON_GROUND_ONLY": "树木、植物、路灯和长椅只能放在土地方块上（土堆成的小山也可以）。",
       "generic": "出了点问题，请重试。",
       "NETWORK": "无法连接服务器。请检查网络后重试。",
       "LOADING": "世界仍在加载。",

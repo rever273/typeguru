@@ -9,12 +9,13 @@ export const TRAINING_POLICY = { version: 4, window: 24, initial: 3, chars: 400,
 export function trainingConfiguration(settings: KeySettings): string {
   const parts = [settings.typingKeysTargetWpm ?? 40, settings.typingKeysGoalWpm ?? DEFAULT_GOAL_WPM, settings.typingKeysMinAccuracy ?? 95,
     settings.typingKeysWords ?? 0, settings.typingKeysCapitals ?? 0, settings.typingKeysPunctuation ?? 0];
-  if (settings.typingKeysNumbers) parts.push(settings.typingKeysNumbers);
+  if (settings.typingKeysNumbers || settings.typingKeysPseudoPercent != null) parts.push(settings.typingKeysNumbers ?? 0);
+  if (settings.typingKeysPseudoPercent != null) parts.push(settings.typingKeysPseudoPercent);
   return parts.join(":");
 }
 
 export function issuedTrainingTargets(configuration?: string): TrainingTargets {
-  if (!configuration || !/^\d+(?::\d+){5,6}$/.test(configuration)) return {};
+  if (!configuration || !/^\d+(?::\d+){5,7}$/.test(configuration)) return {};
   const [typingKeysTargetWpm, typingKeysGoalWpm, typingKeysMinAccuracy] = configuration.split(":").map(Number);
   return { typingKeysTargetWpm, typingKeysGoalWpm, typingKeysMinAccuracy };
 }

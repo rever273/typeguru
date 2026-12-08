@@ -223,6 +223,7 @@ const world = {
     "errors": {
       "NOT_ADMIN": "Solo un administrador puede hacerlo.",
       "BRIDGE_AT_SEA_LEVEL": "Un puente se construye al nivel del mar: apunta al agua junto a la tierra.",
+      "ON_GROUND_ONLY": "Árboles, plantas, farolas y bancos solo van sobre un bloque de tierra (también en una colina de tierra).",
       "generic": "Algo salió mal. Inténtalo de nuevo.",
       "NETWORK": "No se pudo conectar con el servidor. Comprueba tu conexión e inténtalo de nuevo.",
       "LOADING": "El mundo aún se está cargando.",

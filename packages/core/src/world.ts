@@ -531,7 +531,8 @@ export type WorldRuleCode =
   | "WOULD_FLOAT"
   | "NOTHING_ON_TOP"
   | "TOPLESS_UNDER_BLOCK"
-  | "BRIDGE_AT_SEA_LEVEL";
+  | "BRIDGE_AT_SEA_LEVEL"
+  | "ON_GROUND_ONLY";
 
 /** thin shapes: nothing stands on them (it would hang in the air above their top) */
 export const isFlat = (typeId: string | undefined): boolean => {
@@ -549,6 +550,12 @@ const TOPLESS = new Set<BlockShape>(["treeOak", "treePine", "treeBirch", "treePa
 export const isTopless = (typeId: string | undefined): boolean => {
   const t = typeId ? byId.get(typeId) : undefined;
   return !!t && TOPLESS.has(t.shape);
+};
+
+/** D158: the nature pieces (all but the hedge, a full block) stand only on a block of land (terrain), at any height: a hill of earth carries a tree */
+export const isGroundOnly = (typeId: string | undefined): boolean => {
+  const t = typeId ? byId.get(typeId) : undefined;
+  return !!t && t.cat === "nature" && t.shape !== "cube";
 };
 
 /** D143: wall decor hangs on the wall block behind its cell (local -z turned by `rot` quarter turns) */
@@ -636,6 +643,8 @@ export function flatError(map: Pick<MapView, "typeAt">, typeId: string, x: numbe
   const below = y > 1 || isBridge(under) ? under : undefined;
   if (isFlat(below)) return "ON_FLAT";
   if (isTopless(below)) return "NOTHING_ON_TOP";
+  // D158: trees, plants, rocks, lamps and benches stand on land (level 1 always does), never on a wall, a roof or beside a wall in the air
+  if (y > 1 && isGroundOnly(typeId) && byId.get(under ?? "")?.cat !== "terrain") return "ON_GROUND_ONLY";
   const above = map.typeAt(x, y + 1, z);
   if (above === undefined || isWallDecor(above)) return null;
   if (isFlat(typeId)) return "FLAT_UNDER_BLOCK";

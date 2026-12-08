@@ -2,7 +2,28 @@
 import world from './world/en.ts';
 const en = {
     activityGuestsCompleted: '{{count}} completed a lesson',
-  activity: {"open": "User activity", "title": "User activity", "total": "Saved profiles", "guests": "Guests", "users": "Accounts", "active1": "Active in 24 hours", "active7": "Active in 7 days", "active30": "Active in 30 days", "last": "Latest recorded activity (excluding admins)", "chart": "People completing lessons by day", "people": "people", "lessons": "lessons", "note": "Demo and merged profiles are excluded. Guest profiles are browser identities, not necessarily distinct people; inactive guests may be removed. Activity means a saved action, not every visit. Chart days use each learner’s local date.", "error": "Could not load activity.", "loading": "Loading…", "close": "Close", "none": "No recorded activity", "hourly": "Total training time by day", "hourlyNote": "Last 30 calendar days, including today. Time is summed across completed Key Builder lessons; dates are local to each learner.", "hours": "hours"},
+    activity: {
+        open: 'User activity',
+        title: 'User activity',
+        total: 'Saved profiles',
+        guests: 'Guests',
+        users: 'Accounts',
+        active1: 'Active in 24 hours',
+        active7: 'Active in 7 days',
+        active30: 'Active in 30 days',
+        last: 'Latest recorded activity (excluding admins)',
+        chart: 'People completing lessons by day',
+        people: 'people',
+        lessons: 'lessons',
+        note: 'Demo and merged profiles are excluded. Guest profiles are browser identities, not necessarily distinct people; inactive guests may be removed. Activity means a saved action, not every visit. Chart days use each learner’s local date.',
+        error: 'Could not load activity.',
+        loading: 'Loading…',
+        close: 'Close',
+        none: 'No recorded activity',
+        hourly: 'Total training time by day',
+        hourlyNote: 'Last 30 calendar days, including today. Time is summed across completed Key Builder lessons; dates are local to each learner.',
+        hours: 'hours',
+    },
     meta: {
         title: 'TypeGuru — Free Touch Typing Trainer & Typing Practice',
         description:
@@ -58,13 +79,13 @@ const en = {
         worldInvite: { title: 'Build the world with others', text: 'Your typing earns points. Open the World tab and build together with other typists.' },
     },
     worldInvite: {
-        title: "You have earned {{points}} points!",
-        text: "That is enough to build. Become part of the TypeGuru community and build the game world together with us: add a road, a house or a whole castle.",
-        together: "One big shared world, built by everyone",
-        quick: "It takes a minute, and it is fun",
-        motivation: "An extra reason to keep practising: every lesson brings new blocks",
-        open: "Open TypeWorld",
-        later: "Later",
+        title: 'You have earned {{points}} points!',
+        text: 'That is enough to build. Become part of the TypeGuru community and build the game world together with us: add a road, a house or a whole castle.',
+        together: 'One big shared world, built by everyone',
+        quick: 'It takes a minute, and it is fun',
+        motivation: 'An extra reason to keep practising: every lesson brings new blocks',
+        open: 'Open TypeWorld',
+        later: 'Later',
     },
     acquisition: {
         title: 'Sources',
@@ -181,9 +202,13 @@ const en = {
         saveFailed: 'The lesson could not be saved. Please try again.',
     },
     game: {
+        firstLessonHint: 'Start typing the text above. Try not to look at the keys.',
         tapToType: 'Tap to type',
         layoutHint_en: 'Switch your keyboard to English',
-        layoutHint_ru: 'Switch your keyboard to Russian', layoutHint_es: "Switch your keyboard to Spanish (Spain)", help_es: "Type the line; press Space between words. A wrong key is not accepted. <real>Real words</real> are common Spanish words; <pseudo>pseudo-words</pseudo> train letter sequences.",
+        layoutHint_ru: 'Switch your keyboard to Russian',
+        layoutHint_es: 'Switch your keyboard to Spanish (Spain)',
+        help_es:
+            'Type the line; press Space between words. A wrong key is not accepted. <real>Real words</real> are common Spanish words; <pseudo>pseudo-words</pseudo> train letter sequences.',
         currentLesson: 'Current Lesson {{number}}',
         dailyUnavailable: 'Daily goal: unavailable',
         dailyGoal: 'Daily goal: {{minutes}}/{{goal}} minutes ({{percent}}%)',
@@ -606,7 +631,7 @@ const en = {
         tipOverall: 'Your speed in this test: {{value}}',
     },
     top: {
-    allLayouts: "All layouts",
+        allLayouts: 'All layouts',
         emptyRegistered: 'No registered users in the ranking yet.',
         hideGuests: 'Hide unregistered users',
         temporary: 'temporary',
@@ -768,6 +793,9 @@ const en = {
         advanced: 'Advanced',
     },
     settings: {
+        pseudoPercent: 'Pseudo-word percentage',
+        pseudoAuto: 'Auto',
+        pseudoPercentHelp: 'Auto adapts to available words. A chosen percentage is approximate; pseudo-words may still be needed when few real words fit.',
         saved: 'Saved. The changes apply from your next lesson.',
         layout: 'Typing layout',
         layoutHelp: 'The letters you practise. XP and level are shared; keys, statistics and rankings are kept for each layout.',
@@ -783,7 +811,8 @@ const en = {
         punctuation: 'Add punctuation characters',
         punctuationHelp: 'The share of words with a punctuation mark.',
         numbers: 'Add numbers',
-        numbersHelp: 'The share of the text made of numbers (up to three digits) instead of words. At 100% a lesson is numbers only, without capitals or punctuation.',
+        numbersHelp:
+            'The share of the text made of numbers (up to three digits) instead of words. At 100% a lesson is numbers only, without capitals or punctuation.',
         loading: 'Loading settings…',
         target: 'Target speed',
         targetHelp:
@@ -806,7 +835,7 @@ const en = {
         keyboard: 'Typing keyboard and hands',
         keyboard_none: "Don't show",
         keyboard_ansi: 'Standard (ANSI)',
-    keyboard_iso: "Spanish (ISO)",
+        keyboard_iso: 'Spanish (ISO)',
         keyboard_matrix: 'Ortholinear (matrix)',
         keyboard_split: 'Column-staggered (split)',
         keyboardSize: 'Keyboard size, %',
@@ -843,7 +872,7 @@ const en = {
         title: 'Licences',
         typeguru:
             'TypeGuru is free software under the <agpl>GNU Affero General Public License v3.0</agpl>. The complete source code of this version is available at <repo>the project repository</repo>. If you run a modified copy as a network service, the licence asks you to offer its source to your users too.',
-        keybr: "<a>Keybr</a> (AGPL-3.0) inspired the way TypeGuru teaches one key at a time. TypeGuru adapts selected parts of its code for lessons and analysis and uses its English and Russian letter models and word filters. TypeGuru has its own application and interface. The regression and equation solver are MIT-licensed, copyright Tom Alexander.",
+        keybr: '<a>Keybr</a> (AGPL-3.0) inspired the way TypeGuru teaches one key at a time. TypeGuru adapts selected parts of its code for lessons and analysis and uses its English and Russian letter models and word filters. TypeGuru has its own application, letter order and interface. The regression and equation solver are MIT-licensed',
         wordListTitle: 'Word list',
         wordList:
             'English words: SCOWL (Australian spelling) ranked by the FrequencyWords list of subtitles. Russian words: FrequencyWords ranked, checked against the word forms of danakt/russian-words (MIT). The derived word lists are shared under CC BY-SA 4.0; offensive words are removed.',
