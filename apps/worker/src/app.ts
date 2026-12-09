@@ -191,7 +191,7 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
     // not on the lesson's own writes (they are correct meanwhile), not on the deletion (which cancels the merge), not for anonymous config, not on the public Top read and avatars (one page asks for many).
     // TypeWorld: only /world/state (opening the page, the map every minute) moves a merge on; the poll, chunk reads and every change skip
     // the check, one database round trip less per block (a merge never changes the map; the guest's points join the wallet when it ends)
-    if (!path.startsWith("/api/v1/avatars/") && path !== "/api/v1/auth/config" && path !== "/api/v1/attribution" && path !== "/api/v1/account/delete" && path !== "/api/v1/top" && path !== "/api/v1/top/profile" && !(path.startsWith("/api/v1/world/") && path !== "/api/v1/world/state") && !(path.startsWith("/api/v1/keys/") && (path.endsWith("/complete") || path.endsWith("/abort")))) {
+    if (!path.startsWith("/api/v1/avatars/") && path !== "/api/v1/auth/config" && path !== "/api/v1/attribution" && path !== "/api/v1/account/delete" && path !== "/api/v1/top" && path !== "/api/v1/top/profile" && path !== "/api/v1/top/builders" && !(path.startsWith("/api/v1/world/") && path !== "/api/v1/world/state") && !(path.startsWith("/api/v1/keys/") && (path.endsWith("/complete") || path.endsWith("/abort")))) {
       const account = await accountOf(c);
       if (account) {
         try {

@@ -806,3 +806,13 @@
   border-radius: 6px;
   pointer-events: none;
 }
+
+.world-online-dot {
+    display: inline-block;
+    width: 0.6rem;
+    height: 0.6rem;
+    margin-right: 0.15rem;
+    border-radius: 50%;
+    background: #22c55e;
+    box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.25);
+}

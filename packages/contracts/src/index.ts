@@ -506,6 +506,39 @@ export const TopResponseSchema = z
   .strict();
 export type TopResponse = z.infer<typeof TopResponseSchema>;
 
+/** TypeWorld builders (the second table of Top): one row per person, the blocks they placed first */
+export const BUILDERS_MIN_GAPS = 5;
+export const BuilderRowSchema = z
+  .object({
+    rank: z.number().int(),
+    seed: z.string(),
+    hasAvatar: z.boolean().optional(),
+    guest: z.boolean().optional(),
+    demo: z.boolean().optional(),
+    name: z.string(),
+    country: z.string().nullable(),
+    level: z.number().int(),
+    /** every layout the person practises */
+    langs: z.array(TypingLanguageSchema),
+    /** blocks placed (an undone block is not counted) */
+    blocks: z.number().int(),
+    /** time spent building: the gaps between consecutive builds, pauses of more than 3 minutes left out */
+    buildMs: z.number().int(),
+    /** blocks per minute while building; null until BUILDERS_MIN_GAPS gaps were measured */
+    pace: z.number().nullable(),
+  })
+  .strict();
+export type BuilderRow = z.infer<typeof BuilderRowSchema>;
+export const BuildersResponseSchema = z
+  .object({
+    rows: z.array(BuilderRowSchema),
+    /** the caller's own row when it is not among `rows` (rank 0: no rank is counted) */
+    me: BuilderRowSchema.nullable(),
+    mySeed: z.string().nullable(),
+  })
+  .strict();
+export type BuildersResponse = z.infer<typeof BuildersResponseSchema>;
+
 /** the short public card of a Top row: the totals of its Statistics page, never a letter-level detail; keyed by the public seed only */
 export const TopProfileSchema = z
   .object({
@@ -646,6 +679,10 @@ export const WorldPerfRequestSchema = z
   .object({ route: z.enum(WORLD_PERF_ROUTES), ms: PerfMs, app: PerfMs.optional(), db: PerfMs.optional(), cached: z.boolean(), ago: PerfMs })
   .strict();
 export type WorldPerfRequest = z.infer<typeof WorldPerfRequestSchema>;
+/** the heartbeat of an open world page: a random id made by the page, counted while fresh */
+export const WorldPresenceSchema = z.object({ viewer: z.string().regex(/^[0-9a-f]{16,32}$/) }).strict();
+export type WorldPresence = z.infer<typeof WorldPresenceSchema>;
+
 export const WorldPerfReportSchema = z
   .object({
     v: z.literal(1),

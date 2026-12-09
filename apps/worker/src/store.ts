@@ -611,6 +611,19 @@ export function topSql(board: TopBoard, hideGuests = false, byLayout = false): s
 export const topStatement = (s: Store, board: TopBoard, limit: number, hideGuests = false, lang?: TypingLanguage): D1PreparedStatement =>
   lang && board !== "level" ? s.prepare(topSql(board, hideGuests, true), limit, lang) : s.prepare(topSql(board, hideGuests), limit);
 
+/**
+ * The builders board (second table of Top): blocks placed, from the wallet's own index (built DESC), joined to the Level row that holds the
+ * person's public seed, XP and layouts. A hidden or deleted person is left out like on the Level board. `owner` reads one person instead.
+ */
+export const buildersStatement = (s: Store, limit: number, owner?: string): D1PreparedStatement => {
+  const inner = `SELECT l.user_id, l.seed, l.xp_total AS xp, l.langs, w.built, w.active_ms, w.gaps FROM world_wallet w JOIN leaderboard l ON l.user_id = w.owner_id
+    WHERE ${owner ? "w.owner_id = ?2 AND" : ""} w.built > 0 AND l.hidden = 0 ORDER BY w.built DESC, w.owner_id LIMIT ?1`;
+  const sql = `SELECT t.seed AS seed, t.xp AS xp, t.langs AS langs, t.built AS built, t.active_ms AS active_ms, t.gaps AS gaps, u.name AS name, u.image IS NOT NULL AS has_avatar, p.country AS country, p.show_country AS show_country,
+    COALESCE(u.id GLOB 'typeguru-temp-*', 0) AS is_demo, substr(t.seed, 1, 1) = 'g' AS is_guest FROM (${inner}) t LEFT JOIN "user" u ON u.id = t.user_id LEFT JOIN user_profile p ON p.user_id = t.user_id
+    WHERE u.id IS NOT NULL OR substr(t.seed, 1, 1) = 'g'`;
+  return owner ? s.prepare(sql, limit, owner) : s.prepare(sql, limit);
+};
+
 /** the caller's own best row on a board (none when it has no figures there or is hidden): primary-key reads, no rank is counted (TG_006b, D93) */
 export function ownRowSql(board: TopBoard, byLayout = false): string {
   const b = BOARDS[board];

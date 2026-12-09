@@ -1,7 +1,7 @@
 import { rememberKeys } from "./offline/lastKeys";
 import { sendFirstTouch } from "./attribution";
 import type { RecommendationAction } from "@typeguru/contracts";
-import type { AcquisitionReport, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldChunks, WorldDestroyRequest, WorldTile, WorldTileIndex, WorldState, WorldUndoRequest, WorldAdminUser, WorldPerfReport, WorldPerfReportRow, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, KeysOverview, TopBoard, TopProfile, TopResponse, TypingLanguage, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
+import type { AcquisitionReport, BuildersResponse, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldChunks, WorldDestroyRequest, WorldTile, WorldTileIndex, WorldState, WorldUndoRequest, WorldAdminUser, WorldPerfReport, WorldPerfReportRow, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, KeysOverview, TopBoard, TopProfile, TopResponse, TypingLanguage, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
 
 /** The API client: same-origin JSON calls; the guest cookie is sent by the browser and never touched here. */
 
@@ -102,6 +102,7 @@ export const sendTestComplete = (testId: string, body: TypingKeysCompleteRequest
 export const fetchTopProfile = (seed: string, lang?: TypingLanguage) => send<TopProfile>("GET", `/api/v1/top/profile?seed=${encodeURIComponent(seed)}${lang ? `&lang=${lang}` : ""}`);
 export const fetchAcquisition = (from: string, to: string) => send<AcquisitionReport>("GET", `/api/v1/admin/acquisition?from=${from}&to=${to}`);
 export const fetchTop = (board: TopBoard, hideGuests = false, lang?: TypingLanguage) => send<TopResponse>("GET", `/api/v1/top?board=${board}${hideGuests ? "&hideGuests=1" : ""}${lang && board !== "level" ? "&lang=" + lang : ""}`);
+export const fetchBuilders = () => send<BuildersResponse>("GET", "/api/v1/top/builders");
 export const saveShowCountry = (showCountry: boolean) => send<{ showCountry: boolean }>("PUT", "/api/v1/profile/privacy", { showCountry });
 
 export const fetchChatHistory = (before?: number) => send<ChatHistory>("GET", `/api/v1/chat/history${before ? `?before=${before}` : ""}`);
@@ -113,10 +114,11 @@ export const announceXp = (): void => {
   window.dispatchEvent(new Event("tg:xp"));
 };
 
-export type { AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysResult, TypingKeysStartResponse, TypingKeyState, TypingKeyToken, TypingSettings, KeysOverview, TypingKeyboardAnalytics, TopBoard, TopProfile, TopResponse, TopRow, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
+export type { BuilderRow, BuildersResponse, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysResult, TypingKeysStartResponse, TypingKeyState, TypingKeyToken, TypingSettings, KeysOverview, TypingKeyboardAnalytics, TopBoard, TopProfile, TopResponse, TopRow, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
 
 // ---------- TypeWorld (D126) ----------
 
+export const worldPresence = (viewer: string) => send<{ online: number }>("POST", "/api/v1/world/presence", { viewer });
 export const fetchWorldState = (coast = false) => send<WorldState>("GET", `/api/v1/world/state${coast ? "?coast=1" : ""}`);
 export const fetchWorldChunks = (keys: ReadonlyArray<readonly [number, number]>) => send<WorldChunks>("GET", `/api/v1/world/chunks?keys=${keys.map(([cx, cz]) => `${cx}:${cz}`).join(",")}`);
 // the cacheable map (2026-12-07): the keys of tiles (never cached), then each tile under its key (kept by the browser and the edge)

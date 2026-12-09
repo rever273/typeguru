@@ -8,6 +8,7 @@ const world = {
       "blocks": "方块",
       "typed": "已输入",
       "builders": "建造者",
+      "online": "在线",
       "builtTotal": "累计建造",
       "destroyedTotal": "累计拆除"
     },
@@ -15,7 +16,8 @@ const world = {
       "land": "当前海平面上的陆地方块",
       "blocks": "当前所有方块",
       "typed": "自 TypeWorld 开放以来所有人输入的字符",
-      "builders": "至少建造或拆除过一个方块的人"
+      "builders": "至少建造或拆除过一个方块的人",
+      "online": "当前打开 TypeWorld 的人数"
     },
     "yourPoints": "你的积分",
     "detailsShow": "详情",

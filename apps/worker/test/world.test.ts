@@ -901,3 +901,62 @@ describe("D157: lag reports of a guest and the slow-request log", () => {
     expect(slowPath("/api/v1/world/changes")).toBe("/api/v1/world/changes");
   });
 });
+
+describe("Top: the builders table", () => {
+  const board = (app: App, jar?: Jar) => raw(app, "GET", "/api/v1/top/builders", { jar });
+  const onBoard = (id: string, seed: string, hidden = 0) =>
+    db.prepare("INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at) VALUES (?1, ?2, 500, 'x', ?3, 'x')").bind(id, seed, hidden).run();
+
+  it("ranks by blocks placed; the pace counts gaps of up to 3 minutes and leaves pauses out", async () => {
+    const clock = start();
+    const app = makeApp(clock, { topCache: { get: async () => null, put: async () => {} } });
+    const a = await player(app, clock, "a@example.test", 1000);
+    const b = await player(app, clock, "b@example.test", 1000);
+    await onBoard(a.id, "a".repeat(24));
+    await onBoard(b.id, "b".repeat(24));
+    // a: 7 blocks 300 ms apart, a 10-minute pause, then one more block (that gap is a pause)
+    for (let x = 0; x < 7; x++) expect((await build(app, clock, a, x, 0, 0, "grass"))).toMatchObject({ status: 201 });
+    clock.ms += 10 * 60000;
+    expect((await build(app, clock, a, 7, 0, 0, "grass")).status).toBe(201);
+    // b: 2 blocks only
+    for (let x = 0; x < 2; x++) expect((await build(app, clock, b, x, 1, 0, "red_brick")).status).toBe(201);
+    const w = (await wallet(a.id))!;
+    expect(w).toMatchObject({ built: 8, gaps: 6, active_ms: 1800 });
+    const r = await board(app, a.jar);
+    expect(r.status).toBe(200);
+    expect(r.body.rows.map((x: any) => [x.seed[0], x.blocks])).toEqual([["a", 8], ["b", 2]]);
+    expect(r.body.rows[0]).toMatchObject({ rank: 1, buildMs: 1800, pace: 200, level: expect.any(Number) });
+    // b has too few gaps for a pace
+    expect(r.body.rows[1].pace).toBeNull();
+    expect(r.body.me).toBeNull();
+    expect(r.body.mySeed).toBe("a".repeat(24));
+  });
+
+  it("leaves out hidden people and people without blocks, and answers a guest too", async () => {
+    const clock = start();
+    const app = makeApp(clock, { topCache: { get: async () => null, put: async () => {} } });
+    const a = await player(app, clock, "a@example.test", 100);
+    await onBoard(a.id, "a".repeat(24), 1);
+    expect((await build(app, clock, a, 0, 0, 0, "grass")).status).toBe(201);
+    const r = await board(app, new Jar());
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ rows: [], me: null, mySeed: null });
+  });
+});
+
+describe("TypeWorld online", () => {
+  const beat = (app: App, viewer: string) => raw(app, "POST", "/api/v1/world/presence", { body: { viewer } });
+  it("counts pages seen in the last 150 seconds, forgets old rows and refuses a bad id", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    expect((await beat(app, "a".repeat(24))).body).toEqual({ online: 1 });
+    expect((await beat(app, "b".repeat(24))).body).toEqual({ online: 2 });
+    expect((await beat(app, "a".repeat(24))).body).toEqual({ online: 2 });
+    clock.ms += 200_000;
+    expect((await beat(app, "c".repeat(24))).body).toEqual({ online: 1 });
+    clock.ms += 600_001;
+    await beat(app, "c".repeat(24));
+    expect(await count("world_presence")).toBe(1);
+    expect((await beat(app, "not hex!")).status).toBe(400);
+  });
+});
