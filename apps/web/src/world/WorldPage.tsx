@@ -23,7 +23,7 @@ import {
     type BlockCategory,
     type NeighbourAt,
 } from '@typeguru/core';
-import { ApiRequestError, fetchWorldBlock, fetchWorldChanges, fetchWorldChunks, fetchWorldTile, fetchWorldTileIndex, fetchWorldState, worldBuild, worldDestroy, worldUndo } from '../api';
+import { ApiRequestError, fetchWorldBlock, fetchWorldChanges, fetchWorldChunks, fetchWorldTile, fetchWorldTileIndex, fetchWorldState, worldBuild, worldPresence, worldDestroy, worldUndo } from '../api';
 import { currentLocale } from '../i18n';
 import { WorldEngine, type Block, type CameraView, type Hover } from './engine';
 import { isPendingId, PENDING_BASE, WorldSync, type SyncBlock } from './sync';
@@ -139,6 +139,20 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const requestLog = useRef<RequestLog | null>(null);
     const openedAt = useRef(performance.now());
     const [state, setState] = useState<WorldState | null>(null);
+    // people online: a heartbeat of this open page (a random id made here, never stored) once a minute while the tab is visible
+    const [online, setOnline] = useState<number | null>(null);
+    useEffect(() => {
+        const viewer = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+        let off = false;
+        const beat = () => {
+            if (document.visibilityState === 'hidden') return;
+            worldPresence(viewer).then((r) => { if (!off) setOnline(r.online); }).catch(() => {});
+        };
+        beat();
+        const timer = window.setInterval(beat, 60_000);
+        document.addEventListener('visibilitychange', beat);
+        return () => { off = true; window.clearInterval(timer); document.removeEventListener('visibilitychange', beat); };
+    }, []);
     const [failed, setFailed] = useState<'webgl' | 'load' | null>(null);
     const [mode, setMode] = useState<Mode>('build');
     // no block is chosen at first: the cursor only looks around (D133); a click on the chosen card lets go of it again
@@ -1131,6 +1145,14 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                                 <dd>{fmt(figures[k])}</dd>
                             </div>
                         ))}
+                    {online !== null && (
+                        <div title={t('world.figureHint.online')} data-testid="world-online">
+                            <dt>
+                                <span className="world-online-dot" aria-hidden="true" /> {t('world.figure.online')}
+                            </dt>
+                            <dd>{fmt(online)}</dd>
+                        </div>
+                    )}
                 </dl>
                 <div className="world-wallet">
                     <button

@@ -8,6 +8,7 @@ const world = {
       "blocks": "Bloques",
       "typed": "Tecleado",
       "builders": "Constructores",
+      "online": "En línea",
       "builtTotal": "Construidos en total",
       "destroyedTotal": "Destruidos en total"
     },
@@ -15,7 +16,8 @@ const world = {
       "land": "Bloques de tierra al nivel del mar ahora",
       "blocks": "Todos los bloques en pie ahora",
       "typed": "Caracteres tecleados por todos desde que se abrió TypeWorld",
-      "builders": "Personas que han construido o destruido al menos un bloque"
+      "builders": "Personas que han construido o destruido al menos un bloque",
+      "online": "Personas con TypeWorld abierto ahora mismo"
     },
     "yourPoints": "Tus puntos",
     "detailsShow": "Tus detalles",

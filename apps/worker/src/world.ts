@@ -1,5 +1,5 @@
 import type { Context, Hono } from "hono";
-import { WorldBanRequestSchema, WorldPerfReportSchema, type WorldPerfReport, type WorldPerfReportRow, WorldBuildRequestSchema, WorldDestroyRequestSchema, WorldUndoRequestSchema, type WorldActionResult, type WorldAdminUser, type WorldBlockInfo, type WorldChangeTuple, type WorldChanges, type WorldChunks, type WorldFigures, type WorldMode, type WorldState, type WorldTile, type WorldTileIndex, type WorldWallet, WORLD_TILE_CHUNKS } from "@typeguru/contracts";
+import { WorldBanRequestSchema, WorldPresenceSchema, WorldPerfReportSchema, type WorldPerfReport, type WorldPerfReportRow, WorldBuildRequestSchema, WorldDestroyRequestSchema, WorldUndoRequestSchema, type WorldActionResult, type WorldAdminUser, type WorldBlockInfo, type WorldChangeTuple, type WorldChanges, type WorldChunks, type WorldFigures, type WorldMode, type WorldState, type WorldTile, type WorldTileIndex, type WorldWallet, WORLD_TILE_CHUNKS } from "@typeguru/contracts";
 import { blockType, buildFactor, buildPrice, buildShapeError, CATALOG_VERSION, cellKey, chunkOf, flatError, holdsDecor, isWallDecor, packChunk, removalKind, removalPrice, slotOf, wallBehind, wallError, wouldFloat, WORLD, type Neighbour, type NeighbourAt, type PlacedBlock } from "@typeguru/core";
 import type { ZodType } from "zod";
 import { isAdmin } from "./acquisition.js";
@@ -43,6 +43,10 @@ export const cloudflareTileCache: TileCache = {
 };
 
 const MAX_BODY_BYTES = 2048;
+/** a page counts as online for 150 s after its heartbeat; its row is kept 10 minutes; at most this many fresh rows are accepted */
+const PRESENCE_ONLINE_MS = 150_000;
+const PRESENCE_KEEP_MS = 600_000;
+const PRESENCE_MAX = 3000;
 /** D157: a lag report carries up to 24 request timings, and the cap on all reports of the last day */
 const REPORT_BODY_BYTES = 8192;
 const REPORTS_PER_DAY = 300;
@@ -66,10 +70,11 @@ export function worldAwardStatements(s: Store, owner: string, chars: number, now
 export function worldMergeStatements(s: Store, guestId: string, userId: string, nowIso: string, doneGuard: string): D1PreparedStatement[] {
   return [
     s.prepare(
-      `INSERT INTO world_wallet(owner_id, balance, earned, build_spent, destroy_spent, built, destroyed, acted, updated_at)
-       SELECT ?2, balance, earned, build_spent, destroy_spent, built, destroyed, acted, ?3 FROM world_wallet WHERE owner_id = ?1 AND ${doneGuard}
+      `INSERT INTO world_wallet(owner_id, balance, earned, build_spent, destroy_spent, built, destroyed, acted, active_ms, gaps, last_build_ms, updated_at)
+       SELECT ?2, balance, earned, build_spent, destroy_spent, built, destroyed, acted, active_ms, gaps, last_build_ms, ?3 FROM world_wallet WHERE owner_id = ?1 AND ${doneGuard}
        ON CONFLICT(owner_id) DO UPDATE SET balance = balance + excluded.balance, earned = earned + excluded.earned, build_spent = build_spent + excluded.build_spent,
-         destroy_spent = destroy_spent + excluded.destroy_spent, built = built + excluded.built, destroyed = destroyed + excluded.destroyed, acted = MAX(acted, excluded.acted), updated_at = excluded.updated_at`,
+         destroy_spent = destroy_spent + excluded.destroy_spent, built = built + excluded.built, destroyed = destroyed + excluded.destroyed, acted = MAX(acted, excluded.acted), active_ms = active_ms + excluded.active_ms, gaps = gaps + excluded.gaps,
+         last_build_ms = MAX(COALESCE(last_build_ms, 0), COALESCE(excluded.last_build_ms, 0)), updated_at = excluded.updated_at`,
       guestId,
       userId,
       nowIso,
@@ -799,6 +804,27 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     ]);
     if (!res!.meta.changes) throw ruleError("WORLD_RATE_LIMITED");
     return c.json({ id });
+  });
+
+  // "online": the heartbeat of an open page (once a minute) and the number of pages seen in the last 150 seconds
+  app.post("/api/v1/world/presence", async (c) => {
+    const body = await smallBody(c, WorldPresenceSchema);
+    const s = c.get("store");
+    const now = deps.now().getTime();
+    const [, , count] = await s.batch([
+      s.prepare("DELETE FROM world_presence WHERE seen_ms < ?1", now - PRESENCE_KEEP_MS),
+      s.prepare(
+        `INSERT INTO world_presence(viewer, seen_ms) SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM world_presence WHERE viewer = ?1)
+           OR (SELECT COUNT(*) FROM world_presence WHERE seen_ms >= ?3) < ?4
+         ON CONFLICT(viewer) DO UPDATE SET seen_ms = excluded.seen_ms`,
+        body.viewer,
+        now,
+        now - PRESENCE_ONLINE_MS,
+        PRESENCE_MAX,
+      ),
+      s.prepare("SELECT COUNT(*) AS online FROM world_presence WHERE seen_ms >= ?1", now - PRESENCE_ONLINE_MS),
+    ]);
+    return c.json({ online: n(count!.results[0]?.online) });
   });
 
   // the newest reports for an administrator (everybody else gets the unknown-route answer)

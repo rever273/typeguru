@@ -6,7 +6,7 @@ import { TEST_TOP_MIN_ACCURACY } from '@typeguru/contracts';
 import * as api from '../api';
 import i18n, { currentLocale } from '../i18n';
 import { errorNote, type Note } from '../i18n/errors';
-import type { TopBoard, TopResponse, TopRow } from '../api';
+import type { BuilderRow, BuildersResponse, TopBoard, TopResponse, TopRow } from '../api';
 import { Avatar } from '../components/Avatar';
 import { Flag } from '../components/Flag';
 import { LevelEmblem } from '../components/XpBadge';
@@ -23,6 +23,81 @@ const BOARDS: Array<{ id: TopBoard; label: string; hint: string; icon: string }>
     { id: 'accuracy', label: 'common.accuracy', icon: 'pi-bullseye', hint: 'top.hintAccuracy' },
     { id: 'test', label: 'nav.test', icon: 'pi-stopwatch', hint: 'top.hintTest' },
 ];
+
+/** time spent building, from milliseconds: "2 h 05 min" or "35 min" */
+const buildTimeText = (ms: number): string => {
+    const minutes = Math.floor(ms / 60000);
+    return minutes >= 60 ? i18n.t('top.timeHm', { h: Math.floor(minutes / 60), m: minutes % 60 }) : i18n.t('top.timeM', { m: minutes });
+};
+
+/** The second table of Top: TypeWorld builders, ranked by blocks placed (the server's order) */
+function BuildersTable() {
+    const { t } = useTranslation();
+    const [data, setData] = useState<BuildersResponse | null>(null);
+    const [error, setError] = useState<Note | null>(null);
+    useEffect(() => {
+        let off = false;
+        api.fetchBuilders()
+            .then((r) => { if (!off) setData(r); })
+            .catch((e) => { if (!off) setError(errorNote(e)); });
+        return () => { off = true; };
+    }, []);
+    const line = (r: BuilderRow, mine: boolean) => (
+        <tr key={`${r.rank}-${r.seed}`} className={mine ? 'top-me' : undefined} data-testid={mine ? 'builder-row-me' : 'builder-row'}>
+            <td>{r.rank > 0 ? r.rank : '—'}</td>
+            <td className="top-person">
+                <Avatar seed={r.seed} hasAvatar={r.hasAvatar} /> <span>{r.name}</span>
+                {mine && <small className="badge top-you">{t('top.you')}</small>}{' '}
+                {r.demo && !r.name.endsWith(' (Demo)') && <small className="badge muted">{t('top.demo')}</small>}
+                {r.country && <Flag code={r.country} />}
+            </td>
+            <td>{r.blocks}</td>
+            <td>{r.pace === null ? '—' : r.pace.toFixed(1)}</td>
+            <td>{buildTimeText(r.buildMs)}</td>
+            <td>
+                <span className="top-layouts">
+                    {r.langs.map((l) => (
+                        <span key={l} title={TYPING[l].name}>
+                            <Flag code={TYPING[l].flag} decorative />
+                            <span className="visually-hidden">{TYPING[l].name}</span>
+                        </span>
+                    ))}
+                </span>
+            </td>
+            <td className="top-level">
+                <LevelEmblem level={r.level} />
+                <span className="visually-hidden">{r.level}</span>
+            </td>
+        </tr>
+    );
+    if (error) return <p role="alert">{error.text()}</p>;
+    if (!data) return <p className="muted">{t('common.loading')}</p>;
+    if (data.rows.length === 0) return <p className="card muted" data-testid="builders-empty">{t('top.emptyBuilders')}</p>;
+    return (
+        <>
+            <div className="card top-table-card">
+                <table className="data-table top-table" data-testid="builders-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">#</th>
+                            <th scope="col">{t('top.boardBuilders')}</th>
+                            <th scope="col">{t('top.blocks')}</th>
+                            <th scope="col" title={t('top.paceTip')}>{t('top.pace')}</th>
+                            <th scope="col">{t('top.buildTime')}</th>
+                            <th scope="col">{t('top.layout')}</th>
+                            <th scope="col">{t('common.level')}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {data.rows.map((r) => line(r, r.seed === data.mySeed))}
+                        {data.me && line(data.me, true)}
+                    </tbody>
+                </table>
+            </div>
+            {data.me && <p className="small muted">{t('top.yourBlocks', { value: data.me.blocks })}</p>}
+        </>
+    );
+}
 
 const fmtNum = (v: number | null, digits = 1) => (v === null ? '—' : v.toFixed(digits));
 
@@ -118,6 +193,7 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
     const [activityOpen, setActivityOpen] = useState(false);
     useEffect(() => { let live = true; api.fetchActivityAccess().then((s) => { if (live) setAdmin(s.admin); }).catch(() => {}); return () => { live = false; }; }, []);
     const [board, setBoard] = useState<TopBoard>('level');
+    const [builders, setBuilders] = useState(false);
     const [hideGuests, setHideGuests] = useState(false);
     const [layout, setLayout] = useState<TypingLanguage>();
     const [data, setData] = useState<TopResponse | null>(null);
@@ -128,6 +204,7 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
     const [unit] = useSpeedUnit();
 
     useEffect(() => {
+        if (builders) return;
         let off = false;
         setData(null);
         setError(null);
@@ -141,7 +218,7 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
         return () => {
             off = true;
         };
-    }, [board, hideGuests, layout]);
+    }, [board, hideGuests, layout, builders]);
 
     const current = BOARDS.find((b) => b.id === board)!;
     const withOpen = board === 'speed' || board === 'accuracy';
@@ -212,24 +289,40 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
         </tr>
     );
 
-    return (
-        <section aria-label={t('nav.top')} className="top-page ym-hide-content">
-            {admin && activityOpen && <AdminActivity onClose={() => setActivityOpen(false)} />}
+    const tabGroup = (
             <div className="tab-group" role="tablist" aria-label={t('top.board')}>
                 {BOARDS.map((b) => (
                     <button
                         key={b.id}
                         type="button"
                         role="tab"
-                        aria-selected={board === b.id}
-                        className={`tab${board === b.id ? ' tab-on' : ''}`}
-                        onClick={() => setBoard(b.id)}
+                        aria-selected={!builders && board === b.id}
+                        className={`tab${!builders && board === b.id ? ' tab-on' : ''}`}
+                        onClick={() => { setBuilders(false); setBoard(b.id); }}
                         data-testid={`top-tab-${b.id}`}
                     >
                         <i className={`pi ${b.icon}`} aria-hidden="true" /> {t(b.label)}
                     </button>
                 ))}
+                <button type="button" role="tab" aria-selected={builders} className={`tab${builders ? ' tab-on' : ''}`} onClick={() => setBuilders(true)} data-testid="top-tab-builders">
+                    <i className="pi pi-th-large" aria-hidden="true" /> {t('top.boardBuilders')}
+                </button>
             </div>
+    );
+    if (builders) {
+        return (
+            <section aria-label={t('nav.top')} className="top-page ym-hide-content">
+                {tabGroup}
+                <p className="muted small">{t('top.hintBuilders')}</p>
+                <BuildersTable />
+            </section>
+        );
+    }
+
+    return (
+        <section aria-label={t('nav.top')} className="top-page ym-hide-content">
+            {admin && activityOpen && <AdminActivity onClose={() => setActivityOpen(false)} />}
+            {tabGroup}
             <p className="muted small">{t(current.hint, { ...qualification, minSpeed: topSpeed(TOP_ACCURACY_MIN_WPM, unit) })}</p>
             {data && board !== 'level' && !data.mySeed && (
                 <p className="small" data-testid="top-guest-hint">

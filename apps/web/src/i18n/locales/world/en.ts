@@ -8,6 +8,7 @@ const world = {
       "blocks": "Blocks",
       "typed": "Typed",
       "builders": "Builders",
+      "online": "Online",
       "builtTotal": "Built in total",
       "destroyedTotal": "Destroyed in total"
     },
@@ -15,7 +16,8 @@ const world = {
       "land": "Blocks of land at sea level now",
       "blocks": "All blocks standing now",
       "typed": "Characters typed by everybody since TypeWorld opened",
-      "builders": "People who have built or destroyed at least one block"
+      "builders": "People who have built or destroyed at least one block",
+      "online": "People with TypeWorld open right now"
     },
     "yourPoints": "Your points",
     "detailsShow": "Your details",

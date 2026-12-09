@@ -1,10 +1,10 @@
 import type { Context, Hono } from "hono";
 import { levelFromTotal, statsFrom } from "@typeguru/core";
-import { PrivacyUpdateSchema, settingsForLayout, TopBoardSchema, TOP_ROWS, TypingLanguageSchema, type TopBoard, type TopProfile, type TopResponse, type TopRow, type TypingLanguage } from "@typeguru/contracts";
+import { BUILDERS_MIN_GAPS, PrivacyUpdateSchema, settingsForLayout, TopBoardSchema, TOP_ROWS, TypingLanguageSchema, type BuilderRow, type BuildersResponse, type TopBoard, type TopProfile, type TopResponse, type TopRow, type TypingLanguage } from "@typeguru/contracts";
 import { ApiError } from "./errors.js";
 import { accountOf, mergedGuard } from "./owner.js";
 import { guestOwner } from "./guest.js";
-import { latestFinishedStatement, ownRowStatement, parseSettings, recordOf, practisedStatement, saveShowCountryStatement, settingsStatement, stateOfRow, stateStatement, topStatement } from "./store.js";
+import { buildersStatement, latestFinishedStatement, ownRowStatement, parseSettings, recordOf, practisedStatement, saveShowCountryStatement, settingsStatement, stateOfRow, stateStatement, topStatement } from "./store.js";
 import { keyData } from "./keyData.js";
 import type { AppEnv, Deps, TopCache } from "./types.js";
 
@@ -45,6 +45,13 @@ function rowOf(r: Record<string, unknown>, rank: number): TopRow {
   const country = typeof r.country === "string" && r.show_country !== 0 ? r.country : null;
   const xp = Number(r.xp);
   return { rank, seed: String(r.seed), hasAvatar: r.has_avatar === 1, name: r.is_guest === 1 ? `Guest-${String(r.seed).slice(1, 11).toUpperCase()}` : String(r.name), guest: r.is_guest === 1, demo: r.is_demo === 1, country, level: levelFromTotal(xp).level, xp, wpm: round1(r.wpm == null ? null : Number(r.wpm)), accuracy: round1(r.acc == null ? null : Number(r.acc)), open: r.open == null ? null : Number(r.open), at: String(r.at), langs: String(r.langs ?? "en").split(",") as TypingLanguage[] };
+}
+
+function builderOf(r: Record<string, unknown>, rank: number): BuilderRow {
+  const country = typeof r.country === "string" && r.show_country !== 0 ? r.country : null;
+  const gaps = Number(r.gaps);
+  const buildMs = Number(r.active_ms);
+  return { rank, seed: String(r.seed), hasAvatar: r.has_avatar === 1, name: r.is_guest === 1 ? `Guest-${String(r.seed).slice(1, 11).toUpperCase()}` : String(r.name), guest: r.is_guest === 1, demo: r.is_demo === 1, country, level: levelFromTotal(Number(r.xp)).level, langs: String(r.langs ?? "en").split(",") as TypingLanguage[], blocks: Number(r.built), buildMs, pace: gaps >= BUILDERS_MIN_GAPS && buildMs > 0 ? round1((gaps * 60000) / buildMs) : null };
 }
 
 /**
@@ -98,6 +105,34 @@ export function topRoutes(app: Hono<AppEnv>, deps: Deps): void {
       me = { row: rowOf(own, 0), entryRequirement: figure };
     }
     const body: TopResponse = { board, rows, me, mySeed };
+    return c.json(body, 200, { "Cache-Control": "no-store" });
+  });
+
+  // The second table of Top: the TypeWorld builders. Cached per D1 epoch (a hidden or deleted account) for a minute; the caller's own row rides outside the cache.
+  app.get("/api/v1/top/builders", async (c: C) => {
+    const s = c.get("store");
+    const account = await accountOf(c);
+    const guestId = account ? null : await guestOwner(c);
+    const owner = account?.id ?? guestId;
+    const version = (await s.batch([s.prepare("SELECT epoch FROM top_cache_epoch WHERE id = 1")]))[0]!.results[0];
+    if (!version) throw new ApiError(503, "TOP_UNAVAILABLE", "The leaderboard is temporarily unavailable.");
+    const cache = deps.topCache ?? cloudflareTopCache;
+    const cacheKey = `https://top.typeguru.invalid/builders-v1/${version.epoch}`;
+    const cached = await cache.get(cacheKey);
+    let rows: BuilderRow[];
+    if (cached) rows = JSON.parse(cached) as BuilderRow[];
+    else {
+      const found = (await s.batch([buildersStatement(s, TOP_ROWS)]))[0]!.results;
+      rows = found.map((r) => builderOf(r, 0)).sort((a, b) => b.blocks - a.blocks || b.level - a.level || (a.seed < b.seed ? -1 : 1)).map((r, i) => ({ ...r, rank: i + 1 }));
+      await cache.put(cacheKey, JSON.stringify(rows), TOP_CACHE_SECONDS);
+    }
+    let mine: BuilderRow | null = null;
+    if (owner) {
+      const own = (await s.batch([buildersStatement(s, 1, owner)]))[0]!.results[0];
+      if (own) mine = builderOf(own, 0);
+    }
+    const mySeed = mine?.seed ?? (account ? await s.publicSeed(account.id) : null);
+    const body: BuildersResponse = { rows, me: mine && !rows.some((r) => r.seed === mine!.seed) ? mine : null, mySeed };
     return c.json(body, 200, { "Cache-Control": "no-store" });
   });
 
