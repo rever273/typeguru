@@ -760,23 +760,7 @@ export function KeysGame({
                     </div>
                 )}
             </div>
-            {test ? (
-                <div
-                    className="keys-chips keys-chips-row"
-                    style={{ '--n': TYPING_PROFILES[lang].alphabet.length } as CSSProperties}
-                    aria-label={t('test.allOpen')}
-                    title={t('test.allOpen')}
-                >
-                    {[...TYPING_PROFILES[lang].alphabet].map((letter, idx) => (
-                        <span key={letter} className="keys-chip-cell">
-                            <span className="keys-chip keys-heat-key keys-chip-test">{letter}</span>
-                            <span className="keys-chip-num">{idx + 1}</span>
-                        </span>
-                    ))}
-                </div>
-            ) : (
-                <KeyChips keys={plan.keys} targetCpm={plan.targetCpm} goalCpm={plan.goalCpm} unit={unit} />
-            )}
+            {!test && <KeyChips keys={plan.keys} targetCpm={plan.targetCpm} goalCpm={plan.goalCpm} unit={unit} />}
             <div className={`typing-stage${!test && finishing.current ? ' practice-finishing' : ''}`}>
                 <div
                     className={`keys-text${wrongFlash ? ' wrong' : ''}${!test && !introCompleted && plan.lessonNumber === 1 && e.pos === 0 && e.errors === 0 ? ' keys-text-intro' : ''}`}

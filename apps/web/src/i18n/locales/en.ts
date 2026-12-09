@@ -603,7 +603,6 @@ const en = {
         title: 'Typing test',
         speed: 'Speed',
         errors: '{{count}} errors',
-        allOpen: 'All letters are open in the test',
         help: 'About a minute of common words with every letter. A wrong key is not accepted — just type the right one. The result is kept apart from your practice: no XP and no effect on your progress or statistics.',
         about: 'Take a free online typing speed test: about one minute of common words, no sign-up and no download. See your typing speed in WPM (words per minute) and CPM (characters per minute), your accuracy, errors, peak speed and the speed of every key. Test yourself on the English, Russian or Spanish keyboard layout, add capital letters, punctuation and numbers in Settings, and repeat the WPM test as often as you like to track your progress. The result is kept apart from your practice; to type faster, learn touch typing with adaptive lessons that open one key at a time.',
         saveFailed: 'The test result could not be saved.',

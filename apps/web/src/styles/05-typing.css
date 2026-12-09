@@ -910,7 +910,7 @@ kbd {
 .word-style-btn[aria-pressed='true'] {
     outline: 2px solid var(--accent);
 }
-.pseudo-percent { display: inline-flex; align-items: center; gap: .25rem; }
+.settings-card label.pseudo-percent { display: inline-flex; flex-direction: row; align-items: center; gap: .25rem; }
 .keys-intro { text-align: center; margin: .5rem 0; color: var(--muted); }
 @media (prefers-reduced-motion: no-preference) {
     .keys-text-intro { animation: keys-intro-pulse 1s steps(3, end) 2; }
