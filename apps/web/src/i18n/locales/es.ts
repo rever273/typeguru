@@ -509,7 +509,6 @@ const es = {
     title: "Test de mecanografía",
     speed: "Velocidad",
     errors: "{{count}} errores",
-    allOpen: "En el test están abiertas todas las letras",
     help: "Alrededor de un minuto de palabras comunes con todas las letras. Una tecla errónea no se acepta: pulsa la correcta. El resultado se guarda aparte de tu práctica: sin XP y sin efecto en tu progreso ni en tus estadísticas.",
     about: "Haz un test de velocidad de escritura online y gratis: alrededor de un minuto de palabras comunes, sin registro ni descargas. Mide tu velocidad de mecanografía en PPM (palabras por minuto) y CPM (caracteres por minuto), tu precisión, tus errores, tu velocidad máxima y la de cada tecla. Ponte a prueba con la distribución de teclado española, inglesa o rusa, añade mayúsculas, puntuación y números en Ajustes y repite el test cuantas veces quieras para seguir tu progreso. El resultado se guarda aparte de tu práctica; para escribir más rápido, aprende mecanografía al tacto con lecciones adaptativas que abren una tecla cada vez.",
     saveFailed: "No se pudo guardar el resultado del test.",
