@@ -174,7 +174,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const [search, setSearch] = useState('');
     const [recent, setRecent] = useState<string[]>(() => store.get<string[]>(RECENT_KEY, []).filter((id) => blockType(id)));
     const [icons, setIcons] = useState<Record<string, string>>({});
-    const [hoverLine, setHoverLineState] = useState<{ key: string; values?: Record<string, unknown>; bad: boolean } | null>(null);
+    const [hoverLine, setHoverLineState] = useState<{ key: string; values?: Record<string, unknown>; bad: boolean; at?: [number, number, number] } | null>(null);
     // the pointer moves many times a second: an unchanged line or price keeps the page as it is (no re-render of the whole World page)
     const setHoverLine = useCallback((v: typeof hoverLine) => setHoverLineState((p) => (sameValue(p, v) ? p : v)), []);
     const [pending, setPending] = useState<Target | null>(null);
@@ -575,7 +575,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             });
             setHoverLine(
                 why
-                    ? { key: `world.errors.${why}`, bad: true }
+                    ? { key: `world.errors.${why}`, bad: true, at: [target.x, target.y, target.z] }
                     : {
                           key: 'world.hover.build',
                           values: { name: t(`worldBlocks.${live.current.typeId ?? ''}`), price: fmt(price), x: target.x, y: target.y, z: target.z },
@@ -587,7 +587,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             engine.setGhost({ x: b.x, y: b.y, z: b.z, rot: b.rot, tone: why ? 'bad' : 'destroy' });
             setHoverLine(
                 why
-                    ? { key: `world.errors.${why}`, bad: true }
+                    ? { key: `world.errors.${why}`, bad: true, at: [b.x, b.y, b.z] }
                     : price === 0
                       ? { key: 'world.hover.destroyFree', values: { name: t(`worldBlocks.${b.type}`), x: b.x, y: b.y, z: b.z }, bad: false }
                       : { key: 'world.hover.destroy', values: { name: t(`worldBlocks.${b.type}`), price: fmt(price), x: b.x, y: b.y, z: b.z }, bad: true },
@@ -897,6 +897,16 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         } else setTipId((v) => (v === null ? v : null));
         if (pending) return;
         preview(targetOf(h));
+        // looking around (no block chosen): the cell under the pointer is named by its coordinates, to find a place by number
+        if (live.current.mode === 'build' && !live.current.typeId) {
+            setHoverLine(
+                h?.kind === 'block'
+                    ? { key: 'world.hover.look', values: { name: t(`worldBlocks.${h.block.type}`), x: h.block.x, y: h.block.y, z: h.block.z }, bad: false }
+                    : h?.kind === 'water'
+                      ? { key: 'world.hover.lookWater', values: { x: h.x, z: h.z }, bad: false }
+                      : null,
+            );
+        }
     };
     const placeTip = (el: HTMLElement) => {
         const { x, y } = tipPos.current;
@@ -1599,7 +1609,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 ) : (
                     <span className={`world-hover${hoverLine?.bad ? ' bad' : ''}`}>
                         {hoverLine
-                            ? t(hoverLine.key, hoverLine.values ?? {})
+                            ? t(hoverLine.key, hoverLine.values ?? {}) + (hoverLine.at ? ` · ${hoverLine.at.join(', ')}` : '')
                             : t(mode === 'build' ? (typeId ? 'world.hintBuild' : 'world.hintLook') : 'world.hintDestroy', {
                                   drag: t(dragRotate ? 'world.dragTurns' : 'world.dragMoves'),
                               })}
