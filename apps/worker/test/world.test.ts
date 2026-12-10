@@ -277,7 +277,7 @@ describe("TypeWorld map rules", () => {
     expect((await meta())!.builders).toBe(1);
   });
 
-  it("D129: no floating leftovers, nothing on a road, at most 25 high", async () => {
+  it("D129: no floating leftovers, nothing on a road, at most 60 high", async () => {
     const clock = start();
     const app = makeApp(clock);
     const a = await player(app, clock, "a@example.test", 10_000);
@@ -299,8 +299,8 @@ describe("TypeWorld map rules", () => {
     expect((await build(app, clock, a, 1, 2, 0)).body.error.code).toBe("ON_FLAT");
     expect((await build(app, clock, a, 0, 4, 0, "slab_stone")).status).toBe(201);
     // height limit
-    for (let y = 1; y <= 25; y++) if (!(await blockAt(1, y, 0))) await build(app, clock, a, 1, y, 0);
-    expect((await build(app, clock, a, 0, 26, 0)).body.error.code).toBe("OUT_OF_BOUNDS");
+    for (let y = 1; y <= 60; y++) if (!(await blockAt(1, y, 0))) await build(app, clock, a, 1, y, 0);
+    expect((await build(app, clock, a, 0, 61, 0)).body.error.code).toBe("OUT_OF_BOUNDS");
   });
 
   it("D143: wall decor hangs on a full block behind it, also above a floor", async () => {

@@ -157,7 +157,7 @@ const world = {
       "rulesTitle": "Building rules",
       "rules": {
         "land": "New land must touch existing land on a side. A bridge is built over the water like land, so it can lead to another island.",
-        "support": "Anything above sea level needs land under it in the same column and must touch another block. Up to 25 blocks high.",
+        "support": "Anything above sea level needs land under it in the same column and must touch another block. Up to 60 blocks high.",
         "flat": "Nothing stands on a road, a floor, a slab, a plant, a tree, a lamp, a spire or a pyramid top, and a block that holds others up cannot be removed.",
         "decor": "Wall decor hangs on the side of a wall block and turns to face out by itself.",
         "remove": "Your own block removed within a minute of building it is free and its points come back. Removing your own block costs half its price. Removing someone else's addition to your building costs its price; any other block of someone else costs 3× and is limited per day. Building on top of someone else's building costs 2×."
@@ -252,7 +252,7 @@ const world = {
       "PRICE_CHANGED": "The price has changed. Check it and try again.",
       "REQUEST_REUSED": "This change was already sent differently. Try again.",
       "BLOCK_TYPE_INVALID": "This block is not available.",
-      "OUT_OF_BOUNDS": "This cell is outside the world (up to 25 blocks high).",
+      "OUT_OF_BOUNDS": "This cell is outside the world (up to 60 blocks high).",
       "ROTATION_INVALID": "This block cannot be turned.",
       "TERRAIN_ONLY_AT_GROUND": "Only land can be placed at sea level.",
       "SIGN_IN_REQUIRED": "Log in to build.",
@@ -382,6 +382,9 @@ const world = {
     "verdigris": "Weathered copper",
     "glass_block": "Glass block",
     "gold_block": "Gold block",
+    "iron_block": "Iron block",
+    "iron_lattice": "Iron lattice",
+    "floodlight": "Floodlight",
     "color_white": "White",
     "color_light_grey": "Light grey",
     "color_grey": "Grey",

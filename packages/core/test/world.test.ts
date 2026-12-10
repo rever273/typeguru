@@ -83,7 +83,7 @@ describe("TypeWorld floating and thin blocks (D129)", () => {
     expect(flatError(map, "red_brick", 0, 2, 0)).toBe("ON_FLAT");
     expect(flatError(map, "slab_stone", 1, 1, 0)).toBe("FLAT_UNDER_BLOCK");
     expect(flatError(map, "red_brick", 1, 1, 0)).toBeNull();
-    expect(buildShapeError("red_brick", 0, 26, 0, 0)).toBe("OUT_OF_BOUNDS");
+    expect(buildShapeError("red_brick", 0, WORLD.maxY + 1, 0, 0)).toBe("OUT_OF_BOUNDS");
   });
 
   it("D148: nothing on flowers, trees, spires or pyramid tops; those not under a block; a fence or a column still carries one", () => {
@@ -332,5 +332,18 @@ describe("D162: street furniture on a pavement", () => {
     }
     for (const id of ["bicycle", "sled"]) expect(flatError(at({ "0,1,0": "sidewalk" }), id, 0, 2, 0)).toBeNull();
     expect(flatError(at({ "0,1,0": "slab_stone" }), "bicycle", 0, 2, 0)).toBe("ON_FLAT");
+  });
+  it("D165: iron blocks stack into a tower, a floodlight stands on a girder, a girder is not topless", () => {
+    const at = (cells: Record<string, string>) => ({ typeAt: (x: number, y: number, z: number) => cells[`${x},${y},${z}`] });
+    for (const id of ["iron_block", "iron_lattice", "floodlight"]) expect(blockType(id)).toBeDefined();
+    expect(blockType("iron_lattice")!.shape).toBe("lattice");
+    expect(isTopless("iron_lattice")).toBe(false);
+    expect(isTopless("floodlight")).toBe(true);
+    expect(flatError(at({ "0,30,0": "iron_lattice" }), "iron_lattice", 0, 31, 0)).toBeNull();
+    expect(flatError(at({ "0,30,0": "iron_lattice" }), "floodlight", 0, 31, 0)).toBeNull();
+    expect(flatError(at({ "0,30,0": "iron_block" }), "floodlight", 0, 31, 0)).toBeNull();
+    expect(flatError(at({ "0,30,0": "floodlight" }), "iron_block", 0, 31, 0)).toBe("NOTHING_ON_TOP");
+    expect(buildShapeError("iron_lattice", 0, 60, 0, 0)).toBeNull();
+    expect(buildShapeError("iron_lattice", 0, 61, 0, 0)).toBe("OUT_OF_BOUNDS");
   });
 });
