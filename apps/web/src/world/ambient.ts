@@ -1,0 +1,199 @@
+import * as THREE from "three";
+import type { BlockType } from "@typeguru/core";
+
+/**
+ * D161: a livelier world at little cost. Birds and the sea's slow drift move only in the "beautiful" look while somebody is at the page
+ * (the engine runs them at most 30 times a second and stops them when the tab is hidden, after a while without input or for reduced
+ * motion). The patches of colour and the tufts on the land are fixed: computed with the meshes, nothing per frame.
+ */
+
+// ---------- the land ----------
+
+/** a stable pseudo-random value in [0, 1) for a lattice point */
+const hash = (x: number, z: number): number => {
+  let h = Math.imul(x | 0, 374761393) ^ Math.imul(z | 0, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+/** smooth value noise in [0, 1): patches about `size` cells across */
+const patches = (x: number, z: number, size: number): number => {
+  const fx = x / size;
+  const fz = z / size;
+  const x0 = Math.floor(fx);
+  const z0 = Math.floor(fz);
+  const tx = fx - x0;
+  const tz = fz - z0;
+  const sx = tx * tx * (3 - 2 * tx);
+  const sz = tz * tz * (3 - 2 * tz);
+  const a = hash(x0, z0) + (hash(x0 + 1, z0) - hash(x0, z0)) * sx;
+  const b = hash(x0, z0 + 1) + (hash(x0 + 1, z0 + 1) - hash(x0, z0 + 1)) * sx;
+  return a + (b - a) * sz;
+};
+/** the brightness of a cell of land: soft patches a few percent lighter or darker, so a meadow is not one flat colour */
+export const landShade = (x: number, z: number): number => 0.94 + 0.1 * (0.65 * patches(x, z, 7) + 0.35 * hash(x + 911, z - 377));
+
+/** land whose top is grass carries tufts */
+export const hasTufts = (t: BlockType): boolean => t.cat === "terrain" && t.faces[0]?.p === "grass";
+/** about half the open cells of grass get a tuft, set by the cell (the same on every page) */
+export const tuftAt = (x: number, z: number): { show: boolean; turn: number; dx: number; dz: number; size: number } => {
+  const h = hash(x * 3 + 17, z * 5 - 11);
+  return { show: h < 0.5, turn: hash(x - 5, z + 9) * Math.PI * 2, dx: (hash(x + 3, z) - 0.5) * 0.5, dz: (hash(x, z + 3) - 0.5) * 0.5, size: 0.8 + 0.5 * hash(x + 7, z + 7) };
+};
+
+let tuftShape: THREE.BufferGeometry | null = null;
+/** a few blades of grass: thin triangles, both ways round, lit like the ground (normals up), dark at the root and light at the tip */
+export function tuftGeometry(): THREE.BufferGeometry {
+  if (tuftShape) return tuftShape;
+  const pos: number[] = [];
+  const col: number[] = [];
+  const blades = [[0, 0, 0.22, 0.2], [0.07, 0.04, 0.17, 1.4], [-0.06, 0.05, 0.18, 2.6], [0.02, -0.07, 0.15, 3.7], [-0.05, -0.04, 0.14, 5.1], [0.09, -0.03, 0.13, 0.9]] as const;
+  for (const [x, z, h, a] of blades) {
+    const cx = Math.cos(a) * 0.032;
+    const cz = Math.sin(a) * 0.032;
+    const lean = 0.035;
+    const tip = [x + Math.cos(a + 1.2) * lean, h, z + Math.sin(a + 1.2) * lean];
+    const a0 = [[x - cx, 0, z - cz], 0.7] as const;
+    const a1 = [[x + cx, 0, z + cz], 0.7] as const;
+    const top = [tip, 1.35] as const;
+    // both windings, so each side faces the camera with its normal up (a two-sided material would turn the back side's normal down)
+    for (const [p, c] of [a0, a1, top, a1, a0, top]) {
+      pos.push(p[0], p[1], p[2]);
+      col.push(c, c, c);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  g.computeBoundingSphere();
+  tuftShape = g;
+  return g;
+}
+
+const tuftMaterials = new Map<string, THREE.Material>();
+/** one material per kind of grass: the colour of its top turned a little towards a sunny yellow-green, so the blades stand out from the texture */
+export function tuftMaterial(t: BlockType): THREE.Material {
+  let m = tuftMaterials.get(t.id);
+  if (!m) {
+    const c = new THREE.Color(t.faces[0]!.c).lerp(new THREE.Color(0xd8f070), 0.3);
+    m = new THREE.MeshLambertMaterial({ color: c, vertexColors: true });
+    tuftMaterials.set(t.id, m);
+  }
+  return m;
+}
+
+export function disposeAmbient(): void {
+  tuftShape?.dispose();
+  tuftShape = null;
+  for (const m of tuftMaterials.values()) m.dispose();
+  tuftMaterials.clear();
+}
+
+// ---------- birds (gulls) ----------
+
+const MAX_BIRDS = 7;
+/** cells a second */
+const SPEED = 5.5;
+
+export interface FlightPath {
+  /** where the flock enters, at its height */
+  from: THREE.Vector3;
+  /** a horizontal unit vector */
+  dir: THREE.Vector3;
+  /** how far it flies before it has left the view */
+  length: number;
+}
+
+/**
+ * A flock of a few gulls crossing the view high above the builds now and then: a body and two wings each, flapping and gliding. Three
+ * instanced meshes, so a flock is three draw calls; nothing is drawn between flocks.
+ */
+export class Birds {
+  readonly group = new THREE.Group();
+  private readonly left: THREE.InstancedMesh;
+  private readonly right: THREE.InstancedMesh;
+  private readonly body: THREE.InstancedMesh;
+  private readonly material = new THREE.MeshLambertMaterial({ color: 0xf2f3f0, side: THREE.DoubleSide });
+  private readonly bodyMaterial = new THREE.MeshLambertMaterial({ color: 0xdfe2e4 });
+  private flock: { path: FlightPath; travelled: number; birds: Array<{ side: number; back: number; up: number; phase: number }> } | null = null;
+  /** seconds until the next flock */
+  private wait = 20 + Math.random() * 25;
+
+  constructor() {
+    const wing = (s: number) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0.1, 0, 0, -0.08, s * 0.55, 0, -0.12], 3));
+      g.computeVertexNormals();
+      return g;
+    };
+    this.left = new THREE.InstancedMesh(wing(-1), this.material, MAX_BIRDS);
+    this.right = new THREE.InstancedMesh(wing(1), this.material, MAX_BIRDS);
+    const body = new THREE.OctahedronGeometry(1, 0).applyMatrix4(new THREE.Matrix4().makeScale(0.06, 0.05, 0.2));
+    this.body = new THREE.InstancedMesh(body, this.bodyMaterial, MAX_BIRDS);
+    for (const m of [this.left, this.right, this.body]) {
+      m.count = 0;
+      m.frustumCulled = false;
+      this.group.add(m);
+    }
+  }
+
+  get flying(): boolean {
+    return this.flock !== null;
+  }
+
+  /** moves the birds on by `dt` seconds; `start` gives a path across the view when a new flock is due */
+  update(dt: number, time: number, start: () => FlightPath | null): void {
+    if (!this.flock) {
+      this.wait -= dt;
+      if (this.wait > 0) return;
+      const path = start();
+      if (!path) {
+        this.wait = 5;
+        return;
+      }
+      const n = 3 + Math.floor(Math.random() * (MAX_BIRDS - 2));
+      // a loose V behind the leader
+      const birds = Array.from({ length: n }, (_, i) => {
+        const rank = Math.ceil(i / 2);
+        return { side: (i % 2 ? -1 : 1) * rank * 0.9 + (Math.random() - 0.5) * 0.3, back: rank * 1.1 + (Math.random() - 0.5) * 0.4, up: (Math.random() - 0.5) * 0.6, phase: Math.random() * Math.PI * 2 };
+      });
+      this.flock = { path, travelled: 0, birds };
+    }
+    const f = this.flock;
+    f.travelled += SPEED * dt;
+    if (f.travelled > f.path.length + 12) {
+      this.flock = null;
+      this.left.count = this.right.count = this.body.count = 0;
+      this.wait = 90 + Math.random() * 90;
+      return;
+    }
+    const { from, dir } = f.path;
+    const side = new THREE.Vector3(-dir.z, 0, dir.x);
+    const yaw = Math.atan2(dir.x, dir.z);
+    const m = new THREE.Matrix4();
+    const wingTurn = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+    const one = new THREE.Vector3(1, 1, 1);
+    // a gentle curve in the flight, and wing beats in bursts with glides between them
+    const sway = Math.sin(f.travelled * 0.05) * 2;
+    f.birds.forEach((b, i) => {
+      const along = f.travelled - b.back;
+      pos.copy(from).addScaledVector(dir, along).addScaledVector(side, b.side + sway).add(new THREE.Vector3(0, b.up + Math.sin(time * 1.3 + b.phase) * 0.15, 0));
+      const beating = Math.max(0, Math.sin(time * 0.6 + b.phase * 0.3));
+      const flap = 0.06 + beating * 0.38 * Math.sin(time * 9 + b.phase);
+      m.compose(pos, q, one);
+      this.body.setMatrixAt(i, m);
+      this.left.setMatrixAt(i, wingTurn.makeRotationZ(-flap).premultiply(m));
+      this.right.setMatrixAt(i, wingTurn.makeRotationZ(flap).premultiply(m));
+    });
+    this.left.count = this.right.count = this.body.count = f.birds.length;
+    for (const mesh of [this.left, this.right, this.body]) mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  dispose(): void {
+    for (const mesh of [this.left, this.right, this.body]) mesh.geometry.dispose();
+    this.material.dispose();
+    this.bodyMaterial.dispose();
+  }
+}

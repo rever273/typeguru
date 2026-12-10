@@ -109,6 +109,9 @@ const CATEGORY_ICONS: Record<BlockCategory | 'all', string> = {
     letters: 'pi-language',
     fantasy: 'pi-sparkles',
     space: 'pi-send',
+    street: 'pi-car',
+    harbor: 'pi-compass',
+    winter: 'pi-gift',
 };
 
 /** the short controls list: a phone gets only what a finger does; the full rules are in the description of TypeWorld */
@@ -181,6 +184,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const [touch] = useState(isTouchDevice);
     const [warnDestroy, setWarnDestroy] = useState(false);
     const [paletteOpen, setPaletteOpen] = useState(true);
+    const iconPriority = useRef<string[]>([]);
+    const wakeIcons = useRef<() => void>(() => {});
     // the main button moves the view; while this is on, it turns the view (D127)
     const [dragRotate, setDragRotate] = useState(() => store.get<boolean>(DRAG_KEY, false));
     // D145: shadows and relief by default on every device; one that really cannot keep up falls back to the plain look by itself
@@ -350,17 +355,39 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 if (!closed) setFailed('load');
             }
         })();
-        // the block pictures, a few at a time so the page stays responsive
+        // Render one picture per task to keep GPU readbacks from blocking a whole batch.
         let iconTimer: ReturnType<typeof setTimeout> | null = null;
-        const queue = BLOCK_TYPES.map((b) => b.id);
+        const remaining = new Set(BLOCK_TYPES.map((b) => b.id));
+        let made: Record<string, string> = {};
+        let madeCount = 0;
         const next = () => {
-            const part = queue.splice(0, 12);
-            if (!part.length || closed) return;
-            const made: Record<string, string> = {};
-            for (const id of part) made[id] = engine.icon(id);
-            setIcons((m) => ({ ...m, ...made }));
-            iconTimer = setTimeout(next, 30);
+            iconTimer = null;
+            if (closed) return;
+            if (document.visibilityState === 'hidden') return;
+            const id = iconPriority.current.find((candidate) => remaining.has(candidate));
+            if (!id) {
+                if (madeCount) {
+                    const batch = made;
+                    made = {};
+                    madeCount = 0;
+                    setIcons((m) => ({ ...m, ...batch }));
+                }
+                return;
+            }
+            remaining.delete(id);
+            made[id] = engine.icon(id);
+            madeCount++;
+            if (madeCount === 4 || !iconPriority.current.some((candidate) => remaining.has(candidate))) {
+                const batch = made;
+                made = {};
+                madeCount = 0;
+                setIcons((m) => ({ ...m, ...batch }));
+            }
+            if (iconPriority.current.some((candidate) => remaining.has(candidate))) iconTimer = setTimeout(next, 0);
         };
+        const wake = () => { if (!closed && !iconTimer) iconTimer = setTimeout(next, 0); };
+        wakeIcons.current = wake;
+        document.addEventListener('visibilitychange', wake);
         iconTimer = setTimeout(next, 50);
         // ?worldDebug: the measurements panel (docs/internal/typeworld-performance-plan.md, Phase 0), written straight into its element
         let debugTimer: ReturnType<typeof setInterval> | null = null;
@@ -398,6 +425,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         }
         return () => {
             closed = true;
+            wakeIcons.current = () => {};
+            document.removeEventListener('visibilitychange', wake);
             sync.stop();
             for (const timer of [loadTimer, saveTimer, iconTimer]) if (timer) clearTimeout(timer);
             if (debugTimer) clearInterval(debugTimer);
@@ -989,7 +1018,15 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         });
     };
 
-    // keys: R turns the block, B and X switch the tool, Escape drops a chosen cell
+    // D163: Ctrl+Z (Cmd+Z) presses the Undo button while it is shown
+    const takeBackRef = useRef<() => boolean>(() => false);
+    takeBackRef.current = () => {
+        if (!undo) return false;
+        void takeBack();
+        return true;
+    };
+
+    // keys: R turns the block, B and X switch the tool, Escape drops a chosen cell, Ctrl+Z undoes
     useEffect(() => {
         // Shift changes the build target to the cell under the block: the preview follows it at once
         const onShift = (e: KeyboardEvent) => {
@@ -1000,7 +1037,13 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         window.addEventListener('keydown', onShift);
         window.addEventListener('keyup', onShift);
         const onKey = (e: KeyboardEvent) => {
-            if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.ctrlKey || e.metaKey || e.altKey) return;
+            if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLElement && e.target.isContentEditable)) return;
+            // by the key's place, so it works in any keyboard layout
+            if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyZ') {
+                if (takeBackRef.current()) e.preventDefault();
+                return;
+            }
+            if (e.ctrlKey || e.metaKey || e.altKey) return;
             const k = e.key.toLowerCase();
             if (k === 'r' && live.current.typeId && blockType(live.current.typeId)?.rotatable) setRot((v) => (v + 1) % 4);
             else if (k === 'b') setMode('build');
@@ -1033,6 +1076,13 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 (b.secret ? q === b.secret : q ? name(b.id).toLowerCase().includes(q) || b.id.includes(q) : category === 'all' || b.cat === category),
         );
     }, [search, category, name]);
+    useEffect(() => {
+        iconPriority.current = [
+            ...(typeId ? [typeId] : []),
+            ...(paletteOpen ? [...recent, ...shown.map((block) => block.id)] : []),
+        ];
+        wakeIcons.current();
+    }, [typeId, paletteOpen, recent, shown]);
     const selected = typeId ? blockType(typeId) : undefined;
     const wallet = state?.wallet ?? EMPTY_WALLET;
     // the block cards change only with the list, the choice, the pictures or the balance: not on every move of the pointer over the map
@@ -1476,7 +1526,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     )}
                     {undo && (
                         <div className="world-undo" role="status">
-                            <button type="button" className="btn" onClick={() => void takeBack()}>
+                            <button type="button" className="btn" onClick={() => void takeBack()} title="Ctrl+Z">
                                 <i className="pi pi-undo" aria-hidden="true" />{' '}
                                 {undo.kind === 'destroy'
                                     ? t('world.undoDestroy', { seconds: undo.left })

@@ -147,7 +147,7 @@ export const ruleCodeOf = (e: unknown): string | null => {
   return Object.keys(RULE_STATUS).find((code) => text.includes(code)) ?? null;
 };
 const MAP_RULES: Record<string, string> = {
-  ON_FLAT: "Nothing can stand on a road, a floor or a slab",
+  ON_FLAT: "Only vehicles stand on a road, street furniture on a pavement or a floor; nothing on a slab or a bridge",
   FLAT_UNDER_BLOCK: "A road, a floor or a slab cannot go under a block",
   NO_WALL: "Wall decor must hang on a wall block behind it",
   HOLDS_DECOR: "Wall decor hangs on this block. Remove the decor first",
@@ -588,7 +588,7 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const body = await smallBody(c, WorldBuildRequestSchema);
     const owner = await actor(c);
     const shape = buildShapeError(body.type, body.x, body.y, body.z, body.rot);
-    if (shape) throw new ApiError(422, shape, shape === "BLOCK_TYPE_INVALID" ? "Unknown block type" : shape === "TERRAIN_ONLY_AT_GROUND" ? "Only land can be placed at sea level" : shape === "BRIDGE_AT_SEA_LEVEL" ? "A bridge is built at sea level" : "This block cannot go there");
+    if (shape) throw new ApiError(422, shape, shape === "BLOCK_TYPE_INVALID" ? "Unknown block type" : shape === "TERRAIN_ONLY_AT_GROUND" ? "Only land can be placed at sea level" : shape === "BRIDGE_AT_SEA_LEVEL" ? "A bridge is built at sea level" : shape === "ON_WATER_ONLY" ? "Boats and buoys go on the water next to land" : "This block cannot go there");
     const type = blockType(body.type)!;
     const s = c.get("store");
     // D151: admin mode builds without points and may start land anywhere; the role is checked here and again by the trigger

@@ -53,7 +53,10 @@ const world = {
       "nature": "自然与装饰",
       "letters": "字母",
       "fantasy": "奇幻与古代",
-      "space": "太空与科幻"
+      "space": "太空与科幻",
+      "street": "街道与城镇",
+      "harbor": "水域与码头",
+      "winter": "冬季与节日"
     },
     "viewLabel": "3D 世界",
     "empty": "世界仍是一片空旷的海洋。第一块陆地放在中心，世界从那里开始生长。",
@@ -141,7 +144,9 @@ const world = {
         "pyramid": "刻满象形文字的金字塔、方尖碑和神庙",
         "volcano": "用玄武岩和岩浆岩堆成、顶上有熔岩湖的火山",
         "space": "太空基地：船体装甲、霓虹、玻璃穹顶、天线和飞碟",
-        "nature": "森林、花园、长着仙人掌的沙漠、巨型蘑菇和发光水晶"
+        "nature": "森林、花园、长着仙人掌的沙漠、巨型蘑菇和发光水晶",
+        "harbor": "港口：堆着木桶和木箱的码头、划艇和帆船、海上的浮标",
+        "winter": "冬日村庄：雪人、雪堆、雪橇、冰天鹅和挂满礼物的装饰冷杉"
       },
       "howTitle": "玩法",
       "how": {
@@ -166,7 +171,7 @@ const world = {
       "drag": "拖动：移动视角（开启旋转时为旋转）",
       "pan": "右键拖动：与左键相反",
       "zoom": "滚轮：缩放",
-      "keys": "R 旋转 · B 建造 · X 拆除 · Esc 取消",
+      "keys": "R 旋转 · B 建造 · X 拆除 · Esc 取消 · Ctrl+Z 撤销",
       "touch": "手机：单指移动，双指缩放和旋转；点按格子后确认",
       "rules": "土地只能从土地延伸；其他方块下方需要土地"
     },
@@ -225,7 +230,8 @@ const world = {
     "errors": {
       "NOT_ADMIN": "只有管理员可以这样做。",
       "BRIDGE_AT_SEA_LEVEL": "桥建在海平面上：请指向土地旁边的水面。",
-      "ON_GROUND_ONLY": "树木、植物、路灯和长椅只能放在土地方块上（土堆成的小山也可以）。",
+      "ON_GROUND_ONLY": "树木、植物和街道物品只能放在土地方块上（土堆成的小山也可以）。",
+      "ON_WATER_ONLY": "小船和浮标漂在水上：请指向土地或桥旁边的海面。",
       "generic": "出了点问题，请重试。",
       "NETWORK": "无法连接服务器。请检查网络后重试。",
       "LOADING": "世界仍在加载。",
@@ -252,7 +258,7 @@ const world = {
       "SIGN_IN_REQUIRED": "登录后才能建造。",
       "ACCOUNT_DELETING": "此账户正在删除中。",
       "UNDO_EXPIRED": "已来不及撤销这个方块。",
-      "ON_FLAT": "道路、地板、台阶板或桥上不能放东西。",
+      "ON_FLAT": "车道上只能放交通工具（汽车、自行车、雪橇）；街道设施（路灯、长椅、公交站、红绿灯等）放在人行道或地板上；台阶板和桥上不能放东西。",
       "FLAT_UNDER_BLOCK": "道路、地板或台阶板不能放在方块下面。",
       "NO_WALL": "墙面装饰要挂在完整的方块上：请指向墙的侧面。",
       "HOLDS_DECOR": "这个方块上挂着装饰。请先拆下装饰。",
@@ -543,7 +549,30 @@ const world = {
     "energy_pillar": "能量柱",
     "solar_panel": "太阳能板",
     "alien_plant": "发光外星植物",
-    "keyboard_statue": "TypeGuru 键盘纪念碑"
+    "keyboard_statue": "TypeGuru 键盘纪念碑",
+    "trash_bin": "垃圾桶",
+    "mailbox": "邮箱",
+    "traffic_light": "红绿灯",
+    "road_sign": "交通标志",
+    "bus_stop": "公交车站",
+    "fire_hydrant": "消防栓",
+    "food_cart": "小吃车",
+    "bicycle": "自行车",
+    "car": "小汽车",
+    "taxi": "出租车",
+    "van": "厢式货车",
+    "rowboat": "划艇",
+    "sailboat": "帆船",
+    "buoy": "浮标",
+    "anchor": "锚",
+    "barrel": "木桶",
+    "wooden_crate": "木箱",
+    "snowman": "雪人",
+    "christmas_tree": "装饰冷杉",
+    "gift_box": "礼物盒",
+    "snowdrift": "雪堆",
+    "ice_swan": "冰天鹅",
+    "sled": "雪橇"
   }
 };
 

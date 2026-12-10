@@ -41,6 +41,14 @@ function KeyHeatmap({ keys, goalCpm, selected, onSelect, unit, lang }: { lang: T
 
 /** a share of wrong presses at or above this is fully red in the progress heatmap */
 const RED_ERROR_SHARE = 0.15;
+/** "best to worst" compares the keys over their latest lessons */
+const SORT_LESSONS = 10;
+/** the order of the rows: as the keys open, alphabetical, or best to worst on the chosen colours */
+const SORTS = [
+  { id: "open", icon: "pi-sort-alt", label: "keyboard.sortOpen" },
+  { id: "alpha", icon: "pi-sort-alpha-down", label: "keyboard.sortAlpha" },
+  { id: "best", icon: "pi-sort-amount-down", label: "keyboard.sortBest" },
+] as const;
 
 /**
  * progress view: lessons left to right (oldest first), keys top to bottom in the order they open; each cell is how that key went
@@ -50,7 +58,25 @@ function ProgressHeatmap({ grid, letters, goalCpm, unit }: { grid: TypingKeyboar
   const { t } = useTranslation();
   const [metric, setMetric] = useState<"errors" | "speed">("errors");
   const cells = useMemo(() => grid.map((s) => new Map(s.keys.map((k) => [k.letter, k]))), [grid]);
-  const used = letters.filter((l) => cells.some((c) => c.has(l)));
+  const [sort, setSort] = useState(0);
+  const opened = useMemo(() => letters.filter((l) => cells.some((c) => c.has(l))), [letters, cells]);
+  const used = useMemo(() => {
+    const mode = SORTS[sort]!.id;
+    if (mode === "open") return opened;
+    if (mode === "alpha") return [...opened].sort((a, b) => a.localeCompare(b, currentLocale()));
+    // a score per key from its latest lessons: the share of right presses, or the mean speed; a key without one goes last
+    const score = (l: string): number | null => {
+      const recent = cells.map((c) => c.get(l)).filter((k) => k !== undefined).slice(-SORT_LESSONS);
+      if (metric === "errors") {
+        const total = recent.reduce((s, k) => s + k.hits + k.misses, 0);
+        return total === 0 ? null : 1 - recent.reduce((s, k) => s + k.misses, 0) / total;
+      }
+      const speeds = recent.map((k) => k.cpm).filter((v): v is number => v !== null);
+      return speeds.length === 0 ? null : speeds.reduce((s, v) => s + v, 0) / speeds.length;
+    };
+    const scores = new Map(opened.map((l) => [l, score(l)]));
+    return [...opened].sort((a, b) => (scores.get(b) ?? -Infinity) - (scores.get(a) ?? -Infinity));
+  }, [sort, metric, cells, opened]);
   const scroller = useRef<HTMLDivElement>(null);
   // open at the newest lessons; the older ones are a scroll back
   useEffect(() => {
@@ -64,6 +90,9 @@ function ProgressHeatmap({ grid, letters, goalCpm, unit }: { grid: TypingKeyboar
       <div className="actions keys-progress-switch" role="group" aria-label={t("keyboard.colours")}>
         <button type="button" className={`btn${metric === "errors" ? " btn-primary" : ""}`} aria-pressed={metric === "errors"} onClick={() => setMetric("errors")}>{t("keyboard.wrongPresses")}</button>
         <button type="button" className={`btn${metric === "speed" ? " btn-primary" : ""}`} aria-pressed={metric === "speed"} onClick={() => setMetric("speed")}>{t("keyboard.speed")}</button>
+        <button type="button" className="btn keys-progress-sort" onClick={() => setSort((s) => (s + 1) % SORTS.length)} title={t(SORTS[sort]!.label, { lessons: SORT_LESSONS })} aria-label={t(SORTS[sort]!.label, { lessons: SORT_LESSONS })} data-testid="keys-progress-sort">
+          <i className={`pi ${SORTS[sort]!.icon}`} aria-hidden="true" />
+        </button>
       </div>
       <div className="keys-progress-scroll" ref={scroller}>
         <div className="keys-progress-grid" role="img" aria-label={t("keyboard.heatmapAria", { keys: used.length, lessons: grid.length })}>
@@ -80,6 +109,7 @@ function ProgressHeatmap({ grid, letters, goalCpm, unit }: { grid: TypingKeyboar
                 const tip = `${t("keyboard.cellTip", { letter: l.toUpperCase(), date: fmtDay(grid[i]!.at), misses: k.misses, total, percent: total ? Math.round((k.misses / total) * 1000) / 10 : 0 })}${k.cpm === null ? "" : `, ${fmtSpeed(k.cpm, unit)}`}`;
                 return <span key={i} className={`keys-progress-cell${h === null ? " empty" : ""}`} style={h === null ? undefined : { background: `hsl(${h} 60% 42%)` }} title={tip} />;
               })}
+              <span className="keys-progress-letter keys-progress-letter-end" aria-hidden="true">{l}</span>
             </div>
           ))}
         </div>

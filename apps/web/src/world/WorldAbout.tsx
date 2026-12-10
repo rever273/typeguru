@@ -7,6 +7,8 @@ const IDEAS = [
     ['volcano', '🌋'],
     ['space', '🛸'],
     ['nature', '🌳'],
+    ['harbor', '⚓'],
+    ['winter', '☃️'],
 ] as const;
 const HOW = [
     ['points', 'pi-bolt'],

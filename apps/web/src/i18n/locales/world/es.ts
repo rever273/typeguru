@@ -53,7 +53,10 @@ const world = {
       "nature": "Naturaleza y decoración",
       "letters": "Letras",
       "fantasy": "Fantasía y antigüedad",
-      "space": "Espacio y ciencia ficción"
+      "space": "Espacio y ciencia ficción",
+      "street": "Calle y ciudad",
+      "harbor": "Agua y puerto",
+      "winter": "Invierno y fiestas"
     },
     "viewLabel": "El mundo en 3D",
     "empty": "El mundo aún es un océano vacío. El primer bloque de tierra va en el centro, y el mundo crece desde allí.",
@@ -141,7 +144,9 @@ const world = {
         "pyramid": "Pirámides, obeliscos y templos cubiertos de jeroglíficos",
         "volcano": "Un volcán de basalto y roca de magma con un lago de lava",
         "space": "Una base espacial: casco de nave, neón, cúpulas de cristal, antenas y un platillo volante",
-        "nature": "Bosques, jardines, desiertos con cactus, setas gigantes y cristales luminosos"
+        "nature": "Bosques, jardines, desiertos con cactus, setas gigantes y cristales luminosos",
+        "harbor": "Un puerto: un muelle con barriles y cajas, botes de remos y veleros, boyas en el mar",
+        "winter": "Un pueblo invernal: muñecos de nieve, ventisqueros, trineos, un cisne de hielo y un abeto adornado con regalos"
       },
       "howTitle": "Cómo funciona",
       "how": {
@@ -166,7 +171,7 @@ const world = {
       "drag": "Arrastrar: mover la vista (girarla con Girar activado)",
       "pan": "Arrastrar con botón derecho: lo contrario",
       "zoom": "Rueda: zoom",
-      "keys": "R girar · B construir · X destruir · Esc cancelar",
+      "keys": "R girar · B construir · X destruir · Esc cancelar · Ctrl+Z deshacer",
       "touch": "Móvil: 1 dedo mueve, 2 hacen zoom y giran; toca una celda y confirma",
       "rules": "La tierra crece desde la tierra; los demás bloques necesitan tierra debajo"
     },
@@ -225,7 +230,8 @@ const world = {
     "errors": {
       "NOT_ADMIN": "Solo un administrador puede hacerlo.",
       "BRIDGE_AT_SEA_LEVEL": "Un puente se construye al nivel del mar: apunta al agua junto a la tierra.",
-      "ON_GROUND_ONLY": "Árboles, plantas, farolas y bancos solo van sobre un bloque de tierra (también en una colina de tierra).",
+      "ON_GROUND_ONLY": "Árboles, plantas y objetos de la calle solo van sobre un bloque de tierra (también en una colina de tierra).",
+      "ON_WATER_ONLY": "Los botes y las boyas flotan en el agua: apunta al mar junto a la tierra o a un puente.",
       "generic": "Algo salió mal. Inténtalo de nuevo.",
       "NETWORK": "No se pudo conectar con el servidor. Comprueba tu conexión e inténtalo de nuevo.",
       "LOADING": "El mundo aún se está cargando.",
@@ -252,7 +258,7 @@ const world = {
       "SIGN_IN_REQUIRED": "Inicia sesión para construir.",
       "ACCOUNT_DELETING": "Esta cuenta se está eliminando.",
       "UNDO_EXPIRED": "Ya es tarde para deshacer este bloque.",
-      "ON_FLAT": "Nada puede apoyarse en una calle, un suelo, una losa o un puente.",
+      "ON_FLAT": "En la calzada solo van vehículos (coche, bicicleta, trineo); el mobiliario urbano (farola, banco, parada, semáforo…), en una acera o un suelo; sobre una losa o un puente, nada.",
       "FLAT_UNDER_BLOCK": "Una calle, un suelo o una losa no puede ir debajo de un bloque.",
       "NO_WALL": "La decoración de pared se cuelga de un bloque completo: apunta al lado de una pared.",
       "HOLDS_DECOR": "Hay decoración colgada en este bloque. Quítala primero.",
@@ -543,7 +549,30 @@ const world = {
     "energy_pillar": "Pilar de energía",
     "solar_panel": "Panel solar",
     "alien_plant": "Planta alienígena luminosa",
-    "keyboard_statue": "Monumento al teclado de TypeGuru"
+    "keyboard_statue": "Monumento al teclado de TypeGuru",
+    "trash_bin": "Papelera",
+    "mailbox": "Buzón",
+    "traffic_light": "Semáforo",
+    "road_sign": "Señal de tráfico",
+    "bus_stop": "Parada de autobús",
+    "fire_hydrant": "Hidrante",
+    "food_cart": "Carrito de comida",
+    "bicycle": "Bicicleta",
+    "car": "Coche",
+    "taxi": "Taxi",
+    "van": "Furgoneta",
+    "rowboat": "Bote de remos",
+    "sailboat": "Velero",
+    "buoy": "Boya",
+    "anchor": "Ancla",
+    "barrel": "Barril",
+    "wooden_crate": "Caja de madera",
+    "snowman": "Muñeco de nieve",
+    "christmas_tree": "Abeto adornado",
+    "gift_box": "Regalo",
+    "snowdrift": "Ventisquero",
+    "ice_swan": "Cisne de hielo",
+    "sled": "Trineo"
   }
 };
 
