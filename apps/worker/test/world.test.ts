@@ -654,6 +654,11 @@ describe("TypeWorld sync, audit and deletion", () => {
     expect((await raw(app, "GET", `/api/v1/world/block/${id}`, { jar: new Jar() })).status).toBe(200);
     await db.prepare("INSERT INTO world_blocks(id, x, y, z, cx, cz, type, rot, creator_id, created_at) VALUES (-7, 5, 0, 5, 0, 0, 'sand', 0, NULL, 'x')").run();
     expect((await raw(app, "GET", "/api/v1/world/block/-7")).body).toMatchObject({ creatorName: null, island: true });
+    // a block put in by the operator without any build action is signed "admin", not with the account it is filed under
+    await db.prepare("INSERT INTO world_blocks(id, x, y, z, cx, cz, type, rot, creator_id, created_at) VALUES (900001, 6, 0, 6, 0, 0, 'sand', 0, ?1, 'x')").bind(a.id).run();
+    const seeded = (await raw(app, "GET", "/api/v1/world/block/900001")).body;
+    expect(seeded).toMatchObject({ admin: true, creatorName: null, island: false });
+    expect(info).not.toHaveProperty("admin");
     expect((await raw(app, "GET", "/api/v1/world/block/424242")).status).toBe(404);
     expect((await raw(app, "GET", "/api/v1/world/block/abc")).status).toBe(400);
   });

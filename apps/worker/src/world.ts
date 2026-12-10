@@ -465,12 +465,13 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     // D151: a block an administrator built in admin mode is signed "admin" (the build action of the block has the same id)
     // the block and the session side by side (one round trip less)
     const [row, account] = await Promise.all([
-      c.get("store").prepare('SELECT b.id, b.type, b.created_at, b.creator_id, u.name, a.rule FROM world_blocks b LEFT JOIN "user" u ON u.id = b.creator_id LEFT JOIN world_actions a ON a.id = b.id WHERE b.id = ?1', id).first<Record<string, unknown>>(),
+      c.get("store").prepare('SELECT b.id, b.type, b.created_at, b.creator_id, u.name, a.rule, a.id AS action_id FROM world_blocks b LEFT JOIN "user" u ON u.id = b.creator_id LEFT JOIN world_actions a ON a.id = b.id WHERE b.id = ?1', id).first<Record<string, unknown>>(),
       accountOf(c),
     ]);
     if (!row) throw new ApiError(404, "STALE_TARGET", "This block is gone");
     // `mine` lets the page show the price of removing it (D140); a guest, or somebody else, is never the creator
-    const byAdmin = row.rule === "admin";
+    // a block with no build action at all (id above 0) was put into the table by the operator, as a seeded landscape: it is signed "admin" too
+    const byAdmin = row.rule === "admin" || (id > 0 && row.action_id == null);
     const info: WorldBlockInfo = { id, type: String(row.type), createdAt: String(row.created_at), creatorName: row.name == null || byAdmin ? null : String(row.name), island: id < 0, mine: Boolean(account && row.creator_id != null && String(row.creator_id) === account.id) };
     if (byAdmin) info.admin = true;
     return c.json(info);
