@@ -221,7 +221,9 @@ const world = {
     "hover": {
       "build": "{{name}} at {{x}}, {{y}}, {{z}} · price {{price}}",
       "destroy": "Destroy {{name}} at {{x}}, {{y}}, {{z}} · price {{price}}",
-      "destroyFree": "Remove {{name}} at {{x}}, {{y}}, {{z}} · free, built less than a minute ago"
+      "destroyFree": "Remove {{name}} at {{x}}, {{y}}, {{z}} · free, built less than a minute ago",
+      "look": "{{name}} at {{x}}, {{y}}, {{z}}",
+      "lookWater": "Water at {{x}}, {{z}}"
     },
     "confirmBuild": "Build here",
     "confirmDestroy": "Destroy this block",

@@ -221,7 +221,9 @@ const world = {
     "hover": {
       "build": "{{name}} en {{x}}, {{y}}, {{z}} · precio {{price}}",
       "destroy": "Destruir {{name}} en {{x}}, {{y}}, {{z}} · precio {{price}}",
-      "destroyFree": "Quitar {{name}} en {{x}}, {{y}}, {{z}} · gratis, construido hace menos de un minuto"
+      "destroyFree": "Quitar {{name}} en {{x}}, {{y}}, {{z}} · gratis, construido hace menos de un minuto",
+      "look": "{{name}} en {{x}}, {{y}}, {{z}}",
+      "lookWater": "Agua en {{x}}, {{z}}"
     },
     "confirmBuild": "Construir aquí",
     "confirmDestroy": "Destruir este bloque",

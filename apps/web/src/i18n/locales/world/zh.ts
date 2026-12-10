@@ -221,7 +221,9 @@ const world = {
     "hover": {
       "build": "{{name}} 位于 {{x}}, {{y}}, {{z}} · 价格 {{price}}",
       "destroy": "拆除位于 {{x}}, {{y}}, {{z}} 的 {{name}} · 价格 {{price}}",
-      "destroyFree": "拆除位于 {{x}}, {{y}}, {{z}} 的 {{name}} · 免费，建造不到一分钟"
+      "destroyFree": "拆除位于 {{x}}, {{y}}, {{z}} 的 {{name}} · 免费，建造不到一分钟",
+      "look": "位于 {{x}}, {{y}}, {{z}} 的 {{name}}",
+      "lookWater": "水面 {{x}}, {{z}}"
     },
     "confirmBuild": "在此建造",
     "confirmDestroy": "拆除此方块",

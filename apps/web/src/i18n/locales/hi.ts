@@ -1023,7 +1023,9 @@ const hi = {
     "hover": {
       "build": "{{x}}, {{y}}, {{z}} पर {{name}} · कीमत {{price}}",
       "destroy": "{{x}}, {{y}}, {{z}} पर {{name}} को नष्ट करें · कीमत {{price}}",
-      "destroyFree": "{{x}}, {{y}}, {{z}} पर {{name}} हटाएँ · मुफ़्त, एक मिनट से कम पहले बना"
+      "destroyFree": "{{x}}, {{y}}, {{z}} पर {{name}} हटाएँ · मुफ़्त, एक मिनट से कम पहले बना",
+      "look": "{{x}}, {{y}}, {{z}} पर {{name}}",
+      "lookWater": "{{x}}, {{z}} पर पानी"
     },
     "confirmBuild": "यहाँ बनाएँ",
     "confirmDestroy": "इस ब्लॉक को नष्ट करें",
