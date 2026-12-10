@@ -1,5 +1,5 @@
 import { DEFAULT_MIN_ACCURACY, isKeyTiming, keyTimingCpm, lessonsToNextKey, minKeyLessons } from '@typeguru/core';
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { DEFAULT_DAILY_GOAL_MINUTES, type TypingLanguage } from '@typeguru/contracts';
 import { TYPING_PROFILES, typingGoal } from "@typeguru/contracts";
@@ -173,6 +173,22 @@ export interface TestRun {
 
 /** a finished lesson the server did not take (`unsaved`, kept for a retry) or one practised offline (never saved, no XP) */
 export type LocalMode = 'unsaved' | 'offline';
+
+const LessonWord = memo(function LessonWord({ token, position, missed, current, last, title }: {
+    token: TypingKeyToken; position: number; missed: string; current: boolean; last: boolean; title?: string;
+}) {
+    const cls = (index: number) => `keys-char${index === position ? ' cursor' : ''}${index < position ? (missed[index] === '1' ? ' typed missed' : ' typed') : ''}`;
+    return (
+        <span className={`keys-token ${token.kind === 'pseudo' ? 'pseudo' : 'real'}${current ? ' current' : ''}`} title={title}>
+            <span className="keys-word">
+                <span className="keys-letters">
+                    {[...token.text].map((char, index) => <span key={index} className={cls(index)}>{char}</span>)}
+                </span>
+                {!last && <span className={`${cls(token.text.length)} space`}>{'\u00a0'}</span>}
+            </span>
+        </span>
+    );
+});
 
 export function KeysGame({
     plan,
@@ -775,26 +791,12 @@ export function KeysGame({
                         const start = offset;
                         offset = start + tok.text.length + 1;
                         const last = i === plan.tokens.length - 1;
-                        const kind = tok.kind === 'pseudo' ? 'pseudo' : 'real';
-                        const cls = (p: number) => `keys-char${p === e.pos ? ' cursor' : ''}${p < e.pos ? (e.missed.has(p) ? ' typed missed' : ' typed') : ''}`;
-                        return (
-                            <span
-                                key={i}
-                                className={`keys-token ${kind}${i === currentIndex ? ' current' : ''}`}
-                                title={kind === 'pseudo' && wordStyle.markPseudo ? t('game.pseudoTitle') : undefined}
-                            >
-                                <span className="keys-word">
-                                    <span className="keys-letters">
-                                        {[...tok.text].map((ch, k) => (
-                                            <span key={k} className={cls(start + k)}>
-                                                {ch}
-                                            </span>
-                                        ))}
-                                    </span>
-                                    {!last && <span className={`${cls(start + tok.text.length)} space`}>{'\u00a0'}</span>}
-                                </span>
-                            </span>
-                        );
+                        const length = tok.text.length + (last ? 0 : 1);
+                        const position = Math.max(-1, Math.min(length, e.pos - start));
+                        let missed = '';
+                        for (let k = 0; k < length; k++) missed += e.missed.has(start + k) ? '1' : '0';
+                        return <LessonWord key={i} token={tok} position={position} missed={missed} current={i === currentIndex} last={last}
+                            title={tok.kind === 'pseudo' && wordStyle.markPseudo ? t('game.pseudoTitle') : undefined} />;
                     })}
                 </div>
                 <LessonProgress position={e.pos} total={text.length} />

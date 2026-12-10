@@ -53,7 +53,10 @@ const world = {
       "nature": "Nature & decor",
       "letters": "Letters",
       "fantasy": "Fantasy & ancient",
-      "space": "Space & sci-fi"
+      "space": "Space & sci-fi",
+      "street": "Street & town",
+      "harbor": "Water & harbour",
+      "winter": "Winter & holidays"
     },
     "viewLabel": "The 3D world",
     "empty": "The world is still an empty ocean. The first block of land goes to the centre, and the world grows from there.",
@@ -141,7 +144,9 @@ const world = {
         "pyramid": "Pyramids, obelisks and temples covered with hieroglyphs",
         "volcano": "A volcano of basalt and magma rock with a lava lake on top",
         "space": "A space base: hull plating, neon, glass domes, antennas and a flying saucer",
-        "nature": "Forests, gardens, deserts with cacti, giant mushrooms and glowing crystals"
+        "nature": "Forests, gardens, deserts with cacti, giant mushrooms and glowing crystals",
+        "harbor": "A harbour: a quay with barrels and crates, rowboats and sailboats, buoys out at sea",
+        "winter": "A winter village: snowmen, drifts, sleds, an ice swan and a decorated fir with gifts"
       },
       "howTitle": "How it works",
       "how": {
@@ -166,7 +171,7 @@ const world = {
       "drag": "Drag — move the view (turn it with Rotate on)",
       "pan": "Right-drag — the other of the two",
       "zoom": "Wheel — zoom",
-      "keys": "R turn · B build · X destroy · Esc cancel",
+      "keys": "R turn · B build · X destroy · Esc cancel · Ctrl+Z undo",
       "touch": "Phone: 1 finger moves, 2 zoom and turn; tap a cell, then confirm",
       "rules": "Land grows from land; other blocks need land below"
     },
@@ -225,7 +230,8 @@ const world = {
     "errors": {
       "NOT_ADMIN": "Only an administrator can do that.",
       "BRIDGE_AT_SEA_LEVEL": "A bridge is built at sea level: point at the water next to land.",
-      "ON_GROUND_ONLY": "Trees, plants, lamps and benches stand only on a block of land (a hill of earth works too).",
+      "ON_GROUND_ONLY": "Trees, plants and street things stand only on a block of land (a hill of earth works too).",
+      "ON_WATER_ONLY": "Boats and buoys float on the water: point at the sea next to land or a bridge.",
       "generic": "Something went wrong. Try again.",
       "NETWORK": "Could not reach the server. Check your connection and try again.",
       "LOADING": "The world is still loading.",
@@ -252,7 +258,7 @@ const world = {
       "SIGN_IN_REQUIRED": "Log in to build.",
       "ACCOUNT_DELETING": "This account is being deleted.",
       "UNDO_EXPIRED": "It is too late to undo this block.",
-      "ON_FLAT": "Nothing can stand on a road, a floor, a slab or a bridge.",
+      "ON_FLAT": "Only vehicles (a car, a bicycle, a sled) stand on a road; street furniture (a lamp, a bench, a bus stop, a traffic light…) on a pavement or a floor; nothing on a slab or a bridge.",
       "FLAT_UNDER_BLOCK": "A road, a floor or a slab cannot go under a block.",
       "NO_WALL": "Wall decor hangs on a full block: point at the side of a wall.",
       "HOLDS_DECOR": "Wall decor hangs on this block. Remove the decor first.",
@@ -543,7 +549,30 @@ const world = {
     "energy_pillar": "Energy pillar",
     "solar_panel": "Solar panel",
     "alien_plant": "Glowing alien plant",
-    "keyboard_statue": "TypeGuru keyboard monument"
+    "keyboard_statue": "TypeGuru keyboard monument",
+    "trash_bin": "Rubbish bin",
+    "mailbox": "Mailbox",
+    "traffic_light": "Traffic light",
+    "road_sign": "Road sign",
+    "bus_stop": "Bus stop",
+    "fire_hydrant": "Fire hydrant",
+    "food_cart": "Food cart",
+    "bicycle": "Bicycle",
+    "car": "Car",
+    "taxi": "Taxi",
+    "van": "Van",
+    "rowboat": "Rowboat",
+    "sailboat": "Sailboat",
+    "buoy": "Buoy",
+    "anchor": "Anchor",
+    "barrel": "Barrel",
+    "wooden_crate": "Wooden crate",
+    "snowman": "Snowman",
+    "christmas_tree": "Decorated fir tree",
+    "gift_box": "Gift box",
+    "snowdrift": "Snowdrift",
+    "ice_swan": "Ice swan",
+    "sled": "Sled"
   }
 };
 

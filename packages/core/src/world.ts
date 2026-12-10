@@ -25,8 +25,8 @@ export const WORLD = {
   onForeignFactor: 2,
 } as const;
 
-export type BlockCategory = "terrain" | "stone" | "wood" | "construction" | "colors" | "roads" | "architecture" | "decor" | "nature" | "letters" | "fantasy" | "space";
-export const BLOCK_CATEGORIES: readonly BlockCategory[] = ["terrain", "roads", "construction", "architecture", "fantasy", "space", "decor", "stone", "wood", "colors", "nature", "letters"];
+export type BlockCategory = "terrain" | "stone" | "wood" | "construction" | "colors" | "roads" | "architecture" | "decor" | "nature" | "letters" | "fantasy" | "space" | "street" | "harbor" | "winter";
+export const BLOCK_CATEGORIES: readonly BlockCategory[] = ["terrain", "roads", "construction", "architecture", "street", "harbor", "winter", "fantasy", "space", "decor", "stone", "wood", "colors", "nature", "letters"];
 
 export type BlockShape =
   | "cube"
@@ -80,7 +80,30 @@ export type BlockShape =
   | "antenna"
   | "saucer"
   // D151: a bridge deck over the water at sea level, as high as a road; it counts as land, so it links islands
-  | "bridge";
+  | "bridge"
+  // D161: the street, the harbour (boats and buoys float at sea level like a bridge) and winter
+  | "bin"
+  | "mailbox"
+  | "trafficLight"
+  | "roadSign"
+  | "busStop"
+  | "hydrant"
+  | "cart"
+  | "bicycle"
+  | "boat"
+  | "sailboat"
+  | "buoy"
+  | "anchor"
+  | "barrel"
+  | "snowman"
+  | "xmasTree"
+  | "gift"
+  | "drift"
+  | "iceSculpture"
+  | "sled"
+  | "car"
+  | "taxi"
+  | "van";
 
 /** a procedural surface: pattern, base colour, accent colour */
 export type Pattern =
@@ -125,7 +148,8 @@ export type Pattern =
   | "painting"
   | "lava"
   | "hull"
-  | "hieroglyph";
+  | "hieroglyph"
+  | "crate";
 
 export interface Face {
   p: Pattern;
@@ -154,11 +178,13 @@ export interface BlockType {
   sale?: boolean;
   /** wall decor (D144): for a facade or for a room; the palette groups them so */
   place?: "outdoor" | "indoor";
+  /** D163: a vehicle: the only thing that may stand on a roadway (it also stands on a pavement or a floor) */
+  vehicle?: boolean;
 }
 
 const f = (p: Pattern, c: string, a?: string): Face => (a ? { p, c, a } : { p, c });
 /** build prices (D127: a tenth of the spec's defaults, so one lesson of about 150 characters buys about ten blocks) */
-const COST: Record<BlockCategory, number> = { terrain: 10, roads: 10, colors: 10, wood: 12, stone: 15, construction: 15, architecture: 15, decor: 15, nature: 20, letters: 25, fantasy: 20, space: 20 };
+const COST: Record<BlockCategory, number> = { terrain: 10, roads: 10, colors: 10, wood: 12, stone: 15, construction: 15, architecture: 15, decor: 15, nature: 20, letters: 25, fantasy: 20, space: 20, street: 15, harbor: 15, winter: 15 };
 
 const list: BlockType[] = [];
 // every block may be turned (D128): sides, grain, markings and decorations differ by direction
@@ -424,6 +450,40 @@ spa("energy_pillar", "column", [f("light", "#8af4ff", "#1a7ad8")]);
 spa("solar_panel", "floor", [f("panel", "#2a4a8a", "#6a9ae0"), f("metal", "#8a939c", "#6a737c"), f("metal", "#8a939c", "#6a737c")]);
 spa("alien_plant", "mushroom", [f("plain", "#5fe0c9"), f("light", "#c08aff", "#5fe0c9")]);
 
+// ---- the street, the harbour and winter (20, D161) ----
+const str = (id: string, shape: BlockShape, faces: Face[]) => add(id, "street", shape, faces);
+const DARK_METAL = f("metal", "#3a3d42", "#2a2d31");
+str("trash_bin", "bin", [f("metal", "#3f7a4a", "#2f6238"), f("metal", "#2f6238", "#24502d")]);
+str("mailbox", "mailbox", [f("metal", "#c23a35", "#a3302c"), f("planks", "#8a5a3b", "#6e4630"), f("plain", "#f2d24a")]);
+str("traffic_light", "trafficLight", [DARK_METAL, f("light", "#ff6a5a", "#e8322a"), f("light", "#ffd86a", "#f2a91a"), f("light", "#8affa0", "#2ac85a")]);
+str("road_sign", "roadSign", [f("plain", "#d2453a"), f("metal", "#9aa0a6", "#7c8288"), f("plain", "#f4f4f0")]);
+str("bus_stop", "busStop", [f("metal", "#5a8ac2", "#4a76a8"), f("glass", "#bfe6f2", "#ffffff"), f("metal", "#8a9096", "#6f757b")]);
+str("fire_hydrant", "hydrant", [f("metal", "#d2453a", "#b03a30"), f("metal", "#e8e4da", "#cfcabd")]);
+str("food_cart", "cart", [f("plaster", "#f2d24a", "#e0be3a"), DARK_METAL, f("zebra", "#f4f1ea", "#d2453a")]);
+str("bicycle", "bicycle", [f("plain", "#2b2d31"), f("metal", "#3b6fd6", "#2f5ab0")]);
+// D164: three cars (a body, glass, tyres and bumpers, lights; a taxi sign, a van stripe)
+const GLASS = f("glass", "#bfe6f2", "#ffffff");
+const TYRES = f("plain", "#2b2d31");
+const LIGHTS = f("light", "#fff1b8", "#ffd86a");
+str("car", "car", [f("plain", "#c23a35"), GLASS, TYRES, LIGHTS]);
+str("taxi", "taxi", [f("plain", "#f2c230"), GLASS, TYRES, LIGHTS, f("light", "#fff6d0", "#f2c230")]);
+str("van", "van", [f("plain", "#f4f4f0"), GLASS, TYRES, LIGHTS, f("plain", "#3b6fd6")]);
+const har = (id: string, shape: BlockShape, faces: Face[]) => add(id, "harbor", shape, faces);
+har("rowboat", "boat", [f("planks", "#b5895a", "#946d44"), f("planks", "#6e4a32", "#5a3a26")]);
+har("sailboat", "sailboat", [f("planks", "#f4f4f0", "#2f5aa8"), f("planks", "#8a5a3b", "#6e4630"), f("plain", "#fbf7ea")]);
+har("buoy", "buoy", [f("plain", "#d2453a"), f("plain", "#f4f4f0"), f("light", "#fff1b8", "#ffd86a")]);
+har("anchor", "anchor", [f("metal", "#4a4f56", "#363a40")]);
+har("barrel", "barrel", [f("planks", "#a8794a", "#8a6238"), DARK_METAL]);
+box("wooden_crate", "harbor", f("crate", "#c9a06a", "#8a5c34"));
+const win = (id: string, shape: BlockShape, faces: Face[]) => add(id, "winter", shape, faces);
+const SNOW = f("snow", "#f4f8fb", "#dce8f2");
+win("snowman", "snowman", [SNOW, f("plain", "#f08a2a"), f("plain", "#2b2d31")]);
+win("christmas_tree", "xmasTree", [f("leaves", "#2f7a4a", "#3f9a5a"), f("bark", "#5a3a2a", "#45291c"), f("light", "#ff7a6a", "#e8322a"), f("light", "#fff1b8", "#ffd86a")]);
+win("gift_box", "gift", [f("plain", "#d2453a"), f("metal", "#e6c14a", "#c9a33a")]);
+win("snowdrift", "drift", [SNOW]);
+win("ice_swan", "iceSculpture", [f("glass", "#cdeefa", "#ffffff"), SNOW]);
+win("sled", "sled", [f("planks", "#c4743a", "#a3603a"), f("metal", "#8a9096", "#6f757b")]);
+
 // ---- letters (26): marble monuments of the letters we type, on a stone pedestal ----
 const GLYPHS: Record<string, string> = {
   A: "01110 10001 11111 10001 10001", B: "11110 10001 11110 10001 11110", C: "01111 10000 10000 10000 01111", D: "11110 10001 10001 10001 11110",
@@ -444,8 +504,11 @@ list.push({ id: "keyboard_statue", cat: "letters", shape: "keyboard", cost: 100,
 // D148: the stones of a pyramid cost like land, so a whole pyramid is affordable (owner's request)
 const PRICE_OVERRIDES: Record<string, number> = { sandstone: 10, hieroglyphs: 10, stairs_sandstone: 10, pyramid_sandstone: 10 };
 for (const t of list) t.cost = PRICE_OVERRIDES[t.id] ?? t.cost;
-// D151: a bridge stands at sea level like land (and only there)
-for (const t of list) if (t.shape === "bridge") t.terrain = true;
+// D163: vehicles may stand on a roadway
+for (const t of list) if (["bicycle", "sled", "car", "taxi", "van"].includes(t.id)) t.vehicle = true;
+// D151: a bridge stands at sea level like land (and only there); D161: so do boats and buoys
+const SEA_LEVEL = new Set<BlockShape>(["bridge", "boat", "sailboat", "buoy"]);
+for (const t of list) if (SEA_LEVEL.has(t.shape)) t.terrain = true;
 
 export const BLOCK_TYPES: readonly BlockType[] = list;
 const byId = new Map(list.map((t) => [t.id, t]));
@@ -532,30 +595,56 @@ export type WorldRuleCode =
   | "NOTHING_ON_TOP"
   | "TOPLESS_UNDER_BLOCK"
   | "BRIDGE_AT_SEA_LEVEL"
-  | "ON_GROUND_ONLY";
+  | "ON_GROUND_ONLY"
+  | "ON_WATER_ONLY";
 
 /** thin shapes: nothing stands on them (it would hang in the air above their top) */
 export const isFlat = (typeId: string | undefined): boolean => {
   const t = typeId ? byId.get(typeId) : undefined;
   return !!t && (t.shape === "floor" || t.shape === "slab" || t.shape === "bridge");
 };
+/** D162: the height of a floor-shaped block (a road, a pavement, a floor): what rests on it stands this high in the cell below */
+export const FLOOR_HEIGHT = 0.125;
+/** D162: street furniture (the street pieces, a street lamp, a bench) may stand on a floor-shaped block: it is drawn resting on its top */
+const ON_FLOOR = new Set<BlockShape>(["bin", "mailbox", "trafficLight", "roadSign", "busStop", "hydrant", "cart", "lamp", "bench"]);
+export const isFloorShape = (typeId: string | undefined): boolean => byId.get(typeId ?? "")?.shape === "floor";
+/** D163: a roadway: a floor whose top is asphalt (roads, their markings, crossings, a bike lane) */
+const ROADWAY = new Set<Pattern>(["asphalt", "line", "zebra"]);
+export const isRoadway = (typeId: string | undefined): boolean => {
+  const t = byId.get(typeId ?? "");
+  return !!t && t.shape === "floor" && ROADWAY.has(t.faces[0]!.p);
+};
+/** D162, D163: may `typeId` rest on the floor-shaped `floorId`? Vehicles on any floor; street furniture on a pavement or a floor, not on a roadway */
+export const restsOnFloor = (typeId: string | undefined, floorId: string | undefined): boolean => {
+  const t = byId.get(typeId ?? "");
+  if (!t || !isFloorShape(floorId)) return false;
+  return !!t.vehicle || (ON_FLOOR.has(t.shape) && !isRoadway(floorId));
+};
+
 /** D151: a bridge deck at sea level */
 export const isBridge = (typeId: string | undefined): boolean => byId.get(typeId ?? "")?.shape === "bridge";
+/** D161: a piece built on the water at sea level (a bridge, a boat, a buoy): it stands where land would and carries nothing but a bridge's flat deck */
+export const isSeaLevel = (typeId: string | undefined): boolean => SEA_LEVEL.has(byId.get(typeId ?? "")?.shape as BlockShape);
 
 /**
  * D148: shapes without a flat top (plants, trees, lamps, spires, pyramid tops, domes, monuments...): nothing stands on them, and they do
  * not go under a block (it would hang above a flower or pierce a tree)
  */
-const TOPLESS = new Set<BlockShape>(["treeOak", "treePine", "treeBirch", "treePalm", "bush", "flowers", "boulder", "lamp", "bench", "letter", "keyboard", "roof", "battlement", "spire", "pyramid", "obelisk", "torch", "crystal", "mushroom", "deadTree", "cactus", "dome", "antenna", "saucer"]);
+const TOPLESS = new Set<BlockShape>(["treeOak", "treePine", "treeBirch", "treePalm", "bush", "flowers", "boulder", "lamp", "bench", "letter", "keyboard", "roof", "battlement", "spire", "pyramid", "obelisk", "torch", "crystal", "mushroom", "deadTree", "cactus", "dome", "antenna", "saucer",
+  "bin", "mailbox", "trafficLight", "roadSign", "busStop", "hydrant", "cart", "bicycle", "boat", "sailboat", "buoy", "anchor", "barrel", "snowman", "xmasTree", "gift", "drift", "iceSculpture", "sled", "car", "taxi", "van"]);
 export const isTopless = (typeId: string | undefined): boolean => {
   const t = typeId ? byId.get(typeId) : undefined;
   return !!t && TOPLESS.has(t.shape);
 };
 
-/** D158: the nature pieces (all but the hedge, a full block) stand only on a block of land (terrain), at any height: a hill of earth carries a tree */
+/**
+ * D158: the nature pieces (all but the hedge, a full block) stand only on a block of land (terrain), at any height: a hill of earth carries
+ * a tree. D161: so do the street, harbour and winter pieces (not a crate, a full block, nor what floats at sea level)
+ */
+const GROUND_CATS = new Set<BlockCategory>(["nature", "street", "harbor", "winter"]);
 export const isGroundOnly = (typeId: string | undefined): boolean => {
   const t = typeId ? byId.get(typeId) : undefined;
-  return !!t && t.cat === "nature" && t.shape !== "cube";
+  return !!t && GROUND_CATS.has(t.cat) && t.shape !== "cube" && !SEA_LEVEL.has(t.shape);
 };
 
 /** D143: wall decor hangs on the wall block behind its cell (local -z turned by `rot` quarter turns) */
@@ -603,6 +692,7 @@ export function buildShapeError(typeId: string, x: number, y: number, z: number,
   if (rot < 0 || rot > 3 || (!t.rotatable && rot !== 0)) return "ROTATION_INVALID";
   if (y === 0 && !t.terrain) return "TERRAIN_ONLY_AT_GROUND";
   if (y !== 0 && t.shape === "bridge") return "BRIDGE_AT_SEA_LEVEL";
+  if (y !== 0 && SEA_LEVEL.has(t.shape)) return "ON_WATER_ONLY";
   return null;
 }
 
@@ -639,12 +729,14 @@ export function flatError(map: Pick<MapView, "typeAt">, typeId: string, x: numbe
   if (!map.typeAt || y < 1) return null;
   // D143: a decoration hangs on its wall, so a floor below it or under it leaves no gap
   const under = isWallDecor(typeId) ? undefined : map.typeAt(x, y - 1, z);
-  // the ground level carries blocks, except a bridge (D151)
-  const below = y > 1 || isBridge(under) ? under : undefined;
-  if (isFlat(below)) return "ON_FLAT";
+  // the ground level carries blocks, except a bridge (D151), a boat or a buoy (D161)
+  const below = y > 1 || isSeaLevel(under) ? under : undefined;
+  // D162: street furniture stands on a road, a pavement or a floor (drawn resting on its top)
+  const onFloor = restsOnFloor(typeId, below);
+  if (isFlat(below) && !onFloor) return "ON_FLAT";
   if (isTopless(below)) return "NOTHING_ON_TOP";
   // D158: trees, plants, rocks, lamps and benches stand on land (level 1 always does), never on a wall, a roof or beside a wall in the air
-  if (y > 1 && isGroundOnly(typeId) && byId.get(under ?? "")?.cat !== "terrain") return "ON_GROUND_ONLY";
+  if (y > 1 && isGroundOnly(typeId) && !onFloor && byId.get(under ?? "")?.cat !== "terrain") return "ON_GROUND_ONLY";
   const above = map.typeAt(x, y + 1, z);
   if (above === undefined || isWallDecor(above)) return null;
   if (isFlat(typeId)) return "FLAT_UNDER_BLOCK";

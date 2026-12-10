@@ -1,13 +1,16 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { blockType, cellKey, chunkKey, chunkOf, slotOf, slotsClash, wallBehind, WORLD, type BlockType } from "@typeguru/core";
-import { disposeShapes, shapeGeometry } from "./shapes";
+import { blockType, cellKey, chunkKey, chunkOf, FLOOR_HEIGHT, restsOnFloor, slotOf, slotsClash, wallBehind, WORLD, type BlockType } from "@typeguru/core";
+import { cornerGeometry, disposeShapes, shapeGeometry } from "./shapes";
+import { cornerOf, turnsCorners, type Corner } from "./corners";
 import { disposeTextures, faceMaterial, setSurfaceDetail, waterTexture } from "./textures";
+import { Birds, disposeAmbient, hasTufts, landShade, tuftAt, tuftGeometry, tuftMaterial, type FlightPath } from "./ambient";
 
 /**
  * The 3D view of TypeWorld (Three.js, WebGL). One InstancedMesh per block type holds every loaded block of that type, so a frame costs
  * about one draw call per type in view. Picking walks the grid cell by cell along the ray (no per-instance ray tests). It renders only on
- * demand: after a camera move, a resize or a change of the map; nothing runs while the scene is still.
+ * demand: after a camera move, a resize or a change of the map; nothing runs while the scene is still, except (D161) the birds and the
+ * sea's drift in the "beautiful" look while somebody is at the page.
  */
 
 export interface Block {
@@ -63,6 +66,10 @@ const SHADOW_STEP = 8;
 const REGION = 64;
 const SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
 const RING = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
+/** D161: the birds and the sea stop after this long without input */
+const IDLE_MS = 90_000;
+/** D161: the shortest time between two frames of the birds and the sea (about 30 a second) */
+const AMBIENT_FRAME_MS = 31;
 /** a full opaque cube hides what it touches */
 const solidCache = new Map<string, boolean>();
 const solid = (type: string): boolean => {
@@ -110,6 +117,16 @@ export class WorldEngine {
   private readonly byChunk = new Map<string, Set<Block>>();
   private destroyMesh: THREE.Mesh | null = null;
   private readonly meshes = new Map<string, { mesh: THREE.InstancedMesh; ids: number[]; tall: boolean }>();
+  /** D162: roof pieces and stairs drawn as corners, one mesh per region, type and corner form (`group|form`) */
+  private readonly parts = new Map<string, THREE.InstancedMesh>();
+  /** D161: tufts of grass on the open tops of grass, one mesh per mesh region of a kind of grass */
+  private readonly tufts = new Map<string, THREE.InstancedMesh>();
+  private readonly birds = new Birds();
+  private ambientFrame = 0;
+  private ambientLast = 0;
+  private ambientTime = 0;
+  private lastInput = performance.now();
+  private readonly reducedMotion = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   private readonly dirty = new Set<string>();
   private readonly ghost = new THREE.Group();
   private readonly ghostLine: THREE.LineSegments;
@@ -191,6 +208,8 @@ export class WorldEngine {
     this.water.position.y = WATER_Y;
     this.water.renderOrder = -1;
     this.scene.add(this.water);
+    this.birds.group.visible = false;
+    this.scene.add(this.birds.group);
 
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 2000);
     this.camera.position.set(60, 80, 60);
@@ -227,6 +246,8 @@ export class WorldEngine {
     el.addEventListener("pointerup", this.onPointerUp);
     el.addEventListener("pointerleave", this.onPointerLeave);
     el.addEventListener("contextmenu", this.onContextMenu);
+    for (const kind of ["pointermove", "pointerdown", "keydown", "wheel"] as const) window.addEventListener(kind, this.wake, { passive: true });
+    document.addEventListener("visibilitychange", this.wake);
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(host);
     this.resize();
@@ -345,6 +366,43 @@ export class WorldEngine {
     const set = this.byGroup.get(group);
     let entry = this.meshes.get(group);
     const shown = t && set ? [...set].filter((b) => !this.hidden(b)) : [];
+    if (t && hasTufts(t)) this.rebuildTufts(group, t, shown);
+    // D162: roof pieces and stairs at a corner are drawn by their own corner meshes
+    const forms = new Map<string, Block[]>();
+    let plain = shown;
+    if (t && turnsCorners(t.id)) {
+      plain = [];
+      for (const b of shown) {
+        const c = cornerOf(b, this.blockAt);
+        if (!c) plain.push(b);
+        else {
+          const key = `${c.kind}:${c.side}`;
+          forms.set(key, [...(forms.get(key) ?? []), b]);
+        }
+      }
+    }
+    for (const [key, mesh] of this.parts) {
+      if (!key.startsWith(`${group}|`) || forms.has(key.slice(group.length + 1))) continue;
+      this.scene.remove(mesh);
+      mesh.dispose();
+      this.parts.delete(key);
+    }
+    for (const [form, blocks] of forms) {
+      const key = `${group}|${form}`;
+      let mesh = this.parts.get(key);
+      if (mesh && mesh.instanceMatrix.count < blocks.length) {
+        this.scene.remove(mesh);
+        mesh.dispose();
+        mesh = undefined;
+      }
+      if (!mesh) {
+        const [kind, side] = form.split(":") as [Corner["kind"], string];
+        mesh = new THREE.InstancedMesh(cornerGeometry(t!, kind, Number(side) as 1 | -1), this.materialsOf(t!), Math.max(8, 2 ** Math.ceil(Math.log2(blocks.length * 1.25))));
+        this.parts.set(key, mesh);
+        this.scene.add(mesh);
+      }
+      this.fill(mesh, blocks, t!);
+    }
     if (!t || shown.length === 0) {
       if (entry) {
         this.scene.remove(entry.mesh);
@@ -354,46 +412,94 @@ export class WorldEngine {
       if (set && set.size === 0) this.byGroup.delete(group);
       return;
     }
-    if (!entry || entry.mesh.instanceMatrix.count < shown.length) {
+    if (!entry || entry.mesh.instanceMatrix.count < plain.length) {
       if (entry) {
         this.scene.remove(entry.mesh);
         entry.mesh.dispose();
       }
-      const capacity = Math.max(8, 2 ** Math.ceil(Math.log2(shown.length * 1.25)));
+      const capacity = Math.max(8, 2 ** Math.ceil(Math.log2(plain.length * 1.25)));
       const mesh = new THREE.InstancedMesh(shapeGeometry(t), this.materialsOf(t), capacity);
       entry = { mesh, ids: [], tall: false };
       this.meshes.set(group, entry);
       this.scene.add(mesh);
     }
+    entry.ids = plain.map((b) => b.id);
+    entry.tall = this.fill(entry.mesh, plain, t);
+  }
+
+  /** D162: street furniture on a road, a pavement or a floor is drawn resting on its top, in the cell below its own */
+  private drop(b: { x: number; y: number; z: number; type: string }): number {
+    return restsOnFloor(b.type, this.cells.get(cellKey(b.x, b.y - 1, b.z))?.type) ? FLOOR_HEIGHT - 1 : 0;
+  }
+
+  /** places the instances of a mesh and shades them; true when one stands above the ground level (it casts a shadow) */
+  private fill(mesh: THREE.InstancedMesh, blocks: Block[], t: BlockType): boolean {
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
     const scale = new THREE.Vector3(1, 1, 1);
     const p = new THREE.Vector3();
-    entry.ids.length = 0;
-    shown.forEach((b, i) => {
+    blocks.forEach((b, i) => {
       q.setFromAxisAngle(up, (b.rot * Math.PI) / 2);
-      m.compose(p.set(b.x, b.y, b.z), q, scale);
-      entry!.mesh.setMatrixAt(i, m);
-      entry!.ids.push(b.id);
+      m.compose(p.set(b.x, b.y + this.drop(b), b.z), q, scale);
+      mesh.setMatrixAt(i, m);
     });
     // soft contact darkening: a block with others close above it gets less sky (cheap, computed only when its region changes)
     const tint = new THREE.Color();
-    shown.forEach((b, i) => {
+    const land = t.cat === "terrain";
+    blocks.forEach((b, i) => {
       let near = this.has(b.x, b.y + 1, b.z) ? 2 : 0;
       for (const [dx, dz] of RING) if (this.has(b.x + dx, b.y + 1, b.z + dz)) near++;
-      const k = 1 - Math.min(0.32, near * 0.045);
-      entry!.mesh.setColorAt(i, tint.setRGB(k, k, k));
+      // D161: land in soft patches of lighter and darker colour
+      const k = (1 - Math.min(0.32, near * 0.045)) * (land ? landShade(b.x, b.z) : 1);
+      mesh.setColorAt(i, tint.setRGB(k, k, k));
     });
-    if (entry.mesh.instanceColor) entry.mesh.instanceColor.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     // the ground level casts no useful shadow (only onto the sea): its meshes skip the shadow pass, the most numerous blocks
-    entry.tall = shown.some((b) => b.y >= 1);
-    entry.mesh.receiveShadow = this.quality === "beautiful";
-    entry.mesh.castShadow = entry.tall && this.quality === "beautiful";
-    entry.mesh.count = shown.length;
-    entry.mesh.instanceMatrix.needsUpdate = true;
+    const tall = blocks.some((b) => b.y >= 1);
+    mesh.receiveShadow = this.quality === "beautiful";
+    mesh.castShadow = tall && this.quality === "beautiful";
+    mesh.count = blocks.length;
+    mesh.instanceMatrix.needsUpdate = true;
     // bounds of this region's instances: the renderer leaves out regions the camera does not see
-    entry.mesh.computeBoundingSphere();
+    mesh.computeBoundingSphere();
+    return tall;
+  }
+
+  /** D161: a tuft on about half the open tops of a kind of grass in a region (none under a block or a plant) */
+  private rebuildTufts(group: string, t: BlockType, shown: Block[]): void {
+    const spots: Array<{ b: Block; at: ReturnType<typeof tuftAt> }> = [];
+    for (const b of shown) {
+      if (this.has(b.x, b.y + 1, b.z)) continue;
+      const at = tuftAt(b.x, b.z);
+      if (at.show) spots.push({ b, at });
+    }
+    let mesh = this.tufts.get(group);
+    if (mesh && (spots.length === 0 || mesh.instanceMatrix.count < spots.length)) {
+      this.scene.remove(mesh);
+      mesh.dispose();
+      this.tufts.delete(group);
+      mesh = undefined;
+    }
+    if (spots.length === 0) return;
+    if (!mesh) {
+      mesh = new THREE.InstancedMesh(tuftGeometry(), tuftMaterial(t), Math.max(8, 2 ** Math.ceil(Math.log2(spots.length * 1.25))));
+      this.tufts.set(group, mesh);
+      this.scene.add(mesh);
+    }
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    const p = new THREE.Vector3();
+    const sc = new THREE.Vector3();
+    spots.forEach(({ b, at }, i) => {
+      m.compose(p.set(b.x + at.dx, b.y + 1, b.z + at.dz), q.setFromAxisAngle(up, at.turn), sc.setScalar(at.size));
+      mesh!.setMatrixAt(i, m);
+    });
+    mesh.count = spots.length;
+    mesh.receiveShadow = this.quality === "beautiful";
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
   }
 
   // ---------- the preview ----------
@@ -407,7 +513,9 @@ export class WorldEngine {
       return;
     }
     this.ghost.visible = true;
-    this.ghost.position.set(g.x, g.y, g.z);
+    // D162: on a pavement the piece shows where it will rest; a removal shows the block where it is drawn
+    const shownType = g.type ?? this.cells.get(cellKey(g.x, g.y, g.z))?.type ?? "";
+    this.ghost.position.set(g.x, g.y + this.drop({ ...g, type: shownType }), g.z);
     this.ghost.rotation.y = (g.rot * Math.PI) / 2;
     (this.ghostLine.material as THREE.LineBasicMaterial).color.setHex(TONES[g.tone]);
     const t = g.type ? blockType(g.type) : undefined;
@@ -428,7 +536,9 @@ export class WorldEngine {
         });
         this.ghostMaterials.set(t.id, mats);
       }
-      this.ghostMesh = new THREE.Mesh(shapeGeometry(t), mats);
+      // D162: a roof piece or stairs shows the corner it would make
+      const corner = turnsCorners(t.id) ? cornerOf({ x: g.x, y: g.y, z: g.z, type: t.id, rot: g.rot }, this.blockAt) : null;
+      this.ghostMesh = new THREE.Mesh(corner ? cornerGeometry(t, corner.kind, corner.side) : shapeGeometry(t), mats);
       this.ghost.add(this.ghostMesh);
     } else if (g.tone === "destroy") {
       this.destroyMesh ??= new THREE.Mesh(new THREE.BoxGeometry(1.03, 1.03, 1.03).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: TONES.destroy, transparent: true, opacity: 0.28, depthWrite: false }));
@@ -458,6 +568,18 @@ export class WorldEngine {
     for (const { mesh, tall } of this.meshes.values()) {
       mesh.receiveShadow = on;
       mesh.castShadow = on && tall;
+    }
+    for (const mesh of this.tufts.values()) mesh.receiveShadow = on;
+    for (const mesh of this.parts.values()) {
+      mesh.receiveShadow = on;
+      mesh.castShadow = on;
+    }
+    // D161: the birds and the sea move in this look only
+    this.birds.group.visible = on;
+    if (on) this.startAmbient();
+    else if (this.ambientFrame) {
+      cancelAnimationFrame(this.ambientFrame);
+      this.ambientFrame = 0;
     }
     this.frameGaps = [];
     this.slowWindows = 0;
@@ -591,10 +713,13 @@ export class WorldEngine {
       const next = Math.min(tx, ty, tz);
       if (b) {
         // a low block is hit only by its own height: a ray passing over a road or flowers goes on to the cell behind it
-        const h = PICK_HEIGHT[blockType(b.type)?.shape ?? "cube"] ?? 1;
+        // D162: street furniture resting on a pavement is drawn in the cell below: in its own cell only its top is left
+        const h = this.drop(b) ? 1 + this.drop(b) : (PICK_HEIGHT[blockType(b.type)?.shape ?? "cube"] ?? 1);
         if (h >= 1) return { kind: "block", block: b, normal };
         const yIn = o.y + d.y * tIn - j;
         if (Math.min(yIn, o.y + d.y * next - j) <= h) return { kind: "block", block: b, normal: yIn > h ? [0, 1, 0] : normal };
+        const resting = this.cells.get(cellKey(i, j + 1, k));
+        if (resting && this.drop(resting)) return { kind: "block", block: resting, normal };
       } else {
         // D154: wall decor is hit only near its wall, so a ray past it reaches the other wall of an inner corner
         for (const p of this.decor.get(cellKey(i, j, k)) ?? []) {
@@ -686,11 +811,16 @@ export class WorldEngine {
     const xs = blocks.map((b) => b.x);
     const zs = blocks.map((b) => b.z);
     for (let x = Math.min(...xs); x <= Math.max(...xs); x++) for (let z = Math.min(...zs); z <= Math.max(...zs); z++) land.set(`${x},${z}`, { x, y: 0, z, type: "grass", rot: 0 });
+    // by type and (D162) corner form of roof pieces and stairs
+    const cells = new Map(blocks.map((b) => [cellKey(b.x, b.y, b.z), b]));
+    const near = (x: number, y: number, z: number) => cells.get(cellKey(x, y, z));
     const byType = new Map<string, Array<Omit<Block, "id">>>();
     for (const b of [...blocks, ...land.values()]) {
-      const list = byType.get(b.type);
+      const c = turnsCorners(b.type) ? cornerOf(b, near) : null;
+      const key = c ? `${b.type}|${c.kind}:${c.side}` : b.type;
+      const list = byType.get(key);
       if (list) list.push(b);
-      else byType.set(b.type, [b]);
+      else byType.set(key, [b]);
     }
     const box = new THREE.Box3();
     const m = new THREE.Matrix4();
@@ -699,10 +829,12 @@ export class WorldEngine {
     const one = new THREE.Vector3(1, 1, 1);
     const p = new THREE.Vector3();
     const meshes: THREE.InstancedMesh[] = [];
-    for (const [type, list] of byType) {
+    for (const [key, list] of byType) {
+      const [type, form] = key.split("|") as [string, string | undefined];
       const t = blockType(type);
       if (!t) continue;
-      const mesh = new THREE.InstancedMesh(shapeGeometry(t), this.materialsOf(t), list.length);
+      const [kind, side] = (form ?? "").split(":") as [Corner["kind"], string];
+      const mesh = new THREE.InstancedMesh(form ? cornerGeometry(t, kind, Number(side) as 1 | -1) : shapeGeometry(t), this.materialsOf(t), list.length);
       list.forEach((b, i) => {
         mesh.setMatrixAt(i, m.compose(p.set(b.x, b.y, b.z), q.setFromAxisAngle(up, (b.rot * Math.PI) / 2), one));
         box.expandByPoint(p.set(b.x - 0.5, b.y, b.z - 0.5));
@@ -741,46 +873,98 @@ export class WorldEngine {
     if (this.frame || this.disposed) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
-      const heavy = this.dirty.size > 0;
-      if (heavy) {
-        const t0 = performance.now();
-        for (const group of this.dirty) this.rebuild(group);
-        this.dirty.clear();
-        this.lastRebuildMs = performance.now() - t0;
-        this.perf.rebuilds++;
-        this.perf.rebuildMax = Math.max(this.perf.rebuildMax, this.lastRebuildMs);
-      }
-      // a "beautiful" view that moves slower than about 20 frames a second on this device, in two measuring windows in a row (48 frames
-      // while the view moves, frames that rebuilt the map left out), falls back to the simple one (D145)
-      const now = performance.now();
-      if (this.lastFrame && !this.lastHeavy && now - this.lastFrame < 250) keepLast(this.perf.gaps, now - this.lastFrame);
-      if (this.quality === "beautiful" && this.lastFrame && !this.lastHeavy && now - this.lastFrame < 250) {
-        this.frameGaps.push(now - this.lastFrame);
-        if (this.frameGaps.length >= 24) {
-          const sorted = [...this.frameGaps].sort((a, b) => a - b);
-          this.frameGaps = [];
-          this.slowWindows = sorted[12]! > 50 ? this.slowWindows + 1 : 0;
-          if (this.slowWindows >= 2) {
-            this.slowWindows = 0;
-            this.perf.slowSteps++;
-            // first fewer pixels (a sharp screen at full resolution is often what is slow), then the simple look
-            if (this.renderer.getPixelRatio() > 1) {
-              this.renderer.setPixelRatio(1);
-              this.resize();
-            } else this.onSlow?.();
-          }
-        }
-      }
-      this.lastFrame = now;
-      this.lastHeavy = heavy;
-      this.renderer.shadowMap.needsUpdate = this.shadowDirty || heavy;
-      this.shadowDirty = false;
-      this.frames++;
-      const r0 = performance.now();
-      this.renderer.render(this.scene, this.camera);
-      keepLast(this.perf.renders, performance.now() - r0);
+      this.draw();
     });
   };
+
+  // ---------- D161: the birds and the sea ----------
+
+  /** the birds and the sea move only in the beautiful look, in a visible tab, while somebody used the page lately, without reduced motion */
+  private get ambientOn(): boolean {
+    return this.quality === "beautiful" && !this.reducedMotion && !this.disposed && document.visibilityState === "visible" && performance.now() - this.lastInput < IDLE_MS;
+  }
+  private wake = (): void => {
+    this.lastInput = performance.now();
+    this.startAmbient();
+  };
+  private startAmbient(): void {
+    if (this.ambientFrame || !this.ambientOn) return;
+    this.ambientLast = performance.now();
+    this.ambientFrame = requestAnimationFrame(this.ambientStep);
+  }
+  private ambientStep = (now: number): void => {
+    this.ambientFrame = 0;
+    if (!this.ambientOn) return;
+    if (now - this.ambientLast >= AMBIENT_FRAME_MS) {
+      const dt = Math.min(0.1, (now - this.ambientLast) / 1000);
+      this.ambientLast = now;
+      const t = (this.ambientTime += dt);
+      // a very slow drift of the ripples, swaying a little
+      this.waterMap.offset.set(t * 0.006 + Math.sin(t * 0.35) * 0.015, Math.cos(t * 0.28) * 0.015);
+      this.birds.update(dt, t, this.flightPath);
+      if (this.frame) {
+        cancelAnimationFrame(this.frame);
+        this.frame = 0;
+      }
+      this.draw();
+    }
+    this.ambientFrame = requestAnimationFrame(this.ambientStep);
+  };
+  /** a flock's way across the view: high above the builds, through a point near the middle of the screen, in any direction */
+  private flightPath = (): FlightPath | null => {
+    const h = 16 + Math.random() * 8;
+    this.raycaster.setFromCamera(new THREE.Vector2((Math.random() - 0.5) * 1.0, (Math.random() - 0.5) * 0.8), this.camera);
+    const centre = new THREE.Vector3();
+    if (!this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -h), centre)) return null;
+    const a = Math.random() * Math.PI * 2;
+    const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+    const w = (this.camera.right - this.camera.left) / this.camera.zoom;
+    const hh = (this.camera.top - this.camera.bottom) / this.camera.zoom;
+    // a step along the ground looks shorter on screen by the cosine of the tilt: the way is long enough to leave the view at any angle
+    const half = Math.hypot(w, hh) / 2 / Math.max(0.3, Math.cos(this.controls.getPolarAngle())) + 4;
+    return { from: centre.addScaledVector(dir, -half), dir, length: half * 2 };
+  };
+
+  private draw(): void {
+    const heavy = this.dirty.size > 0;
+    if (heavy) {
+      const t0 = performance.now();
+      for (const group of this.dirty) this.rebuild(group);
+      this.dirty.clear();
+      this.lastRebuildMs = performance.now() - t0;
+      this.perf.rebuilds++;
+      this.perf.rebuildMax = Math.max(this.perf.rebuildMax, this.lastRebuildMs);
+    }
+    // a "beautiful" view that moves slower than about 20 frames a second on this device, in two measuring windows in a row (48 frames
+    // while the view, the birds or the sea move, frames that rebuilt the map left out), falls back to the simple one (D145, D161)
+    const now = performance.now();
+    if (this.lastFrame && !this.lastHeavy && now - this.lastFrame < 250) keepLast(this.perf.gaps, now - this.lastFrame);
+    if (this.quality === "beautiful" && this.lastFrame && !this.lastHeavy && now - this.lastFrame < 250) {
+      this.frameGaps.push(now - this.lastFrame);
+      if (this.frameGaps.length >= 24) {
+        const sorted = [...this.frameGaps].sort((a, b) => a - b);
+        this.frameGaps = [];
+        this.slowWindows = sorted[12]! > 50 ? this.slowWindows + 1 : 0;
+        if (this.slowWindows >= 2) {
+          this.slowWindows = 0;
+          this.perf.slowSteps++;
+          // first fewer pixels (a sharp screen at full resolution is often what is slow), then the simple look
+          if (this.renderer.getPixelRatio() > 1) {
+            this.renderer.setPixelRatio(1);
+            this.resize();
+          } else this.onSlow?.();
+        }
+      }
+    }
+    this.lastFrame = now;
+    this.lastHeavy = heavy;
+    this.renderer.shadowMap.needsUpdate = this.shadowDirty || heavy;
+    this.shadowDirty = false;
+    this.frames++;
+    const r0 = performance.now();
+    this.renderer.render(this.scene, this.camera);
+    keepLast(this.perf.renders, performance.now() - r0);
+  }
 
   private onDragStart = (): void => {
     this.dragging = true;
@@ -866,8 +1050,17 @@ export class WorldEngine {
     this.controls.removeEventListener("start", this.onDragStart);
     this.controls.removeEventListener("end", this.onDragEnd);
     this.controls.dispose();
+    cancelAnimationFrame(this.ambientFrame);
+    for (const kind of ["pointermove", "pointerdown", "keydown", "wheel"] as const) window.removeEventListener(kind, this.wake);
+    document.removeEventListener("visibilitychange", this.wake);
     for (const { mesh } of this.meshes.values()) mesh.dispose();
     this.meshes.clear();
+    for (const mesh of this.tufts.values()) mesh.dispose();
+    this.tufts.clear();
+    for (const mesh of this.parts.values()) mesh.dispose();
+    this.parts.clear();
+    this.birds.dispose();
+    disposeAmbient();
     for (const mats of this.ghostMaterials.values()) for (const m of mats) m.dispose();
     if (this.destroyMesh) {
       this.destroyMesh.geometry.dispose();

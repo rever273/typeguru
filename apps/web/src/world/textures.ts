@@ -225,6 +225,45 @@ function draw(g: Ctx, face: Face, r: () => number): void {
         g.fillRect(0, i * 16, SIZE, 1.5);
       }
       return;
+    case "crate": {
+      // D162: a crate: boards across with dark gaps, a frame round the edge and a diagonal brace (a), nailed at the corners
+      for (let i = 0; i < 4; i++) {
+        g.fillStyle = shade(c, (r() - 0.5) * 0.14);
+        g.fillRect(0, i * 16, SIZE, 16);
+        g.fillStyle = shade(c, -0.4);
+        g.fillRect(0, i * 16 + 15, SIZE, 1.5);
+      }
+      g.save();
+      g.strokeStyle = shade(a, -0.3);
+      g.lineWidth = 11;
+      g.beginPath();
+      g.moveTo(6, SIZE - 6);
+      g.lineTo(SIZE - 6, 6);
+      g.stroke();
+      g.strokeStyle = a;
+      g.lineWidth = 8;
+      g.stroke();
+      g.restore();
+      const bar = (x: number, y: number, w: number, h: number) => {
+        g.fillStyle = a;
+        g.fillRect(x, y, w, h);
+        g.fillStyle = "rgba(255,255,255,0.18)";
+        g.fillRect(x, y, w, 1.5);
+        g.fillStyle = "rgba(0,0,0,0.3)";
+        g.fillRect(x, y + h - 1.5, w, 1.5);
+      };
+      bar(0, 0, SIZE, 9);
+      bar(0, SIZE - 9, SIZE, 9);
+      bar(0, 0, 9, SIZE);
+      bar(SIZE - 9, 0, 9, SIZE);
+      g.fillStyle = shade(a, -0.55);
+      for (const [x, y] of [[4.5, 4.5], [SIZE - 4.5, 4.5], [4.5, SIZE - 4.5], [SIZE - 4.5, SIZE - 4.5]]) {
+        g.beginPath();
+        g.arc(x!, y!, 1.4, 0, Math.PI * 2);
+        g.fill();
+      }
+      return;
+    }
     case "bark":
       fill(g, c);
       for (let x = 0; x < SIZE; x += 4) {

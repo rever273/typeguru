@@ -3,6 +3,80 @@ import { BLOCK_CATEGORIES, BLOCK_TYPES, packChunk, unpackChunk } from "@typeguru
 import type { WorldChangeTuple, WorldChanges } from "@typeguru/contracts";
 import { LANGUAGES, resources } from "../src/i18n";
 import { isPendingId, PENDING_BASE, WorldSync, type SyncBlock } from "../src/world/sync";
+import { cornerGeometry, shapeGeometry } from "../src/world/shapes";
+import { cornerOf, type Placed } from "../src/world/corners";
+import { landShade, tuftAt } from "../src/world/ambient";
+
+describe("TypeWorld shapes", () => {
+  it("every block type has a geometry inside its cell (up to two high) that uses only the surfaces it names", () => {
+    for (const t of BLOCK_TYPES) {
+      const g = shapeGeometry(t);
+      expect(g.groups.length, t.id).toBeGreaterThan(0);
+      for (const group of g.groups) expect(group.materialIndex!, t.id).toBeLessThan(t.faces.length);
+      const box = g.boundingBox!;
+      expect(Math.max(-box.min.x, box.max.x, -box.min.z, box.max.z), t.id).toBeLessThanOrEqual(0.55);
+      expect(box.min.y, t.id).toBeGreaterThanOrEqual(-0.1);
+      expect(box.max.y, t.id).toBeLessThanOrEqual(2);
+    }
+  });
+  it("D162: the corner forms of roofs and stairs stay inside their cell and use only the surfaces of their type", () => {
+    for (const t of BLOCK_TYPES.filter((b) => b.shape === "roof" || b.shape === "stairs"))
+      for (const kind of ["outer", "inner"] as const)
+        for (const side of [1, -1] as const) {
+          const g = cornerGeometry(t, kind, side);
+          for (const group of g.groups) expect(group.materialIndex!).toBeLessThan(t.faces.length);
+          const box = g.boundingBox!;
+          expect(Math.max(-box.min.x, box.max.x, -box.min.z, box.max.z, box.max.y - 0.5)).toBeLessThanOrEqual(0.5 + 1e-6);
+        }
+  });
+  it("D163: on every slope of a roof, plain or corner, the rows of tiles run along its eave and the texture runs down from the ridge", () => {
+    const roofs = BLOCK_TYPES.filter((b) => b.shape === "roof");
+    const forms = roofs.flatMap((t) => [shapeGeometry(t), ...(["outer", "inner"] as const).flatMap((kind) => ([1, -1] as const).map((side) => cornerGeometry(t, kind, side)))]);
+    let slopes = 0;
+    for (const g of forms) {
+      const pos = g.getAttribute("position");
+      const uv = g.getAttribute("uv");
+      const idx = g.index;
+      const count = idx ? idx.count : pos.count;
+      for (let i = 0; i < count; i += 3) {
+        const at = [0, 1, 2].map((k) => (idx ? idx.getX(i + k) : i + k));
+        const p = at.map((j) => [pos.getX(j), pos.getY(j), pos.getZ(j)] as const);
+        const [ax, ay, az] = [p[1]![0] - p[0]![0], p[1]![1] - p[0]![1], p[1]![2] - p[0]![2]];
+        const [bx, by, bz] = [p[2]![0] - p[0]![0], p[2]![1] - p[0]![1], p[2]![2] - p[0]![2]];
+        const n = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
+        const len = Math.hypot(n[0]!, n[1]!, n[2]!);
+        if (len < 1e-9 || n[1]! / len < 0.3 || n[1]! / len > 0.95) continue;
+        slopes++;
+        // e runs along the eave; in the plane of the slope v = alpha·(p·e) + gamma·y + c
+        const h = Math.hypot(n[0]!, n[2]!);
+        const e = [-n[2]! / h, n[0]! / h];
+        const rows = p.map((q) => [q[0] * e[0]! + q[2] * e[1]!, q[1], 1]);
+        const vs = at.map((j) => uv.getY(j));
+        const det = (m: number[][]) => m[0]![0]! * (m[1]![1]! * m[2]![2]! - m[1]![2]! * m[2]![1]!) - m[0]![1]! * (m[1]![0]! * m[2]![2]! - m[1]![2]! * m[2]![0]!) + m[0]![2]! * (m[1]![0]! * m[2]![1]! - m[1]![1]! * m[2]![0]!);
+        const d = det(rows);
+        const alpha = det(rows.map((r, k) => [vs[k]!, r[1]!, r[2]!])) / d;
+        const gamma = det(rows.map((r, k) => [r[0]!, vs[k]!, r[2]!])) / d;
+        expect(Math.abs(alpha)).toBeLessThan(1e-6);
+        expect(gamma).toBeLessThan(0);
+      }
+    }
+    expect(slopes).toBeGreaterThan(0);
+  });
+  it("D161: the patches and tufts of the land are the same on every page, within a few percent", () => {
+    expect(landShade(12, -7)).toBe(landShade(12, -7));
+    expect(tuftAt(3, 4)).toEqual(tuftAt(3, 4));
+    let shown = 0;
+    for (let x = 0; x < 40; x++)
+      for (let z = 0; z < 40; z++) {
+        const k = landShade(x, z);
+        expect(k).toBeGreaterThanOrEqual(0.94);
+        expect(k).toBeLessThan(1.04);
+        if (tuftAt(x, z).show) shown++;
+      }
+    expect(shown / 1600).toBeGreaterThan(0.4);
+    expect(shown / 1600).toBeLessThan(0.6);
+  });
+});
 
 describe("TypeWorld texts", () => {
   it.each(LANGUAGES.map((l) => l.code))("%s names every block type and category, and nothing else", (code) => {
@@ -277,5 +351,31 @@ describe("TypeWorld sync", () => {
     sync.forget(3);
     sync.unhide(block);
     expect(sink.blocks.has(3)).toBe(false);
+  });
+});
+
+describe("D162: roof pieces and stairs turn corners", () => {
+  const map = (blocks: Placed[]) => (x: number, y: number, z: number) => blocks.find((b) => b.x === x && b.y === y && b.z === z);
+  const roof = (x: number, z: number, rot: number, type = "roof_red"): Placed => ({ x, y: 5, z, type, rot });
+  it("a hip where two eaves meet at the outer corner of a building, whichever way the corner piece is turned", () => {
+    // the north eave rises towards +z (turn 2), the west eave towards +x (turn 3)
+    const rows = [roof(0, -1, 2), roof(1, -1, 2), roof(-1, 0, 3), roof(-1, 1, 3)];
+    expect(cornerOf(roof(-1, -1, 2), map(rows))).toEqual({ kind: "outer", side: -1 });
+    expect(cornerOf(roof(-1, -1, 3), map(rows))).toEqual({ kind: "outer", side: 1 });
+    // the rows themselves stay straight
+    expect(cornerOf(rows[0]!, map([...rows, roof(-1, -1, 2)]))).toBeNull();
+    expect(cornerOf(rows[2]!, map([...rows, roof(-1, -1, 2)]))).toBeNull();
+  });
+  it("a valley where a piece in front rises across it; stairs do the same, and shapes do not mix", () => {
+    expect(cornerOf(roof(0, 0, 0), map([roof(0, 1, 1)]))).toEqual({ kind: "inner", side: -1 });
+    const stairs = (x: number, z: number, rot: number): Placed => ({ x, y: 1, z, type: "stairs_stone", rot });
+    expect(cornerOf(stairs(0, 0, 0), map([stairs(0, -1, 3)]))).toEqual({ kind: "outer", side: 1 });
+    expect(cornerOf(roof(0, 0, 0), map([{ ...stairs(0, -1, 3), y: 5 }]))).toBeNull();
+  });
+  it("no corner in a straight row, a gable ridge or across a row that goes on", () => {
+    // a ridge: the piece behind rises the other way
+    expect(cornerOf(roof(0, 0, 0), map([roof(0, -1, 2)]))).toBeNull();
+    // the piece behind rises across, but the row of this piece goes on beside it
+    expect(cornerOf(roof(0, 0, 0), map([roof(0, -1, 1), roof(1, 0, 0)]))).toBeNull();
   });
 });

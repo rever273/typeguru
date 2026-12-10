@@ -10,21 +10,21 @@ import type { BlockShape, BlockType } from "@typeguru/core";
 
 class Builder {
   private readonly slots = new Map<number, number[]>();
-  private push(slot: number, p: THREE.Vector3[], n: THREE.Vector3): void {
+  private push(slot: number, p: THREE.Vector3[], n: THREE.Vector3, uv?: (v: THREE.Vector3) => readonly [number, number]): void {
     const list = this.slots.get(slot) ?? [];
     this.slots.set(slot, list);
     const ax = Math.abs(n.x);
     const ay = Math.abs(n.y);
     const az = Math.abs(n.z);
     for (const v of p) {
-      // world-aligned texture coordinates: tops by x/z, sides by their horizontal axis and height
-      const [u, w] = ay >= ax && ay >= az ? [v.x + 0.5, v.z + 0.5] : ax >= az ? [v.z + 0.5, v.y] : [v.x + 0.5, v.y];
+      // world-aligned texture coordinates: tops by x/z, sides by their horizontal axis and height (or as the caller says)
+      const [u, w] = uv ? uv(v) : ay >= ax && ay >= az ? [v.x + 0.5, v.z + 0.5] : ax >= az ? [v.z + 0.5, v.y] : [v.x + 0.5, v.y];
       list.push(v.x, v.y, v.z, n.x, n.y, n.z, u, w);
     }
   }
-  tri(slot: number, a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3): void {
+  tri(slot: number, a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, uv?: (v: THREE.Vector3) => readonly [number, number]): void {
     const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)).normalize();
-    this.push(slot, [a, b, c], n);
+    this.push(slot, [a, b, c], n, uv);
   }
   /** an axis-aligned box; `slot` picks the material by the outward direction of a face */
   box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, slot: (dir: "top" | "bottom" | "side", axis: "x" | "z") => number): void {
@@ -491,6 +491,226 @@ function make(shape: BlockShape, glyph: readonly string[] = [], remap: readonly 
         b.mesh(new THREE.IcosahedronGeometry(0.035, 0), 1, at(Math.cos(a) * 0.47, 0.41, Math.sin(a) * 0.47));
       }
       break;
+    // ---- the street, the harbour and winter (D161) ----
+    case "bin":
+      // a bin (0) with a domed lid and two hoops (1)
+      b.mesh(new THREE.CylinderGeometry(0.2, 0.17, 0.56, 12), 0, at(0, 0.28, 0));
+      b.mesh(new THREE.CylinderGeometry(0.225, 0.225, 0.05, 12), 1, at(0, 0.585, 0));
+      b.mesh(new THREE.SphereGeometry(0.2, 12, 4, 0, Math.PI * 2, 0, Math.PI / 2), 1, at(0, 0.61, 0, 1, 0.35, 1));
+      b.mesh(new THREE.CylinderGeometry(0.19, 0.185, 0.03, 12), 1, at(0, 0.14, 0));
+      b.mesh(new THREE.CylinderGeometry(0.205, 0.2, 0.03, 12), 1, at(0, 0.42, 0));
+      break;
+    case "mailbox":
+      // a round-topped box (0) on a post (1) with its flag up (2)
+      b.box(-0.04, 0, -0.04, 0.04, 0.55, 0.04, () => 1);
+      b.box(-0.13, 0.55, -0.22, 0.13, 0.72, 0.22, one);
+      b.mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.44, 12, 1, false, Math.PI / 2, Math.PI), 0, at(0, 0.72, 0, 1, 1, 1, 0, 0, Math.PI / 2));
+      b.box(0.13, 0.62, 0, 0.15, 0.84, 0.035, () => 2);
+      b.box(0.13, 0.76, 0.035, 0.15, 0.84, 0.14, () => 2);
+      break;
+    case "trafficLight":
+      // a pole and a housing (0) with red, amber and green lights (1, 2, 3) under their visors
+      b.box(-0.12, 0, -0.12, 0.12, 0.05, 0.12, one);
+      b.mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.5, 8), 0, at(0, 0.3, 0));
+      b.box(-0.1, 0.52, -0.08, 0.1, 0.98, 0.08, one);
+      for (const [y, slot] of [[0.89, 1], [0.75, 2], [0.61, 3]] as const) {
+        b.mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.03, 12), slot, at(0, y, 0.09, 1, 1, 1, 0, 0, Math.PI / 2));
+        b.box(-0.07, y + 0.055, 0.08, 0.07, y + 0.07, 0.15, one);
+      }
+      break;
+    case "roadSign":
+      // a round sign (0) with a white bar (2) on a pole (1)
+      b.mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.9, 8), 1, at(0, 0.45, 0));
+      b.mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.03, 20), 0, at(0, 0.72, 0.035, 1, 1, 1, 0, 0, Math.PI / 2));
+      b.box(-0.13, 0.69, 0.05, 0.13, 0.75, 0.056, () => 2);
+      break;
+    case "busStop":
+      // a shelter: a roof and posts (0), glass at the back and the side (1), a bench (2)
+      b.box(-0.5, 0.9, -0.5, 0.5, 0.96, 0.3, one);
+      for (const x of [-0.46, 0.46]) b.box(x - 0.03, 0, -0.47, x + 0.03, 0.9, -0.41, one);
+      b.box(-0.43, 0.12, -0.46, 0.43, 0.88, -0.43, () => 1);
+      b.box(-0.47, 0.12, -0.41, -0.44, 0.88, 0.1, () => 1);
+      b.box(-0.4, 0.3, -0.4, 0.4, 0.35, -0.18, () => 2);
+      for (const x of [-0.34, 0.34]) b.box(x - 0.02, 0, -0.32, x + 0.02, 0.3, -0.28, () => 2);
+      break;
+    case "hydrant":
+      // a red hydrant (0) with a white cap (1) and outlets on three sides
+      b.mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.06, 12), 0, at(0, 0.03, 0));
+      b.mesh(new THREE.CylinderGeometry(0.12, 0.13, 0.42, 12), 0, at(0, 0.27, 0));
+      b.mesh(new THREE.CylinderGeometry(0.145, 0.145, 0.04, 12), 0, at(0, 0.48, 0));
+      b.mesh(new THREE.SphereGeometry(0.12, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), 1, at(0, 0.5, 0));
+      b.mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.06, 6), 1, at(0, 0.64, 0));
+      for (const s of [-1, 1]) b.mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.1, 8), 0, at(s * 0.15, 0.33, 0, 1, 1, 1, 0, Math.PI / 2));
+      b.mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.08, 8), 1, at(0, 0.3, 0.15, 1, 1, 1, 0, 0, Math.PI / 2));
+      break;
+    case "cart": {
+      // a food cart: a body (0) on two wheels with a handle (1) under a striped canopy (2)
+      b.box(-0.4, 0.22, -0.22, 0.4, 0.58, 0.22, one);
+      b.box(-0.43, 0.58, -0.25, 0.43, 0.61, 0.25, () => 1);
+      for (const z of [-0.245, 0.245]) b.mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.04, 14), 1, at(-0.12, 0.13, z, 1, 1, 1, 0, 0, Math.PI / 2));
+      for (const z of [-0.16, 0.13]) b.box(0.4, 0.46, z, 0.49, 0.49, z + 0.03, () => 1);
+      b.box(0.46, 0.46, -0.16, 0.49, 0.49, 0.16, () => 1);
+      b.box(0.33, 0, -0.03, 0.37, 0.22, 0.03, () => 1);
+      for (const x of [-0.38, 0.38]) for (const z of [-0.2, 0.2]) b.box(x - 0.015, 0.61, z - 0.015, x + 0.015, 0.92, z + 0.015, () => 1);
+      b.box(-0.46, 0.92, -0.28, 0.46, 0.98, 0.28, () => 2);
+      break;
+    }
+    case "bicycle": {
+      // two tyres, a saddle and a handlebar (0) on a coloured frame (1), along x
+      const rod = (slot: number, from: THREE.Vector3, to: THREE.Vector3, r = 0.016) => {
+        const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
+        b.mesh(new THREE.CylinderGeometry(r, r, from.distanceTo(to), 5), slot, new THREE.Matrix4().compose(from.clone().add(to).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1)));
+      };
+      const v = (x: number, y: number, z = 0) => new THREE.Vector3(x, y, z);
+      for (const x of [-0.27, 0.27]) b.mesh(new THREE.TorusGeometry(0.17, 0.025, 6, 18), 0, at(x, 0.2, 0));
+      const [rear, front, crank, seat, head] = [v(-0.27, 0.2), v(0.27, 0.2), v(-0.03, 0.2), v(-0.1, 0.48), v(0.2, 0.48)];
+      rod(1, rear, crank);
+      rod(1, rear, seat);
+      rod(1, crank, seat);
+      rod(1, crank, head);
+      rod(1, seat, head);
+      rod(1, head, front);
+      rod(1, head, v(0.2, 0.57));
+      rod(0, v(0.2, 0.57, -0.13), v(0.2, 0.57, 0.13), 0.018);
+      b.box(-0.17, 0.5, -0.045, -0.03, 0.53, 0.045, one);
+      break;
+    }
+    case "car":
+    case "taxi":
+    case "van": {
+      // D164: a car along x, its front towards +x: a body (0), glass (1), tyres and bumpers (2), lights (3); a taxi sign or a van stripe (4)
+      const van = shape === "van";
+      if (van) {
+        b.box(-0.47, 0.09, -0.25, 0.47, 0.64, 0.25, one);
+        b.box(0.44, 0.36, -0.22, 0.48, 0.6, 0.22, () => 1);
+        b.box(0.12, 0.38, -0.255, 0.4, 0.58, 0.255, () => 1);
+        b.box(-0.45, 0.26, -0.255, 0.08, 0.32, 0.255, () => 4);
+      } else {
+        b.box(-0.47, 0.09, -0.24, 0.47, 0.33, 0.24, one);
+        b.box(-0.24, 0.33, -0.22, 0.16, 0.52, 0.22, () => 1);
+        b.box(-0.25, 0.52, -0.225, 0.17, 0.55, 0.225, one);
+        if (shape === "taxi") b.box(-0.1, 0.55, -0.09, 0.04, 0.64, 0.09, () => 4);
+      }
+      for (const x of [-0.49, 0.47]) b.box(x, 0.1, -0.22, x + 0.02, 0.17, 0.22, () => 2);
+      for (const z of [-0.2, 0.12]) b.box(0.47, 0.22, z, 0.485, 0.28, z + 0.08, () => 3);
+      for (const x of [-0.3, 0.3]) for (const z of [-0.235, 0.235]) b.mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.07, 14), 2, at(x, 0.1, z, 1, 1, 1, 0, 0, Math.PI / 2));
+      break;
+    }
+    case "boat":
+    case "sailboat": {
+      // a hull (0) floating on the water (0.85) at sea level, its bow towards -z, a darker inside with seats (1); a sailboat adds a mast
+      // and a boom (1) and two sails (2)
+      const big = shape === "sailboat";
+      const hull = (k: number) => {
+        const s = new THREE.Shape();
+        const pts = [[-0.2, -0.42], [0.2, -0.42], [0.26, -0.1], [0.2, 0.2], [0, 0.46], [-0.2, 0.2], [-0.26, -0.1]] as const;
+        s.moveTo(pts[0][0] * k, pts[0][1] * (big ? 1.05 : 1));
+        for (const [x, y] of pts.slice(1)) s.lineTo(x * k, y * (big ? 1.05 : 1));
+        s.closePath();
+        return s;
+      };
+      const y0 = 0.76;
+      const top = big ? 0.99 : 0.96;
+      b.mesh(new THREE.ExtrudeGeometry(hull(big ? 1.1 : 1), { depth: top - y0, bevelEnabled: false }), 0, at(0, y0, 0, 1, 1, 1, 0, 0, -Math.PI / 2));
+      b.mesh(new THREE.ExtrudeGeometry(hull(big ? 0.9 : 0.82), { depth: 0.006, bevelEnabled: false }), 1, at(0, top, 0, 0.98, 0.88, 1, 0, 0, -Math.PI / 2));
+      if (!big) {
+        for (const z of [-0.12, 0.14]) b.box(-0.22, top, z - 0.04, 0.22, top + 0.025, z + 0.04, () => 1);
+        for (const s of [-1, 1]) b.mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.62, 5), 1, at(s * 0.17, top + 0.03, 0.02, 1, 1, 1, s * 0.12, 0, Math.PI / 2));
+      } else {
+        const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+        b.mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.95, 6), 1, at(0, top + 0.47, -0.08));
+        b.mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.46, 5), 1, at(0, top + 0.09, 0.15, 1, 1, 1, 0, 0, Math.PI / 2));
+        const sail = (p: THREE.Vector3, q: THREE.Vector3, r: THREE.Vector3) => {
+          b.tri(2, p, q, r);
+          b.tri(2, p, r, q);
+        };
+        sail(v(0, top + 0.12, -0.06), v(0, top + 0.88, -0.06), v(0, top + 0.12, 0.37));
+        sail(v(0, top + 0.8, -0.1), v(0, top + 0.12, -0.1), v(0, top + 0.12, -0.42));
+      }
+      break;
+    }
+    case "buoy":
+      // a red float (0) on the water with a white band (1) and a light on top (2)
+      b.mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.2, 12), 0, at(0, 0.82, 0));
+      b.mesh(new THREE.CylinderGeometry(0.12, 0.17, 0.22, 10), 1, at(0, 1.03, 0));
+      b.mesh(new THREE.CylinderGeometry(0.06, 0.12, 0.16, 10), 0, at(0, 1.22, 0));
+      b.mesh(new THREE.IcosahedronGeometry(0.06, 1), 2, at(0, 1.34, 0));
+      break;
+    case "anchor":
+      // an iron anchor (0) standing on its arms: a shank, a stock, a ring and two flukes
+      b.mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.74, 8), 0, at(0, 0.45, 0));
+      b.box(-0.2, 0.72, -0.03, 0.2, 0.77, 0.03, one);
+      b.mesh(new THREE.TorusGeometry(0.07, 0.022, 6, 14), 0, at(0, 0.89, 0));
+      b.mesh(new THREE.TorusGeometry(0.24, 0.035, 6, 16, Math.PI), 0, at(0, 0.3, 0, 1, 1, 1, 0, Math.PI));
+      for (const s of [-1, 1]) b.mesh(new THREE.ConeGeometry(0.06, 0.13, 4), 0, at(s * 0.24, 0.35, 0, 1, 1, 0.6));
+      break;
+    case "barrel": {
+      // a bulging wooden barrel (0) with three iron hoops (1)
+      const profile = [[0.001, 0], [0.2, 0], [0.24, 0.16], [0.255, 0.3], [0.24, 0.46], [0.2, 0.62], [0.001, 0.62]].map(([r, y]) => new THREE.Vector2(r, y));
+      b.mesh(new THREE.LatheGeometry(profile, 14), 0, at(0, 0, 0));
+      for (const [y, r] of [[0.08, 0.225], [0.31, 0.262], [0.54, 0.225]] as const) b.mesh(new THREE.CylinderGeometry(r, r, 0.035, 14), 1, at(0, y, 0));
+      break;
+    }
+    case "snowman": {
+      // three snowballs (0), a carrot nose (1), coal eyes and buttons and a hat (2), facing +z
+      b.mesh(new THREE.IcosahedronGeometry(0.26, 2), 0, at(0, 0.24, 0));
+      b.mesh(new THREE.IcosahedronGeometry(0.19, 2), 0, at(0, 0.58, 0));
+      b.mesh(new THREE.IcosahedronGeometry(0.13, 2), 0, at(0, 0.83, 0));
+      b.mesh(new THREE.ConeGeometry(0.028, 0.13, 6), 1, at(0, 0.83, 0.18, 1, 1, 1, 0, 0, Math.PI / 2));
+      for (const x of [-0.045, 0.045]) b.mesh(new THREE.IcosahedronGeometry(0.02, 0), 2, at(x, 0.86, 0.115));
+      for (const y of [0.52, 0.62]) b.mesh(new THREE.IcosahedronGeometry(0.024, 0), 2, at(0, y, 0.18));
+      b.mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.02, 12), 2, at(0, 0.95, 0));
+      b.mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.12, 12), 2, at(0, 1.02, 0));
+      break;
+    }
+    case "xmasTree": {
+      // a decorated fir: three tiers (0) on a trunk (1), red baubles (2) and a star (3)
+      b.box(-0.06, 0, -0.06, 0.06, 0.14, 0.06, () => 1);
+      const tiers = [[0.42, 0.36, 0.3], [0.33, 0.32, 0.5], [0.22, 0.28, 0.69]] as const;
+      tiers.forEach(([r, h, y], i) => {
+        b.mesh(new THREE.ConeGeometry(r, h, 10), 0, at(0, y, 0));
+        for (let k = 0; k < 5; k++) {
+          const a = (k * Math.PI * 2) / 5 + i * 0.6;
+          const rr = r * 0.82;
+          b.mesh(new THREE.IcosahedronGeometry(0.035, 0), 2, at(Math.cos(a) * rr, y - h / 2 + 0.05, Math.sin(a) * rr));
+        }
+      });
+      b.mesh(new THREE.OctahedronGeometry(0.065, 0), 3, at(0, 0.88, 0, 1, 1, 0.5));
+      break;
+    }
+    case "gift":
+      // a wrapped box (0) with a ribbon both ways and a bow (1)
+      b.box(-0.3, 0, -0.3, 0.3, 0.45, 0.3, one);
+      b.box(-0.305, 0, -0.06, 0.305, 0.455, 0.06, () => 1);
+      b.box(-0.06, 0, -0.305, 0.06, 0.455, 0.305, () => 1);
+      for (const s of [-1, 1]) b.mesh(new THREE.TorusGeometry(0.07, 0.02, 5, 10), 1, at(s * 0.065, 0.51, 0, 1, 1, 1, 0, s * 0.5));
+      break;
+    case "drift":
+      // a low heap of snow (0)
+      b.mesh(new THREE.IcosahedronGeometry(0.4, 1), 0, at(-0.08, 0.1, 0.04, 1.1, 0.45, 1.0));
+      b.mesh(new THREE.IcosahedronGeometry(0.28, 1), 0, at(0.2, 0.08, -0.14, 1.1, 0.55, 1.1, 0.5));
+      break;
+    case "iceSculpture": {
+      // an ice swan (0) on a block of snow (1), its neck curving forward (-z)
+      const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+      b.box(-0.3, 0, -0.3, 0.3, 0.12, 0.3, () => 1);
+      b.mesh(new THREE.IcosahedronGeometry(0.2, 1), 0, at(0, 0.3, 0.04, 1, 0.75, 1.35));
+      for (const s of [-1, 1]) b.mesh(new THREE.IcosahedronGeometry(0.16, 1), 0, at(s * 0.12, 0.36, 0.08, 0.4, 0.75, 1.1, 0, s * 0.3));
+      b.mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([v(0, 0.34, -0.14), v(0, 0.56, -0.12), v(0, 0.72, -0.18), v(0, 0.71, -0.27)]), 10, 0.035, 6), 0, at(0, 0, 0));
+      b.mesh(new THREE.IcosahedronGeometry(0.055, 1), 0, at(0, 0.71, -0.28));
+      b.mesh(new THREE.ConeGeometry(0.02, 0.08, 5), 0, at(0, 0.7, -0.35, 1, 1, 1, 0, 0, -Math.PI / 2));
+      b.mesh(new THREE.ConeGeometry(0.07, 0.16, 5), 0, at(0, 0.42, 0.3, 1, 1, 1, 0, 0, 1));
+      break;
+    }
+    case "sled":
+      // a sled along x: seat slats (0) on struts and runners that curl up at the front (1)
+      for (const z of [-0.2, 0.2]) {
+        b.box(-0.42, 0, z - 0.02, 0.3, 0.035, z + 0.02, () => 1);
+        b.mesh(new THREE.BoxGeometry(0.16, 0.035, 0.04), 1, at(0.36, 0.06, z, 1, 1, 1, 0, 0.8));
+        for (const x of [-0.3, 0.15]) b.box(x - 0.02, 0.035, z - 0.02, x + 0.02, 0.18, z + 0.02, () => 1);
+      }
+      for (let k = 0; k < 4; k++) b.box(-0.4 + k * 0.18, 0.18, -0.26, -0.4 + k * 0.18 + 0.15, 0.22, 0.26, one);
+      break;
     case "letter": {
       // a stone pedestal (slot 0) and the marble letter (slot 1) built from its 5×5 cells, standing across the cell
       b.box(-0.42, 0, -0.3, 0.42, 0.18, 0.3, () => 0);
@@ -523,6 +743,66 @@ export function shapeGeometry(t: BlockType): THREE.BufferGeometry {
   let g = cache.get(key);
   if (!g) {
     g = make(t.shape, t.glyph, remap);
+    cache.set(key, g);
+  }
+  return g;
+}
+
+/** D162: a roof piece or stairs turned into an outer (hip) or inner (valley) corner; `s` is where the second slope rises (local ±x) */
+function makeCorner(shape: BlockShape, kind: "outer" | "inner", s: 1 | -1, remap: readonly number[]): THREE.BufferGeometry {
+  const b = new Builder();
+  const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  /** a flat polygon, wound so its normal points along `out` */
+  const face = (slot: number, pts: THREE.Vector3[], out: THREE.Vector3, uv?: (v: THREE.Vector3) => readonly [number, number]) => {
+    for (let i = 1; i + 1 < pts.length; i++) {
+      const [a, c, d] = [pts[0]!, pts[i]!, pts[i + 1]!];
+      const n = new THREE.Vector3().subVectors(c, a).cross(new THREE.Vector3().subVectors(d, a));
+      if (n.dot(out) >= 0) b.tri(slot, a, c, d, uv);
+      else b.tri(slot, a, d, c, uv);
+    }
+  };
+  // D163: the slope rising towards s·x carries the roof's surface turned a quarter, so its rows of tiles run along its eave like those of
+  // the slope rising towards -z (whose texture runs from the ridge, v = 0, down to the eave, v = 1) and meet them on the hip or valley
+  const across = (p: THREE.Vector3) => [s * p.z + 0.5, 0.5 - s * p.x] as const;
+  if (shape === "stairs") {
+    // the lower step whole; the upper step is where both slopes are high (outer) or where either is (inner)
+    b.box(-0.5, 0, -0.5, 0.5, 0.5, 0.5, cubeSlots);
+    const [x0, x1] = s > 0 ? [0, 0.5] : [-0.5, 0];
+    if (kind === "outer") b.box(x0, 0.5, -0.5, x1, 1, 0, cubeSlots);
+    else {
+      b.box(-0.5, 0.5, -0.5, 0.5, 1, 0, cubeSlots);
+      b.box(x0, 0.5, 0, x1, 1, 0.5, cubeSlots);
+    }
+    return b.build(remap);
+  }
+  // a roof: the slope (0) rises towards -z and towards s·x; the lower of the two (outer) or the higher (inner); the rest (1)
+  const h = s * 0.5;
+  const [q0, a0, c0, d0] = [v(h, 0, -0.5), v(-h, 0, -0.5), v(h, 0, 0.5), v(-h, 0, 0.5)];
+  const [q1, a1, c1] = [v(h, 1, -0.5), v(-h, 1, -0.5), v(h, 1, 0.5)];
+  if (kind === "outer") {
+    face(0, [q1, a0, d0], v(-s, 1, 0), across);
+    face(0, [q1, d0, c0], v(0, 1, 1));
+    face(1, [a0, q0, q1], v(0, 0, -1));
+    face(1, [q0, c0, q1], v(s, 0, 0));
+  } else {
+    face(0, [d0, a1, q1], v(0, 1, 1));
+    face(0, [d0, q1, c1], v(-s, 1, 0), across);
+    face(1, [a0, q0, q1, a1], v(0, 0, -1));
+    face(1, [q0, c0, c1, q1], v(s, 0, 0));
+    face(1, [a0, a1, d0], v(-s, 0, 0));
+    face(1, [c0, c1, d0], v(0, 0, 1));
+  }
+  face(1, [a0, d0, c0, q0], v(0, -1, 0));
+  return b.build(remap);
+}
+
+/** D162: the corner form of a roof piece or stairs (one geometry per shape, form and surfaces) */
+export function cornerGeometry(t: BlockType, kind: "outer" | "inner", side: 1 | -1): THREE.BufferGeometry {
+  const remap = slotsOf(t);
+  const key = `${t.shape}:${kind}:${side}|${remap.join(",")}`;
+  let g = cache.get(key);
+  if (!g) {
+    g = makeCorner(t.shape, kind, side, remap);
     cache.set(key, g);
   }
   return g;

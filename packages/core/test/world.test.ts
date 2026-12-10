@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { blockType, buildFactor, removalKind, removalPrice, type NeighbourAt, isTopless, BLOCK_CATEGORIES, BLOCK_TYPES, buildShapeError, cellKey, chunkOf, findShore, flatError, holdsDecor, isWallDecor, pickCoastChunk, placementError, removalError, slotOf, slotsClash, wallBehind, wallError, wallRot, wallRotAt, wouldFloat, WORLD, type LandChunk, type MapView } from "../src/world.js";
+import { blockType, buildFactor, isSeaLevel, removalKind, removalPrice, type NeighbourAt, isTopless, BLOCK_CATEGORIES, BLOCK_TYPES, buildShapeError, cellKey, chunkOf, findShore, flatError, holdsDecor, isWallDecor, pickCoastChunk, placementError, removalError, slotOf, slotsClash, wallBehind, wallError, wallRot, wallRotAt, wouldFloat, WORLD, type LandChunk, type MapView } from "../src/world.js";
 
 const mapOf = (cells: Array<[number, number, number]>): MapView => {
   const set = new Set(cells.map(([x, y, z]) => cellKey(x, y, z)));
@@ -8,15 +8,15 @@ const mapOf = (cells: Array<[number, number, number]>): MapView => {
 };
 
 describe("TypeWorld catalog", () => {
-  it("has 100-250 unique types with integer prices, every category used, foundations only in terrain", () => {
+  it("has 100-300 unique types with integer prices, every category used, foundations only in terrain", () => {
     expect(BLOCK_TYPES.length).toBeGreaterThanOrEqual(100);
-    expect(BLOCK_TYPES.length).toBeLessThanOrEqual(250);
+    expect(BLOCK_TYPES.length).toBeLessThanOrEqual(300);
     expect(new Set(BLOCK_TYPES.map((t) => t.id)).size).toBe(BLOCK_TYPES.length);
     for (const t of BLOCK_TYPES) {
       expect(t.id).toMatch(/^[a-z0-9_]{1,40}$/);
       expect(Number.isInteger(t.cost) && t.cost > 0).toBe(true);
-      // D151: bridges stand at sea level like land
-      expect(t.terrain).toBe(t.cat === "terrain" || t.shape === "bridge");
+      // D151: bridges stand at sea level like land; D161: so do boats and buoys
+      expect(t.terrain).toBe(t.cat === "terrain" || isSeaLevel(t.id));
       expect(t.faces.length).toBeGreaterThan(0);
     }
     for (const c of BLOCK_CATEGORIES) expect(BLOCK_TYPES.some((t) => t.cat === c)).toBe(true);
@@ -275,5 +275,62 @@ describe("D158: nature pieces stand on the land", () => {
     expect(flatError(at({ "0,1,0": "red_brick" }), "street_lamp", 0, 2, 0)).toBe("ON_GROUND_ONLY");
     expect(flatError(at({ "0,2,0": "red_brick" }), "hedge", 0, 3, 0)).toBeNull();
     expect(flatError(at({ "0,2,0": "red_brick" }), "crystal_blue", 0, 3, 0)).toBeNull();
+  });
+});
+
+describe("D161: street, harbour and winter pieces", () => {
+  const at = (cells: Record<string, string>) => ({ typeAt: (x: number, y: number, z: number) => cells[`${x},${y},${z}`] });
+  const sea = (cells: string[]): MapView => {
+    const set = new Set(cells);
+    return { has: (x, y, z) => set.has(`${x},${y},${z}`), typeAt: (x, y, z) => (set.has(`${x},${y},${z}`) ? (x === 1 && y === 0 ? "rowboat" : "grass") : undefined), land: set.size };
+  };
+  it("adds twenty types in three new categories, each with a price", () => {
+    const fresh = BLOCK_TYPES.filter((t) => t.cat === "street" || t.cat === "harbor" || t.cat === "winter");
+    expect(fresh).toHaveLength(23); // D164: plus three cars
+    for (const c of ["street", "harbor", "winter"] as const) expect(BLOCK_CATEGORIES).toContain(c);
+    for (const t of fresh) expect(t.cost).toBeGreaterThan(0);
+  });
+  it("boats and buoys float at sea level next to land, and nothing stands on them", () => {
+    for (const id of ["rowboat", "sailboat", "buoy"]) {
+      expect(buildShapeError(id, 1, 0, 0, 0)).toBeNull();
+      expect(buildShapeError(id, 1, 1, 0, 0)).toBe("ON_WATER_ONLY");
+    }
+    expect(placementError(sea(["0,0,0"]), "rowboat", 1, 0, 0, 0)).toBeNull();
+    expect(placementError(sea(["0,0,0"]), "rowboat", 3, 0, 0, 0)).toBe("NO_ADJACENT_LAND");
+    expect(placementError(sea(["0,0,0", "1,0,0"]), "red_brick", 1, 1, 0, 0)).toBe("NOTHING_ON_TOP");
+  });
+  it("street, harbour and winter things stand on land; a crate is a block that stacks anywhere", () => {
+    for (const id of ["traffic_light", "barrel", "snowman", "christmas_tree"]) {
+      expect(flatError(at({ "0,0,0": "grass" }), id, 0, 1, 0)).toBeNull();
+      expect(flatError(at({ "0,3,0": "snow" }), id, 0, 4, 0)).toBeNull();
+      expect(flatError(at({ "0,3,0": "red_brick" }), id, 0, 4, 0)).toBe("ON_GROUND_ONLY");
+    }
+    expect(flatError(at({ "0,3,0": "red_brick" }), "wooden_crate", 0, 4, 0)).toBeNull();
+    expect(flatError(at({ "0,1,0": "wooden_crate" }), "wooden_crate", 0, 2, 0)).toBeNull();
+    expect(isTopless("snowman")).toBe(true);
+  });
+});
+
+describe("D162: street furniture on a pavement", () => {
+  const at = (cells: Record<string, string>) => ({ typeAt: (x: number, y: number, z: number) => cells[`${x},${y},${z}`] });
+  it("a bus stop, a traffic light, a lamp or a bench stands on a pavement, a road or a floor; other things do not", () => {
+    for (const id of ["bus_stop", "traffic_light", "street_lamp", "bench", "fire_hydrant"]) {
+      expect(flatError(at({ "0,1,0": "sidewalk" }), id, 0, 2, 0)).toBeNull();
+      expect(flatError(at({ "0,4,0": "sidewalk" }), id, 0, 5, 0)).toBeNull();
+    }
+    expect(flatError(at({ "0,1,0": "sidewalk" }), "oak_tree", 0, 2, 0)).toBe("ON_FLAT");
+    expect(flatError(at({ "0,1,0": "sidewalk" }), "red_brick", 0, 2, 0)).toBe("ON_FLAT");
+    expect(flatError(at({ "0,1,0": "slab_stone" }), "bus_stop", 0, 2, 0)).toBe("ON_FLAT");
+    expect(flatError(at({ "0,1,0": "red_brick" }), "bus_stop", 0, 2, 0)).toBe("ON_GROUND_ONLY");
+    expect(blockType("wooden_crate")!.faces[0]!.p).toBe("crate");
+  });
+
+  it("D163: only a vehicle stands on a roadway; it also stands on a pavement", () => {
+    for (const road of ["asphalt", "asphalt_line", "crosswalk"]) {
+      for (const id of ["bus_stop", "traffic_light", "street_lamp", "bench", "food_cart"]) expect(flatError(at({ "0,1,0": road }), id, 0, 2, 0)).toBe("ON_FLAT");
+      for (const id of ["bicycle", "sled", "car", "taxi", "van"]) expect(flatError(at({ "0,1,0": road }), id, 0, 2, 0)).toBeNull();
+    }
+    for (const id of ["bicycle", "sled"]) expect(flatError(at({ "0,1,0": "sidewalk" }), id, 0, 2, 0)).toBeNull();
+    expect(flatError(at({ "0,1,0": "slab_stone" }), "bicycle", 0, 2, 0)).toBe("ON_FLAT");
   });
 });
