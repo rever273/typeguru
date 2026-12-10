@@ -157,7 +157,7 @@ const world = {
       "rulesTitle": "建造规则",
       "rules": {
         "land": "新土地必须有一条边与已有土地相接。桥像土地一样建在水面上，因此可以通往另一座岛。",
-        "support": "海平面以上的方块，同一列下方必须有土地，并且要与另一个方块相接。最高 25 格。",
+        "support": "海平面以上的方块，同一列下方必须有土地，并且要与另一个方块相接。最高 60 格。",
         "flat": "道路、地板、台阶板、植物、树木、路灯、尖塔和金字塔顶上都不能放东西；支撑着其他方块的方块不能拆除。",
         "decor": "墙面装饰挂在墙体方块的侧面，并自动朝外。",
         "remove": "建造后一分钟内拆除自己的方块是免费的，并退还其积分。移除自己的方块花费其价格的一半。移除别人加在你建筑上的部分花费其价格；其他别人的方块花费 3 倍，且每天有上限。在别人的建筑上面建造花费 2 倍。"
@@ -252,7 +252,7 @@ const world = {
       "PRICE_CHANGED": "价格已变化。请确认后重试。",
       "REQUEST_REUSED": "此改动已以其他方式发送过。请重试。",
       "BLOCK_TYPE_INVALID": "此方块不可用。",
-      "OUT_OF_BOUNDS": "这个格子在世界之外（最高 25 个方块）。",
+      "OUT_OF_BOUNDS": "这个格子在世界之外（最高 60 个方块）。",
       "ROTATION_INVALID": "此方块不能旋转。",
       "TERRAIN_ONLY_AT_GROUND": "海平面上只能放置陆地。",
       "SIGN_IN_REQUIRED": "登录后才能建造。",
@@ -382,6 +382,9 @@ const world = {
     "verdigris": "铜绿",
     "glass_block": "玻璃砖",
     "gold_block": "金块",
+    "iron_block": "铁块",
+    "iron_lattice": "铁格构",
+    "floodlight": "探照灯",
     "color_white": "白色",
     "color_light_grey": "浅灰色",
     "color_grey": "灰色",

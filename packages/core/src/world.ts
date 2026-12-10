@@ -7,8 +7,8 @@
 export const WORLD = {
   /** cells per chunk side */
   chunk: 16,
-  /** highest level a block may be built at (0 = the foundation level; D129: 25 above the ground, no endless pillars) */
-  maxY: 25,
+  /** highest level a block may be built at (0 = the foundation level; D129: 25 above the ground, no endless pillars; D165: 60, enough for a tall tower) */
+  maxY: 60,
   /** the safe horizontal bound (float32 precision in the renderer; land is contiguous from (0,0), so it is never reached in practice) */
   maxXZ: 100_000,
   /** destroying somebody else's block costs this many times the build price */
@@ -103,7 +103,10 @@ export type BlockShape =
   | "sled"
   | "car"
   | "taxi"
-  | "van";
+  | "van"
+  // D165: an open iron girder cube (a tower's lattice) and a floodlight
+  | "lattice"
+  | "floodlight";
 
 /** a procedural surface: pattern, base colour, accent colour */
 export type Pattern =
@@ -284,6 +287,11 @@ box("copper", "construction", f("metal", "#c27a48", "#a3633a"));
 box("verdigris", "construction", f("metal", "#6fb3a0", "#5a9a88"));
 box("glass_block", "construction", f("glass", "#bfe6f2", "#ffffff"));
 box("gold_block", "construction", f("metal", "#e6c14a", "#c9a33a"));
+// D165: wrought iron (a dark, slightly warm grey), the material of an iron tower
+box("iron_block", "construction", f("metal", "#6b625a", "#4f4842"));
+// D165: an open girder: posts, rails and crossed braces of the same iron, so a tower built of it is see-through
+const IRON_FACE = f("metal", "#6b625a", "#4f4842");
+box("iron_lattice", "construction", IRON_FACE, IRON_FACE, IRON_FACE, "lattice");
 
 // ---- colours (20) ----
 for (const [id, c] of [
@@ -342,6 +350,8 @@ arch("arch_stone", "arch", [STONE_B]);
 arch("arch_brick", "arch", [BRICK]);
 arch("fence_wood", "fence", [f("planks", "#a8794a", "#8a6238")]);
 arch("fence_iron", "fence", [f("metal", "#3a3d42", "#2a2d31")]);
+// D165: a floodlight: a lamp head (a glowing lens) tilted up on a post; turned like any block, so it can be aimed; it stands on any block
+arch("floodlight", "floodlight", [f("metal", "#3a3d42", "#2a2d31"), f("light", "#fffbe0", "#ffe9a0")]);
 // D151: bridges (deck on top, beams, posts and rails): built at sea level like land, nothing stands on them
 arch("bridge_wood", "bridge", [f("planks", "#b5895a", "#946d44"), f("planks", "#6e4a32", "#5a3a26")]);
 arch("bridge_stone", "bridge", [f("paving", "#a5a29b", "#8a8780"), f("stoneBricks", "#9e9e98", "#7c7c76")]);
@@ -630,7 +640,7 @@ export const isSeaLevel = (typeId: string | undefined): boolean => SEA_LEVEL.has
  * D148: shapes without a flat top (plants, trees, lamps, spires, pyramid tops, domes, monuments...): nothing stands on them, and they do
  * not go under a block (it would hang above a flower or pierce a tree)
  */
-const TOPLESS = new Set<BlockShape>(["treeOak", "treePine", "treeBirch", "treePalm", "bush", "flowers", "boulder", "lamp", "bench", "letter", "keyboard", "roof", "battlement", "spire", "pyramid", "obelisk", "torch", "crystal", "mushroom", "deadTree", "cactus", "dome", "antenna", "saucer",
+const TOPLESS = new Set<BlockShape>(["treeOak", "treePine", "treeBirch", "treePalm", "bush", "flowers", "boulder", "lamp", "bench", "letter", "keyboard", "roof", "battlement", "spire", "pyramid", "obelisk", "torch", "crystal", "mushroom", "deadTree", "cactus", "dome", "antenna", "saucer", "floodlight",
   "bin", "mailbox", "trafficLight", "roadSign", "busStop", "hydrant", "cart", "bicycle", "boat", "sailboat", "buoy", "anchor", "barrel", "snowman", "xmasTree", "gift", "drift", "iceSculpture", "sled", "car", "taxi", "van"]);
 export const isTopless = (typeId: string | undefined): boolean => {
   const t = typeId ? byId.get(typeId) : undefined;

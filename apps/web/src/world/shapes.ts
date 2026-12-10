@@ -428,6 +428,25 @@ function make(shape: BlockShape, glyph: readonly string[] = [], remap: readonly 
       b.mesh(new THREE.CylinderGeometry(0.13, 0.22, 0.78, 4), 0, at(0, 0.49, 0, 1, 1, 1, Math.PI / 4));
       b.mesh(new THREE.ConeGeometry(0.13, 0.12, 4), 1, at(0, 0.94, 0, 1, 1, 1, Math.PI / 4));
       break;
+    case "lattice": {
+      // D165: four corner posts and top and bottom rails (0) with crossed braces on each of the four sides
+      const p = 0.05;
+      for (const x of [-0.45, 0.45]) for (const z of [-0.45, 0.45]) b.box(x - p, 0, z - p, x + p, 1, z + p, one);
+      for (const y of [0.05, 0.95]) {
+        for (const z of [-0.45, 0.45]) b.box(-0.5, y - 0.05, z - 0.03, 0.5, y + 0.05, z + 0.03, one);
+        for (const x of [-0.45, 0.45]) b.box(x - 0.03, y - 0.05, -0.5, x + 0.03, y + 0.05, 0.5, one);
+      }
+      const brace = (turn: number, off: number, tilt: number) => b.mesh(new THREE.BoxGeometry(1.24, 0.06, 0.05), 0, new THREE.Matrix4().makeRotationY(turn).multiply(at(0, 0.5, off, 1, 1, 1, 0, tilt)));
+      for (const turn of [0, Math.PI / 2]) for (const off of [-0.45, 0.45]) for (const tilt of [Math.PI / 4, -Math.PI / 4]) brace(turn, off, tilt);
+      break;
+    }
+    case "floodlight":
+      // a base plate and a post (0), a lamp head tilted up (0) with a glowing lens (1) on its front
+      b.box(-0.22, 0, -0.22, 0.22, 0.07, 0.22, one);
+      b.mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.34, 8), 0, at(0, 0.24, 0));
+      b.mesh(new THREE.BoxGeometry(0.58, 0.38, 0.22), 0, at(0, 0.52, 0, 1, 1, 1, 0, 0, -0.45));
+      b.mesh(new THREE.BoxGeometry(0.5, 0.3, 0.04), 1, at(0, 0.5 + 0.057, 0.118, 1, 1, 1, 0, 0, -0.45));
+      break;
     case "torch":
       // a pole (0) with an iron bowl and a flame (1)
       b.box(-0.12, 0, -0.12, 0.12, 0.05, 0.12, one);

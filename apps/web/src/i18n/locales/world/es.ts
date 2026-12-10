@@ -157,7 +157,7 @@ const world = {
       "rulesTitle": "Reglas de construcción",
       "rules": {
         "land": "La tierra nueva debe tocar por un lado la tierra existente. Un puente se construye sobre el agua como la tierra, así que puede llevar a otra isla.",
-        "support": "Todo lo que está sobre el nivel del mar necesita tierra debajo en la misma columna y tocar otro bloque. Hasta 25 bloques de altura.",
+        "support": "Todo lo que está sobre el nivel del mar necesita tierra debajo en la misma columna y tocar otro bloque. Hasta 60 bloques de altura.",
         "flat": "Nada se apoya en una calle, un suelo, una losa, una planta, un árbol, una farola, una aguja o la punta de una pirámide, y no se puede quitar un bloque que sostiene a otros.",
         "decor": "La decoración de pared se cuelga en el lado de un bloque de pared y se orienta hacia fuera sola.",
         "remove": "Tu propio bloque quitado durante el primer minuto tras construirlo es gratis y te devuelve sus puntos. Quitar un bloque tuyo cuesta la mitad de su precio. Quitar lo que otro añadió a tu construcción cuesta su precio; cualquier otro bloque ajeno cuesta 3× y tiene un límite diario. Construir encima de la construcción de otro cuesta 2×."
@@ -252,7 +252,7 @@ const world = {
       "PRICE_CHANGED": "El precio ha cambiado. Revísalo e inténtalo de nuevo.",
       "REQUEST_REUSED": "Este cambio ya se envió de otra forma. Inténtalo de nuevo.",
       "BLOCK_TYPE_INVALID": "Este bloque no está disponible.",
-      "OUT_OF_BOUNDS": "Esta celda está fuera del mundo (hasta 25 bloques de altura).",
+      "OUT_OF_BOUNDS": "Esta celda está fuera del mundo (hasta 60 bloques de altura).",
       "ROTATION_INVALID": "Este bloque no se puede girar.",
       "TERRAIN_ONLY_AT_GROUND": "Al nivel del mar solo se puede colocar tierra.",
       "SIGN_IN_REQUIRED": "Inicia sesión para construir.",
@@ -382,6 +382,9 @@ const world = {
     "verdigris": "Cobre oxidado",
     "glass_block": "Bloque de vidrio",
     "gold_block": "Bloque de oro",
+    "iron_block": "Bloque de hierro",
+    "iron_lattice": "Celosía de hierro",
+    "floodlight": "Foco",
     "color_white": "Blanco",
     "color_light_grey": "Gris claro",
     "color_grey": "Gris",
