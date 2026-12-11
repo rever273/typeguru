@@ -14,6 +14,7 @@ import { KEYBOARD_SIZE_STEP, MAX_KEYBOARD_SIZE, MIN_KEYBOARD_SIZE, readKeyboardS
 import { DEFAULT_WORD_STYLE, readWordStyle, saveWordStyle, THEME_COLORS, type WordLook, type WordStyle } from '../components/typingWordStyle';
 import { Avatar, bumpAvatarVersion } from '../components/Avatar';
 import { stripAvatarMetadata } from '../components/avatarImage';
+import { sharedSettingsPath } from '../components/sharedSettings';
 import { TrainingHelp } from '../components/TrainingDialog';
 
 /** Resize locally, discard metadata, and store a small JPEG without an editing step. */
@@ -342,7 +343,22 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
                 {help && <TrainingHelp complete={complete} close={() => setHelp(false)} />}
             </div>
             <div className="card settings-card">
-                <Title icon="pi-file-edit" text={t('settings.text')} />
+                <div className="training-heading">
+                    <Title icon="pi-file-edit" text={t('settings.text')} />
+                    <button
+                        type="button"
+                        className="btn"
+                        aria-label={t('settings.shareTest')}
+                        title={t('settings.shareTest')}
+                        data-testid="share-settings"
+                        onClick={() => {
+                            const link = window.location.origin + sharedSettingsPath('/test', { words: draft.typingKeysWords, capitals: draft.typingKeysCapitals, punctuation: draft.typingKeysPunctuation, numbers: draft.typingKeysNumbers });
+                            navigator.clipboard.writeText(link).then(() => setMsg(message('settings.shareCopied')), (e) => setMsg(errorNote(e)));
+                        }}
+                    >
+                        <i className="pi pi-link" aria-hidden="true" />
+                    </button>
+                </div>
                 <div className="settings-fields settings-fields-text">
                     <Slider
                         icon="pi-plus-circle"

@@ -17,6 +17,7 @@ import { Chat } from './pages/Chat';
 import { Licenses } from './pages/Licenses';
 import { Privacy, Terms } from './pages/Legal';
 import { Login } from './pages/Login';
+import { SharedSettingsNotice } from './components/SharedSettingsNotice';
 import { Practice } from './pages/Practice';
 import { TypingTest } from './pages/TypingTest';
 import { Settings } from './pages/Settings';
@@ -145,6 +146,7 @@ export function App() {
                 </div>
             </header>
             <main className={`shell${page === 'world' ? ' shell-wide' : ''}`}>
+                {(page === 'practice' || page === 'test') && <SharedSettingsNotice />}
                 {page === 'practice' ? (
                     <Practice onNavigate={go} />
                 ) : page === 'test' ? (
