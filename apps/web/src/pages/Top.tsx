@@ -8,6 +8,7 @@ import i18n, { currentLocale } from '../i18n';
 import { errorNote, type Note } from '../i18n/errors';
 import type { BuilderRow, BuildersResponse, TopBoard, TopResponse, TopRow } from '../api';
 import { Avatar } from '../components/Avatar';
+import { AdminBadge, useAdminSeeds } from '../components/AdminBadge';
 import { Flag } from '../components/Flag';
 import { LevelEmblem } from '../components/XpBadge';
 import { TYPING, TypingSwitch } from '../components/typingLanguages';
@@ -33,6 +34,7 @@ const buildTimeText = (ms: number): string => {
 /** The second table of Top: TypeWorld builders, ranked by blocks placed (the server's order) */
 function BuildersTable() {
     const { t } = useTranslation();
+    const admins = useAdminSeeds();
     const [data, setData] = useState<BuildersResponse | null>(null);
     const [error, setError] = useState<Note | null>(null);
     useEffect(() => {
@@ -47,6 +49,7 @@ function BuildersTable() {
             <td>{r.rank > 0 ? r.rank : '—'}</td>
             <td className="top-person">
                 <Avatar seed={r.seed} hasAvatar={r.hasAvatar} /> <span>{r.name}</span>
+                {admins.has(r.seed) && <AdminBadge />}
                 {mine && <small className="badge top-you">{t('top.you')}</small>}{' '}
                 {r.demo && !r.name.endsWith(' (Demo)') && <small className="badge muted">{t('top.demo')}</small>}
                 {r.country && <Flag code={r.country} />}
@@ -201,6 +204,7 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
     const [card, setCard] = useState<TopRow | null>(null);
     const [sorts, setSorts] = useState<Partial<Record<TopBoard, Sort>>>({});
     const { t } = useTranslation();
+    const admins = useAdminSeeds();
     const [unit] = useSpeedUnit();
 
     useEffect(() => {
@@ -263,6 +267,7 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
                     <span>
                         {r.name}
                     </span>
+                    {admins.has(r.seed) && <AdminBadge />}
                     {mine && <small className="badge top-you">{t('top.you')}</small>}{' '}
                 </button>
                 {r.demo && !r.name.endsWith(' (Demo)') && <small className="badge muted">{t('top.demo')}</small>}

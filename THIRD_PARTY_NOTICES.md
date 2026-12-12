@@ -24,7 +24,7 @@ derived lists are shared under [CC BY-SA 4.0](https://creativecommons.org/licens
 
 - Frequencies (both languages): [FrequencyWords](https://github.com/hermitdave/FrequencyWords) by Hermit Dave, 2018 OpenSubtitles lists;
   its content is CC BY-SA 4.0 (its code is MIT).
-- English valid words: the English Speller Database (SCOWL), Australian spelling, size 70, Copyright 2000-2026 Kevin Atkinson and others;
+- English valid words: the English Speller Database (SCOWL), Australian spelling, size 50, Copyright 2000-2026 Kevin Atkinson and others;
   the notice is reproduced in `third-party/scowl-COPYRIGHT.txt`.
 - Russian valid words: [russian-words](https://github.com/danakt/russian-words), MIT, Copyright (c) 2020 Danakt Frost
   (`third-party/russian-words-LICENSE.txt`).

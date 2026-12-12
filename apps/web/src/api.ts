@@ -88,6 +88,7 @@ export const saveDisplayName = (name: string) => send<{ name: string }>("PUT", "
 export const saveAvatar = (image: string | null) => send<{ hasAvatar: boolean }>("PUT", "/api/v1/profile/avatar", { image });
 export const removeAvatarOf = (seed: string) => send<{ removed: boolean }>("POST", "/api/v1/moderation/avatar/remove", { seed });
 export const lookupAvatars = (seeds: string[]) => send<{ seeds: string[] }>("POST", "/api/v1/avatars/lookup", { seeds });
+export const fetchAdminSeeds = () => send<{ seeds: string[] }>("GET", "/api/v1/admins");
 /** one step of the deletion; repeat until done is true */
 export const deleteAccountStep = () => send<{ done: boolean }>("POST", "/api/v1/account/delete", { confirm: "DELETE" });
 

@@ -863,7 +863,6 @@ silencio
 muerta
 capaz
 salió
-club
 terminar
 temo
 broma
@@ -1055,7 +1054,6 @@ compañero
 llevó
 banco
 existe
-ben
 zona
 destino
 base
@@ -1066,7 +1064,6 @@ james
 encuentro
 encontró
 pelea
-san
 norte
 quise
 coronel
@@ -1348,7 +1345,6 @@ defensa
 terminó
 salido
 estupendo
-jane
 presión
 inmediatamente
 testigo
@@ -1554,7 +1550,6 @@ perfecta
 hable
 gustaba
 lugares
-show
 robo
 permite
 parque
@@ -1850,7 +1845,6 @@ hayan
 fueras
 resultados
 mata
-sr
 valiente
 deber
 pecho
@@ -1938,7 +1932,6 @@ declaración
 claramente
 pacientes
 pérdida
-in
 iban
 pudiste
 profundo
@@ -2189,7 +2182,6 @@ trabajas
 clave
 aparentemente
 bravo
-ed
 desearía
 cerrada
 controlar
@@ -2829,7 +2821,6 @@ federal
 cuán
 escalera
 acepto
-km
 terapia
 lágrimas
 terreno
@@ -2839,7 +2830,6 @@ roca
 superficie
 cubierta
 hierba
-juan
 prometido
 crecer
 mental
@@ -3014,11 +3004,9 @@ intentaba
 vecino
 pública
 collar
-golf
 marco
 cercano
 fondos
-bruce
 montar
 salvado
 grados
@@ -3815,7 +3803,6 @@ tráeme
 equivocas
 tubo
 sacarlo
-is
 usas
 letras
 demasiados
@@ -4244,7 +4231,6 @@ reconoce
 vuela
 ganando
 bendición
-luis
 compasión
 reconocer
 desarrollo
@@ -4339,7 +4325,6 @@ enormes
 geniales
 generoso
 brindis
-rita
 directa
 hacéis
 actualmente
@@ -4474,7 +4459,6 @@ espérame
 nene
 deportes
 sígueme
-sra
 pulmones
 cuánta
 necesitaremos
@@ -4510,7 +4494,6 @@ cuarta
 gatillo
 azar
 soledad
-vera
 método
 creciendo
 amenazas
@@ -4689,7 +4672,6 @@ débiles
 plena
 pierda
 cuero
-jodan
 oculta
 salvaste
 quema
@@ -4700,7 +4682,6 @@ comedor
 aclarar
 controla
 admito
-ji
 esconde
 valioso
 aguja
@@ -4906,7 +4887,6 @@ jueces
 sufre
 internos
 casé
-teresa
 pudieran
 ola
 equivoca
@@ -4932,8 +4912,6 @@ inversión
 gemelos
 minas
 falsos
-times
-pat
 matarnos
 cogí
 seda
@@ -5030,7 +5008,6 @@ niebla
 psicópata
 rodeado
 invitar
-cal
 escucharlo
 culpo
 colgado
@@ -5268,7 +5245,6 @@ distintos
 fingiendo
 significaba
 mensajero
-test
 cortesía
 campus
 compro
@@ -5544,7 +5520,6 @@ dorado
 marinero
 sentidos
 torneo
-kit
 encantaba
 hacha
 pasteles
@@ -5653,7 +5628,6 @@ viajando
 metiste
 terminaron
 esperábamos
-flash
 enseño
 cruzado
 roba
@@ -6174,7 +6148,6 @@ invita
 pausa
 asilo
 equivocados
-grey
 póngase
 pertenecen
 rompiste
@@ -6278,7 +6251,6 @@ detengan
 refrigerador
 abrí
 entres
-sida
 déjelo
 obligó
 magnífica
@@ -6363,7 +6335,6 @@ frágil
 pensará
 regresamos
 mejora
-qu
 tinta
 nieta
 inventado
@@ -6397,7 +6368,6 @@ consentimiento
 tiburones
 acepte
 agradecerte
-gil
 postura
 concreto
 desnudos
@@ -6461,7 +6431,6 @@ restaurantes
 primaria
 convención
 debían
-cago
 tiras
 firmes
 ignorar
@@ -6485,7 +6454,6 @@ conocieron
 delantera
 forman
 disfrute
-hope
 ríen
 campanas
 dijeras
@@ -6745,7 +6713,6 @@ combatir
 accidentalmente
 ponerla
 insoportable
-tour
 contaba
 hoteles
 guardo
@@ -8037,7 +8004,6 @@ funcionamiento
 tribus
 adjunto
 demora
-joda
 trabajaré
 cortaron
 seguirme
@@ -8051,7 +8017,6 @@ cásate
 invitarte
 traten
 echamos
-cross
 mueves
 pésimo
 directores
@@ -8987,7 +8952,6 @@ place
 funcionaría
 tirada
 pedía
-hale
 anónima
 celdas
 nativos
@@ -9197,7 +9161,6 @@ colaboración
 solicito
 taquilla
 tenerme
-seo
 insignia
 fábricas
 conque
@@ -9287,7 +9250,6 @@ odiaría
 trastorno
 explorador
 produjo
-che
 admítelo
 cansé
 formado
@@ -9393,7 +9355,6 @@ mareado
 taxis
 podríais
 acercándose
-celia
 morena
 ojala
 aburrimiento
@@ -9538,7 +9499,6 @@ molestas
 tortugas
 celebridad
 venías
-uy
 diputado
 polaco
 clavos
@@ -9713,7 +9673,6 @@ escritos
 tercio
 olvidando
 gritan
-ss
 pensáis
 ahogado
 defensas
@@ -9781,7 +9740,6 @@ mentor
 coged
 ajuste
 consciencia
-judas
 observador
 aprenderás
 mediana
@@ -9859,7 +9817,6 @@ perseguido
 notó
 preferirías
 atacada
-tac
 superintendente
 específica
 empate
@@ -10127,7 +10084,6 @@ codicia
 investiga
 invitaron
 mudarte
-light
 adecuadamente
 logros
 rechaza
@@ -10244,7 +10200,6 @@ dolorosa
 pistolero
 estropear
 dispositivos
-cm
 compadre
 alejados
 toros
@@ -10335,7 +10290,6 @@ zanahorias
 creciente
 golpeo
 adoptado
-shows
 diviértanse
 aplicar
 automáticamente
@@ -10569,7 +10523,6 @@ estofado
 capucha
 maternidad
 hiciéramos
-kg
 zanahoria
 mirarla
 olvidará
@@ -10807,7 +10760,6 @@ experimentando
 natación
 departamentos
 incumbe
-gong
 fabricante
 amores
 peludo
@@ -11088,7 +11040,6 @@ operando
 contratista
 perdonará
 sonrisas
-paulo
 matriz
 paré
 proteínas
@@ -11256,7 +11207,6 @@ parche
 granjas
 disculpes
 quitando
-uf
 europeos
 gustarme
 realizó
@@ -11431,7 +11381,6 @@ alejes
 enigma
 lloran
 maravillosamente
-castro
 morirme
 permisos
 regional
@@ -11623,14 +11572,12 @@ trimestre
 distinguido
 imprenta
 soltó
-apolo
 pecador
 parabrisas
 manejado
 torturado
 preocupéis
 locamente
-pepe
 patriota
 marioneta
 cuidadosos
@@ -12175,7 +12122,6 @@ champú
 escucharé
 transforma
 muñecos
-vs
 robas
 decidme
 provocando
@@ -12463,7 +12409,6 @@ diseñada
 uranio
 dinámica
 antro
-rae
 buscaste
 precipicio
 aldeanos
@@ -12830,7 +12775,6 @@ iniciando
 retrasados
 libere
 caracoles
-capone
 pañuelos
 vigilantes
 calmarse
@@ -13302,7 +13246,6 @@ mazo
 dársela
 llevare
 presenciar
-tao
 enfermas
 descubrirá
 beban
@@ -13728,7 +13671,6 @@ horroroso
 retiren
 comprará
 subid
-chat
 poneos
 chiquito
 coronación
@@ -13915,7 +13857,6 @@ revisarlo
 empaca
 particulares
 ósea
-ka
 mitología
 dones
 conteo
@@ -14460,7 +14401,6 @@ cremallera
 reportado
 portón
 empujes
-ye
 ringo
 provienen
 viajaba
@@ -14672,7 +14612,6 @@ guías
 equipado
 reímos
 cubrió
-ne
 invitan
 tórax
 pelvis
@@ -14704,7 +14643,6 @@ firmaste
 disfrutan
 unieron
 contacta
-ju
 dejarlas
 proporción
 animo
@@ -14947,7 +14885,6 @@ malgastar
 rivera
 dirigiéndose
 secadora
-etc
 detenidamente
 descartado
 magnate
@@ -15535,7 +15472,6 @@ confiando
 valido
 acompáñeme
 pararé
-ice
 demandado
 desapercibido
 mintieron
@@ -15625,7 +15561,6 @@ derrite
 votó
 decidiré
 sarcástico
-kan
 alertas
 incontables
 lanzan
@@ -15962,7 +15897,6 @@ arriesgó
 agresivos
 manifestaciones
 fundamento
-guarra
 espérenme
 espontáneo
 guíe

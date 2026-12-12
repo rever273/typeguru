@@ -124,6 +124,7 @@ const en = {
         speedUnit: 'Speed unit',
         tryAgain: 'Try again',
         level: 'Level',
+        admin: 'Admin',
         accuracy: 'Accuracy',
         errors: 'Errors',
         time: 'Time',

@@ -548,6 +548,11 @@ details summary {
     background: var(--accent);
     color: #fff;
 }
+.admin-badge {
+    background: #b4531a;
+    color: #fff;
+    margin-left: 0.3rem;
+}
 .top-person-button {
     display: inline-flex;
     vertical-align: middle;
@@ -612,7 +617,8 @@ details summary {
 
 /* the flag and the "you" badge sit on the middle line of the name button, not on its baseline */
 .top-table .top-person .flag,
-.top-table .top-person .top-you {
+.top-table .top-person .top-you,
+.top-table .top-person .admin-badge {
     vertical-align: middle;
 }
 
