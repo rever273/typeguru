@@ -89,7 +89,7 @@ const zh = {
     off: "当前：已关闭。",
     more: "隐私政策",
   },
-  common: { logIn: "登录", logOut: "退出登录", cancel: "取消", loading: "加载中…", speedUnit: "速度单位", tryAgain: "重试", level: "等级", accuracy: "准确率", errors: "错误", time: "用时" },
+  common: { logIn: "登录", logOut: "退出登录", cancel: "取消", loading: "加载中…", speedUnit: "速度单位", tryAgain: "重试", level: "等级", admin: "管理员", accuracy: "准确率", errors: "错误", time: "用时" },
   language: { label: "界面语言" },
   nav: { main: "主菜单", practice: "练习", test: "测试", world: "世界", stats: "统计", top: "排行榜", chat: "聊天", settings: "设置", home: "{{site}}，首页" },
   notFound: { title: "页面不存在", text: "此地址没有任何内容。", back: "返回练习" },

@@ -20,7 +20,7 @@ const blocked = new Set([
   ...readFileSync(file("obscene-es.txt"), "utf8").trim().split(/\r?\n/),
 ]);
 // A spelling checker also accepts some proper names, acronyms and loan spellings. Leave these out of practice.
-const foreign = new Set(["home", "miss", "time", "yes", "york"]);
+const foreign = new Set(["home", "miss", "time", "yes", "york", ...("sr sra km ss cm kg vs ben san pat cal ed ji gil kit seo che tac rae tao ka ye ne ju etc ice kan qu uf uy in is rita vera jane pepe luis juan paulo bruce celia apolo judas times show shows flash cross light tour chat test club golf hope grey gong sida capone teresa castro hale joda jodan cago guarra").split(" ")]);
 // These ordinary Spanish forms are absent from the pinned spelling-checker output.
 const reviewed = new Set(["pingüino", "pingüinos"]);
 const goal = (word) => word.replace(/[áéíóúü]/g, (ch) => ({ á: "a", é: "e", í: "i", ó: "o", ú: "u", ü: "u" })[ch]);
@@ -29,7 +29,7 @@ const words = new Map();
 for (const row of readFileSync(input, "utf8").normalize("NFC").split(/\r?\n/)) {
   const [word, count] = row.trim().split(/\s+/);
   if (!/^[a-zñáéíóúü]{2,16}$/.test(word) || blocked.has(goal(word)) || words.has(word)) continue;
-  if (foreign.has(word) || (!reviewed.has(word) && !spelling.correct(word))) continue;
+  if (foreign.has(word) || !/[aeiouáéíóúü]/.test(word) || (!reviewed.has(word) && !spelling.correct(word))) continue;
   words.set(word, Number(count));
   if (words.size === 16000) break;
 }

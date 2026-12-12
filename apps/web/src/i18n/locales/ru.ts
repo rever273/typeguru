@@ -127,6 +127,7 @@ const ru = {
         speedUnit: 'Единица скорости',
         tryAgain: 'Попробовать снова',
         level: 'Уровень',
+        admin: 'Админ',
         accuracy: 'Точность',
         errors: 'Ошибки',
         time: 'Время',

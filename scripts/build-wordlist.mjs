@@ -1,7 +1,7 @@
 // npm run typing:build-wordlist            English
 // npm run typing:build-wordlist -- ru      Russian (frequencies: FrequencyWords OpenSubtitles 2018; valid words: danakt/russian-words;
 //                                          ё is written as е, as on the on-screen keyboard; names and obscene words are dropped)
-// Builds content/typing/words-en.txt for Key Builder: real English words (SCOWL/ESDB, Australian spelling, size 70) ranked by
+// Builds content/typing/words-en.txt for Key Builder: real English words (SCOWL/ESDB, Australian spelling, size 50) ranked by
 // frequency (FrequencyWords, OpenSubtitles 2018). The two sources are downloaded once into var/reference/wordlists (git-ignored);
 // only the derived list is published. Offensive words are dropped with the English blacklist (content/typing/models/blacklist-en.json).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -11,8 +11,8 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cache = path.join(root, "var", "reference", "wordlists");
 const SOURCES = {
-  "scowl-au-70.txt":
-    "http://app.aspell.net/create?max_size=70&spelling=AU&max_variant=0&diacritic=strip&special=hacker&download=wordlist&encoding=utf-8&format=inline",
+  "scowl-au-50.txt":
+    "http://app.aspell.net/create?max_size=50&spelling=AU&max_variant=0&diacritic=strip&special=hacker&download=wordlist&encoding=utf-8&format=inline",
   "en_full.txt": "https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018/en/en_full.txt",
 };
 /** words seen fewer times than this in the subtitles corpus are mostly noise */
@@ -21,6 +21,9 @@ const MIN_LEN = 2;
 const MAX_LEN = 14;
 /** halves of contractions split by the subtitles tokenizer ("don't" -> "don"), not words on their own here */
 const EXCLUDE = new Set(["don", "ain", "didn", "doesn", "isn", "wasn", "couldn", "shouldn", "wouldn", "hasn", "haven", "aren", "weren", "hadn", "mustn", "needn"]);
+
+/** lower-case abbreviations and first names that a dictionary of this size still holds ("etc", "inc", "tom"); words without a vowel ("std", "km") are dropped by rule */
+const NOT_WORDS = new Set(["etc", "inc", "est", "esp", "int", "ind", "gov", "rev", "oz", "yrs", "viz", "tty", "rte", "ohs", "ids", "ems", "ins", "ops", "ups", "cis", "mos", "pas", "pos", "tel", "tom", "zac", "cal", "meg", "deb", "lee", "ken", "ed", "ca", "sal", "tam", "tat", "cox", "yd", "dos", "ll", "fa", "dum", "alb", "ump", "erg", "alt", "ifs", "ell"]);
 
 async function source(name, encoding = "utf8") {
   const file = path.join(cache, name);
@@ -41,6 +44,10 @@ const unscramble = (w) => {
 
 // Russian
 const RU_MIN_COUNT = 100;
+// Words of the dictionary that are not words to practise: first names and places, abbreviations, letter names, sounds and fragments.
+// Words without a vowel and runs of one letter ("эээ") are dropped by rule; the lists below are what a rule cannot see.
+const RU_NOT_WORDS = new Set(("джон генри питер сара макс гарри бен тони дон боб марк анна мария томас карл роберт люси скотт чарльз алан ван чикаго картер артур париж лиза марта мишель иисус виктор нил лондон мари смит майка елена санта гордон луи миллер нина натали стюарт луиза николь ян карла диана рим филипп феликс гомер ада сити альберт виктория майя гарольд грин клара тереза андре ники антонио лидия ника софия саша роберта соня леон пьер линкольн марго ромео ванесса форд джоном лука диего отто симон марсель поль давид вероника перси жан августа франсуа нила дина жак джерси дона данте мина берлин бостон борис таня леонардо надя антон петра карло адель антуан педро михаил генрих франко рафаэль марина анну сергей руссо андрей изабелла павел аня маркс винчи шекспир лютер наташа иуда авраам якоб орлеан бурбон жорж флора каролина герман юрий дмитрий яна алексей владимир соломон ольга катерина рика рона нелли агата валерия никита ньютон валентин николя максим байрон эдуард бенедикт адриана иосиф ален гарибальди василий илья ирина миша елизавета полин анастасия густав милан хаим моше коби рено моне хули эван крис брюс арчи анри алек лекс дель тору моро шон мими като мэн вич лео фил дин ник мен ген кон жак бон сун кук хан чан мин лив бут рон бей ред ал ари эли ада эл" +
+  " эм ме ма че км тв гм мм хм хи тсс шш тс мс мю чо си ам ан ку ви ки ги гю ву аль па роб ив фи кин бах оз ля хе гу пе мур ча фей ана хот бя дн ас см ук ет кг ло ба кас дак шо оп др шу поу вин вс хай куш ру чур ман арт поп мат ист дь ган тук вл дж кой ун эс учу ль зан удо сер уст кыш ори зи ва евы опа реб шей лги дот сук ямы бь уго але абу объ бац тыс млн млрд ссср маг псы эээ ээ кб кт нм мр бл пр сн кх нр ст пь ск бр гд шм гл тт сп хл спр тр взгл").split(" "));
 const OBSCENE = /^(?:на|по|за|вы|у|от|раз|рас|при|до|о|об|с|из|не|ни|пере|про|вз|подъ|отъ|объ|разъ|съ)?(?:ху[йяеи]|пизд|еб(?:а|ис|уч|еш|ут|ет|ен|ну|ля|ищ)|бля(?:д|т|$)|мудак|мудач|мудил|залуп|гандон|пид[оа]р|шлюх|дроч|жоп|говн|суч?к[аиу]$|сучар)/;
 
 async function russian() {
@@ -55,7 +62,7 @@ async function russian() {
     const [raw, n] = line.split(" ");
     if (!raw || !(Number(n) >= RU_MIN_COUNT)) continue;
     const word = yo(raw);
-    if (word.length < MIN_LEN || word.length > MAX_LEN || !valid.has(word) || blacklist.has(word) || OBSCENE.test(word)) continue;
+    if (word.length < MIN_LEN || word.length > MAX_LEN || !valid.has(word) || blacklist.has(word) || OBSCENE.test(word) || RU_NOT_WORDS.has(word) || !/[аеёиоуыэюя]/.test(word)) continue;
     words.add(word);
   }
   writeFileSync(path.join(root, "content", "typing", "words-ru.txt"), [...words].join("\n") + "\n");
@@ -70,7 +77,7 @@ if (process.argv[2] === "ru") {
   process.exit(0);
 }
 
-const scowlText = await source("scowl-au-70.txt");
+const scowlText = await source("scowl-au-50.txt");
 const body = scowlText.slice(scowlText.indexOf("---") + 3);
 const valid = new Set(body.split(/\r?\n/).filter((w) => /^[a-z]+$/.test(w)));
 const blacklist = new Set(JSON.parse(readFileSync(path.join(root, "content", "typing", "models", "blacklist-en.json"), "utf8")).map(unscramble));
@@ -81,7 +88,7 @@ for (const line of (await source("en_full.txt")).split(/\r?\n/)) {
   const [word, n] = line.split(" ");
   const count = Number(n);
   if (!word || !(count >= MIN_COUNT)) continue;
-  if (word.length < MIN_LEN || word.length > MAX_LEN || !valid.has(word) || blacklist.has(word) || seen.has(word) || EXCLUDE.has(word)) continue;
+  if (word.length < MIN_LEN || word.length > MAX_LEN || !valid.has(word) || blacklist.has(word) || seen.has(word) || EXCLUDE.has(word) || NOT_WORDS.has(word) || !/[aeiouy]/.test(word)) continue;
   seen.add(word);
   words.push(word);
 }

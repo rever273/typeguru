@@ -987,6 +987,13 @@ export class WorldEngine {
     const t = this.controls.target;
     this.water.position.x = Math.round(t.x / 10) * 10;
     this.water.position.z = Math.round(t.z / 10) * 10;
+    // the haze starts behind the ground under the view: the camera sits some way off the target and a wider view (zoomed out) reaches
+    // further into the depth, so a fixed haze would cover the whole zone once the view is wide
+    if (this.scene.fog instanceof THREE.Fog) {
+      const away = this.camera.position.distanceTo(t);
+      this.scene.fog.near = away + 70 + 300 / this.camera.zoom;
+      this.scene.fog.far = away + 500 + 900 / this.camera.zoom;
+    }
     if (this.quality === "beautiful") this.placeSun();
     this.requestRender();
     this.events.onView();

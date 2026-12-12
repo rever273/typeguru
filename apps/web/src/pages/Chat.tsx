@@ -5,6 +5,7 @@ import { CHAT_MAX_CHARS, type ChatMessage, type ChatReport, type ChatSanction, t
 import * as api from "../api";
 import i18n, { currentLocale } from "../i18n";
 import { note, type Note } from "../i18n/errors";
+import { AdminBadge, useAdminSeeds } from "../components/AdminBadge";
 import { Avatar, bumpAvatarVersion } from "../components/Avatar";
 import { ChatModeration } from "../components/ChatModeration";
 import { actionForClose, backoffMs, emptyMeter, MAX_TRIES, mergeMessages, meterStep, meterWpm, shouldNotifyMessage } from "../chat/logic";
@@ -243,6 +244,7 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
     api.fetchChatHistory(first.id).then((h) => { add(h.messages); setMore(h.more); }).catch(() => setNotice(note("chat.olderFailed")));
   };
 
+  const admins = useAdminSeeds();
   const role = you?.role ?? null;
   const blocking = sanction && sanction.kind !== "cooldown" && (sanction.until === null || sanction.until > clock) ? sanction : null;
   useEffect(() => {
@@ -279,6 +281,7 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
               ) : (
                 <span className="chat-name">{m.name}</span>
               )}
+              {admins.has(m.seed) && <AdminBadge />}
               <span className="chat-level" title={t("common.level")}>L{m.level}</span>
               {m.wpm !== undefined && <span className="chat-level" title={t("chat.wpmTitle")}>{fmtSpeed(m.wpm * 5, unit)}</span>}
               <span className="chat-text">{m.text}</span>

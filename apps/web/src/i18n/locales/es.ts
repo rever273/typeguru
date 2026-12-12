@@ -89,7 +89,7 @@ const es = {
     off: "Ahora: desactivada.",
     more: "Política de privacidad",
   },
-  common: { logIn: "Iniciar sesión", logOut: "Cerrar sesión", cancel: "Cancelar", loading: "Cargando…", speedUnit: "Unidad de velocidad", tryAgain: "Reintentar", level: "Nivel", accuracy: "Precisión", errors: "Errores", time: "Tiempo" },
+  common: { logIn: "Iniciar sesión", logOut: "Cerrar sesión", cancel: "Cancelar", loading: "Cargando…", speedUnit: "Unidad de velocidad", tryAgain: "Reintentar", level: "Nivel", admin: "Admin", accuracy: "Precisión", errors: "Errores", time: "Tiempo" },
   language: { label: "Idioma de la interfaz" },
   nav: { main: "Principal", practice: "Práctica", test: "Test", world: "Mundo", stats: "Estadísticas", top: "Clasificación", chat: "Chat", settings: "Ajustes", home: "{{site}}, inicio" },
   notFound: { title: "Página no encontrada", text: "No hay nada en esta dirección.", back: "Volver a la práctica" },

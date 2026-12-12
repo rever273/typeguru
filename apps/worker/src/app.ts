@@ -632,6 +632,14 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
     return c.json({ seeds: result.results.map((r) => r.avatar_seed) });
   });
 
+  // The public seeds of the administrators, for the badge next to their names in Top and Chat. Seeds are the same opaque ids the boards already show.
+  app.get("/api/v1/admins", async (c) => {
+    const s = c.get("store");
+    const ids = await s.prepare(`SELECT r.user_id FROM user_roles r JOIN owners o ON o.id = r.user_id WHERE r.role = 'admin' AND o.deleting_at IS NULL LIMIT 50`).all<{ user_id: string }>();
+    const seeds = (await Promise.all(ids.results.map((r) => s.publicSeed(r.user_id)))).filter((x): x is string => x !== null);
+    return c.json({ seeds }, 200, { "Cache-Control": "public, max-age=300" });
+  });
+
   // Images are public profile content, addressed only by the same opaque seed as the leaderboard.
   app.get("/api/v1/avatars/:seed", async (c) => {
     const seed = c.req.param("seed");

@@ -11,14 +11,14 @@ export const repoRoot = path.resolve(here, "..", "..", "..");
 export const seeded = (seed: number) => () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
 
 let cached: KeyData | null = null;
-/** the model, blacklist and word list from content/typing (read once) */
+/** the model and blacklist from content/typing and the word list the golden fixtures were recorded with (fixtures/words-en.golden.txt; the shipped list is cleaned since), read once */
 export function loadData(): KeyData {
   if (cached) return cached;
   const dir = path.join(repoRoot, "content", "typing");
   cached = buildKeyData(
     readFileSync(path.join(dir, "models", "model-en.data")),
     JSON.parse(readFileSync(path.join(dir, "models", "blacklist-en.json"), "utf8")) as string[],
-    readFileSync(path.join(dir, "words-en.txt"), "utf8"),
+    readFileSync(path.join(here, "fixtures", "words-en.golden.txt"), "utf8"),
   );
   return cached;
 }
