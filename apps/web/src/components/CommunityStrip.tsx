@@ -27,13 +27,23 @@ export function CommunityStrip({ onNavigate }: { onNavigate: (path: string) => v
   useEffect(() => {
     if (hidden) return;
     let off = false;
-    // read on opening and after every finished lesson (its blocks come with the next minute's run)
+    let later: ReturnType<typeof setTimeout> | null = null;
     const read = () => void fetchCommunity().then((r) => !off && setNow(r.active)).catch(() => {});
+    // a finished lesson's blocks are placed by the server's run once a minute: read again a little after it, when they stand
+    const afterLesson = () => {
+      read();
+      if (later) clearTimeout(later);
+      later = setTimeout(read, 75_000);
+    };
     read();
-    window.addEventListener("tg:xp", read);
+    // and now and then while the page is open, for everybody else's lessons
+    const timer = setInterval(() => document.visibilityState === "visible" && read(), 120_000);
+    window.addEventListener("tg:xp", afterLesson);
     return () => {
       off = true;
-      window.removeEventListener("tg:xp", read);
+      if (later) clearTimeout(later);
+      clearInterval(timer);
+      window.removeEventListener("tg:xp", afterLesson);
     };
   }, [hidden]);
   if (hidden || !now) return null;
