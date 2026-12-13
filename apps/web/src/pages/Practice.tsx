@@ -18,6 +18,9 @@ import { TYPING_PROFILES, type TrainingRecommendation } from '@typeguru/contract
 import { PracticeLoading } from '../components/PracticeLoading';
 import { readKeyboardView, TypingKeyboard } from '../components/TypingKeyboard';
 import { lastKeys } from '../offline/lastKeys';
+import { BookmarkHint, bookmarkHintDue, markBookmarkHintShown } from '../components/BookmarkHint';
+import { inviteAfterLesson } from '../components/WorldInvite';
+import { CommunityStrip } from '../components/CommunityStrip';
 import { followInterfaceLanguage, hasStartedTyping, setLayoutSwitching } from '../typingLanguageDefault';
 import i18n from '../i18n';
 
@@ -159,6 +162,8 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
     const [failedReport, setFailedReport] = useState(false);
     // the server says "remind" once, after a guest's 5th and 10th lesson; the notice stays until it is answered
     const [remind, setRemind] = useState<5 | 10 | null>(null);
+    // a one-time hint to bookmark the site, after a few lessons; the sign-in reminders above come first
+    const [bookmark, setBookmark] = useState(false);
     // a guest with a solid history is told plainly, at most once a day, that it lives only in this browser (D137)
     // the lessons, and the XP and level once they are read: what the guest would lose, in their own figures
     const [risk, setRisk] = useState<{ lessons: number; xp?: number; level?: number } | null>(null);
@@ -300,6 +305,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
         <section className="typing-page" aria-label={t('nav.practice')}>
             <TouchInput label={t('game.textLabel')} />
             {(screen.kind === 'overview' || screen.kind === 'keys') && reminder}
+            {(screen.kind === 'overview' || screen.kind === 'keys') && !reminder && bookmark && <BookmarkHint onClose={() => setBookmark(false)} />}
             {screen.kind === 'recommendation' && (
                 <RecommendationDialog
                     offer={screen.offer}
@@ -387,6 +393,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                                 setLastReport(report);
                                 saveLastReport(report);
                                 cheer(...lessonCheers(result));
+                                void inviteAfterLesson(result.highlights?.charsTotal);
                                 if (result.lessonNumber === 1 && !showStatsRef.current) setHighlightReport(true);
                                 // the plain warning about losing a guest's progress takes the place of the softer 5th/10th-lesson reminder
                                 if (guest.current && shouldWarnGuest(result.lessonNumber)) {
@@ -398,6 +405,10 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                                         .catch(() => undefined);
                                 }
                                 else if (result.remind) setRemind(result.remind);
+                                else if (bookmarkHintDue(result.lessonNumber)) {
+                                    markBookmarkHintShown();
+                                    setBookmark(true);
+                                }
                                 if (recommendation) setScreen({ kind: 'recommendation', offer: recommendation });
                                 else nextAfterResult();
                             }}
@@ -405,6 +416,8 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                     </div>
                 )}
             </div>
+            {/* D168: the shared monument, under the keyboard */}
+            {(screen.kind === 'overview' || screen.kind === 'keys') && <CommunityStrip onNavigate={onNavigate} />}
         </section>
     );
 }

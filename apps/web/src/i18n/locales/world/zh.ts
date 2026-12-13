@@ -56,6 +56,7 @@ const world = {
       "space": "太空与科幻",
       "street": "街道与城镇",
       "harbor": "水域与码头",
+      "unique": "独特",
       "winter": "冬季与节日"
     },
     "viewLabel": "3D 世界",
@@ -125,6 +126,46 @@ const world = {
         "park": {
           "name": "公园",
           "desc": "小路、池塘、树木、长椅、路灯和花坛。几乎是平的，适合放在房子之间。"
+        },
+        "noodleKiosk": {
+          "name": "拉面小店",
+          "desc": "在屋顶摆一碗巨型拉面，把空着的街角变成适合停下来吃点东西的地方。"
+        },
+        "skatePark": {
+          "name": "滑板公园",
+          "desc": "建两座相对的坡道、一条练习用的低台，再在中间铺一条蓝色分隔带。"
+        },
+        "greenhouse": {
+          "name": "植物温室",
+          "desc": "搭一座阶梯状玻璃屋顶，罩住成排的红花和黄花。"
+        },
+        "driveIn": {
+          "name": "汽车影院",
+          "desc": "让一排汽车面向巨大的像素画银幕，再在入口摆一辆小吃车。"
+        },
+        "helipad": {
+          "name": "屋顶直升机停机坪",
+          "desc": "给玻璃幕墙建筑加一个醒目的屋顶停机坪，在四角装上投光灯。"
+        },
+        "arcade": {
+          "name": "霓虹游戏厅",
+          "desc": "给深色店面装上青色门头和粉色屋檐，做出街机厅的样子。"
+        },
+        "aquarium": {
+          "name": "露天水族箱",
+          "desc": "造一个玻璃水族箱，用方块拼一条巨大的黄鱼，在底部摆上蓝色水晶。"
+        },
+        "launchPad": {
+          "name": "火箭发射台",
+          "desc": "建一枚带红色尾翼的条纹火箭，在发射区画好标线并装上投光灯。"
+        },
+        "robot": {
+          "name": "机器人雕塑",
+          "desc": "在广场上竖起一座金属机器人，让它张开双臂，双眼发光。"
+        },
+        "observatory": {
+          "name": "玻璃天文台",
+          "desc": "建一座白色天文台，装上层层收拢的玻璃穹顶，再给入口小路加一盏灯。"
         },
         "stadium": {
           "name": "体育场",
@@ -227,6 +268,8 @@ const world = {
     },
     "confirmBuild": "在此建造",
     "confirmDestroy": "拆除此方块",
+    "locked": "{{name}} 需要学会 {{letters}} 个字母并完成 {{lessons}} 节练习课。你现在有 {{haveLetters}} 个字母、{{haveLessons}} 节课：继续练习吧。",
+    "lockedShort": "{{letters}} 个字母",
     "notEnough": "积分不足：需要 {{price}}，你有 {{balance}}（还差 {{missing}}）。再练一两课就够了。",
     "noWebgl": "此浏览器无法显示 3D 图形，因此无法使用 TypeWorld。练习功能照常可用。",
     "errors": {
@@ -257,6 +300,8 @@ const world = {
       "OUT_OF_BOUNDS": "这个格子在世界之外（最高 60 个方块）。",
       "ROTATION_INVALID": "此方块不能旋转。",
       "TERRAIN_ONLY_AT_GROUND": "海平面上只能放置陆地。",
+      "BLOCK_LOCKED": "学会更多字母后才能使用这个方块。",
+      "ZONE_RESERVED": "这片土地属于大家通过打字共同建造的纪念碑。请在它的岸边旁建造。",
       "SIGN_IN_REQUIRED": "登录后才能建造。",
       "ACCOUNT_DELETING": "此账户正在删除中。",
       "UNDO_EXPIRED": "已来不及撤销这个方块。",
@@ -296,6 +341,8 @@ const world = {
       "failed": "报告未发送。请几分钟后再试。"
     },
     "info": {
+      "communityBy": "由 {{name}} 的练习为共同工程建造",
+      "communityGuest": "由一位访客的练习为共同工程建造",
       "admin": "由 admin 建造",
       "by": "建造者：{{name}}",
       "island": "起始岛屿的一部分",
@@ -387,6 +434,26 @@ const world = {
     "iron_block": "铁块",
     "iron_lattice": "铁格构",
     "floodlight": "探照灯",
+    "fountain": "喷泉",
+    "windmill": "风车",
+    "hot_air_balloon": "热气球",
+    "ferris_wheel": "摩天轮",
+    "lighthouse_lamp": "灯塔灯",
+    "treasure_chest": "宝箱",
+    "sphinx": "狮身人面像",
+    "dragon_egg": "龙蛋",
+    "rune_stone": "符文石",
+    "great_bell": "大钟",
+    "rocket": "火箭",
+    "satellite": "人造卫星",
+    "robot": "机器人",
+    "teleporter": "传送台",
+    "telescope": "望远镜",
+    "golden_trophy": "金奖杯",
+    "globe": "地球仪",
+    "crystal_tree": "水晶树",
+    "meteorite": "陨石",
+    "typewriter": "打字机",
     "color_white": "白色",
     "color_light_grey": "浅灰色",
     "color_grey": "灰色",
@@ -429,6 +496,7 @@ const world = {
     "slab_stone": "石台阶板",
     "slab_wood": "木台阶板",
     "slab_concrete": "混凝土台阶板",
+    "canvas": "帆布顶篷",
     "roof_red": "红瓦屋顶",
     "roof_slate": "石板屋顶",
     "roof_green": "绿铜屋顶",

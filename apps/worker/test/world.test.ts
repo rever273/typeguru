@@ -223,6 +223,35 @@ describe("TypeWorld map rules", () => {
     expect(await count("world_actions")).toBe(1);
   });
 
+  it("D167: a special piece needs its group of learned letters and lessons; the state route tells the progress", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 1000);
+    expect((await build(app, clock, a, 0, 0, 0)).status).toBe(201);
+    const refused = await build(app, clock, a, 0, 1, 0, "fountain");
+    expect(refused.status).toBe(403);
+    expect(refused.body.error.code).toBe("BLOCK_LOCKED");
+    expect(refused.body.error.details).toMatchObject({ group: 1, need: { letters: 11, lessons: 15 }, progress: { letters: 0, lessons: 0 } });
+    expect((await wallet(a.id))!.balance).toBe(990);
+    expect(await count("world_blocks")).toBe(1);
+    // an ordinary piece is open to everybody
+    expect((await build(app, clock, a, 0, 1, 0, "red_brick")).status).toBe(201);
+    // letters: the most in any layout (11 ever opened in English); lessons: all layouts together (10 + 5); Test mode counts for neither
+    const state = (lang: string, m: number, open: string[], lessons: number) =>
+      db.prepare("INSERT INTO owner_state(owner_id, lang, state_version, rules_version, seq, lessons_done, state_json, rings_json, pairs_json, updated_at) VALUES (?1, ?2, 1, 'x', ?3, ?3, ?4, '{}', '{}', 'x')").bind(a.id, lang, lessons, JSON.stringify({ m, o: open, t: null, k: {}, l: {} }));
+    await db.prepare("INSERT OR IGNORE INTO owners(id, kind, created_at, last_seen_at) VALUES (?1, 'user', 'x', 'x')").bind(a.id).run();
+    await db.batch([state("en", 9, [..."enitrlsauo".split(""), "d"], 10), state("ru", 10, [], 4)]);
+    expect((await raw(app, "GET", "/api/v1/world/state", { jar: a.jar })).body.progress).toEqual({ letters: 11, lessons: 14 });
+    expect((await build(app, clock, a, 1, 0, 0)).status).toBe(201);
+    expect((await build(app, clock, a, 1, 1, 0, "fountain")).body.error.code).toBe("BLOCK_LOCKED");
+    await db.prepare("UPDATE owner_state SET lessons_done = 5 WHERE owner_id = ?1 AND lang = 'ru'").bind(a.id).run();
+    const placed = await build(app, clock, a, 1, 1, 0, "fountain");
+    expect(placed.status).toBe(201);
+    expect((await blockAt(1, 1, 0))!.type).toBe("fountain");
+    // group 2 needs 16 letters
+    expect((await build(app, clock, a, 0, 2, 0, "treasure_chest")).body.error.code).toBe("BLOCK_LOCKED");
+  });
+
   it("a retry with the same id answers the stored outcome without paying again; another payload under that id is refused", async () => {
     const clock = start();
     const app = makeApp(clock);
@@ -534,7 +563,12 @@ describe("TypeWorld map rules", () => {
     expect((await destroy(app, clock, a, other, 0, 1, 0, "red_brick", { price: 8 })).body.error.code).toBe("PRICE_CHANGED");
     clock.ms += 80_000;
     const w = (await wallet(a.id))!.balance;
-    expect((await destroy(app, clock, a, late, 0, 2, 0, "red_brick")).status).toBe(201);
+    const requestId = "destroy-requote";
+    const wrongQuote = await destroy(app, clock, a, late, 0, 2, 0, "red_brick", { requestId, price: 45 });
+    expect(wrongQuote.body.error).toMatchObject({ code: "PRICE_CHANGED", details: { price: 8 } });
+    expect((await wallet(a.id))!.balance).toBe(w);
+    expect((await destroy(app, clock, a, late, 0, 2, 0, "red_brick", { requestId, price: 8 })).status).toBe(201);
+    expect((await destroy(app, clock, a, late, 0, 2, 0, "red_brick", { requestId, price: 8 })).status).toBe(200);
     expect((await wallet(a.id))!.balance).toBe(w - 8);
   });
 
@@ -586,6 +620,13 @@ describe("TypeWorld sync, audit and deletion", () => {
     expect(changes.changes[0][7]).toBe(neg.id);
     expect(changes.more).toBe(false);
     expect(changes.revision).toBe(changes.changes[1][0]);
+    // another person sees who built (for a short highlight), never the removal; the builder's own poll carries no names
+    const aName = (await db.prepare('SELECT name FROM "user" WHERE id = ?1').bind(a.id).first<{ name: string }>())!.name;
+    expect(changes.who).toEqual([[changes.changes[1][0], aName]]);
+    expect((await raw(app, "GET", `/api/v1/world/changes?since=${since}`, { jar: a.jar })).body.who).toBeUndefined();
+    // a person hidden from Top (anomaly guard, suspension) is not named either: the block still flashes
+    await db.prepare("INSERT INTO leaderboard(user_id, seed, hidden, updated_at) VALUES (?1, 'u-test-seed', 1, '2026-12-01T00:00:00.000Z') ON CONFLICT(user_id) DO UPDATE SET hidden = 1").bind(a.id).run();
+    expect((await raw(app, "GET", `/api/v1/world/changes?since=${since}`)).body.who).toEqual([[changes.changes[1][0], null]]);
     expect((await raw(app, "GET", `/api/v1/world/changes?since=${changes.revision}`)).body.changes).toEqual([]);
     expect((await raw(app, "GET", "/api/v1/world/chunks?keys=-1:0")).body.chunks[0].data).toEqual([]);
     expect((await raw(app, "GET", "/api/v1/world/chunks?keys=a:b")).status).toBe(400);

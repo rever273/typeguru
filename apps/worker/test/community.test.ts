@@ -1,0 +1,229 @@
+import { env } from "cloudflare:workers";
+import { beforeEach, describe, expect, it } from "vitest";
+import { blockType, isFlat, isTopless, lessonText, restsOnFloor, WORLD } from "@typeguru/core";
+import { MONUMENTS, monumentCells, monumentFootprint } from "@typeguru/core/community";
+import { guestOwnerId } from "../src/guest.js";
+import { communityForgetStatements, communityLand, runCommunity } from "../src/community.js";
+import { Store } from "../src/store.js";
+import { Jar, raw, signInByEmail } from "./authHelpers.js";
+import { makeApp, resetDb, typed, type App, type Clock } from "./helpers.js";
+
+const start = (): Clock => ({ ms: Date.parse("2026-12-02T12:00:00Z") });
+const db = env.DB;
+const store = () => new Store(env.DB, env);
+const migrationSql = (env as unknown as { TEST_MIGRATIONS: Array<{ name: string; queries: string[] }> }).TEST_MIGRATIONS.find((m) => m.name === "0034_community_builds.sql")!.queries.join("\n");
+const babelOnly = (slug: string) => slug === "babel";
+const builds = (slug: string) => db.prepare("SELECT * FROM community_builds WHERE slug = ?1").bind(slug).first<Record<string, any>>();
+
+async function lesson(app: App, clock: Clock, jar: Jar): Promise<number> {
+  const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+  const done = await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: typed(clock, plan, 150) });
+  expect(done.status).toBe(200);
+  clock.ms += 60_000;
+  return lessonText(plan.tokens).length;
+}
+
+beforeEach(async () => {
+  await resetDb();
+  await db.prepare("UPDATE world_meta SET activation_at = '2026-12-01T00:00:00.000Z' WHERE id = 1").run();
+});
+
+describe("shared monuments (D168)", () => {
+  it("the zones of the migration are the zones of the core, and every monument's cells lie in its zone, bottom-up, once each", () => {
+    const sql = migrationSql;
+    for (const m of MONUMENTS) expect(sql).toContain(`('${m.slug}', ${m.ord}, ${m.zone.x0}, ${m.zone.z0}, ${m.zone.x1}, ${m.zone.z1})`);
+    for (const m of MONUMENTS.filter((m) => monumentCells(m.slug).length > 0)) {
+    const cells = monumentCells(m.slug);
+    expect(cells.length, m.slug).toBeGreaterThan(5_000);
+    const seen = new Set<string>();
+    let y = 0;
+    for (const c of cells) {
+      expect(c.y).toBeGreaterThanOrEqual(y);
+      // inside the world the rules allow (the run's batch would abort for good on a cell the table refuses)
+      expect(c.y, m.slug).toBeLessThanOrEqual(WORLD.maxY);
+      expect(Math.max(Math.abs(c.x), Math.abs(c.z)), m.slug).toBeLessThanOrEqual(WORLD.maxXZ);
+      y = c.y;
+      const key = `${c.x},${c.y},${c.z}`;
+      expect(seen.has(key)).toBe(false);
+      seen.add(key);
+      expect(blockType(c.type), c.type).toBeTruthy();
+    }
+    // nothing stands on a piece that takes nothing on top, and only street furniture rests on a thin floor (the rest would hang above it)
+    const typeAt = new Map(cells.map((c) => [`${c.x},${c.y},${c.z}`, c.type]));
+    for (const c of cells) {
+      const under = typeAt.get(`${c.x},${c.y - 1},${c.z}`);
+      if (!under) continue;
+      expect(isTopless(under), `${m.slug} ${c.type} on ${under} at ${c.x},${c.y},${c.z}`).toBe(false);
+      if (isFlat(under)) expect(restsOnFloor(c.type, under), `${m.slug} ${c.type} on ${under} at ${c.x},${c.y},${c.z}`).toBe(true);
+    }
+    // nothing floats: every block is joined to the ground level through its neighbours (the Colossus strides over the water)
+    const joined = new Set(cells.filter((c) => c.y === 0).map((c) => `${c.x},0,${c.z}`));
+    const queue = [...joined];
+    while (queue.length > 0) {
+      const [x, y, z] = queue.pop()!.split(",").map(Number) as [number, number, number];
+      for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+        const k = `${x + dx!},${y + dy!},${z + dz!}`;
+        if (seen.has(k) && !joined.has(k)) {
+          joined.add(k);
+          queue.push(k);
+        }
+      }
+    }
+    expect(cells.filter((c) => !joined.has(`${c.x},${c.y},${c.z}`)).slice(0, 3), m.slug).toEqual([]);
+    }
+    // the outline served to the world covers every approved monument's columns exactly once
+    const runs = communityLand();
+    const covered = runs.reduce((sum, [, x0, x1]) => sum + x1 - x0 + 1, 0);
+    expect(covered).toBe(MONUMENTS.filter((m) => m.ready).reduce((sum, m) => sum + monumentFootprint(m.slug).length, 0));
+    // generating every design takes a few seconds under a full parallel run
+  }, 60_000);
+
+  it("nothing is queued or built before a monument starts; then lessons queue, a run places their blocks in order, signed by accounts only", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const guest = new Jar();
+    await lesson(app, clock, guest);
+    expect((await db.prepare("SELECT COUNT(*) AS c FROM community_queue").first<{ c: number }>())!.c).toBe(0);
+    expect((await raw(app, "GET", "/api/v1/community/land", { jar: guest })).body.runs.length).toBeGreaterThan(100);
+    // no approved design: the run starts nothing
+    expect((await runCommunity(store(), new Date(clock.ms), () => false)).started).toBeUndefined();
+    expect((await raw(app, "GET", "/api/v1/community", { jar: guest })).body).toEqual({ active: null });
+
+    expect((await runCommunity(store(), new Date(clock.ms), babelOnly)).started).toBe("babel");
+    expect((await db.prepare("SELECT COUNT(*) AS c FROM community_reserved WHERE slug = 'babel'").first<{ c: number }>())!.c).toBe(monumentFootprint("babel").length);
+    const b = (await builds("babel"))!;
+    expect(b.total).toBe(monumentCells("babel").length);
+    const price = b.price as number;
+    expect(price).toBeGreaterThan(1);
+
+    const user = await signInByEmail(app, clock, "a@example.test");
+    const userId = (await db.prepare('SELECT id FROM "user" WHERE email = ?1').bind("a@example.test").first<{ id: string }>())!.id;
+    let userChars = 0;
+    for (let i = 0; i < 3; i++) userChars += await lesson(app, clock, user);
+    const guestChars = await lesson(app, clock, guest);
+    const g = await guestOwnerId(guest.get("tg_guest")!);
+    expect((await db.prepare("SELECT COUNT(*) AS c FROM community_queue").first<{ c: number }>())!.c).toBe(4);
+    const walletBefore = await db.prepare("SELECT * FROM world_wallet WHERE owner_id = ?1").bind(userId).first<Record<string, any>>();
+    const buildersBefore = (await db.prepare("SELECT builders FROM world_meta WHERE id = 1").first<{ builders: number }>())!.builders;
+
+    const run = await runCommunity(store(), new Date(clock.ms), babelOnly);
+    const userBlocks = Math.floor(userChars / price);
+    const guestBlocks = Math.floor(guestChars / price);
+    expect(run).toMatchObject({ lessons: 4, placed: userBlocks + guestBlocks });
+    expect((await db.prepare("SELECT COUNT(*) AS c FROM community_queue").first<{ c: number }>())!.c).toBe(0);
+    // the first cells of the list, in order, with their authors; the guest's have none
+    const cells = monumentCells("babel");
+    const placed = (await db.prepare("SELECT x, y, z, type, creator_id FROM world_blocks ORDER BY id DESC LIMIT ?1").bind(userBlocks + guestBlocks).all<Record<string, any>>()).results.reverse();
+    placed.forEach((p, i) => expect(p).toMatchObject({ x: cells[i]!.x, y: cells[i]!.y, z: cells[i]!.z, type: cells[i]!.type, creator_id: i < userBlocks ? userId : null }));
+    const shares = await db.prepare("SELECT * FROM community_shares WHERE owner_id = ?1").bind(userId).first<Record<string, any>>();
+    expect(shares).toMatchObject({ slug: "babel", chars: userChars, blocks: userBlocks, carry: userChars % price });
+    // the newest of the person's blocks is remembered, for "Look"
+    const last = cells[userBlocks - 1]!;
+    expect(shares).toMatchObject({ last_x: last.x, last_y: last.y, last_z: last.z });
+    expect(await db.prepare("SELECT * FROM community_shares WHERE owner_id = ?1").bind(g).first<Record<string, any>>()).toMatchObject({ blocks: guestBlocks });
+    // no points move and nobody's builder figures change
+    expect(await db.prepare("SELECT * FROM world_wallet WHERE owner_id = ?1").bind(userId).first<Record<string, any>>()).toEqual(walletBefore);
+    // the Builders figure counts only hand building: neither the account nor the guest joins it, and no wallet row appears for the guest
+    expect((await db.prepare("SELECT builders FROM world_meta WHERE id = 1").first<{ builders: number }>())!.builders).toBe(buildersBefore);
+    expect(await db.prepare("SELECT 1 FROM world_wallet WHERE owner_id = ?1 AND acted = 1").bind(g).first()).toBeNull();
+    expect((await builds("babel"))!.placed).toBe(userBlocks + guestBlocks);
+
+    const status = (await raw(app, "GET", "/api/v1/community", { jar: user })).body.active;
+    expect(status).toMatchObject({ slug: "babel", ord: 1, count: MONUMENTS.length, placed: userBlocks + guestBlocks, total: b.total, mine: userBlocks, last: [last.x, last.y, last.z] });
+    expect((await raw(app, "GET", "/api/v1/community")).body.active.last).toBeNull();
+    const info = (await raw(app, "GET", `/api/v1/world/block/${(await db.prepare("SELECT id FROM world_blocks WHERE creator_id = ?1 LIMIT 1").bind(userId).first<{ id: number }>())!.id}`)).body;
+    expect(info.community).toBe(true);
+    // the community build's blocks are never shown as somebody building by hand
+    expect((await raw(app, "GET", "/api/v1/world/changes?since=0")).body.who).toBeUndefined();
+    // an empty queue costs one read and places nothing
+    expect(await runCommunity(store(), new Date(clock.ms), babelOnly)).toEqual({ placed: 0, lessons: 0 });
+  });
+
+  it("a repeated completion queues once; a guest's queue and share move to the account on sign-in; deleting the account removes them", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    expect((await runCommunity(store(), new Date(clock.ms), babelOnly)).started).toBe("babel");
+    const jar = new Jar();
+    const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+    const body = typed(clock, plan, 150);
+    expect((await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body })).status).toBe(200);
+    expect((await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body })).status).toBe(200);
+    clock.ms += 60_000;
+    const queued = () => db.prepare("SELECT owner_id, COUNT(*) AS c FROM community_queue GROUP BY owner_id").all<{ owner_id: string; c: number }>().then((r) => r.results);
+    const g = await guestOwnerId(jar.get("tg_guest")!);
+    expect(await queued()).toEqual([{ owner_id: g, c: 1 }]);
+    await runCommunity(store(), new Date(clock.ms), babelOnly);
+    const share = await db.prepare("SELECT * FROM community_shares WHERE owner_id = ?1").bind(g).first<Record<string, any>>();
+    expect(share!.blocks).toBeGreaterThan(0);
+    await lesson(app, clock, jar);
+
+    await signInByEmail(app, clock, "ada@example.test", jar);
+    const u = (await db.prepare('SELECT id FROM "user" WHERE email = ?1').bind("ada@example.test").first<{ id: string }>())!.id;
+    for (let i = 0; i < 4; i++) await raw(app, "GET", "/api/v1/me", { jar });
+    expect(await queued()).toEqual([{ owner_id: u, c: 1 }]);
+    expect(await db.prepare("SELECT 1 FROM community_shares WHERE owner_id = ?1").bind(g).first()).toBeNull();
+    expect(await db.prepare("SELECT chars, blocks, carry, last_x, last_y, last_z FROM community_shares WHERE owner_id = ?1").bind(u).first()).toEqual({
+      chars: share!.chars, blocks: share!.blocks, carry: share!.carry, last_x: share!.last_x, last_y: share!.last_y, last_z: share!.last_z,
+    });
+
+    const r = await raw(app, "POST", "/api/v1/account/delete", { jar, body: { confirm: "DELETE" } });
+    expect(r.body).toEqual({ done: true });
+    expect(await queued()).toEqual([]);
+    expect((await db.prepare("SELECT COUNT(*) AS c FROM community_shares").first<{ c: number }>())!.c).toBe(0);
+    // the placed blocks stay, signed by nobody now
+    expect((await db.prepare("SELECT COUNT(*) AS c FROM world_blocks WHERE creator_id = ?1").bind(u).first<{ c: number }>())!.c).toBe(0);
+  });
+
+  it("nobody builds or removes inside a zone, the administrator included", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const jar = await signInByEmail(app, clock, "boss@example.test");
+    const id = (await db.prepare('SELECT id FROM "user" WHERE email = ?1').bind("boss@example.test").first<{ id: string }>())!.id;
+    await db.prepare("INSERT INTO user_roles(user_id, role) VALUES (?1, 'admin')").bind(id).run();
+    const m = MONUMENTS[0]!;
+    const r = await raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: "req-zone-1", x: m.zone.x0, y: 0, z: m.zone.z0, type: "grass", rot: 0, price: 10, admin: true } });
+    expect(r.status).toBe(403);
+    expect(r.body.error.code).toBe("ZONE_RESERVED");
+    // just outside the zone an administrator still starts an island
+    const outside = await raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: "req-zone-2", x: m.zone.x0 - 1, y: 0, z: m.zone.z0, type: "grass", rot: 0, price: 10, admin: true } });
+    expect(outside.status).toBe(201);
+
+    // once the design is approved only its own columns stay reserved: the rest of the rectangle opens, its land does not
+    expect((await runCommunity(store(), new Date(clock.ms), babelOnly)).reserved).toEqual(["babel"]);
+    const corner = await raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: "req-zone-3", x: m.zone.x0, y: 0, z: m.zone.z0, type: "grass", rot: 0, price: 10, admin: true } });
+    expect(corner.status).toBe(201);
+    const land = monumentCells("babel")[0]!;
+    const onLand = await raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: "req-zone-4", x: land.x, y: 0, z: land.z, type: "grass", rot: 0, price: 10, admin: true } });
+    expect(onLand.status).toBe(403);
+    expect(onLand.body.error.code).toBe("ZONE_RESERVED");
+  });
+
+  it("the monument's blocks do not count in the typist's rate limit, and an account deletion stops a run that read before it", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const jar = await signInByEmail(app, clock, "boss@example.test");
+    const id = (await db.prepare('SELECT id FROM "user" WHERE email = ?1').bind("boss@example.test").first<{ id: string }>())!.id;
+    await db.prepare("INSERT INTO user_roles(user_id, role) VALUES (?1, 'admin')").bind(id).run();
+    await runCommunity(store(), new Date(clock.ms), babelOnly);
+    const price = (await builds("babel"))!.price as number;
+    await db.prepare("INSERT INTO community_queue(owner_id, chars, created_at) VALUES (?1, ?2, ?3)").bind(id, price * 12, new Date(clock.ms).toISOString()).run();
+    expect((await runCommunity(store(), new Date(clock.ms), babelOnly)).placed).toBe(12);
+    const m = MONUMENTS[0]!;
+    const r = await raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: "req-rate-1", x: m.zone.x0 - 1, y: 0, z: m.zone.z0, type: "grass", rot: 0, price: 10, admin: true } });
+    expect(r.status).toBe(201);
+
+    const run = (await builds("babel"))!.run as number;
+    await db.batch(communityForgetStatements(store(), id));
+    expect((await builds("babel"))!.run).toBe(run + 1);
+    // a run that read the old counter cannot commit any more
+    await expect(db.prepare("UPDATE community_builds SET run = ?2 WHERE slug = ?1").bind("babel", run + 1).run()).rejects.toThrow();
+  });
+
+  it("two runs that read the same state cannot both commit", async () => {
+    const clock = start();
+    await runCommunity(store(), new Date(clock.ms), babelOnly);
+    const run = (await builds("babel"))!.run as number;
+    await db.prepare("UPDATE community_builds SET run = ?2 WHERE slug = ?1").bind("babel", run + 1).run();
+    await expect(db.prepare("UPDATE community_builds SET run = ?2 WHERE slug = ?1").bind("babel", run + 1).run()).rejects.toThrow();
+  });
+});

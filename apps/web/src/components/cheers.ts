@@ -29,7 +29,8 @@ export interface Cheer {
     | "beginnerQuick"
     | "beginnerFaster"
     | "beginnerHabit"
-    | "worldInvite";
+    | "worldInvite"
+    | "worldInviteGuest";
   values?: Record<string, string | number>;
   /** a click on the toast opens this page */
   to?: string;
@@ -52,7 +53,7 @@ export const BEGINNER_LESSONS = 3;
  */
 export type Importance = 1 | 2 | 3;
 const IMPORTANCE: Record<Cheer["text"], Importance> = {
-  newKey: 1, speedRecord: 1, level: 1, dailyGoal: 1, firstLesson: 1, worldInvite: 1,
+  newKey: 1, speedRecord: 1, level: 1, dailyGoal: 1, firstLesson: 1, worldInvite: 1, worldInviteGuest: 1,
   beginnerTypist: 1, beginnerAboveAverage: 1, beginnerStart: 1,
   flawless: 2, accuracyRecord: 2, faster: 2, chars: 2, lessons: 2, today: 2, beginnerAccurate: 2, beginnerFaster: 2, beginnerHabit: 2,
   beginnerQuick: 3,
@@ -72,10 +73,6 @@ export const AVERAGE_TYPIST_WPM = 40;
 const BEGINNER_WPM = 20;
 const ACCURATE = 0.95;
 const QUICK_MS = 60_000;
-
-/** the second lesson is the first one that earns points: the moment to say that they build the shared world */
-export const WORLD_INVITE_LESSON = 2;
-const worldInvite: Cheer = { kind: "world", icon: "🌍", text: "worldInvite", to: "/world", ms: 12_000 };
 
 /** the warm words for the first lessons: something true about this lesson is always worth saying */
 function beginnerCheers(r: TypingKeysResult): Cheer[] {
@@ -117,7 +114,6 @@ export function lessonCheers(r: TypingKeysResult): Cheer[] {
   if (r.lessonNumber <= BEGINNER_LESSONS) {
     // they never repeat the ones above: "beginnerAccurate" needs a mistake ("flawless" none), "beginnerFaster" a smaller step than "faster"
     out.push(...beginnerCheers(r));
-    if (r.lessonNumber === WORLD_INVITE_LESSON) out.push(worldInvite);
   }
   return pickCheers(out);
 }

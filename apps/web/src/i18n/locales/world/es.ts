@@ -56,6 +56,7 @@ const world = {
       "space": "Espacio y ciencia ficción",
       "street": "Calle y ciudad",
       "harbor": "Agua y puerto",
+      "unique": "Únicos",
       "winter": "Invierno y fiestas"
     },
     "viewLabel": "El mundo en 3D",
@@ -125,6 +126,46 @@ const world = {
         "park": {
           "name": "Parque",
           "desc": "Senderos, un estanque, árboles, bancos, farolas y parterres. Casi plano, ideal entre casas."
+        },
+        "noodleKiosk": {
+          "name": "Quiosco de ramen",
+          "desc": "Coloca un cuenco gigante de fideos en el tejado y convierte una esquina libre en un lugar donde parar a comer."
+        },
+        "skatePark": {
+          "name": "Parque de skate",
+          "desc": "Construye dos rampas enfrentadas, un bordillo bajo para practicar y una franja azul en el centro."
+        },
+        "greenhouse": {
+          "name": "Invernadero botánico",
+          "desc": "Cubre las hileras de flores rojas y amarillas con un techo de cristal escalonado."
+        },
+        "driveIn": {
+          "name": "Autocine",
+          "desc": "Aparca los coches frente a una gran pantalla de arte pixelado y coloca un puesto de comida en la entrada."
+        },
+        "helipad": {
+          "name": "Helipuerto en la azotea",
+          "desc": "Corona un edificio acristalado con una pista de aterrizaje bien marcada y focos en las esquinas."
+        },
+        "arcade": {
+          "name": "Salón recreativo de neón",
+          "desc": "Ilumina una fachada oscura con una marquesina cian y un borde rosa en el tejado."
+        },
+        "aquarium": {
+          "name": "Acuario al aire libre",
+          "desc": "Construye un tanque de cristal con un pez amarillo gigante hecho de bloques y cristales azules en el fondo."
+        },
+        "launchPad": {
+          "name": "Plataforma de lanzamiento",
+          "desc": "Construye un cohete con franjas y aletas rojas, y coloca focos alrededor de la plataforma."
+        },
+        "robot": {
+          "name": "Escultura de robot",
+          "desc": "Coloca en la plaza un robot metálico con ojos luminosos y los brazos abiertos."
+        },
+        "observatory": {
+          "name": "Observatorio de cristal",
+          "desc": "Construye un observatorio blanco con una cúpula escalonada de cristal y un camino iluminado hasta la entrada."
         },
         "stadium": {
           "name": "Estadio",
@@ -227,6 +268,8 @@ const world = {
     },
     "confirmBuild": "Construir aquí",
     "confirmDestroy": "Destruir este bloque",
+    "locked": "{{name}} se abre con {{letters}} letras aprendidas y {{lessons}} lecciones de práctica. Ahora tienes {{haveLetters}} letras y {{haveLessons}} lecciones: sigue practicando.",
+    "lockedShort": "{{letters}} letras",
     "notEnough": "Faltan puntos: se necesitan {{price}}, tienes {{balance}} (faltan {{missing}}). Una o dos lecciones bastarán.",
     "noWebgl": "Este navegador no puede mostrar gráficos 3D, así que TypeWorld no está disponible aquí. La práctica funciona como siempre.",
     "errors": {
@@ -257,6 +300,8 @@ const world = {
       "OUT_OF_BOUNDS": "Esta celda está fuera del mundo (hasta 60 bloques de altura).",
       "ROTATION_INVALID": "Este bloque no se puede girar.",
       "TERRAIN_ONLY_AT_GROUND": "Al nivel del mar solo se puede colocar tierra.",
+      "BLOCK_LOCKED": "Esta pieza se abre cuando aprendas más letras.",
+      "ZONE_RESERVED": "Esta tierra pertenece a un monumento compartido que todos construyen escribiendo. Construye junto a su orilla.",
       "SIGN_IN_REQUIRED": "Inicia sesión para construir.",
       "ACCOUNT_DELETING": "Esta cuenta se está eliminando.",
       "UNDO_EXPIRED": "Ya es tarde para deshacer este bloque.",
@@ -296,6 +341,8 @@ const world = {
       "failed": "No se envió el informe. Inténtalo de nuevo en unos minutos."
     },
     "info": {
+      "communityBy": "Construido con las lecciones de {{name}} para el monumento común",
+      "communityGuest": "Construido con las lecciones de un invitado para el monumento común",
       "admin": "Construido por admin",
       "by": "Construido por {{name}}",
       "island": "Parte de la isla inicial",
@@ -387,6 +434,26 @@ const world = {
     "iron_block": "Bloque de hierro",
     "iron_lattice": "Celosía de hierro",
     "floodlight": "Foco",
+    "fountain": "Fuente",
+    "windmill": "Molino de viento",
+    "hot_air_balloon": "Globo aerostático",
+    "ferris_wheel": "Noria",
+    "lighthouse_lamp": "Linterna de faro",
+    "treasure_chest": "Cofre del tesoro",
+    "sphinx": "Esfinge",
+    "dragon_egg": "Huevo de dragón",
+    "rune_stone": "Piedra rúnica",
+    "great_bell": "Gran campana",
+    "rocket": "Cohete",
+    "satellite": "Satélite",
+    "robot": "Robot",
+    "teleporter": "Teletransportador",
+    "telescope": "Telescopio",
+    "golden_trophy": "Trofeo de oro",
+    "globe": "Globo terráqueo",
+    "crystal_tree": "Árbol de cristal",
+    "meteorite": "Meteorito",
+    "typewriter": "Máquina de escribir",
     "color_white": "Blanco",
     "color_light_grey": "Gris claro",
     "color_grey": "Gris",
@@ -429,6 +496,7 @@ const world = {
     "slab_stone": "Losa de piedra",
     "slab_wood": "Losa de madera",
     "slab_concrete": "Losa de hormigón",
+    "canvas": "Toldo de lona",
     "roof_red": "Tejado de tejas rojas",
     "roof_slate": "Tejado de pizarra",
     "roof_green": "Tejado de cobre verde",

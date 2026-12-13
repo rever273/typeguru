@@ -251,6 +251,19 @@
 .world-card-price.short {
     color: var(--muted);
 }
+/* D167: a special piece not opened yet: it shows the letters it needs */
+.world-card.locked img {
+    opacity: 0.45;
+    filter: grayscale(0.6);
+}
+.world-card-lock {
+    color: var(--muted);
+    font-weight: 500;
+    white-space: nowrap;
+}
+.world-card-lock .pi {
+    font-size: 0.65rem;
+}
 
 .world-stage {
     position: relative;
@@ -708,6 +721,10 @@
 }
 
 /* D155: ideas for building, only to look at */
+.world-ideas-backdrop {
+    position: absolute;
+    inset: 0;
+}
 .world-ideas {
     position: absolute;
     top: 0.75rem;
@@ -815,4 +832,68 @@
     border-radius: 50%;
     background: #22c55e;
     box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.25);
+}
+
+/* D168: the progress of a shared monument, floating above it in a pixel frame */
+.world-monument {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 2;
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.35rem 0.6rem;
+    background: rgba(24, 22, 18, 0.82);
+    color: #fbe9b0;
+    font: 600 0.75rem/1.1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    image-rendering: pixelated;
+    box-shadow: 0 -3px 0 0 #e0b04a, 0 3px 0 0 #e0b04a, -3px 0 0 0 #e0b04a, 3px 0 0 0 #e0b04a, 0 6px 0 0 rgba(0, 0, 0, 0.35);
+}
+.world-monument-bar {
+    display: block;
+    width: 7rem;
+    height: 0.4rem;
+    background: #3a352a;
+}
+.world-monument-bar > span {
+    display: block;
+    height: 100%;
+    background: #e0b04a;
+}
+
+/* other people building right now: their name over their newest block for a few seconds */
+.world-activity {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    overflow: hidden;
+}
+.world-activity-name {
+    position: absolute;
+    left: 0;
+    top: 0;
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+    background: rgba(16, 40, 56, 0.85);
+    color: #bfeeff;
+    font-size: 0.8rem;
+    font-weight: 600;
+    white-space: nowrap;
+    max-width: 14rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    animation: world-activity-life 7s linear forwards;
+}
+@keyframes world-activity-life {
+    0% { opacity: 0; }
+    4% { opacity: 1; }
+    80% { opacity: 1; }
+    100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .world-activity-name { animation-timing-function: steps(1, end); }
 }

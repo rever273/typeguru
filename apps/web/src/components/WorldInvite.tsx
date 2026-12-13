@@ -2,28 +2,41 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { fetchWorldState } from "../api";
 import { currentLocale } from "../i18n";
+import { cheer } from "./cheers";
+import { decideInvite, inviteDue, readInviteState, saveInviteState } from "./worldInvites";
 
-/** an account reaching this level has points enough to build something: it is invited to TypeWorld once */
-export const WORLD_INVITE_LEVEL = 3;
-const SEEN_KEY = "tg_world_invite_seen";
-export const worldInviteSeen = (): boolean => { try { return localStorage.getItem(SEEN_KEY) === "1"; } catch { return true; } };
-const markSeen = (): void => { try { localStorage.setItem(SEEN_KEY, "1"); } catch { /* unavailable */ } };
+/** the first invitation is a dialog, shown by the header (XpBadge) when this event comes */
+export const WORLD_INVITE_EVENT = "tg:world-invite";
+export interface WorldInviteDetail { points: number; guest: boolean }
 
-/** the points the account can spend in the world now; null when the world does not answer (then no invitation this time) */
-export async function worldPoints(): Promise<number | null> {
+/**
+ * After a finished lesson: read the wallet only when an invitation may be due (D166), then invite with a dialog the first time and a
+ * toast later. A world that does not answer means no invitation this time.
+ */
+export async function inviteAfterLesson(charsTotal: number | undefined): Promise<void> {
+  if (charsTotal === undefined) return;
+  const before = readInviteState();
+  if (!inviteDue(before, charsTotal)) return;
+  let wallet, guest;
   try {
-    return (await fetchWorldState()).wallet.balance;
+    const state = await fetchWorldState();
+    wallet = state.wallet;
+    guest = !state.signedIn;
   } catch {
-    return null;
+    return;
   }
+  const { state, invite } = decideInvite(readInviteState(), wallet, charsTotal);
+  saveInviteState(state);
+  if (!invite) return;
+  if (invite.first) window.dispatchEvent(new CustomEvent<WorldInviteDetail>(WORLD_INVITE_EVENT, { detail: { points: invite.points, guest } }));
+  else cheer({ kind: "world", icon: "🌍", text: guest ? "worldInviteGuest" : "worldInvite", values: { points: invite.points }, to: "/world", ms: 12_000 });
 }
 
-/** the one-time invitation in the middle of the screen; shown means seen, whatever the answer */
-export function WorldInvite({ points, onOpen, onClose }: { points: number; onOpen: () => void; onClose: () => void }) {
+/** the first invitation, in the middle of the screen */
+export function WorldInvite({ points, guest, onOpen, onClose }: { points: number; guest: boolean; onOpen: () => void; onClose: () => void }) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    markSeen();
     const element = dialog.current;
     element?.showModal();
     return () => element?.close();
@@ -45,6 +58,7 @@ export function WorldInvite({ points, onOpen, onClose }: { points: number; onOpe
         </div>
         <h3 id="world-invite-title">{t("worldInvite.title", { points: points.toLocaleString(currentLocale()) })}</h3>
         <p className="world-invite-text">{t("worldInvite.text")}</p>
+        {guest && <p className="world-invite-text">{t("worldInvite.guest")}</p>}
         <ul className="world-invite-points">
           <li><span className="world-invite-ico"><i className="pi pi-users" aria-hidden="true" /></span>{t("worldInvite.together")}</li>
           <li><span className="world-invite-ico"><i className="pi pi-bolt" aria-hidden="true" /></span>{t("worldInvite.quick")}</li>

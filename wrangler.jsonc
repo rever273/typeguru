@@ -29,7 +29,7 @@
   // a class is added once and never renamed or removed here; see docs/architecture.md before changing it
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ChatRoom"] }],
   // the daily clean-up of apps/worker/src/cleanup.ts (idle guests, expired rows): one Cron Trigger, free; 03:17 UTC is a quiet hour
-  "triggers": { "crons": ["17 3 * * *"] },
+  "triggers": { "crons": ["17 3 * * *", "* * * * *"] },
   // Workers Logs (free): only the lines the code writes (the clean-up report and its size warnings, errors), not one event per request
   "observability": { "enabled": true, "logs": { "invocation_logs": false } }
 }

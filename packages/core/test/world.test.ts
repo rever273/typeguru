@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { blockType, buildFactor, isSeaLevel, removalKind, removalPrice, type NeighbourAt, isTopless, BLOCK_CATEGORIES, BLOCK_TYPES, buildShapeError, cellKey, chunkOf, findShore, flatError, holdsDecor, isWallDecor, pickCoastChunk, placementError, removalError, slotOf, slotsClash, wallBehind, wallError, wallRot, wallRotAt, wouldFloat, WORLD, type LandChunk, type MapView } from "../src/world.js";
+import { blockType, buildFactor, isSeaLevel, isUnlocked, unlockedGroup, unlockNeed, removalKind, removalPrice, type NeighbourAt, isTopless, BLOCK_CATEGORIES, BLOCK_TYPES, buildShapeError, cellKey, chunkOf, findShore, flatError, holdsDecor, isWallDecor, pickCoastChunk, placementError, removalError, slotOf, slotsClash, wallBehind, wallError, wallRot, wallRotAt, wouldFloat, WORLD, type LandChunk, type MapView } from "../src/world.js";
 
 const mapOf = (cells: Array<[number, number, number]>): MapView => {
   const set = new Set(cells.map(([x, y, z]) => cellKey(x, y, z)));
@@ -345,5 +345,30 @@ describe("D162: street furniture on a pavement", () => {
     expect(flatError(at({ "0,30,0": "floodlight" }), "iron_block", 0, 31, 0)).toBe("NOTHING_ON_TOP");
     expect(buildShapeError("iron_lattice", 0, 60, 0, 0)).toBeNull();
     expect(buildShapeError("iron_lattice", 0, 61, 0, 0)).toBe("OUT_OF_BOUNDS");
+  });
+});
+
+describe("D167: special pieces opened by learned letters", () => {
+  it("opens a group every 5 letters after the first 6, with 3 practice lessons per letter; about 70% of the catalogue stays open", () => {
+    expect([1, 2, 3, 4].map((g) => unlockNeed(g as 1 | 2 | 3 | 4))).toEqual([{ letters: 11, lessons: 15 }, { letters: 16, lessons: 30 }, { letters: 21, lessons: 45 }, { letters: 26, lessons: 60 }]);
+    expect(unlockedGroup({ letters: 6, lessons: 500 })).toBe(0);
+    // many lessons do not replace letters, and a lowered target speed (letters without lessons) does not open a group either
+    expect(unlockedGroup({ letters: 11, lessons: 14 })).toBe(0);
+    expect(unlockedGroup({ letters: 11, lessons: 15 })).toBe(1);
+    expect(unlockedGroup({ letters: 26, lessons: 59 })).toBe(3);
+    expect(unlockedGroup({ letters: 33, lessons: 200 })).toBe(4);
+    const special = BLOCK_TYPES.filter((t) => t.unlock);
+    expect(special.length / BLOCK_TYPES.length).toBeLessThan(0.3);
+    // the letter monuments open with group 2
+    for (const t of BLOCK_TYPES.filter((b) => b.cat === "letters")) expect(t.unlock, t.id).toBe(2);
+    // the twenty unique pieces are all special, five per group
+    const unique = BLOCK_TYPES.filter((t) => t.cat === "unique");
+    expect(unique).toHaveLength(20);
+    for (const g of [1, 2, 3, 4]) expect(unique.filter((t) => t.unlock === g)).toHaveLength(5);
+    expect(isUnlocked(blockType("fountain")!, { letters: 11, lessons: 15 })).toBe(true);
+    expect(isUnlocked(blockType("rocket")!, { letters: 20, lessons: 100 })).toBe(false);
+    expect(isUnlocked(blockType("red_brick")!, { letters: 0, lessons: 0 })).toBe(true);
+    // nothing stands on a unique piece
+    for (const t of unique) expect(isTopless(t.id), t.id).toBe(true);
   });
 });

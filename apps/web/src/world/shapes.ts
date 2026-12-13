@@ -87,6 +87,12 @@ const one = () => 0;
 const at = (x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, ry = 0, rz = 0, rx = 0): THREE.Matrix4 =>
   new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
 
+/** a round rod from one point to another (ropes, legs, branches) */
+function rodIn(b: Builder, slot: number, from: THREE.Vector3, to: THREE.Vector3, r: number): void {
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
+  b.mesh(new THREE.CylinderGeometry(r, r, from.distanceTo(to), 5), slot, new THREE.Matrix4().compose(from.clone().add(to).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1)));
+}
+
 function make(shape: BlockShape, glyph: readonly string[] = [], remap: readonly number[] = []): THREE.BufferGeometry {
   const b = new Builder();
   switch (shape) {
@@ -729,6 +735,224 @@ function make(shape: BlockShape, glyph: readonly string[] = [], remap: readonly 
         for (const x of [-0.3, 0.15]) b.box(x - 0.02, 0.035, z - 0.02, x + 0.02, 0.18, z + 0.02, () => 1);
       }
       for (let k = 0; k < 4; k++) b.box(-0.4 + k * 0.18, 0.18, -0.26, -0.4 + k * 0.18 + 0.15, 0.22, 0.26, one);
+      break;
+    // ---- unique pieces (D167): opened by learned letters ----
+    case "fountain":
+      // a round basin (0) full of water (1), a pillar with an upper bowl and a jet
+      b.mesh(new THREE.CylinderGeometry(0.48, 0.48, 0.22, 16), 0, at(0, 0.11, 0));
+      b.mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.02, 16), 1, at(0, 0.225, 0));
+      b.mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.4, 8), 0, at(0, 0.42, 0));
+      b.mesh(new THREE.CylinderGeometry(0.22, 0.12, 0.08, 12), 0, at(0, 0.64, 0));
+      b.mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.02, 12), 1, at(0, 0.685, 0));
+      b.mesh(new THREE.ConeGeometry(0.06, 0.2, 8), 1, at(0, 0.79, 0));
+      break;
+    case "windmill": {
+      // a tapering tower (0) under a conical cap (1), four sails (2) turning on a hub at its front (+z)
+      b.mesh(new THREE.CylinderGeometry(0.24, 0.36, 0.62, 8), 0, at(0, 0.31, 0, 1, 1, 1, Math.PI / 8));
+      b.mesh(new THREE.ConeGeometry(0.3, 0.26, 8), 1, at(0, 0.75, 0, 1, 1, 1, Math.PI / 8));
+      b.box(-0.04, 0.6, 0.2, 0.04, 0.68, 0.34, () => 1);
+      for (let k = 0; k < 4; k++) {
+        const a = Math.PI / 4 + (k * Math.PI) / 2;
+        b.mesh(new THREE.BoxGeometry(0.1, 0.44, 0.02), 2, at(-Math.sin(a) * 0.26, 0.64 + Math.cos(a) * 0.26, 0.36, 1, 1, 1, 0, a));
+      }
+      break;
+    }
+    case "balloon":
+      // a striped envelope (0) narrowing to its mouth, above a wicker basket (1) on four ropes (2)
+      b.mesh(new THREE.SphereGeometry(0.34, 16, 12), 0, at(0, 0.62, 0, 1, 1.1, 1));
+      b.mesh(new THREE.ConeGeometry(0.2, 0.2, 16), 0, at(0, 0.28, 0, 1, 1, 1, 0, Math.PI));
+      b.box(-0.12, 0, -0.12, 0.12, 0.14, 0.12, () => 1);
+      for (const x of [-0.1, 0.1]) for (const z of [-0.1, 0.1]) rodIn(b, 2, new THREE.Vector3(x, 0.14, z), new THREE.Vector3(x * 1.3, 0.24, z * 1.3), 0.008);
+      break;
+    case "ferrisWheel": {
+      // a wheel of two rims and spokes (0) on an axle, eight cabins (1) round it, on two A-frames (2)
+      const hub = 0.52;
+      const r = 0.4;
+      for (const z of [-0.08, 0.08]) {
+        b.mesh(new THREE.TorusGeometry(r, 0.018, 4, 24), 0, at(0, hub, z));
+        for (let k = 0; k < 4; k++) b.mesh(new THREE.BoxGeometry(0.018, r * 2, 0.018), 0, at(0, hub, z, 1, 1, 1, 0, (k * Math.PI) / 4));
+      }
+      b.mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.3, 8), 2, at(0, hub, 0, 1, 1, 1, 0, 0, Math.PI / 2));
+      for (let k = 0; k < 8; k++) {
+        const a = (k * Math.PI) / 4;
+        b.box(Math.cos(a) * r - 0.05, hub + Math.sin(a) * r - 0.1, -0.07, Math.cos(a) * r + 0.05, hub + Math.sin(a) * r, 0.07, () => 1);
+      }
+      for (const z of [-0.14, 0.14]) for (const x of [-0.3, 0.3]) rodIn(b, 2, new THREE.Vector3(x, 0, z), new THREE.Vector3(0, hub, z), 0.022);
+      break;
+    }
+    case "beacon":
+      // the top of a lighthouse: a red gallery (0) with a railing (2), a glowing lantern (1) and a red cap with a finial
+      b.mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.12, 12), 0, at(0, 0.06, 0));
+      b.mesh(new THREE.TorusGeometry(0.44, 0.015, 4, 24), 2, at(0, 0.3, 0, 1, 1, 1, 0, 0, Math.PI / 2));
+      for (let k = 0; k < 8; k++) {
+        const a = (k * Math.PI) / 4;
+        b.box(Math.cos(a) * 0.44 - 0.012, 0.12, Math.sin(a) * 0.44 - 0.012, Math.cos(a) * 0.44 + 0.012, 0.3, Math.sin(a) * 0.44 + 0.012, () => 2);
+      }
+      b.mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.4, 12), 1, at(0, 0.32, 0));
+      b.mesh(new THREE.ConeGeometry(0.34, 0.3, 12), 0, at(0, 0.67, 0));
+      b.mesh(new THREE.IcosahedronGeometry(0.04, 1), 2, at(0, 0.85, 0));
+      break;
+    case "chest":
+      // a wooden chest (0) with golden bands and a lock (1), gold heaped on its lid (2)
+      b.box(-0.36, 0, -0.24, 0.36, 0.34, 0.24, one);
+      b.box(-0.37, 0.34, -0.25, 0.37, 0.46, 0.25, one);
+      for (const x of [-0.25, 0.19]) b.box(x, 0, -0.255, x + 0.06, 0.47, 0.255, () => 1);
+      b.box(-0.05, 0.24, 0.24, 0.05, 0.38, 0.27, () => 1);
+      b.mesh(new THREE.SphereGeometry(0.2, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2), 2, at(0, 0.46, 0, 1.5, 0.4, 1));
+      break;
+    case "sphinx":
+      // a lying lion of sandstone (0), its face towards +x, with a striped headdress (1)
+      b.box(-0.4, 0, -0.2, 0.46, 0.08, 0.2, one);
+      b.box(-0.3, 0.08, -0.15, 0.2, 0.32, 0.15, one);
+      for (const z of [-0.14, 0.04]) b.box(0.2, 0.08, z, 0.44, 0.15, z + 0.1, one);
+      b.box(0.12, 0.08, -0.13, 0.3, 0.48, 0.13, one);
+      b.box(0.16, 0.48, -0.1, 0.36, 0.7, 0.1, one);
+      b.box(0.14, 0.5, -0.14, 0.3, 0.74, 0.14, () => 1);
+      for (const z of [-0.14, 0.1]) b.box(0.24, 0.3, z, 0.32, 0.52, z + 0.04, () => 1);
+      b.box(-0.36, 0.08, 0.1, -0.3, 0.2, 0.18, one);
+      break;
+    case "dragonEgg":
+      // a speckled egg (0) in a straw nest (1), glowing through its cracks (2)
+      b.mesh(new THREE.TorusGeometry(0.28, 0.1, 6, 14), 1, at(0, 0.1, 0, 1, 1, 1, 0, 0, Math.PI / 2));
+      b.mesh(new THREE.CylinderGeometry(0.3, 0.26, 0.08, 12), 1, at(0, 0.04, 0));
+      b.mesh(new THREE.SphereGeometry(0.22, 14, 10), 0, at(0, 0.42, 0, 1, 1.45, 1));
+      for (const [x, y, z] of [[0.21, 0.45, 0], [-0.1, 0.56, 0.18], [0.05, 0.3, -0.2], [-0.17, 0.36, -0.08]] as const) b.mesh(new THREE.IcosahedronGeometry(0.04, 0), 2, at(x, y, z, 1, 1.6, 1));
+      break;
+    case "runeStone":
+      // a standing stone (0) carved with glowing runes (1) on both faces
+      b.box(-0.21, 0, -0.11, 0.21, 0.86, 0.11, one);
+      b.box(-0.16, 0.86, -0.09, 0.16, 0.94, 0.09, one);
+      for (const [x, y, w, h] of [[-0.08, 0.72, 0.04, 0.16], [0.06, 0.74, 0.12, 0.03], [0.06, 0.66, 0.03, 0.12], [-0.06, 0.48, 0.12, 0.03], [0.07, 0.46, 0.03, 0.18], [-0.1, 0.28, 0.03, 0.14], [0.04, 0.26, 0.14, 0.03]] as const) {
+        b.box(x - w / 2, y - h / 2, 0.11, x + w / 2, y + h / 2, 0.125, () => 1);
+        b.box(-x - w / 2, y - h / 2, -0.125, -x + w / 2, y + h / 2, -0.11, () => 1);
+      }
+      break;
+    case "bell":
+      // a great bronze bell (0) hung in a wooden frame (1)
+      for (const x of [-0.44, 0.36]) {
+        b.box(x, 0, -0.06, x + 0.08, 0.95, 0.06, () => 1);
+        b.box(x - 0.04, 0, -0.2, x + 0.12, 0.06, 0.2, () => 1);
+      }
+      b.box(-0.46, 0.88, -0.07, 0.46, 0.98, 0.07, () => 1);
+      b.box(-0.03, 0.8, -0.03, 0.03, 0.88, 0.03, one);
+      b.mesh(new THREE.SphereGeometry(0.13, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0, at(0, 0.71, 0));
+      b.mesh(new THREE.CylinderGeometry(0.13, 0.27, 0.42, 16), 0, at(0, 0.5, 0));
+      b.mesh(new THREE.TorusGeometry(0.27, 0.025, 6, 20), 0, at(0, 0.29, 0, 1, 1, 1, 0, 0, Math.PI / 2));
+      b.mesh(new THREE.IcosahedronGeometry(0.05, 1), 0, at(0, 0.25, 0));
+      break;
+    case "rocket":
+      // a white body (0) with a red nose and three fins (1), a window and a flame (2)
+      b.mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.5, 14), 0, at(0, 0.4, 0));
+      b.mesh(new THREE.ConeGeometry(0.13, 0.3, 14), 1, at(0, 0.8, 0));
+      b.mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.02, 10), 2, at(0, 0.52, 0.135, 1, 1, 1, 0, 0, Math.PI / 2));
+      b.mesh(new THREE.CylinderGeometry(0.08, 0.11, 0.06, 10), 0, at(0, 0.13, 0));
+      for (let k = 0; k < 3; k++) {
+        const a = (k * Math.PI * 2) / 3 + Math.PI / 2;
+        b.mesh(new THREE.BoxGeometry(0.14, 0.26, 0.02), 1, at(Math.cos(a) * 0.2, 0.2, -Math.sin(a) * 0.2, 1, 1, 1, a));
+      }
+      b.mesh(new THREE.ConeGeometry(0.09, 0.12, 10), 2, at(0, 0.06, 0, 1, 1, 1, 0, Math.PI));
+      break;
+    case "satellite":
+      // a golden body (0) on a pole, two solar wings (1) on an arm, a dish and an aerial (2)
+      b.box(-0.18, 0, -0.18, 0.18, 0.05, 0.18, () => 2);
+      b.mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.3, 6), 2, at(0, 0.2, 0));
+      b.box(-0.13, 0.35, -0.13, 0.13, 0.65, 0.13, one);
+      b.box(-0.24, 0.49, -0.015, 0.24, 0.51, 0.015, () => 2);
+      for (const x of [-0.5, 0.24]) b.box(x, 0.38, -0.012, x + 0.26, 0.62, 0.012, () => 1);
+      b.mesh(new THREE.CylinderGeometry(0.16, 0.04, 0.06, 14), 2, at(0, 0.72, 0, 1, 1, 1, 0, 0.4));
+      b.mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.2, 4), 2, at(0, 0.85, 0));
+      break;
+    case "robot":
+      // a friendly robot facing +z: a body and head (0), glowing eyes, chest light and aerial bulb (1), dark limbs (2)
+      for (const x of [-0.14, 0.04]) {
+        b.box(x, 0, -0.08, x + 0.1, 0.3, 0.08, () => 2);
+        b.box(x - 0.02, 0, -0.08, x + 0.12, 0.05, 0.12, () => 2);
+      }
+      b.box(-0.2, 0.3, -0.13, 0.2, 0.62, 0.13, one);
+      b.box(-0.06, 0.44, 0.13, 0.06, 0.52, 0.14, () => 1);
+      for (const x of [-0.28, 0.2]) b.box(x, 0.32, -0.05, x + 0.08, 0.6, 0.05, () => 2);
+      b.box(-0.05, 0.62, -0.05, 0.05, 0.64, 0.05, () => 2);
+      b.box(-0.14, 0.64, -0.12, 0.14, 0.86, 0.12, one);
+      for (const x of [-0.1, 0.03]) b.box(x, 0.73, 0.12, x + 0.07, 0.79, 0.13, () => 1);
+      b.box(-0.01, 0.86, -0.01, 0.01, 0.93, 0.01, () => 2);
+      b.mesh(new THREE.IcosahedronGeometry(0.035, 1), 1, at(0, 0.95, 0));
+      break;
+    case "teleporter":
+      // an eight-sided platform (0) with three posts, a glowing pad and rings of light (1) floating above it
+      b.mesh(new THREE.CylinderGeometry(0.46, 0.48, 0.1, 8), 0, at(0, 0.05, 0, 1, 1, 1, Math.PI / 8));
+      b.mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.02, 16), 1, at(0, 0.11, 0));
+      for (const y of [0.35, 0.6, 0.85]) b.mesh(new THREE.TorusGeometry(0.3, 0.02, 4, 20), 1, at(0, y, 0, 1, 1, 1, 0, 0, Math.PI / 2));
+      for (let k = 0; k < 3; k++) {
+        const a = (k * Math.PI * 2) / 3;
+        const [x, z] = [Math.cos(a) * 0.4, Math.sin(a) * 0.4];
+        b.box(x - 0.03, 0.1, z - 0.03, x + 0.03, 0.9, z + 0.03, one);
+        b.mesh(new THREE.IcosahedronGeometry(0.04, 0), 1, at(x, 0.93, z));
+      }
+      break;
+    case "telescope": {
+      // a brass tube (0) aimed at the sky on a dark tripod (1), a glass lens at its end (2)
+      const top = new THREE.Vector3(0, 0.46, 0);
+      for (let k = 0; k < 3; k++) {
+        const a = (k * Math.PI * 2) / 3 + 0.3;
+        rodIn(b, 1, top, new THREE.Vector3(Math.cos(a) * 0.3, 0, Math.sin(a) * 0.3), 0.018);
+      }
+      b.mesh(new THREE.SphereGeometry(0.05, 8, 6), 1, at(0, 0.47, 0));
+      const tilt = -0.9;
+      const [dx, dy] = [-Math.sin(tilt) * 0.35, Math.cos(tilt) * 0.35];
+      b.mesh(new THREE.CylinderGeometry(0.07, 0.1, 0.7, 12), 0, at(0.05, 0.6, 0, 1, 1, 1, 0, tilt));
+      b.mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.02, 12), 2, at(0.05 + dx, 0.6 + dy, 0, 1, 1, 1, 0, tilt));
+      b.mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.08, 8), 1, at(0.05 - dx * 1.1, 0.6 - dy * 1.1, 0, 1, 1, 1, 0, tilt));
+      break;
+    }
+    case "trophy":
+      // a golden cup (0) with two handles on a black marble base (1)
+      b.box(-0.2, 0, -0.2, 0.2, 0.16, 0.2, () => 1);
+      b.box(-0.15, 0.16, -0.15, 0.15, 0.22, 0.15, () => 1);
+      b.mesh(new THREE.CylinderGeometry(0.04, 0.1, 0.22, 12), 0, at(0, 0.33, 0));
+      b.mesh(new THREE.SphereGeometry(0.06, 10, 6), 0, at(0, 0.44, 0));
+      b.mesh(new THREE.CylinderGeometry(0.24, 0.08, 0.34, 16), 0, at(0, 0.64, 0));
+      b.mesh(new THREE.TorusGeometry(0.24, 0.02, 6, 20), 0, at(0, 0.81, 0, 1, 1, 1, 0, 0, Math.PI / 2));
+      b.mesh(new THREE.TorusGeometry(0.1, 0.022, 6, 12, Math.PI), 0, at(0.22, 0.66, 0, 1, 1, 1, 0, -Math.PI / 2));
+      b.mesh(new THREE.TorusGeometry(0.1, 0.022, 6, 12, Math.PI), 0, at(-0.22, 0.66, 0, 1, 1, 1, 0, Math.PI / 2));
+      break;
+    case "globe":
+      // the Earth (0), tilted on its axis inside a brass ring on a stand (1)
+      b.mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.06, 14), 1, at(0, 0.03, 0));
+      b.mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.2, 8), 1, at(0, 0.16, 0));
+      b.mesh(new THREE.SphereGeometry(0.3, 20, 14), 0, at(0, 0.56, 0, 1, 1, 1, 0, 0.4));
+      b.mesh(new THREE.TorusGeometry(0.34, 0.018, 6, 28), 1, at(0, 0.56, 0, 1, 1, 1, 0, 0.4));
+      break;
+    case "crystalTree": {
+      // a dark twisted trunk and branches (0) bearing glowing crystals (1)
+      b.mesh(new THREE.CylinderGeometry(0.06, 0.11, 0.5, 6), 0, at(0, 0.25, 0, 1, 1, 1, 0.3));
+      const fork = new THREE.Vector3(0, 0.45, 0);
+      for (const [x, z] of [[0.18, 0.04], [-0.16, -0.05], [0.04, 0.18], [-0.04, -0.18]] as const) rodIn(b, 0, fork, new THREE.Vector3(x, 0.62, z), 0.03);
+      for (const [x, y, z, s] of [[0, 0.75, 0, 0.17], [0.2, 0.66, 0.05, 0.13], [-0.18, 0.68, -0.06, 0.14], [0.05, 0.62, 0.2, 0.12], [-0.05, 0.64, -0.2, 0.12], [0, 0.86, 0, 0.09]] as const) {
+        b.mesh(new THREE.OctahedronGeometry(s, 0), 1, at(x, y, z, 1, 1.4, 1, x * 3));
+      }
+      break;
+    }
+    case "meteorite":
+      // a crater of dark rock (0) holding a fallen stone that still glows (1), with a few fragments
+      b.mesh(new THREE.CylinderGeometry(0.48, 0.48, 0.06, 10), 0, at(0, 0.03, 0));
+      b.mesh(new THREE.TorusGeometry(0.38, 0.07, 5, 12), 0, at(0, 0.06, 0, 1, 1, 1, 0, 0, Math.PI / 2));
+      b.mesh(new THREE.DodecahedronGeometry(0.26, 0), 1, at(0, 0.28, 0, 1.1, 0.9, 1, 0.4, 0.2));
+      for (const [x, z, s] of [[0.32, 0.12, 0.06], [-0.28, 0.2, 0.05], [0.1, -0.33, 0.05], [-0.22, -0.24, 0.04]] as const) b.mesh(new THREE.DodecahedronGeometry(s, 0), 0, at(x, 0.09, z));
+      break;
+    case "typewriter":
+      // a vintage typewriter: a dark body and roller (0), rows of ivory keys (1) and a sheet of paper (2)
+      b.box(-0.36, 0, -0.3, 0.36, 0.08, 0.3, one);
+      b.box(-0.36, 0.08, -0.3, 0.36, 0.32, -0.08, one);
+      for (let r = 0; r < 4; r++) {
+        const y = 0.09 + r * 0.05;
+        const z = 0.22 - r * 0.09;
+        b.box(-0.34, 0.08, z - 0.045, 0.34, y + 0.02, z + 0.045, one);
+        for (let k = 0; k < 8; k++) b.mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.02, 8), 1, at(-0.28 + k * 0.08, y + 0.03, z));
+      }
+      b.mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.78, 12), 0, at(0, 0.36, -0.2, 1, 1, 1, 0, Math.PI / 2));
+      for (const x of [-0.41, 0.41]) b.mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.04, 10), 0, at(x, 0.36, -0.2, 1, 1, 1, 0, Math.PI / 2));
+      b.box(-0.2, 0.36, -0.215, 0.2, 0.72, -0.205, () => 2);
+      b.box(-0.44, 0.38, -0.22, -0.4, 0.4, -0.1, one);
       break;
     case "letter": {
       // a stone pedestal (slot 0) and the marble letter (slot 1) built from its 5×5 cells, standing across the cell

@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { createApp } from "./app.js";
 import { getAuth } from "./auth.js";
 import { runCleanup } from "./cleanup.js";
+import { runCommunity } from "./community.js";
 import type { Env } from "./env.js";
 import { outsideFetch } from "./mail.js";
 import { runQuoraRetries } from "./quora.js";
@@ -20,10 +21,18 @@ try {
   // built lazily on the first auth request
 }
 
+/** wrangler.jsonc triggers.crons: the minute run of the shared monuments */
+const COMMUNITY_CRON = "* * * * *";
+
 export default {
   fetch: app.fetch,
   // the daily Cron Trigger (wrangler.jsonc triggers.crons): the guest clean-up and the sweep of expired rows (cleanup.ts)
-  async scheduled(_controller: ScheduledController, e: Env): Promise<void> {
+  async scheduled(controller: ScheduledController, e: Env): Promise<void> {
+    // D168: every minute, the shared monument takes the queued lessons (the daily jobs below run only on their own schedule)
+    if (controller.cron === COMMUNITY_CRON) {
+      await runCommunity(new Store(e.DB, e), new Date());
+      return;
+    }
     await runCleanup(e, new Date());
     // Quora conversions that could not be sent yet (D139); a failure here never affects the clean-up above
     try {

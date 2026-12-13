@@ -1,0 +1,120 @@
+/**
+ * Shared monuments of TypeWorld (TG_012, D168): everybody's lessons build them, block by block. Each monument is a deterministic list of
+ * cells (land first, then layer by layer from the bottom), computed here so the Worker places exactly the same cells in the same order on
+ * every run and a test can check them. Each design lives in its own file next to this one. Nobody may build or destroy inside a monument's zone (the zones are reserved by migration 0034).
+ */
+import { blockType } from "../world.js";
+import { babel } from "./babel.js";
+import { colosseum } from "./colosseum.js";
+import { colossus } from "./colossus.js";
+import { greatWall } from "./great-wall.js";
+import { petra } from "./petra.js";
+
+export interface MonumentCell {
+  x: number;
+  y: number;
+  z: number;
+  type: string;
+  rot: number;
+}
+
+export interface Monument {
+  slug: string;
+  /** the order of the campaign: the next starts when the previous is finished */
+  ord: number;
+  /**
+   * Where it stands in the world: the bounds of its cells, inclusive (also in migration 0034). Until the design is approved the whole
+   * rectangle is reserved; from then on only the columns of its own cells are (its land with everything on it), so the world may grow
+   * right up to its shores.
+   */
+  zone: { x0: number; z0: number; x1: number; z1: number };
+  /** how far it is moved from the coordinates it was designed at (placed a short channel off the existing world, D168) */
+  shift: { x: number; z: number };
+  /** how much longer than the first one it takes at the same typing volume */
+  factor: number;
+  /** false: designed but not approved by the owner yet; the campaign waits before it */
+  ready: boolean;
+}
+
+/**
+ * The pace (owner, 2026-12-13): the first monument takes about a week at the typing volume measured on 2026-12-13 (about 120 000 characters
+ * a day), every next one longer by its factor; more typists simply build faster. A block costs that many characters.
+ */
+export const COMMUNITY = { dailyChars: 120_000, baseDays: 7 } as const;
+
+export const MONUMENTS: readonly Monument[] = [
+  { slug: "babel", ord: 1, zone: { x0: -173, z0: -35, x1: -92, z1: 49 }, shift: { x: 42, z: 160 }, factor: 1, ready: true },
+  { slug: "colosseum", ord: 2, zone: { x0: -77, z0: 89, x1: 12, z1: 164 }, shift: { x: -28, z: 312 }, factor: 1.3, ready: true },
+  { slug: "petra", ord: 3, zone: { x0: 73, z0: 112, x1: 127, z1: 178 }, shift: { x: 198, z: 40 }, factor: 1.5, ready: true },
+  { slug: "colossus", ord: 4, zone: { x0: 78, z0: -24, x1: 174, z1: 61 }, shift: { x: 72, z: -177 }, factor: 1.8, ready: true },
+  { slug: "great_wall", ord: 5, zone: { x0: -98, z0: -144, x1: 166, z1: -69 }, shift: { x: 69, z: 208 }, factor: 2.1, ready: true },
+];
+export const monument = (slug: string): Monument | undefined => MONUMENTS.find((m) => m.slug === slug);
+export const inZone = (m: Monument, x: number, z: number): boolean => x >= m.zone.x0 && x <= m.zone.x1 && z >= m.zone.z0 && z <= m.zone.z1;
+
+/** characters per block of a monument with `total` cells */
+export const monumentPrice = (m: Monument, total: number): number => Math.max(1, Math.round((COMMUNITY.dailyChars * COMMUNITY.baseDays * m.factor) / Math.max(1, total)));
+
+/** each design and the bounds it was drawn in (in its own coordinates, before the shift) */
+const DESIGNS: Record<string, { draw: () => MonumentCell[]; bounds: Monument["zone"] }> = {
+  babel: { draw: babel, bounds: { x0: -225, z0: -200, x1: -129, z1: -104 } },
+  colosseum: { draw: colosseum, bounds: { x0: -60, z0: -232, x1: 50, z1: -142 } },
+  petra: { draw: petra, bounds: { x0: -132, z0: 66, x1: -61, z1: 142 } },
+  colossus: { draw: colossus, bounds: { x0: -2, z0: 150, x1: 118, z1: 240 } },
+  great_wall: { draw: greatWall, bounds: { x0: -170, z0: -360, x1: 100, z1: -270 } },
+};
+
+/** a design's cells where it was drawn (for placing it; the world uses monumentCells) */
+export function designCells(slug: string): MonumentCell[] {
+  const d = DESIGNS[slug];
+  if (!d) return [];
+  const b = d.bounds;
+  return grounded(d.draw().filter((c) => c.x >= b.x0 && c.x <= b.x1 && c.z >= b.z0 && c.z <= b.z1 && blockType(c.type)));
+}
+const cache = new Map<string, MonumentCell[]>();
+
+/** only the cells joined to the ground level through their faces (a broken edge may leave a piece touching only by a corner) */
+function grounded(cells: MonumentCell[]): MonumentCell[] {
+  const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
+  const all = new Set(cells.map((c) => key(c.x, c.y, c.z)));
+  const joined = new Set<string>();
+  const stack: MonumentCell[] = [];
+  const at = new Map(cells.map((c) => [key(c.x, c.y, c.z), c]));
+  for (const c of cells) if (c.y === 0) (joined.add(key(c.x, 0, c.z)), stack.push(c));
+  while (stack.length > 0) {
+    const c = stack.pop()!;
+    for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const) {
+      const k = key(c.x + dx, c.y + dy, c.z + dz);
+      if (all.has(k) && !joined.has(k)) {
+        joined.add(k);
+        stack.push(at.get(k)!);
+      }
+    }
+  }
+  return cells.filter((c) => joined.has(key(c.x, c.y, c.z)));
+}
+
+/** the columns a monument stands on (its land and everything on it): reserved once its design is approved */
+export function monumentFootprint(slug: string): Array<[number, number]> {
+  const seen = new Set<string>();
+  const out: Array<[number, number]> = [];
+  for (const c of monumentCells(slug)) {
+    const key = `${c.x},${c.z}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push([c.x, c.z]);
+    }
+  }
+  return out;
+}
+
+/** the cells of a monument in the order they are placed (empty for one not designed yet) */
+export function monumentCells(slug: string): readonly MonumentCell[] {
+  let list = cache.get(slug);
+  if (!list) {
+    const m = monument(slug);
+    list = m ? designCells(slug).map((c) => ({ ...c, x: c.x + m.shift.x, z: c.z + m.shift.z })).filter((c) => inZone(m, c.x, c.z)) : [];
+    cache.set(slug, list);
+  }
+  return list;
+}

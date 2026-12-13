@@ -1,7 +1,7 @@
 import { rememberKeys } from "./offline/lastKeys";
 import { sendFirstTouch } from "./attribution";
 import type { RecommendationAction } from "@typeguru/contracts";
-import type { AcquisitionReport, BuildersResponse, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldChunks, WorldDestroyRequest, WorldTile, WorldTileIndex, WorldState, WorldUndoRequest, WorldAdminUser, WorldPerfReport, WorldPerfReportRow, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, KeysOverview, TopBoard, TopProfile, TopResponse, TypingLanguage, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
+import type { AcquisitionReport, BuildersResponse, CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldChunks, WorldDestroyRequest, WorldTile, WorldTileIndex, WorldState, WorldUndoRequest, WorldAdminUser, WorldPerfReport, WorldPerfReportRow, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, KeysOverview, TopBoard, TopProfile, TopResponse, TypingLanguage, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
 
 /** The API client: same-origin JSON calls; the guest cookie is sent by the browser and never touched here. */
 
@@ -120,6 +120,9 @@ export type { BuilderRow, BuildersResponse, AuthConfig, Me, SettingsView, Stats,
 // ---------- TypeWorld (D126) ----------
 
 export const worldPresence = (viewer: string) => send<{ online: number }>("POST", "/api/v1/world/presence", { viewer });
+/** D168: the shared monument being built now and this person's share */
+export const fetchCommunity = () => send<CommunityStatus>("GET", "/api/v1/community");
+export const fetchCommunityLand = () => send<CommunityLand>("GET", "/api/v1/community/land");
 export const fetchWorldState = (coast = false) => send<WorldState>("GET", `/api/v1/world/state${coast ? "?coast=1" : ""}`);
 export const fetchWorldChunks = (keys: ReadonlyArray<readonly [number, number]>) => send<WorldChunks>("GET", `/api/v1/world/chunks?keys=${keys.map(([cx, cz]) => `${cx}:${cz}`).join(",")}`);
 // the cacheable map (2026-12-07): the keys of tiles (never cached), then each tile under its key (kept by the browser and the edge)

@@ -1,8 +1,9 @@
 import type { Context, Hono } from "hono";
 import { WorldBanRequestSchema, WorldPresenceSchema, WorldPerfReportSchema, type WorldPerfReport, type WorldPerfReportRow, WorldBuildRequestSchema, WorldDestroyRequestSchema, WorldUndoRequestSchema, type WorldActionResult, type WorldAdminUser, type WorldBlockInfo, type WorldChangeTuple, type WorldChanges, type WorldChunks, type WorldFigures, type WorldMode, type WorldState, type WorldTile, type WorldTileIndex, type WorldWallet, WORLD_TILE_CHUNKS } from "@typeguru/contracts";
-import { blockType, buildFactor, buildPrice, buildShapeError, CATALOG_VERSION, cellKey, chunkOf, flatError, holdsDecor, isWallDecor, packChunk, removalKind, removalPrice, slotOf, wallBehind, wallError, wouldFloat, WORLD, type Neighbour, type NeighbourAt, type PlacedBlock } from "@typeguru/core";
+import { blockType, buildFactor, isUnlocked, unlockNeed, type UnlockProgress, buildPrice, buildShapeError, CATALOG_VERSION, cellKey, chunkOf, flatError, holdsDecor, isWallDecor, packChunk, removalKind, removalPrice, slotOf, wallBehind, wallError, wouldFloat, WORLD, type Neighbour, type NeighbourAt, type PlacedBlock } from "@typeguru/core";
 import type { ZodType } from "zod";
 import { isAdmin } from "./acquisition.js";
+import { communityForgetStatements, communityMergeStatements } from "./community.js";
 import { ApiError } from "./errors.js";
 import { hit, LIMITS } from "./limits.js";
 import { accountOf, readBatch, readOwner } from "./owner.js";
@@ -80,6 +81,7 @@ export function worldMergeStatements(s: Store, guestId: string, userId: string, 
       nowIso,
     ),
     s.prepare(`DELETE FROM world_wallet WHERE owner_id = ?1 AND ${doneGuard}`, guestId),
+    ...communityMergeStatements(s, guestId, userId, doneGuard),
   ];
 }
 
@@ -92,6 +94,7 @@ export function worldForgetStatements(s: Store, owner: string): D1PreparedStatem
     s.prepare("UPDATE world_actions SET owner_id = NULL WHERE owner_id = ?1", owner),
     s.prepare("UPDATE world_actions SET block_creator = NULL WHERE block_creator = ?1", owner),
     s.prepare("DELETE FROM world_perf_reports WHERE owner_id = ?1", owner),
+    ...communityForgetStatements(s, owner),
   ];
 }
 
@@ -122,6 +125,8 @@ const RULE_STATUS: Record<string, 403 | 409 | 422 | 429> = {
   UNDO_EXPIRED: 409,
   NOT_ADMIN: 403,
   ROTATION_INVALID: 422,
+  BLOCK_LOCKED: 403,
+  ZONE_RESERVED: 403,
 };
 const RULE_TEXT: Record<string, string> = {
   WORLD_READ_ONLY: "The world is read-only for now",
@@ -140,6 +145,8 @@ const RULE_TEXT: Record<string, string> = {
   UNDO_EXPIRED: "It is too late to undo this block",
   NOT_ADMIN: "Only an administrator can do that",
   ROTATION_INVALID: "This block cannot be turned that way",
+  BLOCK_LOCKED: "This piece opens with more learned letters",
+  ZONE_RESERVED: "This place is kept for a shared monument",
 };
 /** the trigger's code inside a D1 error message, or null for any other failure */
 export const ruleCodeOf = (e: unknown): string | null => {
@@ -269,12 +276,20 @@ async function smallBody<T>(c: Context<AppEnv>, schema: ZodType<T>, max = MAX_BO
   return r.data;
 }
 
-/** the owner reads of a world route, plus the shared ones; the wallet of nobody is empty */
-async function readWorld(c: Context<AppEnv>, shared: D1PreparedStatement[]): Promise<{ owner: string | null; shared: Array<D1Result<Record<string, unknown>>>; wallet: WorldWallet }> {
+/**
+ * D167: the learned letters (the most open in any layout: the most open in one lesson, or the letters ever opened) and the completed
+ * practice lessons of all layouts, from the derived owner state (one row per layout). The Test mode keeps its own table and counts for neither.
+ */
+const PROGRESS_SQL =
+  "SELECT COALESCE(MAX(MAX(COALESCE(json_extract(state_json, '$.m'), 0), COALESCE(json_array_length(state_json, '$.o'), 0))), 0) AS letters, COALESCE(SUM(lessons_done), 0) AS lessons FROM owner_state WHERE owner_id = ?1";
+const progressOf = (r: Record<string, unknown> | undefined): UnlockProgress => ({ letters: n(r?.letters), lessons: n(r?.lessons) });
+
+/** the owner reads of a world route, plus the shared ones; the wallet (and with `progress` the learned letters) of nobody is empty */
+async function readWorld(c: Context<AppEnv>, shared: D1PreparedStatement[], progress = false): Promise<{ owner: string | null; shared: Array<D1Result<Record<string, unknown>>>; wallet: WorldWallet; progress: UnlockProgress }> {
   const s = c.get("store");
-  const { owner, results } = await readBatch(c, (o) => [...shared, s.prepare(WALLET_SQL, o)]);
-  if (owner) return { owner, shared: results.slice(0, shared.length), wallet: walletOf(results[shared.length]!.results[0]) };
-  return { owner: null, shared: shared.length ? await s.batch(shared) : [], wallet: walletOf(undefined) };
+  const { owner, results } = await readBatch(c, (o) => [...shared, s.prepare(WALLET_SQL, o), ...(progress ? [s.prepare(PROGRESS_SQL, o)] : [])]);
+  if (owner) return { owner, shared: results.slice(0, shared.length), wallet: walletOf(results[shared.length]!.results[0]), progress: progressOf(progress ? results[shared.length + 1]!.results[0] : undefined) };
+  return { owner: null, shared: shared.length ? await s.batch(shared) : [], wallet: walletOf(undefined), progress: progressOf(undefined) };
 }
 
 export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
@@ -285,9 +300,13 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const shared = [s.prepare(META_SQL)];
     // an account: whether it is stopped, whether it is an administrator (D151) and, for the first view, its newest standing block
     if (account) shared.push(s.prepare("SELECT 1 AS blocked FROM world_blocked WHERE owner_id = ?1", account.id), s.prepare("SELECT 1 AS admin FROM user_roles WHERE user_id = ?1 AND role = 'admin'", account.id));
-    if (account && coast) shared.push(s.prepare("SELECT x, z FROM world_blocks WHERE creator_id = ?1 ORDER BY id DESC LIMIT 1", account.id));
+    if (account && coast) shared.push(s.prepare(
+      // its newest hand build that still stands: a monument's blocks signed with the account are not its home (by the partial index of 0034)
+      "SELECT b.x, b.z FROM world_actions a JOIN world_blocks b ON b.id = a.id WHERE a.owner_id = ?1 AND a.kind = 'build' AND a.community = 0 ORDER BY a.id DESC LIMIT 1",
+      account.id,
+    ));
     if (coast) shared.push(s.prepare("SELECT cx, cz, land FROM world_chunks WHERE land > 0 LIMIT ?1", WORLD_LIMITS.landChunks));
-    const { shared: rows, wallet } = await readWorld(c, shared);
+    const { shared: rows, wallet, progress } = await readWorld(c, shared, true);
     const meta = rows[0]!.results[0];
     const mode = (meta?.mode as WorldMode | undefined) ?? "open";
     const blocked = account ? rows[1]!.results.length > 0 : false;
@@ -300,6 +319,7 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
       canEdit: Boolean(account) && !blocked && (mode !== "read_only" || admin),
       blocked,
       admin,
+      progress,
       mode,
       catalogVersion: CATALOG_VERSION,
       foreignDestroyLimit: n(meta?.foreign_destroy_limit),
@@ -465,7 +485,7 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     // D151: a block an administrator built in admin mode is signed "admin" (the build action of the block has the same id)
     // the block and the session side by side (one round trip less)
     const [row, account] = await Promise.all([
-      c.get("store").prepare('SELECT b.id, b.type, b.created_at, b.creator_id, u.name, a.rule, a.id AS action_id FROM world_blocks b LEFT JOIN "user" u ON u.id = b.creator_id LEFT JOIN world_actions a ON a.id = b.id WHERE b.id = ?1', id).first<Record<string, unknown>>(),
+      c.get("store").prepare('SELECT b.id, b.type, b.created_at, b.creator_id, u.name, a.rule, a.community, a.id AS action_id FROM world_blocks b LEFT JOIN "user" u ON u.id = b.creator_id LEFT JOIN world_actions a ON a.id = b.id WHERE b.id = ?1', id).first<Record<string, unknown>>(),
       accountOf(c),
     ]);
     if (!row) throw new ApiError(404, "STALE_TARGET", "This block is gone");
@@ -474,6 +494,7 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const byAdmin = row.rule === "admin" || (id > 0 && row.action_id == null);
     const info: WorldBlockInfo = { id, type: String(row.type), createdAt: String(row.created_at), creatorName: row.name == null || byAdmin ? null : String(row.name), island: id < 0, mine: Boolean(account && row.creator_id != null && String(row.creator_id) === account.id) };
     if (byAdmin) info.admin = true;
+    if (Number(row.community) === 1) info.community = true;
     return c.json(info);
   });
 
@@ -482,15 +503,28 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const since = Number(c.req.query("since"));
     if (!Number.isSafeInteger(since) || since < 0) throw new ApiError(400, "VALIDATION_ERROR", "since must be a revision");
     const s = c.get("store");
-    const { shared, wallet } = await readWorld(c, [
+    const { owner, shared, wallet } = await readWorld(c, [
       s.prepare(META_SQL),
-      s.prepare("SELECT id, kind, x, y, z, type, rot, block_id FROM world_actions WHERE id > ?1 ORDER BY id LIMIT ?2", since, WORLD_LIMITS.changesPerPoll + 1),
+      // the builder's public display name rides with a hand build (a primary-key read per build), for the page's short activity highlight
+      s.prepare(
+        `SELECT a.id, a.kind, a.x, a.y, a.z, a.type, a.rot, a.block_id, a.owner_id, a.community, a.rule, u.name FROM world_actions a
+         LEFT JOIN "user" u ON a.kind = 'build' AND a.community = 0 AND u.id = a.owner_id
+           AND NOT EXISTS (SELECT 1 FROM leaderboard l WHERE l.user_id = u.id AND l.hidden = 1)
+         WHERE a.id > ?1 ORDER BY a.id LIMIT ?2`,
+        since,
+        WORLD_LIMITS.changesPerPoll + 1,
+      ),
     ]);
     const rows = shared[1]!.results;
     const more = rows.length > WORLD_LIMITS.changesPerPoll;
-    const changes = rows.slice(0, WORLD_LIMITS.changesPerPoll).map(changeOf);
+    const kept = rows.slice(0, WORLD_LIMITS.changesPerPoll);
+    const changes = kept.map(changeOf);
     const meta = shared[0]!.results[0];
     const out: WorldChanges = { revision: more ? changes[changes.length - 1]![0] : Math.max(since, n(meta?.revision)), changes, more, figures: figuresOf(meta), wallet };
+    const who = kept
+      .filter((r) => r.kind === "build" && n(r.community) === 0 && r.owner_id != null && String(r.owner_id) !== owner)
+      .map((r): [number, string | null] => [n(r.id), r.rule === "admin" || r.name == null ? null : String(r.name)]);
+    if (who.length > 0) out.who = who;
     return c.json(out);
   });
 
@@ -623,6 +657,12 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
           slotOf(body.type, body.rot),
         ),
       async () => {
+        // D167: a special piece needs its group of letters (an administrator builds anything); the progress only grows, so a check before
+        // the insert is enough
+        if (type.unlock && !admin) {
+          const progress = progressOf((await s.prepare(PROGRESS_SQL, owner).first<Record<string, unknown>>()) ?? undefined);
+          if (!isUnlocked(type, progress)) throw ruleError("BLOCK_LOCKED", { group: type.unlock, need: unlockNeed(type.unlock), progress });
+        }
         // D129: nothing on a thin block, no thin block under a block
         if (body.y >= 1) {
           // D143: wall decor also reads the wall behind it, in the same round trip

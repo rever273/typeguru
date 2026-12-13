@@ -66,10 +66,14 @@ const NO_LESSONS = "NOT EXISTS (SELECT 1 FROM key_lessons l WHERE l.owner_id = %
 const gone = (table: string, col: string): string =>
   `DELETE FROM ${table} WHERE ${col} IN (SELECT value FROM json_each(?1)) AND EXISTS (SELECT 1 FROM owners o WHERE o.id = ${table}.${col} AND o.kind = 'guest' AND o.deleting_at IS NOT NULL AND o.merged_into IS NULL) AND ${NO_LESSONS.replace("%", `${table}.${col}`)}`;
 const FINISH_SQL = [
+  // D168: a queue run that read these guests' rows before this batch must not commit after it (its shares would be orphans)
+  `UPDATE community_builds SET run = run + 1 WHERE started_at IS NOT NULL AND finished_at IS NULL AND EXISTS (SELECT 1 FROM community_queue q WHERE q.owner_id IN (SELECT value FROM json_each(?1)))`,
   gone("owner_state", "owner_id"),
   gone("owner_settings", "owner_id"),
   gone("owner_daily", "owner_id"),
   gone("world_wallet", "owner_id"),
+  gone("community_queue", "owner_id"),
+  gone("community_shares", "owner_id"),
   `DELETE FROM owners WHERE id IN (SELECT value FROM json_each(?1)) AND kind = 'guest' AND deleting_at IS NOT NULL AND merged_into IS NULL AND ${NO_LESSONS.replace("%", "owners.id")}
      AND NOT EXISTS (SELECT 1 FROM owner_state x WHERE x.owner_id = owners.id) AND NOT EXISTS (SELECT 1 FROM owner_settings x WHERE x.owner_id = owners.id) AND NOT EXISTS (SELECT 1 FROM owner_daily x WHERE x.owner_id = owners.id)
      AND NOT EXISTS (SELECT 1 FROM world_wallet x WHERE x.owner_id = owners.id) AND NOT EXISTS (SELECT 1 FROM typing_tests x WHERE x.owner_id = owners.id)`,

@@ -1,0 +1,156 @@
+import type { MonumentCell } from "./index.js";
+import { hash, riseRot, Cells, island } from "./cells.js";
+
+/**
+ * The Colosseum: an elliptic amphitheatre of four storeys (three arcades with Tuscan, then white columns, and a windowed attic under a
+ * cornice), two vaulted corridors behind the facade, an inner arcade, a stepped cavea down to a marble podium and a sand arena. Whole, as it
+ * stood in antiquity (D168, owner): no fallen side, the arena floor over the hypogeum, and the wooden masts of the velarium (the awning
+ * drawn over the seats) standing round the top of the facade, its canvas drawn over the walls and the seats and open over the arena. The four gates on the axes lead under the seats straight to the arena. On an oval island with a paved square and cypresses.
+ */
+export function colosseum(): MonumentCell[] {
+  const c = new Cells();
+  const cx = -5;
+  const cz = -187;
+  const shore = island(c, cx, cz, 36, 2.9, 1.22);
+  const A = 33;
+  const B = 27;
+  const inside = (dx: number, dz: number, a: number, b: number) => (dx / a) ** 2 + (dz / b) ** 2 <= 1;
+  // the island always holds the whole square with a strip of grass and a beach round it (the coast never cuts the paving)
+  for (let x = cx - A - 9; x <= cx + A + 9; x++)
+    for (let z = cz - B - 9; z <= cz + B + 9; z++) {
+      const dx = x - cx;
+      const dz = z - cz;
+      if (!inside(dx, dz, A + 9, B + 9) || shore(x, z) >= 3) continue;
+      c.put(x, 0, z, inside(dx, dz, A + 7, B + 7) ? (hash(x, z, 29) < 0.18 ? "meadow" : "grass") : "sand");
+    }
+  /** 0 the facade, 1-2 the corridors, 3 the inner arcade, 4-12 the cavea, 13 the podium, 14+ the arena; -1 outside */
+  const ringOf = (dx: number, dz: number): number => {
+    if (!inside(dx, dz, A, B)) return -1;
+    let k = 0;
+    while (k < B - 1 && inside(dx, dz, A - k - 1, B - k - 1)) k++;
+    return k;
+  };
+  // the bays of the two arcades (the facade and the inner one): each ring's cells in order round it, so piers and openings alternate one by
+  // one (a bay number from the angle alone gave two piers or two openings side by side where the cells of the curve bunch up); the count
+  // starts at the west gate, where an odd count's seam is hidden
+  const bays = new Map<string, number>();
+  for (const k of [0, 3]) {
+    const list: Array<{ key: string; t: number; r: number }> = [];
+    for (let dx = -A; dx <= A; dx++)
+      for (let dz = -B; dz <= B; dz++) if (ringOf(dx, dz) === k) list.push({ key: `${dx},${dz}`, t: Math.atan2(dz / B, dx / A), r: Math.hypot(dx / A, dz / B) });
+    list.sort((a, b) => a.t - b.t || a.r - b.r);
+    list.forEach((p, i) => bays.set(p.key, i));
+  }
+  const storey = 7;
+  const top = 4 * storey + 1; // the cornice row
+  const seat = (k: number) => Math.round(26 - ((k - 4) * 18) / 8);
+  const span = A + 6;
+  for (let x = cx - span; x <= cx + span; x++)
+    for (let z = cz - span; z <= cz + span; z++) {
+      const dx = x - cx;
+      const dz = z - cz;
+      const k = ringOf(dx, dz);
+      const t = Math.atan2(dz / B, dx / A);
+      // the outward normal of the ellipse here: arches span across it, the seats rise along it
+      const nx = dx / (A * A);
+      const nz = dz / (B * B);
+      const across = Math.abs(nz) > Math.abs(nx) ? 0 : 1;
+      const outward = riseRot(nx, nz);
+      const gate = Math.abs(dx) <= 1 || Math.abs(dz) <= 1;
+      if (k < 0) {
+        // the square around it, travertine with a darker border
+        if (inside(dx, dz, A + 5, B + 5)) {
+          c.put(x, 1, z, inside(dx, dz, A + 4, B + 4) ? "paving_grey" : "cobble_pavers");
+        }
+        else if (shore(x, z) > 3.5 && hash(x, z, 5) < 0.04) c.put(x, 1, z, "pine_tree");
+        continue;
+      }
+      const put = (y: number, type: string, rot = 0) => c.put(x, y, z, type, rot);
+      if (k === 0 || k === 3) {
+        // an arcade: a pier with a column every other cell, an arch over each opening, a solid band above; the attic has small windows
+        const bay = bays.get(`${dx},${dz}`)!;
+        const pier = bay % 2 === 0;
+        const stone = k === 0 ? "travertine" : "limestone";
+        const storeys = 4;
+        for (let s = 0; s < storeys; s++) {
+          const y0 = 1 + s * storey;
+          for (let r = 0; r < storey; r++) {
+            const y = y0 + r;
+            if (s === 3 && k === 0) {
+              // the attic of the facade: pilasters, square windows between them, red banners hanging outside it
+              put(y, r === 3 && bay % 4 === 2 ? "window_white" : stone);
+              if (r === 4 && bay % 12 === 6) {
+                const [ox, oz] = Math.abs(nz) > Math.abs(nx) ? [0, Math.sign(nz)] : [Math.sign(nx), 0];
+                if (ringOf(dx + ox, dz + oz) < 0) c.put(x + ox, y, z + oz, "banner_red", riseRot(-ox, -oz));
+              }
+              continue;
+            }
+            if (gate && s === 0) {
+              // the gates on the axes: an opening as high as the other arches, three wide, leading through to the arena
+              if (r === 5) put(y, "arch_stone", across);
+              else if (r === 6) put(y, stone);
+              continue;
+            }
+            if (pier) put(y, r >= 1 && r <= 4 ? (s === 0 ? "column_stone" : "column_white") : stone);
+            else if (r === 5) put(y, "arch_stone", across);
+            else if (r === 6 || (r === 0 && s > 0)) put(y, stone);
+          }
+        }
+        // the cornice hangs on the outer face of the facade's top row (wall decor: the wall is behind it), never on the wall's top
+        if (k === 0) {
+          const [ox, oz] = Math.abs(nz) > Math.abs(nx) ? [0, Math.sign(nz)] : [Math.sign(nx), 0];
+          if (ringOf(dx + ox, dz + oz) < 0) c.put(x + ox, top - 1, z + oz, "cornice_stone", riseRot(-ox, -oz));
+          // the velarium: a wooden mast on every eighth pier, standing on the top of the attic
+          if (pier && bay % 8 === 0) for (let y = top; y < top + 5; y++) c.put(x, y, z, "oak_log");
+        }
+        continue;
+      }
+      if (k <= 2) {
+        // the corridors: a vaulted floor at each storey and the roof
+        for (let s = 1; s <= 4; s++) put(1 + s * storey - (s === 4 ? 1 : 0), "stone_bricks");
+        continue;
+      }
+      if (k <= 12) {
+        // the cavea: rows of stone seats rising outwards on solid masonry
+        const h = seat(k);
+        // the gates' passages run under the seats to the arena (open up to 4, vaulted above)
+        for (let y = 1; y < h; y++) if (!(gate && y <= 4)) c.put(x, y, z, y < h - 2 ? (gate && y === 5 ? "stone_bricks" : "stone") : k % 3 === 0 ? "limestone" : "stone_bricks");
+        c.put(x, h, z, k === 12 ? "marble" : "stairs_stone", outward);
+        continue;
+      }
+      if (k === 13) {
+        // the podium round the arena, with the gates of the axes
+        // the gates' passages come out on the arena floor
+        for (let y = 1; y <= seat(12) - 2; y++) if (!(gate && y <= 4)) c.put(x, y, z, "marble");
+        if (!gate) c.put(x, seat(12) - 1, z, "fence_iron", across);
+        continue;
+      }
+      // the arena: a floor of sand level with the square outside (the hypogeum is hidden under it, as in the games)
+      c.put(x, 0, z, "stone");
+      c.put(x, 1, z, hash(x, z, 63) < 0.12 ? "red_sand" : "sand");
+    }
+  // the velarium: a canvas drawn over the walls and the seats at the height of the masts' feet, open over the arena
+  for (let x = cx - A; x <= cx + A; x++)
+    for (let z = cz - B; z <= cz + B; z++) {
+      const k = ringOf(x - cx, z - cz);
+      if (k >= 0 && k <= 13 && !c.has(x, top, z)) c.put(x, top, z, "canvas");
+    }
+  c.fillEnclosed(() => "stone");
+  // torches round the square, a fountain and an obelisk at the ends of the island, flowers in the grass
+  for (let x = cx - span - 8; x <= cx + span + 8; x++)
+    for (let z = cz - span; z <= cz + span; z++) {
+      const dx = x - cx;
+      const dz = z - cz;
+      if (inside(dx, dz, A + 5, B + 5) && !inside(dx, dz, A + 4, B + 4)) {
+        const t = Math.atan2(dz / B, dx / A);
+        const step = Math.round((t + Math.PI) * 9);
+        if (Math.abs((t + Math.PI) * 9 - step) < 0.12 && step % 2 === 0) c.dress(x, z, "torch");
+      } else if (c.top(x, z) === 0 && shore(x, z) > 3) {
+        const n = hash(x, z, 65);
+        if (n < 0.04) c.dress(x, z, n < 0.02 ? "flowers_red" : "flowers_yellow");
+        else if (n < 0.055) c.dress(x, z, "bush");
+      }
+    }
+  for (const [x, type] of [[cx - A - 7, "fountain"], [cx + A + 7, "obelisk"]] as const) if (c.top(x, cz) <= 1) c.dress(x, cz, type);
+  return c.list(cx, cz);
+}

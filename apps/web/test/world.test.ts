@@ -330,6 +330,31 @@ describe("TypeWorld sync", () => {
     expect(sink.blocks.has(a.id)).toBe(true);
     expect(sink.blocks.has(b.id)).toBe(false);
   });
+  it("keeps rapid removals of shared-cell decor independent across a snapshot, a refusal and a confirmation", async () => {
+    const sink = sinkOf();
+    const first = { id: 3, x: 1, y: 1, z: 1, type: "ivy", rot: 0 };
+    const second = { ...first, id: 4, rot: 1 };
+    const sync = new WorldSync(sink, {
+      chunks: async (keys) => ({
+        revision: 9,
+        chunks: keys.map(([cx, cz]) => ({ cx, cz, revision: 9, ...packChunk(cx, cz, [first, second]) })),
+      }),
+      changes: async () => ({ revision: 9, changes: [], more: false, figures: empty, wallet }),
+    });
+    await sync.ensure([[0, 0]]);
+    sync.hide(first.id);
+    sync.hide(second.id);
+    await sync.reloadAll();
+    expect(sink.blocks.size).toBe(0);
+
+    sync.unhide(first);
+    expect([...sink.blocks.keys()]).toEqual([first.id]);
+    sync.applyOwn(destroy(10, second.id, second.x, second.y, second.z));
+    sync.forget(second.id);
+    await sync.reloadAll();
+    expect([...sink.blocks.keys()]).toEqual([first.id]);
+  });
+
   it("D144: a removal waiting for its undo hides the block from snapshots and polls; undo brings it back", async () => {
     const sink = sinkOf();
     const block = { id: 3, x: 0, y: 0, z: 0, type: "grass", rot: 0 };

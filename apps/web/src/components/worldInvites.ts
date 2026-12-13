@@ -1,0 +1,67 @@
+/**
+ * When to invite a typist to TypeWorld (D166). A typist who has not built yet hears about it at 1 000, 5 000 and 25 000 points; one who
+ * has spent points already knows the world and is reminded once more, when 5 000 points have gathered again. Never more than three
+ * invitations a person, counted in this browser (localStorage): a second device may repeat them, which is fine for a hint.
+ *
+ * The points are the server's wallet; it is read only when the characters typed since the last look could have reached the next mark
+ * (a typed character earns at most one point), so most lessons cost no request at all.
+ */
+import type { WorldWallet } from "@typeguru/contracts";
+
+export const INVITE_MARKS = [1000, 5000, 25_000] as const;
+export const AFTER_BUILD_MARK = 5000;
+export const MOST_INVITES = 3;
+
+export interface InviteState {
+  /** invitations shown so far */
+  shown: number;
+  /** the one reminder after building has been shown: nothing more, ever */
+  done: boolean;
+  /** the total of typed characters from which the wallet is worth reading again */
+  check: number;
+}
+
+const KEY = "tg_world_invites";
+/** the old one-time invitation (level 3) counts as the first one */
+const LEGACY_KEY = "tg_world_invite_seen";
+
+export function readInviteState(): InviteState {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) {
+      const v = JSON.parse(raw) as Partial<InviteState>;
+      return { shown: Number(v.shown) || 0, done: v.done === true, check: Number(v.check) || 0 };
+    }
+    return { shown: localStorage.getItem(LEGACY_KEY) === "1" ? 1 : 0, done: false, check: 0 };
+  } catch {
+    // no storage: never invite, rather than invite after every lesson
+    return { shown: MOST_INVITES, done: true, check: 0 };
+  }
+}
+
+export function saveInviteState(s: InviteState): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(s));
+  } catch {
+    /* unavailable */
+  }
+}
+
+/** whether this lesson's character total is worth a look at the wallet */
+export const inviteDue = (s: InviteState, charsTotal: number): boolean => !s.done && s.shown < MOST_INVITES && charsTotal >= s.check;
+
+/**
+ * The decision once the wallet is read: an invitation (and the state after it), or none and the character total to look again at.
+ * `first` is the first invitation this person sees: it gets the dialog, later ones a toast.
+ */
+export function decideInvite(s: InviteState, wallet: Pick<WorldWallet, "balance" | "buildSpent">, charsTotal: number): { state: InviteState; invite: { points: number; first: boolean } | null } {
+  const built = wallet.buildSpent > 0;
+  const mark = built ? AFTER_BUILD_MARK : INVITE_MARKS[s.shown];
+  if (mark === undefined) return { state: { ...s, done: true }, invite: null };
+  if (wallet.balance < mark) return { state: { ...s, check: charsTotal + (mark - wallet.balance) }, invite: null };
+  // a jump past several marks counts them all: a typist who reached 25 000 at once is not invited twice more
+  const shown = built ? s.shown + 1 : Math.max(s.shown + 1, INVITE_MARKS.filter((m) => wallet.balance >= m).length);
+  const done = built || shown >= MOST_INVITES;
+  const next = done ? 0 : charsTotal + (INVITE_MARKS[shown]! - wallet.balance);
+  return { state: { shown, done, check: next }, invite: { points: wallet.balance, first: s.shown === 0 } };
+}

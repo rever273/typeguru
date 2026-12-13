@@ -1734,3 +1734,35 @@ button.typing-paused {
     background: transparent;
     color: var(--muted);
 }
+
+/* D168: the shared monument on the practice page: one quiet line */
+.community-strip {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 1.5rem auto 0;
+    max-width: 52rem;
+    padding: 0.35rem 0.5rem 0.35rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 0.6rem;
+    font-size: 0.82rem;
+    color: var(--muted);
+}
+.community-strip > .pi {
+    color: #e0b04a;
+}
+.community-strip-text {
+    flex: 1;
+    min-width: 0;
+}
+.community-strip-share {
+    margin-left: 0.6rem;
+    opacity: 0.8;
+}
+.community-strip-hide {
+    background: none;
+    border: 0;
+    color: var(--muted);
+    cursor: pointer;
+    padding: 0.2rem 0.3rem;
+}

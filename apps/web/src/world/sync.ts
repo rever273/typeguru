@@ -21,6 +21,7 @@ export interface MapSink {
   add(b: SyncBlock): void;
   remove(id: number): void;
   blocksInChunk(cx: number, cz: number): SyncBlock[];
+  setChunkKnown?(cx: number, cz: number, known: boolean): void;
   /** gives a shown block another id in place (nothing is redrawn); false when it cannot */
   rekey?(from: number, to: number): boolean;
 }
@@ -117,6 +118,7 @@ export class WorldSync {
     for (const b of this.own.values()) if (b.id > c.revision && chunkOf(b.x) === c.cx && chunkOf(b.z) === c.cz && !this.removed.has(b.id) && !this.hidden.has(b.id)) this.sink.add(b);
     for (const b of this.pending.values()) if (chunkOf(b.x) === c.cx && chunkOf(b.z) === c.cz && !this.sink.blocksInChunk(c.cx, c.cz).some((o) => o.x === b.x && o.y === b.y && o.z === b.z && slotsClash(o, b))) this.sink.add(b);
     this.chunks.set(key, c.revision);
+    this.sink.setChunkKnown?.(c.cx, c.cz, true);
     this.failedAt.delete(key);
     // the actions after this snapshot must reach this chunk too
     this.since = Math.min(this.since, c.revision);
@@ -309,6 +311,7 @@ export class WorldSync {
     for (const { key, cx, cz } of far) {
       for (const b of this.sink.blocksInChunk(cx, cz)) this.sink.remove(b.id);
       this.chunks.delete(key);
+      this.sink.setChunkKnown?.(cx, cz, false);
     }
   }
 

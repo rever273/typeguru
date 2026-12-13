@@ -56,6 +56,7 @@ const world = {
       "space": "Space & sci-fi",
       "street": "Street & town",
       "harbor": "Water & harbour",
+      "unique": "Unique",
       "winter": "Winter & holidays"
     },
     "viewLabel": "The 3D world",
@@ -125,6 +126,46 @@ const world = {
         "park": {
           "name": "Park",
           "desc": "Paths, a pond, trees, benches, lamps and flower beds. Almost flat, good between houses."
+        },
+        "noodleKiosk": {
+          "name": "Ramen kiosk",
+          "desc": "Put a giant bowl of noodles on the roof and give a spare street corner a place to stop."
+        },
+        "skatePark": {
+          "name": "Skate park",
+          "desc": "Build two facing ramps, a low practice ledge and a blue stripe down the middle."
+        },
+        "greenhouse": {
+          "name": "Botanical greenhouse",
+          "desc": "Raise a stepped glass roof over rows of red and yellow flowers."
+        },
+        "driveIn": {
+          "name": "Drive-in cinema",
+          "desc": "Park a row of cars in front of a giant pixel-art screen and add a snack cart by the entrance."
+        },
+        "helipad": {
+          "name": "Rooftop helipad",
+          "desc": "Give a glass-fronted building a bright landing pad with floodlights on the corners."
+        },
+        "arcade": {
+          "name": "Neon arcade",
+          "desc": "Turn a dark storefront into an arcade with a cyan marquee and a pink roofline."
+        },
+        "aquarium": {
+          "name": "Walk-up aquarium",
+          "desc": "Make a glass tank with a giant yellow pixel fish and blue crystals on the bottom."
+        },
+        "launchPad": {
+          "name": "Rocket launch pad",
+          "desc": "Build a striped rocket with red fins, a marked pad and lights aimed at the launch site."
+        },
+        "robot": {
+          "name": "Robot sculpture",
+          "desc": "Give a town square a metal robot with glowing eyes and outstretched arms."
+        },
+        "observatory": {
+          "name": "Glass observatory",
+          "desc": "Build a white observatory with a stepped glass dome and a lamp-lit path to the door."
         },
         "stadium": {
           "name": "Stadium",
@@ -227,6 +268,8 @@ const world = {
     },
     "confirmBuild": "Build here",
     "confirmDestroy": "Destroy this block",
+    "locked": "{{name}} opens at {{letters}} learned letters and {{lessons}} practice lessons. You have {{haveLetters}} letters and {{haveLessons}} lessons: keep practising in Key Builder.",
+    "lockedShort": "{{letters}} letters",
     "notEnough": "Not enough points: {{price}} needed, you have {{balance}} ({{missing}} more). A lesson or two will do it.",
     "noWebgl": "This browser cannot show 3D graphics, so TypeWorld is not available here. Practice works as usual.",
     "errors": {
@@ -257,6 +300,8 @@ const world = {
       "OUT_OF_BOUNDS": "This cell is outside the world (up to 60 blocks high).",
       "ROTATION_INVALID": "This block cannot be turned.",
       "TERRAIN_ONLY_AT_GROUND": "Only land can be placed at sea level.",
+      "BLOCK_LOCKED": "This piece opens with more learned letters.",
+      "ZONE_RESERVED": "This land belongs to a shared monument that everyone builds by typing. Build next to its shore.",
       "SIGN_IN_REQUIRED": "Log in to build.",
       "ACCOUNT_DELETING": "This account is being deleted.",
       "UNDO_EXPIRED": "It is too late to undo this block.",
@@ -296,6 +341,8 @@ const world = {
       "failed": "The report was not sent. Try again in a few minutes."
     },
     "info": {
+      "communityBy": "Built by {{name}}'s lessons for the shared monument",
+      "communityGuest": "Built by a guest's lessons for the shared monument",
       "admin": "Built by admin",
       "by": "Built by {{name}}",
       "island": "Part of the starting island",
@@ -387,6 +434,26 @@ const world = {
     "iron_block": "Iron block",
     "iron_lattice": "Iron lattice",
     "floodlight": "Floodlight",
+    "fountain": "Fountain",
+    "windmill": "Windmill",
+    "hot_air_balloon": "Hot air balloon",
+    "ferris_wheel": "Ferris wheel",
+    "lighthouse_lamp": "Lighthouse lamp",
+    "treasure_chest": "Treasure chest",
+    "sphinx": "Sphinx",
+    "dragon_egg": "Dragon egg",
+    "rune_stone": "Rune stone",
+    "great_bell": "Great bell",
+    "rocket": "Rocket",
+    "satellite": "Satellite",
+    "robot": "Robot",
+    "teleporter": "Teleporter",
+    "telescope": "Telescope",
+    "golden_trophy": "Golden trophy",
+    "globe": "Globe",
+    "crystal_tree": "Crystal tree",
+    "meteorite": "Meteorite",
+    "typewriter": "Typewriter",
     "color_white": "White",
     "color_light_grey": "Light grey",
     "color_grey": "Grey",
@@ -429,6 +496,7 @@ const world = {
     "slab_stone": "Stone slab",
     "slab_wood": "Wooden slab",
     "slab_concrete": "Concrete slab",
+    "canvas": "Canvas awning",
     "roof_red": "Red tiled roof",
     "roof_slate": "Slate roof",
     "roof_green": "Green copper roof",

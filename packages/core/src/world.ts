@@ -25,8 +25,8 @@ export const WORLD = {
   onForeignFactor: 2,
 } as const;
 
-export type BlockCategory = "terrain" | "stone" | "wood" | "construction" | "colors" | "roads" | "architecture" | "decor" | "nature" | "letters" | "fantasy" | "space" | "street" | "harbor" | "winter";
-export const BLOCK_CATEGORIES: readonly BlockCategory[] = ["terrain", "roads", "construction", "architecture", "street", "harbor", "winter", "fantasy", "space", "decor", "stone", "wood", "colors", "nature", "letters"];
+export type BlockCategory = "terrain" | "stone" | "wood" | "construction" | "colors" | "roads" | "architecture" | "decor" | "nature" | "letters" | "fantasy" | "space" | "street" | "harbor" | "winter" | "unique";
+export const BLOCK_CATEGORIES: readonly BlockCategory[] = ["terrain", "unique", "roads", "construction", "architecture", "street", "harbor", "winter", "fantasy", "space", "decor", "stone", "wood", "colors", "nature", "letters"];
 
 export type BlockShape =
   | "cube"
@@ -106,7 +106,28 @@ export type BlockShape =
   | "van"
   // D165: an open iron girder cube (a tower's lattice) and a floodlight
   | "lattice"
-  | "floodlight";
+  | "floodlight"
+  // D167: twenty unique pieces, opened by learned letters
+  | "fountain"
+  | "windmill"
+  | "balloon"
+  | "ferrisWheel"
+  | "beacon"
+  | "chest"
+  | "sphinx"
+  | "dragonEgg"
+  | "runeStone"
+  | "bell"
+  | "rocket"
+  | "satellite"
+  | "robot"
+  | "teleporter"
+  | "telescope"
+  | "trophy"
+  | "globe"
+  | "crystalTree"
+  | "meteorite"
+  | "typewriter";
 
 /** a procedural surface: pattern, base colour, accent colour */
 export type Pattern =
@@ -183,11 +204,40 @@ export interface BlockType {
   place?: "outdoor" | "indoor";
   /** D163: a vehicle: the only thing that may stand on a roadway (it also stands on a pavement or a floor) */
   vehicle?: boolean;
+  /** D167: a special piece: placed only by somebody who has opened this group (1..4) of letters (see unlockNeed); everybody sees it */
+  unlock?: UnlockGroup;
 }
+
+/**
+ * D167: special pieces open in groups as a typist opens Key Builder letters: one group every 5 letters after the 6 everybody starts
+ * with, and about 3 completed practice lessons per letter opened (so lowering the target speed alone opens nothing). Speed never gates
+ * a block. Letters: the most opened in any layout; lessons: practice lessons of all layouts (the Test mode counts for neither).
+ */
+export type UnlockGroup = 1 | 2 | 3 | 4;
+export const UNLOCK = { startLetters: 6, lettersPerGroup: 5, lessonsPerLetter: 3, groups: 4 } as const;
+export interface UnlockProgress {
+  letters: number;
+  lessons: number;
+}
+export const unlockNeed = (group: UnlockGroup): UnlockProgress => ({
+  letters: UNLOCK.startLetters + UNLOCK.lettersPerGroup * group,
+  lessons: UNLOCK.lessonsPerLetter * UNLOCK.lettersPerGroup * group,
+});
+/** the highest group open with this progress (0 = none) */
+export function unlockedGroup(p: UnlockProgress): number {
+  let g = 0;
+  while (g < UNLOCK.groups) {
+    const need = unlockNeed((g + 1) as UnlockGroup);
+    if (p.letters < need.letters || p.lessons < need.lessons) break;
+    g++;
+  }
+  return g;
+}
+export const isUnlocked = (t: BlockType, p: UnlockProgress): boolean => !t.unlock || unlockedGroup(p) >= t.unlock;
 
 const f = (p: Pattern, c: string, a?: string): Face => (a ? { p, c, a } : { p, c });
 /** build prices (D127: a tenth of the spec's defaults, so one lesson of about 150 characters buys about ten blocks) */
-const COST: Record<BlockCategory, number> = { terrain: 10, roads: 10, colors: 10, wood: 12, stone: 15, construction: 15, architecture: 15, decor: 15, nature: 20, letters: 25, fantasy: 20, space: 20, street: 15, harbor: 15, winter: 15 };
+const COST: Record<BlockCategory, number> = { terrain: 10, roads: 10, colors: 10, wood: 12, stone: 15, construction: 15, architecture: 15, decor: 15, nature: 20, letters: 25, fantasy: 20, space: 20, street: 15, harbor: 15, winter: 15, unique: 30 };
 
 const list: BlockType[] = [];
 // every block may be turned (D128): sides, grain, markings and decorations differ by direction
@@ -331,6 +381,8 @@ arch("stairs_brick", "stairs", [BRICK, BRICK, BRICK]);
 arch("slab_stone", "slab", [f("panel", "#b5b5b0", "#9a9a95"), f("panel", "#b5b5b0", "#9a9a95"), f("panel", "#b5b5b0", "#9a9a95")], false);
 arch("slab_wood", "slab", [OAK, OAK, OAK], false);
 arch("slab_concrete", "slab", [f("noise", "#b8b8b4", "#a5a5a1"), f("noise", "#b8b8b4", "#a5a5a1"), f("noise", "#b8b8b4", "#a5a5a1")], false);
+// D168: a thin striped sheet of linen, as the velarium drawn over an amphitheatre's seats
+arch("canvas", "slab", [f("zebra", "#f1e8d0", "#d9c69a"), f("zebra", "#f1e8d0", "#d9c69a"), f("plain", "#e6dcc0")], false);
 const roof = (id: string, c: string, a: string, p: Pattern = "roof") => arch(id, "roof", [f(p, c, a), f("planks", "#a37a48", "#8a6238")]);
 roof("roof_red", "#b8543a", "#8f3f2a");
 roof("roof_slate", "#4f5862", "#3c434b");
@@ -494,6 +546,35 @@ win("snowdrift", "drift", [SNOW]);
 win("ice_swan", "iceSculpture", [f("glass", "#cdeefa", "#ffffff"), SNOW]);
 win("sled", "sled", [f("planks", "#c4743a", "#a3603a"), f("metal", "#8a9096", "#6f757b")]);
 
+// ---- unique pieces (20, D167): one of a kind, opened by learned letters (UNLOCK_GROUPS below) ----
+const uni = (id: string, shape: BlockShape, faces: Face[]) => add(id, "unique", shape, faces);
+const BRONZE = f("metal", "#b8803a", "#8f5f28");
+const WATER = f("glass", "#6cc4ec", "#d8f4ff");
+// group 1: the town and the harbour
+uni("fountain", "fountain", [f("marble", "#e8e4da", "#c4bfb2"), WATER]);
+uni("windmill", "windmill", [f("plaster", "#f1ead8", "#ddd2b8"), f("roof", "#8f3f2a", "#6e2f1f"), f("planks", "#f4f1ea", "#c9c2b0")]);
+uni("hot_air_balloon", "balloon", [f("zebra", "#e8453c", "#f7cf3b"), f("straw", "#c9a656", "#a8873e"), f("metal", "#5a4a3a", "#45392c")]);
+uni("ferris_wheel", "ferrisWheel", [f("metal", "#f4f4f0", "#cfcfca"), f("plain", "#3b6fd6"), f("metal", "#8a9096", "#6f757b")]);
+uni("lighthouse_lamp", "beacon", [f("metal", "#c23a35", "#a3302c"), f("light", "#fffbe0", "#ffe9a0"), f("metal", "#2b2d31", "#1f2125")]);
+// group 2: legends and treasures
+uni("treasure_chest", "chest", [f("planks", "#8a5a3b", "#6e4630"), f("metal", "#e6c14a", "#c9a33a"), f("light", "#ffe27a", "#f2b61a")]);
+uni("sphinx", "sphinx", [f("layers", "#e3cf98", "#d1b97e"), f("plain", "#3b6fd6")]);
+uni("dragon_egg", "dragonEgg", [f("speckle", "#6a2fc9", "#c08aff"), f("straw", "#a8873e", "#7c6430"), f("light", "#ff9a3a", "#ff5a1a")]);
+uni("rune_stone", "runeStone", [f("stone", "#6c6e70", "#55575a"), f("light", "#8af4ff", "#1ab8d8")]);
+uni("great_bell", "bell", [BRONZE, f("bark", "#5e3f26", "#47301c")]);
+// group 3: space and machines
+uni("rocket", "rocket", [f("hull", "#eef0f2", "#b8c0c8"), f("plain", "#d2453a"), f("light", "#ffd36a", "#ff7a1a")]);
+uni("satellite", "satellite", [f("metal", "#e6c14a", "#c9a33a"), f("panel", "#2a4a8a", "#6a9ae0"), f("metal", "#b8c0c8", "#8a939c")]);
+uni("robot", "robot", [f("metal", "#9fa7ad", "#868d93"), f("light", "#8af4ff", "#1ab8d8"), f("metal", "#4a4f56", "#363a40")]);
+uni("teleporter", "teleporter", [f("hull", "#3a4048", "#5fe0f0"), f("light", "#9affb0", "#2fa85a")]);
+uni("telescope", "telescope", [BRONZE, f("metal", "#2b2d31", "#1f2125"), f("glass", "#bfe6f2", "#ffffff")]);
+// group 4: rare wonders
+uni("golden_trophy", "trophy", [f("metal", "#f2cf4a", "#c9a33a"), f("marble", "#2e2e33", "#8a8a99")]);
+uni("globe", "globe", [f("speckle", "#3b7fd6", "#5aa046"), BRONZE]);
+uni("crystal_tree", "crystalTree", [f("bark", "#3a2e48", "#2a2036"), f("light", "#c8a0ff", "#7ae0ff")]);
+uni("meteorite", "meteorite", [f("stone", "#3a3438", "#2a2428"), f("lava", "#ff7a1a", "#ffd36a")]);
+uni("typewriter", "typewriter", [f("metal", "#2b2d31", "#45484d"), f("plain", "#efe6d2"), f("plain", "#f8f8f4")]);
+
 // ---- letters (26): marble monuments of the letters we type, on a stone pedestal ----
 const GLYPHS: Record<string, string> = {
   A: "01110 10001 11111 10001 10001", B: "11110 10001 11110 10001 11110", C: "01111 10000 10000 10000 01111", D: "11110 10001 10001 10001 11110",
@@ -514,6 +595,16 @@ list.push({ id: "keyboard_statue", cat: "letters", shape: "keyboard", cost: 100,
 // D148: the stones of a pyramid cost like land, so a whole pyramid is affordable (owner's request)
 const PRICE_OVERRIDES: Record<string, number> = { sandstone: 10, hieroglyphs: 10, stairs_sandstone: 10, pyramid_sandstone: 10 };
 for (const t of list) t.cost = PRICE_OVERRIDES[t.id] ?? t.cost;
+// D167: the special pieces and the group of letters each needs (about a third of the catalogue with the letters; the rest is open to everybody)
+const UNLOCK_GROUPS: Record<UnlockGroup, readonly string[]> = {
+  1: ["fountain", "windmill", "hot_air_balloon", "ferris_wheel", "lighthouse_lamp", "floodlight", "car", "taxi", "van", "bicycle", "sailboat", "traffic_light", "bus_stop", "food_cart"],
+  2: ["treasure_chest", "sphinx", "dragon_egg", "rune_stone", "great_bell", "magic_portal", "crystal_purple", "crystal_blue", "crystal_green", "lava", "magma_rock", "pyramid_gold", "dome_gold", "gold_block"],
+  3: ["rocket", "satellite", "robot", "teleporter", "telescope", "saucer", "antenna", "energy_pillar", "glass_dome", "hull_dome", "neon_cyan", "neon_magenta", "neon_lime", "alien_plant"],
+  4: ["golden_trophy", "globe", "crystal_tree", "meteorite", "typewriter", "obsidian", "ice_swan", "christmas_tree", "snowman", "hull_alien"],
+};
+for (const [group, ids] of Object.entries(UNLOCK_GROUPS)) for (const id of ids) list.find((t) => t.id === id)!.unlock = Number(group) as UnlockGroup;
+// owner: the letter monuments (and the keyboard of the Easter egg) open with group 2, at 16 letters
+for (const t of list) if (t.cat === "letters") t.unlock = 2;
 // D163: vehicles may stand on a roadway
 for (const t of list) if (["bicycle", "sled", "car", "taxi", "van"].includes(t.id)) t.vehicle = true;
 // D151: a bridge stands at sea level like land (and only there); D161: so do boats and buoys
@@ -527,7 +618,7 @@ export const blockType = (id: string): BlockType | undefined => byId.get(id);
 /** a short fingerprint of ids and prices: the page compares it with the Worker's to notice a price change */
 export const CATALOG_VERSION: string = (() => {
   let h = 2166136261;
-  for (const t of list) for (const ch of `${t.id}:${t.cost}:${t.sale === false ? 0 : 1};`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  for (const t of list) for (const ch of `${t.id}:${t.cost}:${t.sale === false ? 0 : 1}${t.unlock ? `:u${t.unlock}` : ""};`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
   return h.toString(36);
 })();
 
@@ -641,7 +732,8 @@ export const isSeaLevel = (typeId: string | undefined): boolean => SEA_LEVEL.has
  * not go under a block (it would hang above a flower or pierce a tree)
  */
 const TOPLESS = new Set<BlockShape>(["treeOak", "treePine", "treeBirch", "treePalm", "bush", "flowers", "boulder", "lamp", "bench", "letter", "keyboard", "roof", "battlement", "spire", "pyramid", "obelisk", "torch", "crystal", "mushroom", "deadTree", "cactus", "dome", "antenna", "saucer", "floodlight",
-  "bin", "mailbox", "trafficLight", "roadSign", "busStop", "hydrant", "cart", "bicycle", "boat", "sailboat", "buoy", "anchor", "barrel", "snowman", "xmasTree", "gift", "drift", "iceSculpture", "sled", "car", "taxi", "van"]);
+  "bin", "mailbox", "trafficLight", "roadSign", "busStop", "hydrant", "cart", "bicycle", "boat", "sailboat", "buoy", "anchor", "barrel", "snowman", "xmasTree", "gift", "drift", "iceSculpture", "sled", "car", "taxi", "van",
+  "fountain", "windmill", "balloon", "ferrisWheel", "beacon", "chest", "sphinx", "dragonEgg", "runeStone", "bell", "rocket", "satellite", "robot", "teleporter", "telescope", "trophy", "globe", "crystalTree", "meteorite", "typewriter"]);
 export const isTopless = (typeId: string | undefined): boolean => {
   const t = typeId ? byId.get(typeId) : undefined;
   return !!t && TOPLESS.has(t.shape);

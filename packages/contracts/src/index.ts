@@ -773,6 +773,8 @@ export interface WorldState {
   blocked: boolean;
   /** D151: an administrator (user_roles 'admin'): may build and remove without points, anywhere */
   admin: boolean;
+  /** D167: the most Key Builder letters open in any layout and the completed practice lessons: which special pieces are open */
+  progress: { letters: number; lessons: number };
   /** D151, with ?coast=1 for an account: the cell of its newest standing block, where the first view opens */
   home?: [number, number];
   mode: WorldMode;
@@ -826,6 +828,11 @@ export interface WorldChanges {
   more: boolean;
   figures: WorldFigures;
   wallet: WorldWallet;
+  /**
+   * builds by other people in `changes`, for a short highlight with their name: [revision, display name] (null for an administrator's
+   * build). Left out when there are none; the caller's own and the community build's blocks are never in it.
+   */
+  who?: Array<[number, string | null]>;
 }
 /** who put a block there and when (shown when pointing at it; the display name is public like the leaderboard's) */
 export interface WorldBlockInfo {
@@ -839,6 +846,30 @@ export interface WorldBlockInfo {
   admin?: boolean;
   /** the signed-in person built it: removing it costs half its price (D140) */
   mine: boolean;
+  /** D168: a block of a shared monument, paid by a lesson (by its author's, or by a guest's when there is no name) */
+  community?: boolean;
+}
+/** D168: the shared monument being built now, or null (the campaign is over or has not started) */
+/** D168: the land of every approved monument, where nobody builds: runs of columns [z, x0, x1] (inclusive) */
+export interface CommunityLand {
+  runs: Array<[number, number, number]>;
+}
+
+export interface CommunityStatus {
+  active: {
+    slug: string;
+    /** its place in the campaign (1-based) and how many monuments the campaign has */
+    ord: number;
+    count: number;
+    placed: number;
+    total: number;
+    /** the blocks this person's lessons placed in it */
+    mine: number;
+    /** the cell at the middle of its zone, where "Look" opens the world for someone with no block in it yet */
+    centre: [number, number];
+    /** the newest block placed with this person's characters [x, y, z], or null */
+    last: [number, number, number] | null;
+  } | null;
 }
 export interface WorldActionResult {
   /** the stored outcome of an earlier identical request */

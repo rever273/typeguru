@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isTouchDevice } from '../components/touchTyping';
-import type { WorldActionResult, WorldBlockInfo, WorldChanges, WorldFigures, WorldState, WorldWallet } from '@typeguru/contracts';
+import type { CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldChanges, WorldFigures, WorldState, WorldWallet } from '@typeguru/contracts';
 import {
     BLOCK_CATEGORIES,
     BLOCK_TYPES,
@@ -10,6 +10,7 @@ import {
     buildPrice,
     destroyPrice,
     findShore,
+    isUnlocked,
     isWallDecor,
     pickCoastChunk,
     placementError,
@@ -17,13 +18,15 @@ import {
     removalKind,
     removalPrice,
     REMOVAL_FACTOR,
+    unlockNeed,
     wallRot,
     wallRotAt,
     WORLD,
     type BlockCategory,
     type NeighbourAt,
+    type UnlockProgress,
 } from '@typeguru/core';
-import { ApiRequestError, fetchWorldBlock, fetchWorldChanges, fetchWorldChunks, fetchWorldTile, fetchWorldTileIndex, fetchWorldState, worldBuild, worldPresence, worldDestroy, worldUndo } from '../api';
+import { ApiRequestError, fetchCommunity, fetchCommunityLand, fetchWorldBlock, fetchWorldChanges, fetchWorldChunks, fetchWorldTile, fetchWorldTileIndex, fetchWorldState, worldBuild, worldPresence, worldDestroy, worldUndo } from '../api';
 import { currentLocale } from '../i18n';
 import { WorldEngine, type Block, type CameraView, type Hover } from './engine';
 import { isPendingId, PENDING_BASE, WorldSync, type SyncBlock } from './sync';
@@ -112,6 +115,7 @@ const CATEGORY_ICONS: Record<BlockCategory | 'all', string> = {
     street: 'pi-car',
     harbor: 'pi-compass',
     winter: 'pi-gift',
+    unique: 'pi-crown',
 };
 
 /** the short controls list: a phone gets only what a finger does; the full rules are in the description of TypeWorld */
@@ -132,6 +136,7 @@ const HELP_TOUCH = [
 ] as const;
 
 const EMPTY_WALLET: WorldWallet = { balance: 0, earned: 0, buildSpent: 0, destroySpent: 0, built: 0, destroyed: 0 };
+const NO_PROGRESS: UnlockProgress = { letters: 0, lessons: 0 };
 
 export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }) {
     const { t } = useTranslation();
@@ -245,6 +250,19 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const seq = useRef({ sent: 0, applied: 0 });
     const live = useRef({ mode, typeId, rot, state, adminOn });
     live.current = { mode, typeId, rot, state, adminOn };
+    /** D167: the notice for a special piece this person has not opened yet, or null (open, not special, or admin mode) */
+    const lockOf = (id: string | null | undefined, s: { progress?: UnlockProgress } | null = live.current.state): Notice | null => {
+        const b = id ? blockType(id) : undefined;
+        const have = s?.progress ?? NO_PROGRESS;
+        if (!b?.unlock || live.current.adminOn || isUnlocked(b, have)) return null;
+        const need = unlockNeed(b.unlock);
+        return {
+            key: 'world.locked',
+            values: { name: t(`worldBlocks.${b.id}`), letters: need.letters, lessons: need.lessons, haveLetters: have.letters, haveLessons: have.lessons },
+            tone: 'info',
+            practice: true,
+        };
+    };
     const inFlight = useRef(new Set<string>());
     const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const lastNotice = useRef({ text: '', at: 0 });
@@ -290,6 +308,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             return;
         }
         engineRef.current = engine;
+        if (reservedRuns.current) engine.setReserved(reservedRuns.current);
         const log = new RequestLog();
         log.start();
         requestLog.current = log;
@@ -317,7 +336,10 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     return fetchWorldChanges(since).then((c) => (((c as WorldChanges & { stamp?: number }).stamp = stamp), c));
                 },
             },
-            (c) => applyServer((c as WorldChanges & { stamp?: number }).stamp ?? 0, c.wallet, c.figures),
+            (c) => {
+                applyServer((c as WorldChanges & { stamp?: number }).stamp ?? 0, c.wallet, c.figures);
+                showActivity.current(c);
+            },
         );
         syncRef.current = sync;
         if (debug) (window as unknown as { __worldSync?: WorldSync }).__worldSync = sync;
@@ -334,6 +356,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         refreshChunks.current = load;
         onView.current = () => {
             load();
+            placeMonument.current();
+            placeActivity.current();
             mapDraw.current?.();
             if (saveTimer) clearTimeout(saveTimer);
             saveTimer = setTimeout(() => store.set(CAMERA_KEY, engine.view), 800);
@@ -346,7 +370,20 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 sync.since = s.revision;
                 serverWallet.current = s.wallet;
                 setState(s);
-                if (saved && Number.isFinite(saved.x)) engine.setView(saved);
+                // D168: "Look" on the practice page opens the world at a shared monument (?x=..&z=..)
+                const asked = new URLSearchParams(window.location.search);
+                const ax = Number(asked.get('x'));
+                const az = Number(asked.get('z'));
+                const ay = Number(asked.get('y'));
+                const inWorld = (v: number) => Number.isSafeInteger(v) && Math.abs(v) <= WORLD.maxXZ;
+                // the place is used once: a reload opens the saved view again
+                if (asked.has('x') || asked.has('z')) window.history.replaceState(window.history.state, '', window.location.pathname);
+                if (asked.has('x') && asked.has('z') && inWorld(ax) && inWorld(az)) {
+                    await goHome(engine, sync, [ax, az]);
+                    // the person's own block: framed in gold until the page closes
+                    if (asked.has('y') && Number.isSafeInteger(ay) && ay >= 0 && ay <= WORLD.maxY) engine.mark({ x: ax, y: ay, z: az });
+                }
+                else if (saved && Number.isFinite(saved.x)) engine.setView(saved);
                 // D151: a builder's first view opens at their newest block, wherever the world has grown since
                 else if (s.home) await goHome(engine, sync, s.home);
                 else await goCoast(engine, sync, s, seedOf());
@@ -495,6 +532,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const { typeId: id, state: s } = live.current;
         if (!engine || !s) return 'LOADING';
         if (target.kind === 'build' && !id) return 'LOADING';
+        // D168: a monument's land is kept for it (the administrator included)
+        if (target.kind === 'build' ? engine.isReserved(target.x, target.z) : engine.isReserved(target.block.x, target.block.z)) return 'ZONE_RESERVED';
         const map = {
             has: engine.has,
             land: s.figures.land,
@@ -507,6 +546,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     };
     /** D148: one's own block of the last minute is taken back for free (the server allows a little more, for the wait before sending) */
     const ownBuilt = useRef(new Map<number, number>());
+    const revisedRemovalPrices = useRef(new Map<number, number>());
     const freeRemoval = (block: Block): boolean => {
         const built = ownBuilt.current.get(block.id);
         if (built !== undefined) return Date.now() - built < WORLD.freeRemovalMs;
@@ -530,6 +570,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             const bt = blockType(target.block.type);
             if (freeRemoval(target.block)) return { price: 0, factor: null };
             if (!bt) return { price: 0, factor: null };
+            const revised = revisedRemovalPrices.current.get(target.block.id);
+            if (revised !== undefined) return { price: revised, factor: null };
             const kind = removalKind(target.block, isMine(target.block.id), neighbours);
             return { price: removalPrice(bt, kind), factor: REMOVAL_FACTOR[kind] };
         }
@@ -601,16 +643,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const s = live.current.state;
         if (!engine || !sync || !s) return;
         // D152: a block shown before the server answered cannot be removed yet (Undo takes it back once it is stored)
-        if (target.kind === 'destroy' && isPendingId(target.block.id)) return;
-        // a removal still waiting is sent now; the next change waits for its answer only when it is right next to it (the same cell, its
-        // support or its foundation), so a change elsewhere costs no extra round trip
-        const waiting = pendingDestroy.current?.block;
-        const flushing = flushDestroy();
-        const [tx, tz] = target.kind === 'build' ? [target.x, target.z] : [target.block.x, target.block.z];
-        if (waiting && Math.abs(waiting.x - tx) <= 1 && Math.abs(waiting.z - tz) <= 1) {
-            // a refused removal keeps its own message, and nothing is built in its place
-            if ((await flushing) === false) return;
-        }
+        if (target.kind === 'destroy' && (isPendingId(target.block.id) || !engine.blockById(target.block.id))) return;
         if (!s.signedIn) return show({ key: 'world.signIn', tone: 'info', login: true });
         if (!s.canEdit) return show({ key: s.mode === 'read_only' ? 'world.errors.WORLD_READ_ONLY' : 'world.errors.WORLD_BLOCKED', tone: 'bad' });
         if (target.kind === 'destroy' && s.mode === 'no_destroy') return show({ key: 'world.errors.WORLD_DESTROY_OFF', tone: 'bad' });
@@ -618,20 +651,21 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             setWarnDestroy(true);
             return;
         }
-        const why = refusal(target);
-        if (why) return show({ key: `world.errors.${why}`, tone: 'bad' });
-        // the price of removing depends on who built the block: ask once if the hover has not (it usually has)
-        if (target.kind === 'destroy' && !infosRef.current[target.block.id]) {
-            const id = target.block.id;
-            try {
-                const info = await fetchWorldBlock(id);
-                infosRef.current = { ...infosRef.current, [id]: info };
-                setInfos(infosRef.current);
-            } catch (e) {
-                if (e instanceof ApiRequestError && e.status === 404) return show({ key: 'world.errors.STALE_TARGET', tone: 'bad' });
-                // not known: the server answers with the real price if this one was wrong
+        if (target.kind === 'build') {
+            const waiting = pendingDestroy.current?.block;
+            const flushing = flushDestroy();
+            if (waiting && Math.abs(waiting.x - target.x) <= 1 && Math.abs(waiting.z - target.z) <= 1) {
+                if ((await flushing) === false || syncRef.current !== sync) return;
             }
         }
+        const why = refusal(target);
+        if (why) return show({ key: `world.errors.${why}`, tone: 'bad' });
+        // Tile snapshots already supply owned IDs. The ordered server request validates the
+        // quoted price and can recognise a free removal even if the block details were never opened.
+        if (target.kind === 'destroy') return deferDestroy(target.block, priceOf(target), live.current.adminOn);
+        // D167: a special piece needs its letters first (the server checks again).
+        const lock = lockOf(live.current.typeId);
+        if (lock) return show(lock);
         const price = priceOf(target);
         if (!live.current.adminOn && s.wallet.balance < price)
             return show({
@@ -640,23 +674,23 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 tone: 'bad',
                 practice: true,
             });
-        if (target.kind === 'destroy') return deferDestroy(target.block, price);
         await commit(target, price, live.current.typeId);
     };
+
 
     /**
      * D144: a removal waits UNDO_SECONDS before it is sent, so a mistake is taken back for free: the block only disappears from this page
      * meanwhile. The next change, leaving the page or hiding it sends it at once (so later changes see the map the server will have).
      */
-    const pendingDestroy = useRef<{ block: Block; price: number; timer: ReturnType<typeof setTimeout> } | null>(null);
-    const deferDestroy = (block: Block, price: number) => {
+    const pendingDestroy = useRef<{ block: Block; price: number; admin: boolean; timer: ReturnType<typeof setTimeout> } | null>(null);
+    const deferDestroy = (block: Block, price: number, admin: boolean) => {
         const sync = syncRef.current;
         if (!sync) return;
         // a removal still waiting is sent first: replacing it would leave its block hidden here and never removed (two quick removals)
         if (pendingDestroy.current) void flushDestroy();
         sync.hide(block.id);
         const timer = setTimeout(() => void flushDestroy(), UNDO_SECONDS * 1000);
-        pendingDestroy.current = { block, price, timer };
+        pendingDestroy.current = { block, price, admin, timer };
         setUndo({ kind: 'destroy', actionId: block.id, left: UNDO_SECONDS });
         onHover.current(lastHover.current);
     };
@@ -667,7 +701,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         pendingDestroy.current = null;
         clearTimeout(p.timer);
         setUndo((u) => (u?.kind === 'destroy' && u.actionId === p.block.id ? null : u));
-        return commit({ kind: 'destroy', block: p.block }, p.price, null);
+        return commit({ kind: 'destroy', block: p.block }, p.price, null, p.admin);
     };
     const flushRef = useRef(flushDestroy);
     flushRef.current = flushDestroy;
@@ -697,20 +731,20 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
      * sends one change and applies the answer. D152: a build is shown at once (a block with a temporary id, its price taken off the balance)
      * and goes only if the server refuses it; a refused removal brings its block back
      */
-    const commit = async (target: Target, price: number, tid: string | null): Promise<boolean> => {
+    const commit = async (target: Target, price: number, tid: string | null, admin = live.current.adminOn): Promise<boolean> => {
         // read after the answer: a removal sent while the page closes still goes through when the map is already gone
         const syncNow = () => syncRef.current;
         if (target.kind === 'build' && !tid) return false;
-        const cell = target.kind === 'build' ? `${target.x},${target.y},${target.z}` : `${target.block.x},${target.block.y},${target.block.z}`;
-        if (inFlight.current.has(cell)) {
+        // Distinct wall decorations can share a cell. Each removal still has its own block ID.
+        const actionKey = target.kind === 'build' ? `${target.x},${target.y},${target.z}` : `destroy:${target.block.id}`;
+        if (inFlight.current.has(actionKey)) {
             // a removal that cannot be sent now must not stay hidden as if it were done
             if (target.kind === 'destroy') syncNow()?.unhide(target.block);
             return false;
         }
-        inFlight.current.add(cell);
+        inFlight.current.add(actionKey);
         const id = requestId();
         // D151: an admin change names the plain price (the server charges nothing for it)
-        const admin = live.current.adminOn;
         const rot = target.kind === 'build' && blockType(tid!)?.rotatable ? target.rot : 0;
         // D152: the build appears now; the server's answer replaces it with the stored block or takes it away
         let shown: SyncBlock | null = null;
@@ -738,7 +772,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             owed.current -= debit;
             if (debit) showBalance();
         };
-        const send = (): Promise<WorldActionResult> =>
+        const send = (quotedPrice = price): Promise<WorldActionResult> =>
             target.kind === 'build'
                 ? worldBuild({
                       requestId: id,
@@ -753,20 +787,34 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 : admin
                   ? worldDestroy({ requestId: id, blockId: target.block.id, x: target.block.x, y: target.block.y, z: target.block.z, price: blockType(target.block.type)?.cost ?? 1, admin: true })
                   : // a free removal (D148) still names the own price: the server takes it back for free, or charges that if the minute has passed
-                    worldDestroy({ requestId: id, blockId: target.block.id, x: target.block.x, y: target.block.y, z: target.block.z, price: price || destroyPrice(blockType(target.block.type)!, true) });
+                    worldDestroy({ requestId: id, blockId: target.block.id, x: target.block.x, y: target.block.y, z: target.block.z, price: quotedPrice || destroyPrice(blockType(target.block.type)!, true) });
         return enqueue(async () => {
             const stamp = ++seq.current.sent;
             const balanceBefore = serverWallet.current?.balance;
+            let attemptedPrice = price;
             try {
-                let res: WorldActionResult;
-                try {
-                    res = await send();
-                } catch (e) {
-                    // a lost answer: the same request id again (the server answers the stored outcome and never charges twice)
-                    if (!(e instanceof ApiRequestError) || e.status !== 0) throw e;
-                    await new Promise((ok) => setTimeout(ok, 1500));
-                    res = await send();
-                }
+                const sendWithRetry = async (quotedPrice: number): Promise<WorldActionResult> => {
+                    try {
+                        return await send(quotedPrice);
+                    } catch (e) {
+                        // A lost answer can be replayed with the same request ID.
+                        if (!(e instanceof ApiRequestError) || e.status !== 0) throw e;
+                        await new Promise((ok) => setTimeout(ok, 1500));
+                        return send(quotedPrice);
+                    }
+                };
+                const res = await sendWithRetry(price).catch((e: unknown) => {
+                    const revised = e instanceof ApiRequestError && e.code === 'PRICE_CHANGED'
+                        ? (e.details as { price?: unknown } | null)?.price
+                        : undefined;
+                    // A fresh quote may be cheaper when an owned block arrived through the poll.
+                    // A higher price needs a new click with that price visible.
+                    if (target.kind === 'destroy' && !admin && typeof revised === 'number' && Number.isSafeInteger(revised) && revised > 0 && revised < price) {
+                        attemptedPrice = revised;
+                        return sendWithRetry(revised);
+                    }
+                    throw e;
+                });
                 // the block shown at once becomes the stored one in place (no second rebuild of the map)
                 if (shown) syncNow()?.confirmPending(shownId, res.change);
                 settle();
@@ -793,6 +841,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 if (target.kind === 'destroy') {
                     sync.forget(target.block.id);
                     ownBuilt.current.delete(target.block.id);
+                    revisedRemovalPrices.current.delete(target.block.id);
                     dropUndoable(target.block.id);
                     // the refund as the server made it (the price once paid), not as this page guessed it (builds still unanswered left aside)
                     const refund = res.wallet.balance - (balanceBefore ?? res.wallet.balance);
@@ -811,14 +860,18 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 settle();
                 const sync = syncNow();
                 if (!sync) return false;
-                if (target.kind === 'destroy') sync.unhide(target.block);
-                onHover.current(lastHover.current);
                 const code = e instanceof ApiRequestError ? e.code : 'NETWORK';
-                const d = (e instanceof ApiRequestError ? e.details : null) as { balance?: number; retryAt?: string } | null;
+                const d = (e instanceof ApiRequestError ? e.details : null) as { balance?: number; retryAt?: string; price?: number } | null;
+                if (target.kind === 'destroy') {
+                    if (code === 'PRICE_CHANGED' && typeof d?.price === 'number' && Number.isSafeInteger(d.price) && d.price > 0)
+                        revisedRemovalPrices.current.set(target.block.id, d.price);
+                    sync.unhide(target.block);
+                }
+                onHover.current(lastHover.current);
                 if (code === 'NOT_ENOUGH_POINTS')
                     show({
                         key: 'world.notEnough',
-                        values: { price: fmt(price), balance: fmt(d?.balance ?? 0), missing: fmt(price - (d?.balance ?? 0)) },
+                        values: { price: fmt(attemptedPrice), balance: fmt(d?.balance ?? 0), missing: fmt(attemptedPrice - (d?.balance ?? 0)) },
                         tone: 'bad',
                         practice: true,
                     });
@@ -833,6 +886,12 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         tone: 'bad',
                     });
                 else if (code === 'SIGN_IN_REQUIRED') show({ key: 'world.signIn', tone: 'info', login: true });
+                else if (code === 'BLOCK_LOCKED') {
+                    const lockInfo = e instanceof ApiRequestError ? (e.details as { progress?: UnlockProgress } | null) : null;
+                    const known = lockInfo?.progress;
+                    if (known) setState((s) => (s ? { ...s, progress: known } : s));
+                    show(lockOf(tid, { progress: lockInfo?.progress ?? NO_PROGRESS }) ?? { key: 'world.errors.BLOCK_LOCKED', tone: 'bad' });
+                }
                 else show({ key: t(`world.errors.${code}`, { defaultValue: '' }) ? `world.errors.${code}` : 'world.errors.generic', tone: 'bad' });
                 // the map was not what this page thought: catch up
                 if (
@@ -851,7 +910,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 }
                 return false;
             } finally {
-                inFlight.current.delete(cell);
+                inFlight.current.delete(actionKey);
             }
         });
     };
@@ -878,6 +937,89 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const onHover = useRef<(h: Hover, at?: { x: number; y: number }) => void>(() => {});
     const onClick = useRef<(h: Hover, touch: boolean) => void>(() => {});
     const onView = useRef<() => void>(() => {});
+    // D168: the shared monument being built, with its progress in a floating frame above it (refreshed every minute while open)
+    const [monumentNow, setMonumentNow] = useState<CommunityStatus['active']>(null);
+    /** the outline of the monuments' land, kept for an engine made later */
+    const reservedRuns = useRef<CommunityLand['runs'] | null>(null);
+    const monumentLabel = useRef<HTMLDivElement>(null);
+    const placeMonument = useRef<() => void>(() => {});
+    // other people building right now: their new blocks flash in the engine and their name floats over the newest one for a few seconds
+    const activityLayer = useRef<HTMLDivElement>(null);
+    const activity = useRef(new Map<string, { el: HTMLSpanElement; at: [number, number, number]; timer: ReturnType<typeof setTimeout> }>());
+    const placeActivity = useRef<() => void>(() => {});
+    placeActivity.current = () => {
+        for (const a of activity.current.values()) {
+            const p = engineRef.current?.screenOf(a.at[0], a.at[1] + 1.4, a.at[2]);
+            a.el.style.display = p ? '' : 'none';
+            if (p) a.el.style.transform = `translate(${Math.round(p.left)}px, ${Math.round(p.top)}px) translate(-50%, -100%)`;
+        }
+    };
+    const showActivity = useRef<(c: WorldChanges) => void>(() => {});
+    showActivity.current = (c) => {
+        const engine = engineRef.current;
+        const layer = activityLayer.current;
+        // a burst too big for one answer reloads the map instead: nothing to point at
+        if (!engine || !layer || !c.who || c.more) return;
+        const byRevision = new Map(c.changes.map((ch) => [ch[0], ch]));
+        for (const [revision, name] of c.who) {
+            const ch = byRevision.get(revision);
+            // only a block this page draws (its chunk is loaded) and that still stands
+            if (!ch || !engine.has(ch[2], ch[3], ch[4])) continue;
+            engine.flash({ x: ch[2], y: ch[3], z: ch[4] });
+            if (!name) continue;
+            const known = activity.current.get(name);
+            if (known) clearTimeout(known.timer);
+            const el = known?.el ?? document.createElement('span');
+            if (!known) {
+                el.className = 'world-activity-name';
+                el.textContent = name;
+                layer.appendChild(el);
+            } else {
+                // a new block of the same person: the label moves there and starts its life again
+                el.style.animation = 'none';
+                void el.offsetWidth;
+                el.style.animation = '';
+            }
+            const timer = setTimeout(() => {
+                el.remove();
+                activity.current.delete(name);
+            }, 7000);
+            activity.current.set(name, { el, at: [ch[2], ch[3], ch[4]], timer });
+        }
+        placeActivity.current();
+    };
+    useEffect(
+        () => () => {
+            for (const a of activity.current.values()) clearTimeout(a.timer);
+            activity.current.clear();
+        },
+        [],
+    );
+    placeMonument.current = () => {
+        const el = monumentLabel.current;
+        const at = monumentNow && engineRef.current?.screenOf(monumentNow.centre[0], WORLD.maxY + 4, monumentNow.centre[1]);
+        if (!el) return;
+        el.style.display = at ? '' : 'none';
+        if (at) el.style.transform = `translate(${Math.round(at.left)}px, ${Math.round(at.top)}px) translate(-50%, -100%)`;
+    };
+    useEffect(() => {
+        let off = false;
+        void fetchCommunityLand()
+            .then((r) => {
+                if (off) return;
+                reservedRuns.current = r.runs;
+                engineRef.current?.setReserved(r.runs);
+            })
+            .catch(() => {});
+        const read = () => void fetchCommunity().then((r) => !off && setMonumentNow(r.active)).catch(() => {});
+        read();
+        const timer = setInterval(() => document.visibilityState === 'visible' && read(), 60_000);
+        return () => {
+            off = true;
+            clearInterval(timer);
+        };
+    }, []);
+    useEffect(() => placeMonument.current(), [monumentNow]);
     onHover.current = (h, at) => {
         lastHover.current = h;
         if (at) {
@@ -1098,6 +1240,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     // the block cards change only with the list, the choice, the pictures or the balance: not on every move of the pointer over the map
     const chooseRef = useRef<(id: string) => void>(() => {});
     const balance = wallet.balance;
+    const progress = state?.progress ?? NO_PROGRESS;
     const grid = useMemo(
         () => (
             <div className="world-grid" role="listbox" aria-label={t('world.blocksLabel')}>
@@ -1113,20 +1256,26 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             type="button"
                             role="option"
                             aria-selected={b.id === typeId}
-                            className={`world-card${b.id === typeId && mode === 'build' ? ' on' : ''}`}
+                            className={`world-card${b.id === typeId && mode === 'build' ? ' on' : ''}${b.unlock && !adminOn && !isUnlocked(b, progress) ? ' locked' : ''}`}
                             onClick={() => chooseRef.current(b.id)}
                             data-testid={`block-${b.id}`}
                         >
                             {icons[b.id] ? <img src={icons[b.id]} alt="" /> : <span className="world-icon-empty" />}
                             <span className="world-card-name">{name(b.id)}</span>
-                            <span className={`world-card-price${balance < b.cost ? ' short' : ''}`}>{fmt(b.cost)}</span>
+                            {b.unlock && !adminOn && !isUnlocked(b, progress) ? (
+                                <span className="world-card-price world-card-lock">
+                                    <i className="pi pi-lock" aria-hidden="true" /> {t('world.lockedShort', { letters: unlockNeed(b.unlock).letters })}
+                                </span>
+                            ) : (
+                                <span className={`world-card-price${balance < b.cost ? ' short' : ''}`}>{fmt(b.cost)}</span>
+                            )}
                         </button>
                     </Fragment>
                 ))}
                 {shown.length === 0 && <p className="muted">{t('world.searchEmpty')}</p>}
             </div>
         ),
-        [shown, search, typeId, mode, icons, name, balance, fmt, t],
+        [shown, search, typeId, mode, icons, name, balance, progress, adminOn, fmt, t],
     );
     const figures = state?.figures;
 
@@ -1149,6 +1298,22 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const choose = (id: string) => {
         if (id === live.current.typeId && live.current.mode === 'build') {
             release();
+            return;
+        }
+        // D167: a locked piece is not taken in hand: the notice says what opens it. The progress may have grown in another tab since the
+        // page opened: it is read again once (two rows) before saying no
+        const lock = lockOf(id);
+        if (lock) {
+            void fetchWorldState()
+                .then((fresh) => {
+                    setState((s) => (s ? { ...s, progress: fresh.progress } : s));
+                    const still = lockOf(id, fresh);
+                    if (still) return show(still);
+                    // the ref follows the state only on the next render: set it now, so the choice below sees the piece open
+                    if (live.current.state) live.current.state = { ...live.current.state, progress: fresh.progress };
+                    choose(id);
+                })
+                .catch(() => show(lock));
             return;
         }
         setTypeId(id);
@@ -1346,12 +1511,23 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 </aside>
 
                 <div className="world-stage" ref={stage}>
+                    <div className="world-activity" ref={activityLayer} aria-hidden="true" />
+                    {monumentNow && (
+                        <div className="world-monument" ref={monumentLabel} aria-hidden="true">
+                            <span className="world-monument-name">{t('community.title')}</span>
+                            <span className="world-monument-bar">
+                                <span style={{ width: `${Math.min(100, (monumentNow.placed / monumentNow.total) * 100)}%` }} />
+                            </span>
+                            <span className="world-monument-pct">{((monumentNow.placed / monumentNow.total) * 100).toFixed(2)}%</span>
+                        </div>
+                    )}
                     <div
                         ref={host}
                         className={`world-view${mode === 'destroy' ? ' destroying' : mode === 'build' && !typeId ? ' looking' : ''}`}
                         role="application"
                         aria-label={t('world.viewLabel')}
                     />
+                    {ideasOpen && engineRef.current && <div className="world-ideas-backdrop" aria-hidden="true" onClick={() => setIdeasOpen(false)} />}
                     {mapOpen && state && engineRef.current && <WorldMiniMap engine={engineRef.current} subscribe={subscribeMap} onClose={() => setMapOpen(false)} />}
                     {tipId !== null && (
                         <div
@@ -1372,6 +1548,10 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                                         <span>
                                             {info.admin
                                                 ? t('world.info.admin')
+                                                : info.community
+                                                ? info.creatorName
+                                                    ? t('world.info.communityBy', { name: info.creatorName })
+                                                    : t('world.info.communityGuest')
                                                 : info.creatorName
                                                 ? t('world.info.by', { name: info.creatorName })
                                                 : info.island

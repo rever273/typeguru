@@ -284,6 +284,110 @@ const stadium = (): Plan => {
   return p;
 };
 
+const noodleKiosk = (): Plan => {
+  const p = new Plan().ring(0, 0, 5, 3, 1, 2, "dark_planks");
+  p.fill(1, 2, 3, 4, 2, 3, "glass_block").put(2, 1, 3, "door_glass");
+  p.fill(0, 3, 0, 5, 3, 3, "color_red");
+  for (let x = 0; x <= 5; x++) p.put(x, 3, 4, x % 2 ? "awning_red" : "awning_green");
+  p.fill(1, 4, 1, 4, 4, 2, "color_white").fill(1, 5, 1, 4, 5, 2, "color_white");
+  p.fill(1, 6, 1, 4, 6, 2, "color_yellow");
+  p.put(2, 7, 1, "dark_planks").put(3, 7, 2, "dark_planks");
+  return p.put(0, 1, 5, "bench").put(5, 1, 5, "street_lamp");
+};
+
+const skatePark = (): Plan => {
+  const p = new Plan().fill(0, 1, 0, 12, 1, 8, "concrete_panel").fill(6, 1, 0, 6, 1, 8, "color_sky");
+  for (const z of [1, 2, 3, 4, 5]) {
+    p.put(1, 2, z, "stairs_stone", 1).put(11, 2, z, "stairs_stone", 3);
+    p.put(0, 2, z, "dark_concrete").put(12, 2, z, "dark_concrete");
+    p.put(0, 3, z, "fence_iron", 1).put(12, 3, z, "fence_iron", 1);
+  }
+  p.fill(4, 2, 6, 8, 2, 6, "slab_concrete");
+  return p.put(0, 1, 9, "street_lamp").put(12, 1, 9, "bench");
+};
+
+const greenhouse = (): Plan => {
+  const p = new Plan().ring(0, 0, 8, 5, 1, 3, (x, y, z) =>
+    y === 1 || ((x === 0 || x === 8) && (z === 0 || z === 5)) ? "verdigris" : "glass_block");
+  p.put(4, 1, 5, "door_glass").fill(0, 4, 0, 8, 4, 5, "glass_block");
+  p.fill(1, 5, 1, 7, 5, 4, "glass_block").fill(2, 6, 2, 6, 6, 3, "glass_block");
+  p.fill(4, 1, 1, 4, 1, 4, "garden_path");
+  for (const x of [2, 6]) for (const z of [1, 2, 3, 4]) p.put(x, 1, z, z % 2 ? "flowers_red" : "flowers_yellow");
+  return p.put(0, 1, 6, "bush").put(8, 1, 6, "bush");
+};
+
+const driveIn = (): Plan => {
+  const p = new Plan().fill(0, 1, 0, 12, 1, 10, "asphalt");
+  p.fill(1, 1, 0, 1, 3, 0, "dark_concrete").fill(11, 1, 0, 11, 3, 0, "dark_concrete");
+  p.fill(1, 4, 0, 11, 9, 0, "dark_concrete").fill(2, 5, 0, 10, 8, 0, "color_white");
+  p.fill(2, 5, 0, 10, 5, 0, "color_sky").fill(3, 6, 0, 5, 6, 0, "color_sky").put(8, 7, 0, "color_yellow");
+  for (const x of [2, 6, 10]) p.put(x, 2, 5, x === 6 ? "taxi" : "car", 2);
+  return p.put(4, 2, 8, "van", 2).put(8, 2, 8, "car", 2).put(13, 1, 7, "food_cart");
+};
+
+const helipad = (): Plan => {
+  const p = new Plan().ring(0, 0, 8, 8, 1, 6, (x, y, z) =>
+    y % 3 === 0 || ((x === 0 || x === 8) && (z === 0 || z === 8)) ? "concrete" : "glass_block");
+  p.put(4, 1, 8, "door_glass").fill(0, 7, 0, 8, 7, 8, "dark_concrete");
+  p.ring(0, 0, 8, 8, 7, 7, "color_yellow");
+  for (const x of [3, 5]) p.fill(x, 7, 2, x, 7, 6, "color_white");
+  p.put(4, 7, 4, "color_white");
+  for (const x of [0, 8]) for (const z of [0, 8]) p.put(x, 8, z, "floodlight");
+  return p;
+};
+
+const arcade = (): Plan => {
+  const p = new Plan().ring(0, 0, 8, 5, 1, 4, "dark_concrete");
+  p.fill(1, 1, 5, 7, 2, 5, "glass_block").put(4, 1, 5, "door_glass");
+  p.fill(0, 5, 0, 8, 5, 5, "dark_concrete").fill(0, 3, 5, 8, 3, 5, "neon_cyan");
+  p.fill(0, 6, 4, 8, 6, 5, "neon_magenta");
+  p.fill(2, 7, 5, 6, 7, 5, "dark_concrete");
+  p.put(3, 7, 5, "neon_lime").put(4, 7, 5, "neon_lime").put(5, 7, 5, "neon_lime");
+  return p.put(1, 1, 6, "bicycle").put(7, 1, 6, "trash_bin");
+};
+
+const aquarium = (): Plan => {
+  const p = new Plan().fill(0, 1, 0, 10, 1, 5, "dark_concrete");
+  p.ring(0, 0, 10, 5, 2, 6, (x, y, z) => z === 5 && x > 0 && x < 10 && y > 2 && y < 6 ? "" : "glass_block");
+  p.fill(1, 2, 1, 9, 2, 4, "color_sky");
+  p.ring(0, 0, 10, 5, 7, 7, "neon_cyan");
+  p.fill(3, 4, 3, 6, 4, 3, "color_yellow").put(4, 5, 3, "color_yellow");
+  p.put(3, 4, 4, "dark_concrete");
+  p.put(7, 5, 3, "color_yellow").put(7, 3, 3, "color_yellow").put(7, 4, 3, "color_yellow");
+  p.fill(5, 2, 3, 5, 3, 3, "glass_block");
+  return p.put(2, 3, 2, "crystal_blue").put(8, 3, 4, "crystal_blue");
+};
+
+const launchPad = (): Plan => {
+  const p = new Plan().fill(0, 1, 0, 10, 1, 10, "dark_concrete");
+  p.ring(1, 1, 9, 9, 1, 1, "color_yellow", true);
+  p.fill(4, 2, 4, 6, 9, 6, "color_white").fill(4, 4, 4, 6, 4, 6, "color_red");
+  p.fill(3, 2, 5, 7, 3, 5, "color_red").fill(5, 2, 3, 5, 3, 7, "color_red");
+  p.put(5, 8, 6, "glass_block").fill(5, 10, 5, 5, 11, 5, "color_red").put(5, 12, 5, "spire_red");
+  return p.put(1, 2, 1, "floodlight").put(9, 2, 9, "floodlight");
+};
+
+const robot = (): Plan => {
+  const p = new Plan().fill(0, 1, 0, 10, 1, 5, "concrete");
+  for (const x of [3, 6]) p.fill(x, 2, 2, x + 1, 4, 4, "metal_sheet");
+  p.fill(3, 5, 2, 7, 8, 4, "metal_sheet").put(5, 6, 4, "neon_cyan");
+  p.fill(1, 7, 3, 9, 8, 3, "metal_sheet").put(1, 7, 4, "neon_magenta").put(9, 7, 4, "neon_magenta");
+  p.fill(3, 9, 2, 7, 11, 4, "metal_sheet").put(4, 10, 4, "neon_lime").put(6, 10, 4, "neon_lime");
+  return p.put(5, 12, 3, "antenna").put(0, 1, 6, "bench").put(10, 1, 6, "street_lamp");
+};
+
+const observatory = (): Plan => {
+  const p = new Plan().ring(0, 0, 8, 8, 1, 3, "color_white", true);
+  p.put(4, 1, 8, "door_glass").fill(0, 4, 0, 8, 4, 8, "dark_concrete");
+  p.ring(1, 1, 7, 7, 5, 5, "metal_sheet", true);
+  p.fill(2, 5, 2, 6, 5, 6, "glass_block").fill(2, 6, 2, 6, 6, 6, "glass_block");
+  p.fill(3, 7, 3, 5, 7, 5, "glass_block").put(4, 8, 4, "glass_dome");
+  p.fill(4, 1, 9, 4, 1, 11, "garden_path");
+  return p.put(2, 1, 10, "street_lamp").put(6, 1, 10, "bench");
+};
+
+export const INITIAL_IDEA_COUNT = 13;
+
 export const IDEAS: Idea[] = [
   { id: "cottage", blocks: cottage().blocks() },
   { id: "shop", blocks: shop().blocks() },
@@ -298,6 +402,16 @@ export const IDEAS: Idea[] = [
   { id: "fountain", blocks: fountain().blocks() },
   { id: "park", blocks: park().blocks() },
   { id: "stadium", blocks: stadium().blocks() },
+  { id: "noodleKiosk", blocks: noodleKiosk().blocks() },
+  { id: "skatePark", blocks: skatePark().blocks() },
+  { id: "greenhouse", blocks: greenhouse().blocks() },
+  { id: "driveIn", blocks: driveIn().blocks() },
+  { id: "helipad", blocks: helipad().blocks() },
+  { id: "arcade", blocks: arcade().blocks() },
+  { id: "aquarium", blocks: aquarium().blocks() },
+  { id: "launchPad", blocks: launchPad().blocks() },
+  { id: "robot", blocks: robot().blocks() },
+  { id: "observatory", blocks: observatory().blocks() },
 ].map((i) => ({ ...i, blocks: i.blocks.filter((b) => b.type) }));
 
 /** the base (the land under the plan) and the height, in blocks */

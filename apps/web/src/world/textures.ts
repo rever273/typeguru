@@ -715,17 +715,26 @@ export function waterTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 128;
   const g = canvas.getContext("2d")!;
-  const r = rngOf("water");
   g.fillStyle = "#3fa9d4";
   g.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 40; i++) {
-    g.strokeStyle = `rgba(255,255,255,${0.06 + r() * 0.1})`;
-    g.lineWidth = 1.5;
-    const x = r() * 128;
-    const y = r() * 128;
+  const random = rngOf("water");
+  for (let i = 0; i < 22; i++) {
+    const x = random() * 128;
+    const y = random() * 128;
+    const length = 6 + random() * 13;
+    const bend = (random() - 0.5) * 2;
+    const opacity = 0.17 + random() * 0.12;
+    const gradient = g.createLinearGradient(x, y, x + length, y);
+    gradient.addColorStop(0, "rgba(255,255,255,0)");
+    gradient.addColorStop(0.35, `rgba(255,255,255,${opacity})`);
+    gradient.addColorStop(0.7, `rgba(255,255,255,${opacity * 0.8})`);
+    gradient.addColorStop(1, "rgba(255,255,255,0)");
+    g.strokeStyle = gradient;
+    g.lineWidth = 1 + random() * 1.2;
+    g.lineCap = "round";
     g.beginPath();
     g.moveTo(x, y);
-    g.quadraticCurveTo(x + 6, y - 3, x + 12 + r() * 8, y);
+    g.quadraticCurveTo(x + length * 0.5, y + bend, x + length, y + bend * 0.35);
     g.stroke();
   }
   const t = new THREE.CanvasTexture(canvas);

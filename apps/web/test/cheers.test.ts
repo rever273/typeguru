@@ -45,10 +45,8 @@ describe("encouragement after a lesson", () => {
     expect(names(result({ ...first, wpm: 9, accuracy: 0.8, activeMs: 90_000 }))).toEqual(["firstLesson", "beginnerStart"]);
     expect(lessonCheers(result({ lessonNumber: 3, cpm: 160, previousCpm: 150, accuracy: 0.9, activeMs: 90_000 }))).toContainEqual(expect.objectContaining({ text: "beginnerFaster", values: { percent: 7 } }));
     expect(names(result({ lessonNumber: 3, accuracy: 0.9, activeMs: 90_000 }))).toEqual(["beginnerAboveAverage", "beginnerHabit"]);
-    // the second lesson also invites to build the shared world (a click opens it), and no other lesson does
-    const second = lessonCheers(result({ lessonNumber: 2, accuracy: 0.9, activeMs: 90_000 }));
-    expect(second[second.length - 1]).toMatchObject({ text: "worldInvite", to: "/world" });
-    expect(names(result({ lessonNumber: 3, accuracy: 0.9, activeMs: 90_000 }))).not.toContain("worldInvite");
+    // the invitations to TypeWorld follow the points (worldInvites), never a lesson number
+    expect(names(result({ lessonNumber: 2, accuracy: 0.9, activeMs: 90_000 }))).not.toContain("worldInvite");
     // three only when all three are of rank 1
     expect(names(result({ ...first, newKeys: ["r"], errors: 0, wpm: 45, lessonsToday: 5 }))).toEqual(["newKey", "firstLesson", "beginnerTypist"]);
     expect(names(result({ lessonNumber: 4, activeMs: 30_000 }))).toEqual([]);

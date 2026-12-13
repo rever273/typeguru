@@ -1,0 +1,262 @@
+import type { Hono } from "hono";
+import type { CommunityLand, CommunityStatus } from "@typeguru/contracts";
+import { chunkOf } from "@typeguru/core";
+// the monuments' data stays out of the web bundle: a subpath of its own
+import { MONUMENTS, monument, monumentCells, monumentFootprint, monumentPrice } from "@typeguru/core/community";
+import { readBatch } from "./owner.js";
+import type { Store } from "./store.js";
+import type { AppEnv } from "./types.js";
+
+/**
+ * Shared monuments (TG_012, D168). A completed lesson adds its characters to a queue in its completion batch; a Cron Trigger every minute
+ * turns the queue into blocks of the current monument, in the order of its cell list, each signed by the typist whose characters paid for
+ * it (guests: no name). One run is one transaction guarded by community_builds.run, so overlapping runs never place a block twice.
+ */
+
+/** a run takes at most this many queued lessons and places at most this many blocks (the rest waits for the next minute) */
+export const COMMUNITY_LIMITS = { lessonsPerRun: 400, blocksPerRun: 1500 } as const;
+
+const n = (v: unknown): number => Number(v ?? 0);
+/** columns per statement when a design's columns are reserved */
+const RESERVE_CHUNK = 2000;
+
+/** the lesson's characters for the queue, in its completion batch; nothing while no monument is being built or before the world opened */
+export function communityQueueStatements(s: Store, owner: string, chars: number, nowIso: string): D1PreparedStatement[] {
+  if (!Number.isInteger(chars) || chars <= 0) return [];
+  return [
+    s.prepare(
+      `INSERT INTO community_queue(owner_id, chars, created_at) SELECT ?1, ?2, ?3
+       WHERE EXISTS (SELECT 1 FROM world_meta WHERE id = 1 AND community IS NOT NULL AND ?3 >= activation_at)`,
+      owner,
+      chars,
+      nowIso,
+    ),
+  ];
+}
+
+/** the guest's queued characters and shares go with it to the account (the merge's final batch, guarded like the rest of it) */
+export function communityMergeStatements(s: Store, guestId: string, userId: string, doneGuard: string): D1PreparedStatement[] {
+  return [
+    haltRun(s),
+    s.prepare(`UPDATE community_queue SET owner_id = ?2 WHERE owner_id = ?1 AND ${doneGuard}`, guestId, userId),
+    s.prepare(
+      `INSERT INTO community_shares(slug, owner_id, chars, blocks, carry, last_x, last_y, last_z) SELECT slug, ?2, chars, blocks, carry, last_x, last_y, last_z FROM community_shares WHERE owner_id = ?1 AND ${doneGuard}
+       ON CONFLICT(slug, owner_id) DO UPDATE SET chars = chars + excluded.chars, blocks = blocks + excluded.blocks, carry = carry + excluded.carry,
+         last_x = COALESCE(last_x, excluded.last_x), last_y = COALESCE(last_y, excluded.last_y), last_z = COALESCE(last_z, excluded.last_z)`,
+      guestId,
+      userId,
+    ),
+    s.prepare(`DELETE FROM community_shares WHERE owner_id = ?1 AND ${doneGuard}`, guestId),
+  ];
+}
+
+/**
+ * Moves the run counter of the monument being built: a queue run that read owners, shares or queue rows before this batch then fails at its
+ * guard and changes nothing (the next minute reads again). In every batch that moves or removes an owner's queue rows or shares, so a run
+ * never signs a block with a deleted account, never writes a share under a merged guest, and never deletes a queue row it did not read.
+ */
+const haltRun = (s: Store): D1PreparedStatement => s.prepare("UPDATE community_builds SET run = run + 1 WHERE started_at IS NOT NULL AND finished_at IS NULL");
+
+/** account deletion: the queue and the shares of the owner go (the blocks stay, without a name, like other blocks) */
+export function communityForgetStatements(s: Store, owner: string): D1PreparedStatement[] {
+  return [haltRun(s), s.prepare("DELETE FROM community_queue WHERE owner_id = ?1", owner), s.prepare("DELETE FROM community_shares WHERE owner_id = ?1", owner)];
+}
+
+export interface CommunityRun {
+  reserved?: string[];
+  started?: string;
+  placed: number;
+  lessons: number;
+  finished?: string;
+}
+
+/**
+ * One queue run. Starts the next monument when none is being built (only one whose design is approved: core `ready`), then places the
+ * blocks the queued characters pay for. `ready` can be widened by tests.
+ */
+export async function runCommunity(s: Store, now: Date, ready: (slug: string) => boolean = (slug) => monument(slug)?.ready === true): Promise<CommunityRun> {
+  const out: CommunityRun = { placed: 0, lessons: 0 };
+  const rows = (await s.prepare("SELECT slug, ord, total, price, placed, run, reserved_at, started_at, finished_at FROM community_builds ORDER BY ord").all<Record<string, unknown>>()).results;
+  // every approved design reserves the columns it stands on, and only those (the rest of its rectangle opens): all in the first run
+  for (const unreserved of rows.filter((r) => r.reserved_at == null && r.finished_at == null && ready(String(r.slug)) && monumentCells(String(r.slug)).length > 0)) {
+    const slug = String(unreserved.slug);
+    const columns = monumentFootprint(slug);
+    const reserve: D1PreparedStatement[] = [];
+    for (let i = 0; i < columns.length; i += RESERVE_CHUNK)
+      reserve.push(
+        s.prepare(
+          "INSERT INTO community_reserved(x, z, slug) SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), ?1 FROM json_each(?2) WHERE 1 ON CONFLICT(x, z) DO NOTHING",
+          slug,
+          JSON.stringify(columns.slice(i, i + RESERVE_CHUNK)),
+        ),
+      );
+    reserve.push(s.prepare("UPDATE community_builds SET reserved_at = ?2 WHERE slug = ?1 AND reserved_at IS NULL", slug, now.toISOString()));
+    await s.batch(reserve);
+    unreserved.reserved_at = now.toISOString();
+    out.reserved = [...(out.reserved ?? []), slug];
+  }
+  let current = rows.find((r) => r.started_at != null && r.finished_at == null);
+  if (!current) {
+    const next = rows.find((r) => r.started_at == null);
+    const def = next ? monument(String(next.slug)) : undefined;
+    if (!next) {
+      // the campaign is over: lessons no longer queue; the few queued just before the last block are dropped
+      await s.prepare("DELETE FROM community_queue").run();
+      return out;
+    }
+    if (!def || !ready(def.slug) || next.reserved_at == null) return out;
+    const total = monumentCells(def.slug).length;
+    if (total === 0) return out;
+    const price = monumentPrice(def, total);
+    const iso = now.toISOString();
+    await s.batch([
+      s.prepare("UPDATE community_builds SET run = ?2 WHERE slug = ?1", def.slug, n(next.run) + 1),
+      s.prepare("UPDATE community_builds SET total = ?2, price = ?3, started_at = ?4 WHERE slug = ?1 AND started_at IS NULL", def.slug, total, price, iso),
+      s.prepare("UPDATE world_meta SET community = ?1 WHERE id = 1", def.slug),
+    ]);
+    out.started = def.slug;
+    current = { ...next, total, price, placed: 0, run: n(next.run) + 1, started_at: iso };
+  }
+  const slug = String(current.slug);
+  const cells = monumentCells(slug);
+  const price = n(current.price);
+  const total = Math.min(n(current.total), cells.length);
+  let placed = n(current.placed);
+  const queue = (await s.prepare("SELECT id, owner_id, chars FROM community_queue ORDER BY id LIMIT ?1", COMMUNITY_LIMITS.lessonsPerRun).all<Record<string, unknown>>()).results;
+  if (queue.length === 0 || price <= 0) return out;
+  const owners = [...new Set(queue.map((q) => String(q.owner_id)))];
+  // the remainder each owner carries in this monument, and whether it is an account (a guest's block has no author)
+  const known = (
+    await s
+      .prepare("SELECT o.id, o.kind, s.carry FROM owners o LEFT JOIN community_shares s ON s.owner_id = o.id AND s.slug = ?1 WHERE o.id IN (SELECT value FROM json_each(?2))", slug, JSON.stringify(owners))
+      .all<Record<string, unknown>>()
+  ).results;
+  const carry = new Map<string, number>();
+  const user = new Set<string>();
+  for (const r of known) {
+    carry.set(String(r.id), n(r.carry));
+    if (r.kind === "user") user.add(String(r.id));
+  }
+
+  const given = new Map<string, { chars: number; blocks: number; last?: number }>();
+  const blocks: Array<{ owner: string; seq: number }> = [];
+  let lastId = 0;
+  for (const q of queue) {
+    // a lesson is taken whole or not at all; the run stops before one that would go past its block limit
+    const owner = String(q.owner_id);
+    // the monument is complete: the rest of the queue waits for the next one
+    if (total - placed - blocks.length <= 0) break;
+    const avail = (carry.get(owner) ?? 0) + n(q.chars);
+    const count = Math.min(Math.floor(avail / price), total - placed - blocks.length);
+    if (blocks.length + count > COMMUNITY_LIMITS.blocksPerRun && blocks.length > 0) break;
+    for (let i = 0; i < count; i++) blocks.push({ owner, seq: placed + blocks.length });
+    carry.set(owner, count === Math.floor(avail / price) ? avail % price : 0);
+    const g = given.get(owner) ?? { chars: 0, blocks: 0 };
+    g.chars += n(q.chars);
+    g.blocks += count;
+    if (count > 0) g.last = placed + blocks.length - 1;
+    given.set(owner, g);
+    lastId = n(q.id);
+    out.lessons++;
+  }
+  if (out.lessons === 0) return out;
+
+  const iso = now.toISOString();
+  const ms = now.getTime();
+  // three statements whatever the size of the run (one D1 batch is one transaction; json_each keeps the statement count fixed)
+  const shares = [...given].map(([owner, g]) => {
+    const last = g.last === undefined ? null : cells[g.last]!;
+    return [owner, g.chars, g.blocks, carry.get(owner) ?? 0, last?.x ?? null, last?.y ?? null, last?.z ?? null];
+  });
+  const rowsJson = blocks.map((b) => {
+    const cell = cells[b.seq]!;
+    return [user.has(b.owner) ? b.owner : null, `community:${slug}:${b.seq}`, cell.x, cell.y, cell.z, chunkOf(cell.x), chunkOf(cell.z), cell.type, cell.rot];
+  });
+  const statements: D1PreparedStatement[] = [
+    // the guard: a run that read the same state as another one (or as a merge or an account deletion since) fails here and changes nothing
+    s.prepare("UPDATE community_builds SET run = ?2 WHERE slug = ?1", slug, n(current.run) + 1),
+    s.prepare("DELETE FROM community_queue WHERE id <= ?1", lastId),
+    s.prepare(
+      `INSERT INTO community_shares(slug, owner_id, chars, blocks, carry, last_x, last_y, last_z)
+       SELECT ?1, json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), json_extract(value, '$[3]'),
+         json_extract(value, '$[4]'), json_extract(value, '$[5]'), json_extract(value, '$[6]') FROM json_each(?2) WHERE 1
+       ON CONFLICT(slug, owner_id) DO UPDATE SET chars = chars + excluded.chars, blocks = blocks + excluded.blocks, carry = excluded.carry,
+         last_x = COALESCE(excluded.last_x, last_x), last_y = COALESCE(excluded.last_y, last_y), last_z = COALESCE(excluded.last_z, last_z)`,
+      slug,
+      JSON.stringify(shares),
+    ),
+  ];
+  if (rowsJson.length > 0) {
+    // a block is signed by an account; a guest's block has no author. A cell taken meanwhile (it never is: the zone is reserved) is skipped
+    statements.push(
+      s.prepare(
+        `INSERT INTO world_actions(owner_id, request_id, kind, x, y, z, cx, cz, type, rot, price, created_at, created_ms, community, slot)
+         SELECT r.o, r.q, 'build', r.x, r.y, r.z, r.cx, r.cz, r.t, r.rot, ?2, ?3, ?4, 1, 0
+         FROM (SELECT j.key AS k, json_extract(j.value, '$[0]') AS o, json_extract(j.value, '$[1]') AS q, json_extract(j.value, '$[2]') AS x, json_extract(j.value, '$[3]') AS y,
+                 json_extract(j.value, '$[4]') AS z, json_extract(j.value, '$[5]') AS cx, json_extract(j.value, '$[6]') AS cz, json_extract(j.value, '$[7]') AS t, json_extract(j.value, '$[8]') AS rot
+               FROM json_each(?1) j) r
+         WHERE NOT EXISTS (SELECT 1 FROM world_blocks b WHERE b.x = r.x AND b.z = r.z AND b.y = r.y)
+         ORDER BY r.k`,
+        JSON.stringify(rowsJson),
+        price,
+        iso,
+        ms,
+      ),
+    );
+  }
+  placed += blocks.length;
+  const finished = placed >= total;
+  statements.push(s.prepare(`UPDATE community_builds SET placed = ?2${finished ? ", finished_at = ?3" : ""} WHERE slug = ?1`, slug, placed, ...(finished ? [iso] : [])));
+  // the lessons stop queueing until the next monument starts (the next run)
+  if (finished) statements.push(s.prepare("UPDATE world_meta SET community = NULL WHERE id = 1"));
+  await s.batch(statements);
+  out.placed = blocks.length;
+  if (finished) out.finished = slug;
+  return out;
+}
+
+let landMemo: CommunityLand["runs"] | null = null;
+/** the columns of every approved monument as runs along x, computed once per isolate (no database read) */
+export function communityLand(): CommunityLand["runs"] {
+  if (landMemo) return landMemo;
+  const rows = new Map<number, number[]>();
+  for (const m of MONUMENTS)
+    if (m.ready) for (const [x, z] of monumentFootprint(m.slug)) (rows.get(z) ?? rows.set(z, []).get(z)!).push(x);
+  const runs: CommunityLand["runs"] = [];
+  for (const [z, xs] of [...rows].sort((a, b) => a[0] - b[0])) {
+    xs.sort((a, b) => a - b);
+    let start = xs[0]!;
+    for (let i = 1; i <= xs.length; i++)
+      if (i === xs.length || xs[i]! > xs[i - 1]! + 1) {
+        runs.push([z, start, xs[i - 1]!]);
+        start = xs[i]!;
+      }
+  }
+  return (landMemo = runs);
+}
+
+/** the current monument, how far it is and this person's share; null when none is being built (the campaign is over or not started) */
+export function communityRoutes(app: Hono<AppEnv>): void {
+  // the land kept for the monuments, outlined in the world so nobody plans a build there; it changes only with a release
+  app.get("/api/v1/community/land", (c) => {
+    c.header("Cache-Control", "public, max-age=600");
+    return c.json({ runs: communityLand() } satisfies CommunityLand);
+  });
+  app.get("/api/v1/community", async (c) => {
+    const s = c.get("store");
+    const active = "SELECT slug, ord, total, placed FROM community_builds WHERE started_at IS NOT NULL AND finished_at IS NULL ORDER BY ord LIMIT 1";
+    const { owner, results } = await readBatch(c, (o) => [
+      s.prepare(active),
+      s.prepare("SELECT blocks, last_x, last_y, last_z FROM community_shares WHERE owner_id = ?1 AND slug = (SELECT slug FROM community_builds WHERE started_at IS NOT NULL AND finished_at IS NULL ORDER BY ord LIMIT 1)", o),
+    ]);
+    const row = owner ? results[0]!.results[0] : (await s.prepare(active).first<Record<string, unknown>>()) ?? undefined;
+    if (!row) return c.json({ active: null } satisfies CommunityStatus);
+    const def = monument(String(row.slug));
+    const total = Math.max(1, n(row.total));
+    const centre: [number, number] = def ? [Math.round((def.zone.x0 + def.zone.x1) / 2), Math.round((def.zone.z0 + def.zone.z1) / 2)] : [0, 0];
+    const share = owner ? results[1]!.results[0] : undefined;
+    const mine = n(share?.blocks);
+    const last: [number, number, number] | null = share?.last_x != null ? [n(share.last_x), n(share.last_y), n(share.last_z)] : null;
+    return c.json({ active: { slug: String(row.slug), ord: n(row.ord), count: MONUMENTS.length, placed: n(row.placed), total, mine, centre, last } } satisfies CommunityStatus);
+  });
+}

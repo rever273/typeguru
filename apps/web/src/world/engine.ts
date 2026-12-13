@@ -5,6 +5,9 @@ import { cornerGeometry, disposeShapes, shapeGeometry } from "./shapes";
 import { cornerOf, turnsCorners, type Corner } from "./corners";
 import { disposeTextures, faceMaterial, setSurfaceDetail, waterTexture } from "./textures";
 import { Birds, disposeAmbient, hasTufts, landShade, tuftAt, tuftGeometry, tuftMaterial, type FlightPath } from "./ambient";
+import { CoastMask, isCoastLand } from "./coast";
+import { coastalWater } from "./water";
+import { SeaLife, type SeaPlaces } from "./sealife";
 
 /**
  * The 3D view of TypeWorld (Three.js, WebGL). One InstancedMesh per block type holds every loaded block of that type, so a frame costs
@@ -53,8 +56,13 @@ interface Events {
 }
 
 const WATER_Y = 0.85;
+/** the sea quad, in cells: wider than the farthest view (D165: the dark far sea made its edge show at the widest zoom) */
+const WATER_SIZE = 2400;
+const UP_Y = new THREE.Vector3(0, 1, 0);
 const VIEW_HEIGHT = 30;
 const MAX_CHUNKS_SIDE = 20;
+/** grass tufts are drawn from this zoom in */
+const TUFT_ZOOM = 0.45;
 const TONES = { ok: 0x47d16c, bad: 0xff5a4f, destroy: 0xff3b30 } as const;
 const SKY = 0xa9dcf2;
 const SUN_DISTANCE = 120;
@@ -108,6 +116,8 @@ export class WorldEngine {
   private readonly controls: OrbitControls;
   private readonly water: THREE.Mesh;
   private readonly waterMap: THREE.CanvasTexture;
+  private readonly coast = new CoastMask();
+  private readonly waterLook: ReturnType<typeof coastalWater>;
   /** the blocks that take a whole cell */
   private readonly cells = new Map<string, Block>();
   /** D154: wall decor, up to one per wall of a cell (a cell holds either a whole-cell block or decor) */
@@ -121,7 +131,9 @@ export class WorldEngine {
   private readonly parts = new Map<string, THREE.InstancedMesh>();
   /** D161: tufts of grass on the open tops of grass, one mesh per mesh region of a kind of grass */
   private readonly tufts = new Map<string, THREE.InstancedMesh>();
+  private tuftsShown = true;
   private readonly birds = new Birds();
+  private readonly seaLife = new SeaLife(WATER_Y);
   private ambientFrame = 0;
   private ambientLast = 0;
   private ambientTime = 0;
@@ -201,15 +213,18 @@ export class WorldEngine {
     shadow.camera.far = SUN_DISTANCE * 2.5;
 
     this.waterMap = waterTexture();
-    this.water = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshLambertMaterial({ color: 0x9fe3ff, map: this.waterMap }));
+    this.waterLook = coastalWater(this.waterMap, this.coast);
+    this.water = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.waterLook.material);
     this.water.rotation.x = -Math.PI / 2;
-    this.water.scale.set(800, 800, 1);
-    this.waterMap.repeat.set(800 / 10, 800 / 10);
+    this.water.scale.set(WATER_SIZE, WATER_SIZE, 1);
+    this.waterMap.repeat.set(WATER_SIZE / 10, WATER_SIZE / 10);
     this.water.position.y = WATER_Y;
     this.water.renderOrder = -1;
     this.scene.add(this.water);
     this.birds.group.visible = false;
     this.scene.add(this.birds.group);
+    this.seaLife.group.visible = false;
+    this.scene.add(this.seaLife.group);
 
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 2000);
     this.camera.position.set(60, 80, 60);
@@ -309,6 +324,7 @@ export class WorldEngine {
     let inChunk = this.byChunk.get(ck);
     if (!inChunk) this.byChunk.set(ck, (inChunk = new Set()));
     inChunk.add(b);
+    if (isCoastLand(b.y, b.type)) this.coast.setLand(b.x, b.z, true);
     this.touch(b);
     this.requestRender();
   }
@@ -324,6 +340,7 @@ export class WorldEngine {
     else this.decor.delete(key);
     this.byGroup.get(this.groupOf(b))?.delete(b);
     this.byChunk.get(chunkKey(chunkOf(b.x), chunkOf(b.z)))?.delete(b);
+    if (isCoastLand(b.y, b.type)) this.coast.setLand(b.x, b.z, false);
     this.touch(b);
     this.requestRender();
   }
@@ -344,6 +361,11 @@ export class WorldEngine {
   /** every block of a chunk (to replace it with a newer snapshot or to forget it) */
   blocksInChunk(cx: number, cz: number): Block[] {
     return [...(this.byChunk.get(chunkKey(cx, cz)) ?? [])];
+  }
+
+  setChunkKnown(cx: number, cz: number, known: boolean): void {
+    this.coast.setKnown(cx, cz, known);
+    this.requestRender();
   }
 
   private materialsOf(t: BlockType): THREE.Material[] {
@@ -485,6 +507,7 @@ export class WorldEngine {
     if (!mesh) {
       mesh = new THREE.InstancedMesh(tuftGeometry(), tuftMaterial(t), Math.max(8, 2 ** Math.ceil(Math.log2(spots.length * 1.25))));
       this.tufts.set(group, mesh);
+      mesh.visible = this.tuftsShown;
       this.scene.add(mesh);
     }
     const m = new THREE.Matrix4();
@@ -503,6 +526,105 @@ export class WorldEngine {
   }
 
   // ---------- the preview ----------
+
+  // ---------- D168: the land kept for the shared monuments ----------
+
+  private readonly reservedCells = new Set<string>();
+  private reservedLine: THREE.LineSegments | null = null;
+
+  /** outlines the monuments' land with a dashed line at the level of the land's top, so nobody plans a build there */
+  setReserved(runs: ReadonlyArray<readonly [number, number, number]>): void {
+    this.reservedCells.clear();
+    for (const [z, x0, x1] of runs) for (let x = x0; x <= x1; x++) this.reservedCells.add(`${x},${z}`);
+    if (this.reservedLine) {
+      this.scene.remove(this.reservedLine);
+      this.reservedLine.geometry.dispose();
+      (this.reservedLine.material as THREE.Material).dispose();
+      this.reservedLine = null;
+    }
+    const h = 1.06;
+    const pts: number[] = [];
+    for (const key of this.reservedCells) {
+      const [x, z] = key.split(",").map(Number) as [number, number];
+      if (!this.reservedCells.has(`${x},${z - 1}`)) pts.push(x - 0.5, h, z - 0.5, x + 0.5, h, z - 0.5);
+      if (!this.reservedCells.has(`${x},${z + 1}`)) pts.push(x - 0.5, h, z + 0.5, x + 0.5, h, z + 0.5);
+      if (!this.reservedCells.has(`${x - 1},${z}`)) pts.push(x - 0.5, h, z - 0.5, x - 0.5, h, z + 0.5);
+      if (!this.reservedCells.has(`${x + 1},${z}`)) pts.push(x + 0.5, h, z - 0.5, x + 0.5, h, z + 0.5);
+    }
+    if (pts.length === 0) return;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+    this.reservedLine = new THREE.LineSegments(geometry, new THREE.LineDashedMaterial({ color: 0xff7a3d, dashSize: 0.45, gapSize: 0.3 }));
+    this.reservedLine.computeLineDistances();
+    this.scene.add(this.reservedLine);
+    this.requestRender();
+  }
+
+  private markBox: THREE.LineSegments | null = null;
+
+  /** D168: a gold frame round one cell, seen through other blocks ("Look" opens the world at the person's newest monument block) */
+  mark(cell: { x: number; y: number; z: number } | null): void {
+    if (this.markBox) {
+      this.scene.remove(this.markBox);
+      this.markBox.geometry.dispose();
+      (this.markBox.material as THREE.Material).dispose();
+      this.markBox = null;
+    }
+    if (cell) {
+      const box = new THREE.LineSegments(
+        new THREE.EdgesGeometry(new THREE.BoxGeometry(1.08, 1.08, 1.08)),
+        new THREE.LineBasicMaterial({ color: 0xffc83d, depthTest: false, transparent: true }),
+      );
+      box.position.set(cell.x, cell.y + 0.5, cell.z);
+      box.renderOrder = 10;
+      this.markBox = box;
+      this.scene.add(box);
+    }
+    this.requestRender();
+  }
+
+  private flashes: Array<{ box: THREE.LineSegments; born: number }> = [];
+  private flashTimer: ReturnType<typeof setTimeout> | null = null;
+  private static readonly FLASH_MS = 7000;
+  private static flashGeometry: THREE.EdgesGeometry | null = null;
+
+  /** another person's new block: a light-blue frame, seen through other blocks, fading out in a few seconds */
+  flash(cell: { x: number; y: number; z: number }): void {
+    if (this.disposed) return;
+    WorldEngine.flashGeometry ??= new THREE.EdgesGeometry(new THREE.BoxGeometry(1.06, 1.06, 1.06));
+    const box = new THREE.LineSegments(WorldEngine.flashGeometry, new THREE.LineBasicMaterial({ color: 0x6fd8ff, depthTest: false, transparent: true }));
+    box.position.set(cell.x, cell.y + 0.5, cell.z);
+    box.renderOrder = 9;
+    this.scene.add(box);
+    this.flashes.push({ box, born: performance.now() });
+    this.requestRender();
+    if (!this.flashTimer) this.flashTimer = setTimeout(this.fadeFlashes, 100);
+  }
+
+  private fadeFlashes = (): void => {
+    this.flashTimer = null;
+    if (this.disposed) return;
+    const now = performance.now();
+    this.flashes = this.flashes.filter(({ box, born }) => {
+      const left = 1 - (now - born) / WorldEngine.FLASH_MS;
+      const material = box.material as THREE.LineBasicMaterial;
+      if (left <= 0) {
+        this.scene.remove(box);
+        material.dispose();
+        return false;
+      }
+      // full light for the first half, then fading
+      material.opacity = Math.min(1, left * 2);
+      return true;
+    });
+    this.requestRender();
+    if (this.flashes.length > 0) this.flashTimer = setTimeout(this.fadeFlashes, 100);
+  };
+
+  /** whether a column is a monument's land */
+  isReserved(x: number, z: number): boolean {
+    return this.reservedCells.has(`${x},${z}`);
+  }
 
   setGhost(g: Ghost | null): void {
     if (!g) {
@@ -576,6 +698,7 @@ export class WorldEngine {
     }
     // D161: the birds and the sea move in this look only
     this.birds.group.visible = on;
+    this.seaLife.group.visible = on;
     if (on) this.startAmbient();
     else if (this.ambientFrame) {
       cancelAnimationFrame(this.ambientFrame);
@@ -624,6 +747,15 @@ export class WorldEngine {
     const rotate = mode === "rotate";
     this.controls.mouseButtons = { LEFT: rotate ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: rotate ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE };
     this.controls.touches = { ONE: rotate ? THREE.TOUCH.ROTATE : THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
+  }
+
+  /** D168: where a point of the world is on the canvas, in CSS pixels from its top left; null when it is off the canvas */
+  screenOf(x: number, y: number, z: number): { left: number; top: number } | null {
+    this.camera.updateMatrixWorld();
+    const p = new THREE.Vector3(x, y, z).project(this.camera);
+    if (Math.abs(p.x) > 1 || Math.abs(p.y) > 1 || p.z < -1 || p.z > 1) return null;
+    const el = this.renderer.domElement;
+    return { left: ((p.x + 1) / 2) * el.clientWidth, top: ((1 - p.y) / 2) * el.clientHeight };
   }
 
   get view(): CameraView {
@@ -899,9 +1031,10 @@ export class WorldEngine {
       const dt = Math.min(0.1, (now - this.ambientLast) / 1000);
       this.ambientLast = now;
       const t = (this.ambientTime += dt);
-      // a very slow drift of the ripples, swaying a little
-      this.waterMap.offset.set(t * 0.006 + Math.sin(t * 0.35) * 0.015, Math.cos(t * 0.28) * 0.015);
+      this.waterMap.offset.set(t * 0.012, Math.sin(t * 0.35) * 0.008);
+      this.waterLook.setTime(t);
       this.birds.update(dt, t, this.flightPath);
+      this.seaLife.update(dt, this.seaPlaces);
       if (this.frame) {
         cancelAnimationFrame(this.frame);
         this.frame = 0;
@@ -925,7 +1058,40 @@ export class WorldEngine {
     return { from: centre.addScaledVector(dir, -half), dir, length: half * 2 };
   };
 
+  /** D165: open sea in the view for the dolphins and the whale: on the screen, no land near, nothing built on the water around */
+  private seaPlaces: SeaPlaces = {
+    spot: (radius) => {
+      for (let i = 0; i < 12; i++) {
+        this.raycaster.setFromCamera(new THREE.Vector2((Math.random() - 0.5) * 1.3, (Math.random() - 0.5) * 1.2), this.camera);
+        const p = new THREE.Vector3();
+        if (!this.raycaster.ray.intersectPlane(new THREE.Plane(UP_Y, -WATER_Y), p)) continue;
+        const x = Math.round(p.x), z = Math.round(p.z);
+        if (this.seaPlaces.open(x, z, radius)) return p.set(x, WATER_Y, z);
+      }
+      return null;
+    },
+    open: (x, z, radius) => {
+      const p = new THREE.Vector3(x, WATER_Y, z).project(this.camera);
+      if (Math.abs(p.x) > 0.9 || Math.abs(p.y) > 0.85 || !this.coast.isOpenSea(x, z, radius)) return false;
+      for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) if (this.has(x + dx, 0, z + dz)) return false;
+      return true;
+    },
+  };
+
   private draw(): void {
+    // grass tufts are below a pixel when zoomed far out: not drawn there (one draw call per region and kind of grass saved)
+    const tufts = this.camera.zoom >= TUFT_ZOOM;
+    if (tufts !== this.tuftsShown) {
+      this.tuftsShown = tufts;
+      for (const mesh of this.tufts.values()) mesh.visible = tufts;
+    }
+    this.coast.center(this.controls.target.x, this.controls.target.z);
+    const coast = this.coast.update();
+    if (coast.changed) {
+      this.waterLook.updateOrigin();
+      this.waterLook.texture.needsUpdate = true;
+    }
+    if (coast.pending) this.requestRender();
     const heavy = this.dirty.size > 0;
     if (heavy) {
       const t0 = performance.now();
@@ -1044,6 +1210,10 @@ export class WorldEngine {
   /** frees the GPU and the listeners; shared geometries and materials go with the page */
   dispose(): void {
     this.disposed = true;
+    if (this.flashTimer) clearTimeout(this.flashTimer);
+    for (const { box } of this.flashes) (box.material as THREE.Material).dispose();
+    this.flashes = [];
+    this.mark(null);
     cancelAnimationFrame(this.frame);
     cancelAnimationFrame(this.hoverFrame);
     this.observer.disconnect();
@@ -1067,6 +1237,7 @@ export class WorldEngine {
     for (const mesh of this.parts.values()) mesh.dispose();
     this.parts.clear();
     this.birds.dispose();
+    this.seaLife.dispose();
     disposeAmbient();
     for (const mats of this.ghostMaterials.values()) for (const m of mats) m.dispose();
     if (this.destroyMesh) {
@@ -1078,6 +1249,8 @@ export class WorldEngine {
     this.water.geometry.dispose();
     (this.water.material as THREE.Material).dispose();
     this.waterMap.dispose();
+    this.waterLook.texture.dispose();
+    this.waterLook.farTexture.dispose();
     disposeShapes();
     disposeTextures();
     this.renderer.dispose();

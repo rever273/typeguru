@@ -78,8 +78,9 @@ export function App() {
     const home = HOME_PATHS[i18n.language as SiteLanguage] ?? '/';
     const [page, setPage] = useState<Page>(() => pageAtPath(window.location.pathname));
     const go = (path: string) => {
-        setPage(pageAtPath(path));
-        if (window.location.pathname !== path) window.history.pushState(null, '', path);
+        // a path may carry a query (the world opened at a place: /world?x=..&z=..); the page is chosen by its path alone
+        setPage(pageAtPath(path.split(/[?#]/)[0]!));
+        if (window.location.pathname + window.location.search !== path) window.history.pushState(null, '', path);
         window.scrollTo(0, 0);
     };
     // the Back and Forward buttons of the browser move between pages

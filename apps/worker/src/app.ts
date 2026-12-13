@@ -12,6 +12,7 @@ import { authRoutes } from "./authRoutes.js";
 import { topRoutes } from "./topRoutes.js";
 import { chatRoutes, CHAT_WS_PATH } from "./chatRoutes.js";
 import { worldAwardStatements, worldRoutes } from "./world.js";
+import { communityQueueStatements, communityRoutes, runCommunity } from "./community.js";
 import { deleteAccount } from "./accountDelete.js";
 import { hit, LIMITS } from "./limits.js";
 import { acquisitionReport, cleanTouch, completionStatements, forgetStatements, isAdmin, milestoneStatement, touchStatements } from "./acquisition.js";
@@ -477,7 +478,7 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
       const done = rules(() => completeLessonFrom(keyData(lang), issued, resolved.state, active, req, nowDate.getTime(), timeZone));
       c.set("lessonSaveStage", "report");
       // TypeWorld points (D126): the issued text's length, in the same atomic batch as the XP row, so a replay never pays twice
-      const statements = [completeLessonStatement(s, owner, done.record, done.localDay), insertXpStatement(s, owner, deps.newId(), id, done.xp, done.record.endedAt, TYPING_KEYS_XP_VERSION), ...worldAwardStatements(s, owner, lessonText(active.tokens).length, now)];
+      const statements = [completeLessonStatement(s, owner, done.record, done.localDay), insertXpStatement(s, owner, deps.newId(), id, done.xp, done.record.endedAt, TYPING_KEYS_XP_VERSION), ...worldAwardStatements(s, owner, lessonText(active.tokens).length, now), ...communityQueueStatements(s, owner, lessonText(active.tokens).length, now)];
       // totals of a state still being rebuilt are partial: no records or milestones from them
       if (resolved.rebuilding) delete done.result.highlights;
       const report = await packReport(JSON.stringify(done.result));
@@ -537,6 +538,14 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
         } catch {
           // no execution context (the tests call the app directly): wait for it here
           await task;
+        }
+      }
+      // D168: on a developer's machine no Cron Trigger runs, so the shared monument takes the lesson right away (never in production or tests)
+      if (c.env.APP_ENV === "development") {
+        try {
+          c.executionCtx.waitUntil(runCommunity(new Store(c.env.DB, c.env), new Date()).catch(() => undefined));
+        } catch {
+          // no execution context
         }
       }
       const remind = bit && results[reminderIndex]!.meta.changes === 1 ? (bit === 1 ? 5 : 10) : undefined;
@@ -611,6 +620,7 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
   topRoutes(app, deps);
   chatRoutes(app, deps);
   worldRoutes(app, deps);
+  communityRoutes(app);
 
   // the display name of the signed-in account (the library's own update route is disabled): validated and cleaned by the shared rules
   app.put("/api/v1/profile", async (c) => {
