@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { CommunityStatus } from "@typeguru/contracts";
 import { fetchCommunity } from "../api";
 
-/** the person closed the strip: it never shows again in this browser (D168) */
+/** the person folded the strip into the small button in the corner (D168): it stays folded in this browser until opened again */
 const HIDE_KEY = "tg_community_hidden";
 const hiddenNow = (): boolean => {
   try {
@@ -18,14 +18,16 @@ const pct = (part: number, total: number, digits = 2): string => ((Math.min(part
 
 /**
  * D168: a quiet strip on the practice page while a shared monument is being built: how far it is, this person's share, a way to look at
- * it in the world, and a close button that hides it for good. Nothing at all when no monument is being built or after it was closed.
+ * it in the world, and a button that folds it (with a short animation) into a small one pinned in the lower left corner, which opens it
+ * again. Nothing at all when no monument is being built.
  */
 export function CommunityStrip({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { t } = useTranslation();
-  const [hidden, setHidden] = useState(hiddenNow);
+  const [folded, setFolded] = useState(hiddenNow);
+  /** the strip is folding away (its animation plays before the corner button takes its place) */
+  const [leaving, setLeaving] = useState(false);
   const [now, setNow] = useState<CommunityStatus["active"]>(null);
   useEffect(() => {
-    if (hidden) return;
     let off = false;
     let later: ReturnType<typeof setTimeout> | null = null;
     const read = () => void fetchCommunity().then((r) => !off && setNow(r.active)).catch(() => {});
@@ -45,18 +47,42 @@ export function CommunityStrip({ onNavigate }: { onNavigate: (path: string) => v
       clearInterval(timer);
       window.removeEventListener("tg:xp", afterLesson);
     };
-  }, [hidden]);
-  if (hidden || !now) return null;
-  const hide = () => {
+  }, []);
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = setTimeout(() => {
+      setLeaving(false);
+      setFolded(true);
+    }, 320);
+    return () => clearTimeout(timer);
+  }, [leaving]);
+  if (!now) return null;
+  const remember = (on: boolean) => {
     try {
-      localStorage.setItem(HIDE_KEY, "1");
+      if (on) localStorage.setItem(HIDE_KEY, "1");
+      else localStorage.removeItem(HIDE_KEY);
     } catch {
-      /* unavailable: hidden for this visit */
+      /* unavailable: for this visit only */
     }
-    setHidden(true);
   };
+  const fold = () => {
+    remember(true);
+    // without motion the button takes the strip's place at once
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) setFolded(true);
+    else setLeaving(true);
+  };
+  const open = () => {
+    remember(false);
+    setFolded(false);
+  };
+  if (folded)
+    return (
+      <button type="button" className="community-pin" onClick={open} aria-label={t("community.show")} title={t("community.show")} data-testid="community-pin">
+        <i className="pi pi-building" aria-hidden="true" /> {pct(now.placed, now.total)}%
+      </button>
+    );
   return (
-    <div className="community-strip" data-testid="community-strip">
+    <div className={`community-strip${leaving ? " community-strip-leaving" : ""}`} data-testid="community-strip">
       <i className="pi pi-building" aria-hidden="true" />
       <span className="community-strip-text">
         {t("community.strip", { percent: pct(now.placed, now.total) })}
@@ -65,8 +91,8 @@ export function CommunityStrip({ onNavigate }: { onNavigate: (path: string) => v
       <button type="button" className="btn btn-sm community-strip-look" onClick={() => onNavigate(now.last ? `/world?x=${now.last[0]}&z=${now.last[2]}&y=${now.last[1]}` : `/world?x=${now.centre[0]}&z=${now.centre[1]}`)}>
         <i className="pi pi-eye" aria-hidden="true" /> {t("community.look")}
       </button>
-      <button type="button" className="community-strip-hide" onClick={hide} aria-label={t("community.hide")} title={t("community.hide")}>
-        <i className="pi pi-times" aria-hidden="true" />
+      <button type="button" className="community-strip-hide" onClick={fold} disabled={leaving} aria-label={t("community.hide")} title={t("community.hide")}>
+        <i className="pi pi-window-minimize" aria-hidden="true" />
       </button>
     </div>
   );

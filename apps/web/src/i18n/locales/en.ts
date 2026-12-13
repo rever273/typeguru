@@ -93,7 +93,8 @@ const en = {
         strip: "Community build: {{percent}}% done",
         share: "your share {{share}}%",
         look: "Look",
-        hide: "Hide the monument",
+        hide: "Fold into the corner",
+        show: "Show the community build",
         title: "Community build",
     },
     acquisition: {

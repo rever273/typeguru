@@ -66,7 +66,8 @@ const zh = {
     strip: "社区工程：已完成 {{percent}}%",
     share: "你的贡献 {{share}}%",
     look: "查看",
-    hide: "隐藏这项工程",
+    hide: "收到角落",
+    show: "显示社区工程",
     title: "社区工程",
   },
   acquisition: {

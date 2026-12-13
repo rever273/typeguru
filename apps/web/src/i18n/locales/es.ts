@@ -66,7 +66,8 @@ const es = {
     strip: "Construcción de la comunidad: {{percent}}% terminada",
     share: "tu aporte {{share}}%",
     look: "Ver",
-    hide: "Ocultar el monumento",
+    hide: "Plegar en la esquina",
+    show: "Mostrar la construcción de la comunidad",
     title: "Construcción de la comunidad",
   },
   acquisition: {
