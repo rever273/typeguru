@@ -75,8 +75,6 @@ textarea {
 .meter > span.on:nth-child(n + 10) {
     background: var(--warn);
 }
-@media (prefers-reduced-motion: no-preference) {
-}
 
 /* session summary: one tile per outcome */
 /* two rows of tiles, as many columns as needed, never a horizontal scroll (Typing analytics) */
@@ -85,14 +83,33 @@ textarea {
     grid-template-rows: repeat(2, auto);
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
-    gap: 0.6rem;
+    gap: 0.5rem;
     margin: 0.75rem 0 1rem;
 }
+/* each total is a quiet tile: a surface, no edge; the main result is the one coloured number */
 .stat-grid-2 .stat {
-    padding: 0.55rem 0.5rem;
+    padding: 0.7rem 0.5rem;
+    border: 0;
+    border-radius: 0.6rem;
+    background: var(--surface);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.stat-grid-2 .stat-main {
+    background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.stat-grid-2 .stat-main .stat-num {
+    color: var(--accent);
 }
 .stat-grid-2 .stat-num {
     font-size: 1.3rem;
+}
+@media (max-width: 640px) {
+    .stat-grid-2 {
+        grid-template: auto / repeat(2, minmax(0, 1fr));
+        grid-auto-flow: row;
+    }
 }
 .stat-grid {
     display: grid;

@@ -166,6 +166,23 @@ select {
     flex-direction: column;
     gap: 0.9rem;
 }
+/* each block of settings is its own soft panel: a surface, a faint edge, room inside */
+.settings-page > .settings-card {
+    gap: 1rem;
+    padding: 1.25rem 1.5rem 1.5rem;
+    border-color: color-mix(in srgb, var(--border) 70%, transparent);
+    border-radius: 0.75rem;
+}
+.login-page > .settings-card {
+    background: transparent;
+    border-color: transparent;
+    border-radius: 0;
+}
+@media (max-width: 480px) {
+    .settings-page:not(.login-page) > .settings-card {
+        padding: 1rem;
+    }
+}
 /* the Typing Practice block spans the whole row and lays its six groups out as 2 columns by 3 rows (D182) */
 .settings-card h3 {
     margin: 0;

@@ -174,6 +174,7 @@ const zh = {
     pausedTouch: "已暂停 — 点击此处继续。",
     help_ru: "输入这一行，单词之间按空格。错误的按键不会被接受，直接按正确的键即可。<real>真实单词</real>是俄语单词；<pseudo>伪单词</pseudo>是虚构的，用于训练字母组合。",
     help_en: "输入这一行，单词之间按空格。错误的按键不会被接受，直接按正确的键即可。<real>真实单词</real>是常见英语单词；<pseudo>伪单词</pseudo>是虚构的，用于训练字母组合。",
+    helpSettings: "你随时可以在<b>设置 → 课程文本</b>中添加单词、大写字母、标点符号和数字。选一个适合自己的模式，开始练习吧。",
     previousReport: "上一课报告",
     progress: "课程进度",
   },
@@ -198,8 +199,7 @@ const zh = {
   lessonReport: {
     legacyPolicy: "此报告按旧解锁规则保存。完成下一课后可查看当前的解锁状态。",
     unlockGap: "高出上限 {{points}} 个百分点",
-    accuracyOneKey: "所有练习中，错误率最高的是 {{key}} 键。",
-    accuracySeveralKeys: "多个键的错误率超过上限，其中最高的是 {{keys}}。",
+    keysAboveLimit: "超过上限：",
     accuracySpread: "练习时注意提高已解锁键的整体准确度。",
     averagePace: "截至此处的平均速度：{{speed}}",
     averageLegend: "累计平均速度",

@@ -180,7 +180,12 @@ export function App() {
                 ) : page === 'acquisition' ? (
                     <Acquisition onNavigate={go} />
                 ) : (
-                    <section className="card" data-testid="not-found">
+                    <section className="not-found" data-testid="not-found">
+                        <div className="not-found-keys" aria-hidden="true">
+                            <span>4</span>
+                            <span>0</span>
+                            <span>4</span>
+                        </div>
                         <h2>{t('notFound.title')}</h2>
                         <p className="muted">{t('notFound.text')}</p>
                         <p>

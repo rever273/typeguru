@@ -62,8 +62,8 @@ export function RecommendationDialog({ offer, continuePractice, customize }: { o
     }
   }
   return <TrainingDialog title={t("training.title")} close={() => void respond("dismiss")}>
-    <p>{t(reason)}</p>
-    <p className="muted">{t("training.observed", { speed: fmtSpeed(offer.wpm * 5, speedUnit), accuracy: num.format(offer.accuracy) })}</p>
+    <p className="training-reason">{t(reason)}</p>
+    <p className="training-observed">{t("training.observed", { speed: fmtSpeed(offer.wpm * 5, speedUnit), accuracy: num.format(offer.accuracy) })}</p>
     {unlock?.practiceLetters?.length ? <p>{t("training.practiceLetters", { letters: unlock.practiceLetters.map((letter) => letter.toUpperCase()).join(", ") })}</p> : null}
     {unlock && unlock.proposed < unlock.current && <p className="muted">{t("training.revisitUnlock")}</p>}
     <fieldset className="training-changes" disabled={busy}>
@@ -73,7 +73,7 @@ export function RecommendationDialog({ offer, continuePractice, customize }: { o
         const accuracy = change.field === "typingKeysMinAccuracy";
         const show = (v: number) => (accuracy ? `${num.format(v)}%` : fmtSpeed(v * 5, speedUnit));
         const choosing = change.field === "typingKeysGoalWpm" && change.options && change.options.length > 1;
-        return <div key={change.field}>
+        return <div key={change.field} className={`training-change${selected.includes(change.field) ? " on" : ""}`}>
           <label className="check">
             <input type="checkbox" checked={selected.includes(change.field)} onChange={(event) => setSelected(event.target.checked ? [...selected, change.field] : selected.filter((field) => field !== change.field))} />
             {t(fieldLabels[change.field])} <strong>{show(change.current)} → {show(choosing ? goalWpm ?? change.proposed : change.proposed)}</strong>
@@ -86,12 +86,12 @@ export function RecommendationDialog({ offer, continuePractice, customize }: { o
     </fieldset>
     {incompatible && <p role="status">{t("training.speedDependency")}</p>}
     {error && <p role="alert">{t("training.saveFailed")}</p>}
-    <div className="actions">
+    <div className="actions training-actions">
       <button type="button" className="btn btn-primary" disabled={busy || !selected.length || Boolean(incompatible)} onClick={() => void respond("apply")}><i className="pi pi-check" aria-hidden="true" /> {t("training.apply")}</button>
-      <button type="button" className="btn" disabled={busy} onClick={() => void respond("dismiss")}><i className="pi pi-clock" aria-hidden="true" /> {t("practice.notNow")}</button>
-      <button type="button" className="btn" disabled={busy} onClick={() => void respond("dismiss", customize)}><i className="pi pi-cog" aria-hidden="true" /> {t("training.customize")}</button>
+      <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void respond("dismiss")}><i className="pi pi-clock" aria-hidden="true" /> {t("practice.notNow")}</button>
+      <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void respond("dismiss", customize)}><i className="pi pi-cog" aria-hidden="true" /> {t("training.customize")}</button>
     </div>
-    <button type="button" className="btn" disabled={busy} onClick={() => void respond("disable")}><i className="pi pi-bell-slash" aria-hidden="true" /> {t("training.disable")}</button>
+    <button type="button" className="training-off" disabled={busy} onClick={() => void respond("disable")}><i className="pi pi-bell-slash" aria-hidden="true" /> {t("training.disable")}</button>
   </TrainingDialog>;
 }
 

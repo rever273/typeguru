@@ -263,6 +263,7 @@ const en = {
             'Type the line; Space between words. A wrong key is not accepted — just type the right one. <real>Real words</real> are Russian words; <pseudo>pseudo-words</pseudo> are invented and train letter sequences.',
         help_en:
             'Type the line; Space between words. A wrong key is not accepted — just type the right one. <real>Real words</real> are common English words; <pseudo>pseudo-words</pseudo> are invented and train letter sequences.',
+        helpSettings: 'In <b>Settings → Lesson text</b> you can always add words, capital letters, punctuation and numbers. Pick the mode that suits you and start practising.',
         previousReport: 'Report of the previous lesson',
         progress: 'Lesson progress',
     },
@@ -287,8 +288,7 @@ const en = {
     lessonReport: {
         legacyPolicy: 'This report was saved under the previous unlocking rules. Complete another lesson to see the current unlocking status.',
         unlockGap: '{{points}} pp above the limit',
-        accuracyOneKey: 'Highest error rate across lessons: {{key}}.',
-        accuracySeveralKeys: 'Several keys are above the limit. Highest rates: {{keys}}.',
+        keysAboveLimit: 'Above the limit:',
         accuracySpread: 'Focus on overall accuracy across the open keys.',
         averagePace: 'Average so far: {{speed}}',
         averageLegend: 'Average so far',

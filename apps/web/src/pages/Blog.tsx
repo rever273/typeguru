@@ -39,13 +39,14 @@ export function Blog({ lang, slug }: { lang: SiteLanguage; slug: string }) {
   const [characters, setCharacters] = useState("");
   const [seconds, setSeconds] = useState("60");
   const speed = grossWpm(characters, seconds);
-  return <section className="card blog-page">
+  return <section className="blog-page">
     {!article ? <>
-      <div className="blog-heading"><span className="blog-heading-icon"><i className="pi pi-book" aria-hidden="true" /></span><div><h1>{text.title}</h1><p>{text.intro}</p></div></div>
+      <header className="blog-heading"><h1>{text.title}</h1><p>{text.intro}</p></header>
       <div className="blog-list">{text.articles.map((item) => <article key={item.slug}>
-        <span className="blog-item-icon"><i className={`pi ${BLOG_ICONS[item.slug]}`} aria-hidden="true" /></span>
-        <div className="blog-item-content"><h2><a href={blogPath(lang, item.slug)}>{item.title}</a></h2><p>{item.description}</p>
-        <a className="blog-read" href={blogPath(lang, item.slug)}>{text.read} <i className="pi pi-arrow-right" aria-hidden="true" /></a></div>
+        <i className={`pi ${BLOG_ICONS[item.slug]} blog-item-icon`} aria-hidden="true" />
+        <h2><a href={blogPath(lang, item.slug)}>{item.title}</a></h2>
+        <p>{item.description}</p>
+        <span className="blog-read" aria-hidden="true">{text.read} <i className="pi pi-arrow-right" /></span>
       </article>)}</div>
     </> : <article>
       <p><a href={blogPath(lang)}>← {text.back}</a></p>

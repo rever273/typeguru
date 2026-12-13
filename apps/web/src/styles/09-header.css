@@ -51,23 +51,18 @@
     flex-wrap: nowrap;
     gap: 0.1rem;
     padding: 0.15rem 0.3rem;
+    border-color: transparent;
 }
 .topbar .tab {
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
     padding: 0.45rem 0.6rem;
-    border-radius: 0.55rem 0.55rem 0.3rem 0.3rem;
+    border-radius: 0.4rem;
     white-space: nowrap;
     transition:
-        background-color 0.18s ease,
-        color 0.18s ease,
-        border-color 0.18s ease;
-}
-.topbar .tab .pi {
-    transition:
-        color 0.18s ease,
-        transform 0.18s ease;
+        background-color 0.15s ease,
+        color 0.15s ease;
 }
 .topbar .tab:hover {
     background: color-mix(in srgb, var(--accent) 12%, transparent);
@@ -75,10 +70,12 @@
 }
 .topbar .tab:hover .pi {
     color: var(--accent);
-    transform: translateY(-1px);
 }
 .topbar .tab-on:hover {
     background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+    .topbar .tab { transition: none; }
 }
 
 /* the right side */

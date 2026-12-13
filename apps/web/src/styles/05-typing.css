@@ -1,16 +1,12 @@
-.typing-mode-card.disabled {
-    opacity: 0.65;
-}
-.typing-level {
-    font-weight: 600;
-}
+
+
 .typing-game {
     position: relative;
 }
 /* the bar over the lesson: a small head line, then the numbers that decide the next letter as tiles, and the buttons on the right */
 .typing-game-bar {
     display: grid;
-    gap: 0.5rem;
+    gap: 0.8rem;
     margin-bottom: 0.6rem;
 }
 .kbar-head {
@@ -87,11 +83,10 @@
     min-width: 0;
     padding: 0.55rem 0.75rem;
     border-radius: 0.6rem;
-    /* every tile has the same kind of frame and tint, each in its own colour */
+    /* one quiet panel for every tile (D170): the colour stays in the values, bars and letters, not in the frames */
     --kc: var(--accent);
-    background: linear-gradient(160deg, color-mix(in srgb, var(--kc) 14%, var(--surface-2)), var(--surface-2) 70%);
-    border: 1px solid color-mix(in srgb, var(--kc) 55%, var(--border));
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--kc) 25%, transparent);
+    background: var(--surface);
+    border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
     cursor: help;
 }
 .kbar-speed {
@@ -159,7 +154,6 @@
     line-height: 1.05;
     text-transform: uppercase;
     color: var(--kc);
-    text-shadow: 0 0 14px color-mix(in srgb, var(--kc) 55%, transparent);
 }
 .kbar-big-speed {
     font-size: 1.9rem;
@@ -228,7 +222,6 @@
 .kbar-report-open .pi {
     font-size: 1.5rem;
     color: var(--kc);
-    text-shadow: 0 0 12px color-mix(in srgb, var(--kc) 50%, transparent);
 }
 .kbar-report-open:hover:not(:disabled),
 .kbar-report-open:focus-visible {
@@ -283,36 +276,12 @@
     background: var(--accent);
     color: var(--on-accent);
 }
-.kbar-actions {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    justify-content: center;
-    gap: 0.35rem;
-    margin: 0;
-}
-.kbar-actions .btn {
-    white-space: nowrap;
-    text-align: left;
-}
-/* the label does not widen the column: it takes the buttons' width and its text is sized to fit it */
-.kbar-actions label {
-    width: 0;
-    min-width: 100%;
-    font-size: 0.72rem;
-    line-height: 1.25;
-    color: var(--muted);
-}
+
 @media (max-width: 1000px) {
     .kbar-grid {
         grid-template-columns: 8.5rem repeat(2, minmax(0, 1fr)) 8rem;
     }
-    .kbar-actions {
-        grid-column: 1 / -1;
-        flex-direction: row;
-        flex-wrap: wrap;
-        align-items: center;
-    }
+
 }
 .typing-daily-goal {
     display: inline-flex;
@@ -615,14 +584,6 @@ kbd {
         transform: translate(-50%, -6px);
     }
 }
-.typing-compare.faster {
-    color: var(--ok, #4ade80);
-    font-weight: 600;
-}
-.typing-compare.slower {
-    color: var(--err, #f87171);
-    font-weight: 600;
-}
 
 .typing-keyboard {
     margin: 3rem auto 0.2rem;
@@ -662,30 +623,6 @@ kbd {
 .tk-finger {
     stroke: none;
 }
-.tk-hand-outline {
-    fill: none;
-    stroke: #a1adba;
-    stroke-width: 0.9;
-    stroke-linejoin: round;
-}
-.tk-hand-nail {
-    fill: rgba(225, 232, 239, 0.2);
-    stroke: rgba(235, 242, 249, 0.3);
-    stroke-width: 0.45;
-}
-.tk-hand-crease {
-    fill: none;
-    stroke: rgba(24, 31, 40, 0.42);
-    stroke-width: 0.6;
-    stroke-linecap: round;
-}
-.tk-hand-detail {
-    fill: none;
-    stroke: #a8b1bf;
-    stroke-width: 0.8;
-    stroke-linecap: round;
-    opacity: 0.32;
-}
 
 .typing-live {
     font-variant-numeric: tabular-nums;
@@ -712,14 +649,6 @@ kbd {
 .key-insights ul {
     margin: 0.2rem 0;
     padding-left: 1.1rem;
-}
-
-.typing-mode-card {
-    display: flex;
-    flex-direction: column;
-}
-.typing-mode-card .typing-card-action {
-    margin-top: auto;
 }
 
 /* few lives left: a warning over the game field */
@@ -758,11 +687,6 @@ kbd {
 .keys-chip.focused {
     outline: 2px solid var(--accent);
     outline-offset: 1px;
-}
-.keys-focus-letter {
-    font-family: ui-monospace, Consolas, monospace;
-    text-transform: uppercase;
-    color: var(--accent);
 }
 
 .keys-text {
@@ -1118,12 +1042,7 @@ body:has(.keys-report-backdrop) .toasts {
     width: var(--w);
     background: hsl(var(--hue) 65% 45%);
 }
-.keys-sub {
-    display: block;
-    font-size: 0.75rem;
-    font-weight: 400;
-    opacity: 0.85;
-}
+
 .keys-th-group {
     text-align: center;
     border-bottom: 1px solid var(--border);
@@ -1151,9 +1070,24 @@ body:has(.keys-report-backdrop) .toasts {
 .keys-result-card {
     position: relative;
 }
+/* the lesson number and the open keys share one row: the unlock block below starts higher */
 .keys-report-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.75rem;
     padding-right: 2.5rem;
-    margin-bottom: 1rem;
+    margin-bottom: 0.9rem;
+}
+.keys-result-card .keys-report-heading h2 {
+    margin: 0;
+}
+.keys-result-card .keys-report-heading p {
+    padding: 0.15rem 0.6rem;
+    border-radius: 999px;
+    background: var(--surface-2);
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
 }
 .keys-report-heading h2,
 .keys-result-card h3 {
@@ -1173,14 +1107,28 @@ body:has(.keys-report-backdrop) .toasts {
 .keys-unlock,
 .keys-lesson-timeline,
 .keys-report-xp {
-    border: 1px solid var(--border);
-    border-radius: 0.8rem;
-    padding: 0.9rem 1rem;
+    border-top: 1px solid var(--border);
+    padding-block: 0.9rem;
     margin-bottom: 1rem;
 }
 .keys-unlock {
+    border-top: 0;
+    padding-inline: 1rem;
+    border-radius: 0.5rem;
     background: color-mix(in srgb, var(--accent) 7%, var(--surface));
     border-inline-start: 3px solid var(--accent);
+}
+.keys-unlock-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.3rem 0.9rem;
+}
+.keys-result-card .keys-unlock-heading h3 {
+    margin: 0;
+}
+.keys-unlock-heading p {
+    color: var(--muted);
 }
 .keys-unlock-checks {
     display: grid;
@@ -1188,28 +1136,147 @@ body:has(.keys-report-backdrop) .toasts {
     gap: 0.65rem;
     margin-top: 0.8rem;
 }
-.keys-unlock-checks > div {
+/* the two tasks that open the next key: a card each, green when done, amber with the letters to blame when not */
+.keys-task {
+    --task: var(--warn);
     display: grid;
     align-content: start;
-    gap: 0.25rem;
-    border: 1px solid var(--border);
-    border-radius: 0.55rem;
-    padding: 0.55rem 0.7rem;
-    background: var(--surface);
-    font-size: 0.88rem;
+    gap: 0.5rem;
+    padding: 0.75rem 0.9rem;
+    border: 1px solid color-mix(in srgb, var(--task) 35%, transparent);
+    border-radius: 0.6rem;
+    background: color-mix(in srgb, var(--task) 7%, var(--surface));
+    font-size: 0.9rem;
 }
-.keys-unlock-checks .passed strong {
+.keys-task.passed {
+    --task: var(--ok);
+}
+.keys-task-head {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+}
+.keys-task-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 1.9rem;
+    height: 1.9rem;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--task) 18%, transparent);
+    color: var(--task);
+}
+.keys-task-icon .pi {
+    font-size: 0.95rem;
+}
+.keys-task-head strong {
+    flex: 1;
+    min-width: 0;
+}
+.keys-task-state {
+    flex: none;
+    color: var(--task);
+    font-size: 1.05rem;
+}
+.keys-unlock .keys-task p {
+    margin: 0;
+}
+.keys-task .keys-task-ok {
     color: var(--ok-fg, var(--ok));
 }
-.keys-unlock-checks .pending strong {
-    color: var(--warn-fg, var(--warn));
+.keys-task-keys {
+    display: grid;
+    gap: 0.45rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.keys-task-keys li {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+.keys-task-why {
+    display: grid;
+    gap: 0.3rem;
+    flex: 1;
+    min-width: 0;
+}
+/* the reason may start with a phrase written for the middle of a sentence ("нужно ещё 2 урока"): capitalise its first letter */
+.keys-task-text {
+    display: block;
+}
+.keys-task-text::first-letter {
+    text-transform: uppercase;
+}
+/* a letter to blame, shaped like a key */
+.keys-task-key {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    min-width: 1.9rem;
+    height: 1.9rem;
+    padding: 0 0.3rem;
+    border: 1px solid color-mix(in srgb, var(--task) 60%, transparent);
+    border-bottom-width: 3px;
+    border-radius: 0.4rem;
+    background: var(--surface-2);
+    color: var(--task);
+    font:
+        700 0.95rem ui-monospace,
+        'Cascadia Mono',
+        Consolas,
+        monospace;
+}
+.keys-task-bar,
+.keys-task-meter {
+    position: relative;
+    display: block;
+    height: 0.35rem;
+    border-radius: 999px;
+    background: var(--border);
+    overflow: hidden;
+}
+.keys-task-bar > span,
+.keys-task-meter > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--task);
+}
+/* the limit sits in the middle of the accuracy meter */
+.keys-task-meter::after {
+    content: '';
+    position: absolute;
+    inset-block: -2px;
+    left: 50%;
+    width: 2px;
+    background: var(--text);
+    opacity: 0.7;
+}
+.keys-task.pending .keys-task-meter > span {
+    background: var(--err);
 }
 .keys-accuracy-gap {
     color: var(--err-fg);
 }
-.keys-unlock-checks ul {
-    margin: 0;
-    padding-inline-start: 1.1rem;
+.keys-task-culprits {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.75rem;
+    color: var(--muted);
+}
+.keys-task-culprit {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--err-fg);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+.keys-task-culprit .keys-task-key {
+    --task: var(--err);
 }
 .keys-report-overview {
     display: grid;
@@ -1221,6 +1288,23 @@ body:has(.keys-report-backdrop) .toasts {
 .keys-report-overview .stat-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     margin: 0;
+}
+/* the lesson's three figures: quiet tiles like the Statistics totals; the speed is the one coloured result */
+.keys-report-overview .stat {
+    border: 0;
+    border-radius: 0.6rem;
+    background: var(--surface-2);
+}
+.keys-report-overview .stat:first-child {
+    background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.keys-report-overview .stat:first-child .stat-num {
+    color: var(--accent);
+}
+.keys-report-overview .stat:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
 }
 .keys-letter {
     display: inline-grid;
@@ -1312,7 +1396,11 @@ body:has(.keys-report-backdrop) .toasts {
     font-weight: 700;
 }
 .keys-report-xp {
-    background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+    border-top: 0;
+    border-inline-start: 2px solid var(--accent);
+    border-radius: 0.5rem;
+    padding-inline: 1rem;
+    background: color-mix(in srgb, var(--accent) 6%, var(--surface));
 }
 .keys-report-xp strong {
     font-size: 1.1rem;
@@ -1355,6 +1443,9 @@ body:has(.keys-report-backdrop) .toasts {
 .keys-next-table td:first-child,
 .keys-next-table th:first-child {
     text-align: center;
+}
+.keys-next-table thead th[rowspan] {
+    border-inline-end: 1px solid var(--border);
 }
 .keys-next-table .keys-lesson-column {
     background: color-mix(in srgb, var(--accent) 5%, var(--surface));
@@ -1405,7 +1496,7 @@ body:has(.keys-report-backdrop) .toasts {
     min-width: 5rem;
     border-radius: 0.3rem;
     border: 1px solid var(--border);
-    background: #f5f8ff;
+    background: #5e5e5e;
 }
 .kmeter-fills {
     position: absolute;
@@ -1509,10 +1600,118 @@ body:has(.keys-report-backdrop) .toasts {
     gap: 0.5rem;
     margin: 0.8rem 0;
 }
+/* the recommendation: the reason first, the measured practice as one quiet line, the changes as choosable rows */
+.training-dialog:not(.world-invite) > p {
+    margin: 0 0 0.6rem;
+}
+.training-reason {
+    font-size: 1.05rem;
+}
+.training-observed {
+    align-self: flex-start;
+    padding: 0.3rem 0.7rem;
+    border-radius: 0.6rem;
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+}
 .training-changes {
     display: grid;
     gap: 0.5rem;
-    margin: 0.75rem 0;
+    margin: 0.9rem 0 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+}
+.training-changes legend {
+    padding: 0;
+    margin-bottom: 0.5rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+.training-change {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 0.75rem;
+    padding: 0.6rem 0.8rem;
+    border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+    border-radius: 0.6rem;
+    background: var(--surface-2);
+    transition:
+        border-color 150ms ease,
+        background-color 150ms ease;
+}
+.training-change.on {
+    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+    background: color-mix(in srgb, var(--accent) 8%, var(--surface-2));
+}
+.training-change label.check {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+    cursor: pointer;
+}
+.training-change strong {
+    font-variant-numeric: tabular-nums;
+}
+.training-change.on strong {
+    color: var(--accent);
+}
+.training-changes:disabled .training-change {
+    opacity: 0.6;
+}
+.training-dialog .training-actions {
+    justify-content: flex-start;
+    margin: 1.25rem 0 0;
+}
+.training-actions .btn-primary {
+    margin-inline-end: auto;
+}
+.btn.btn-quiet {
+    background: transparent;
+    border-color: transparent;
+    color: var(--text);
+}
+.btn.btn-quiet .pi {
+    color: var(--muted);
+}
+.btn.btn-quiet:hover:not(:disabled) {
+    background: var(--surface-2);
+    border-color: var(--border);
+}
+.training-off {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-top: 1rem;
+    padding: 0.4rem 0;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.875rem;
+    cursor: pointer;
+}
+.training-off:hover:not(:disabled) {
+    color: var(--text);
+    text-decoration: underline;
+}
+.training-off:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+.training-off:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+    .training-change {
+        transition: none;
+    }
 }
 .training-help-list {
     list-style: none;
@@ -1842,4 +2041,58 @@ body:has(.consent) .community-pin {
     color: var(--muted);
     cursor: pointer;
     padding: 0.2rem 0.3rem;
+}
+
+/* Statistics: every chart and analysis block is a soft panel, like the Settings blocks; a short accent bar marks each title */
+.stats-page > div:has(> .chart-title),
+.stats-page .charts-grid > div,
+.stats-page > .card {
+    margin-top: 1rem;
+    padding: 1rem 1.25rem 1.25rem;
+    background: var(--surface);
+    border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+    border-radius: 0.75rem;
+}
+.stats-page .charts-grid {
+    gap: 1rem;
+}
+.stats-page .charts-grid > div {
+    margin-top: 0;
+    min-width: 0;
+}
+.stats-page > .charts-grid {
+    margin-top: 1rem;
+}
+.stats-page .chart-title,
+.stats-page .keyboard-analytics > h3 {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0 0 0.5rem;
+    font-size: 1rem;
+}
+.stats-page .chart-title::before,
+.stats-page .keyboard-analytics > h3::before {
+    content: '';
+    flex: none;
+    width: 3px;
+    height: 1em;
+    border-radius: 2px;
+    background: var(--accent);
+}
+.stats-page .card .chart-title:not(:first-child) {
+    margin-top: 1.25rem;
+}
+@media (max-width: 480px) {
+    .stats-page > div:has(> .chart-title),
+    .stats-page .charts-grid > div,
+    .stats-page > .card {
+        padding: 0.85rem;
+    }
+}
+/* the second paragraph of the lesson help: where the text is set up */
+.kbar-help-more {
+    display: block;
+    margin-top: 0.5rem;
 }

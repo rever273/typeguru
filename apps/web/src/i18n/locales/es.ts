@@ -176,6 +176,7 @@ const es = {
     pausedTouch: "En pausa — toca aquí para continuar.",
     help_ru: "Escribe la línea; Espacio entre palabras. Una tecla errónea no se acepta: pulsa la correcta. Las <real>palabras reales</real> son palabras rusas; las <pseudo>pseudopalabras</pseudo> son inventadas y entrenan secuencias de letras.",
     help_en: "Escribe la línea; Espacio entre palabras. Una tecla errónea no se acepta: pulsa la correcta. Las <real>palabras reales</real> son palabras inglesas comunes; las <pseudo>pseudopalabras</pseudo> son inventadas y entrenan secuencias de letras.",
+    helpSettings: "En <b>Ajustes → Texto de la lección</b> siempre puedes añadir palabras, mayúsculas, signos de puntuación y números. Elige el modo que te resulte cómodo y empieza a practicar.",
     previousReport: "Informe de la lección anterior",
     progress: "Progreso de la lección",
   },
@@ -200,8 +201,7 @@ const es = {
   lessonReport: {
     legacyPolicy: "Este informe se guardó con las reglas anteriores. Completa otra lección para ver el estado actual de desbloqueo.",
     unlockGap: "{{points}} p. p. por encima del límite",
-    accuracyOneKey: "La tecla con mayor proporción de errores entre lecciones es {{key}}.",
-    accuracySeveralKeys: "Varias teclas superan el límite. Las tasas más altas son las de {{keys}}.",
+    keysAboveLimit: "Por encima del límite:",
     accuracySpread: "Practica la precisión general en las teclas abiertas.",
     averagePace: "Ritmo medio hasta aquí: {{speed}}",
     averageLegend: "Ritmo medio acumulado",

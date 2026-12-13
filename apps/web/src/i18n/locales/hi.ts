@@ -181,8 +181,7 @@ const hi = {
   "lessonReport": {
     "legacyPolicy": "यह रिपोर्ट पिछले अनलॉकिंग नियमों के तहत सहेजी गई थी। वर्तमान अनलॉकिंग स्थिति देखने के लिए एक और पाठ पूरा करें।",
     "unlockGap": "सीमा से {{points}} pp ऊपर",
-    "accuracyOneKey": "कई पाठों में सबसे ज़्यादा गलतियाँ इस कुंजी पर हुईं: {{key}}।",
-    "accuracySeveralKeys": "कई कुंजियाँ सीमा से ऊपर हैं। उच्चतम दरें: {{keys}}।",
+    "keysAboveLimit": "सीमा से ऊपर:",
     "accuracySpread": "खुली कुंजियों में समग्र सटीकता पर ध्यान दें।",
     "averagePace": "अब तक का औसत: {{speed}}",
     "averageLegend": "अब तक का औसत",

@@ -31,10 +31,15 @@ const devPages = (): Plugin => ({
       if (request.url?.startsWith("/") && (request.method === "GET" || request.method === "HEAD")) {
         const { pathname } = new URL(request.url, "http://localhost");
         const route = pathname.replace(/\/+$/, "");
-        if (pathname !== "/" && (isHomePath(pathname) || parseBlogPath(pathname) || spaRoutes.includes(route) || PLAIN_PAGES.some((page) => page.path === route))) {
+        const known = pathname !== "/" && (isHomePath(pathname) || parseBlogPath(pathname) || spaRoutes.includes(route) || PLAIN_PAGES.some((page) => page.path === route));
+        // an unknown page address opened in a browser gets the app with status 404, as production does (404.html); API, Vite and file paths go on
+        const missing = !known && pathname !== "/" && !pathname.startsWith("/api/") && !pathname.startsWith("/@") && !pathname.startsWith("/__") &&
+          !/\.[a-z0-9]+$/i.test(pathname) && (request.headers.accept ?? "").includes("text/html");
+        if (known || missing) {
           try {
             const template = readFileSync(path.join(here, "index.html"), "utf8");
             const html = await server.transformIndexHtml("/index.html", template, request.url);
+            if (missing) response.statusCode = 404;
             response.setHeader("Content-Type", "text/html; charset=utf-8");
             response.end(request.method === "HEAD" ? undefined : html);
           } catch (error) {

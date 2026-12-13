@@ -69,7 +69,7 @@ export function Statistics({ onNavigate }: { onNavigate: (path: string) => void 
   const s = data.summary;
   if (s.attempts === 0) {
     return (
-      <section aria-label={t("nav.stats")}>
+      <section aria-label={t("nav.stats")} className="stats-page">
         {toolbar}
         <div className="card" data-testid="stats-empty">
           <h3>{t("stats.emptyTitle")}</h3>
@@ -83,7 +83,7 @@ export function Statistics({ onNavigate }: { onNavigate: (path: string) => void 
   // a long window is drawn with one point per day of practice instead of one per lesson
   const perDay = data.granularity === "day";
   return (
-    <section aria-label={t("nav.stats")}>
+    <section aria-label={t("nav.stats")} className="stats-page">
       {toolbar}
       {guest && (
         <p className="muted small" data-testid="guest-note">

@@ -22,13 +22,13 @@ export interface SummaryFigures {
 export function StatsSummary({ figures: s, unit }: { figures: SummaryFigures; unit: SpeedUnit }) {
   const { t } = useTranslation();
   const u = unit.toUpperCase();
-  const stat = (num: string, label: string, title?: string) => <div className="stat" title={title}><span className="stat-num">{num}</span><span className="stat-label">{label}</span></div>;
+  const stat = (num: string, label: string, title?: string, main = false) => <div className={main ? "stat stat-main" : "stat"} title={title}><span className="stat-num">{num}</span><span className="stat-label">{label}</span></div>;
   return (
     <div className="stat-grid-2">
       {/* the grid fills column by column: each pair below is one column, the first of the pair on the top row */}
       {stat(fmtTotalTime(s.totalActiveMs / 1000), t("stats.totalTime"))}
       {stat(String(s.completed), t("stats.completed"))}
-      {stat(fmtSpeed(s.currentCpm, unit, false), t("stats.current", { unit: u, goal: fmtSpeed(s.goalCpm, unit, false) }), t("stats.currentTitle"))}
+      {stat(fmtSpeed(s.currentCpm, unit, false), t("stats.current", { unit: u, goal: fmtSpeed(s.goalCpm, unit, false) }), t("stats.currentTitle"), true)}
       {stat(s.avgAccuracy === null ? "—" : `${Math.round(s.avgAccuracy)}%`, t("stats.avgAccuracy"))}
       {stat(s.avgWpm === null ? "—" : fmtSpeed(s.avgWpm * 5, unit, false), t("stats.avgSpeed", { unit: u }))}
       {stat(s.totalChars.toLocaleString(currentLocale()), t("stats.chars"), t("stats.charsTitle"))}
