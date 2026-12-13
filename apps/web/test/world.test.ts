@@ -1,13 +1,117 @@
 import { describe, expect, it } from "vitest";
+import { portalRects } from "../src/world/portals";
+import { Fog, Vector3 } from "three";
 import { BLOCK_CATEGORIES, BLOCK_TYPES, packChunk, unpackChunk } from "@typeguru/core";
 import type { WorldChangeTuple, WorldChanges } from "@typeguru/contracts";
 import { LANGUAGES, resources } from "../src/i18n";
 import { isPendingId, PENDING_BASE, WorldSync, type SyncBlock } from "../src/world/sync";
 import { cornerGeometry, shapeGeometry } from "../src/world/shapes";
 import { cornerOf, type Placed } from "../src/world/corners";
-import { landShade, tuftAt } from "../src/world/ambient";
+import { cornerLight, groundHaze, landShade, plantPose, RING, tuftAt, variesBySite, warmCorners } from "../src/world/ambient";
+
+it("keeps the target clear and the far ground visible at every supported zoom and tilt", () => {
+  const fog = new Fog(0xffffff);
+  for (const zoom of [0.2, 1, 5]) for (const polar of [0.25, 0.85, 1.22]) {
+    groundHaze(fog, 115, polar, 15 / zoom);
+    const edge = 115 + (15 / zoom) * Math.tan(polar);
+    expect(fog.near).toBeGreaterThan(115);
+    expect(fog.far).toBeGreaterThan(edge);
+    if (zoom <= 1 && polar >= 0.85) expect(fog.near).toBeLessThan(edge);
+  }
+});
+
+describe("Magic Portal", () => {
+  it("joins full upright rectangles across region boundaries in either plane", () => {
+    for (const rot of [0, 1]) for (const [w, h] of [[2, 2], [2, 3], [3, 2]] as const) {
+      const cells = Array.from({ length: w * h }, (_, i) => ({
+        x: rot ? 4 : -1 + i % w, z: rot ? -1 + i % w : 4, y: 1 + Math.floor(i / w), rot: rot + i % 2 * 2,
+      })).reverse();
+      const mid = -1 + (w - 1) / 2;
+      expect([...portalRects(cells).values()]).toEqual([{ x: rot ? 4 : mid, z: rot ? mid : 4, width: w, height: h }]);
+      cells.pop();
+      expect([...portalRects(cells).values()].reduce((sum, p) => sum + p.width * p.height, 0)).toBe(cells.length);
+    }
+  });
+  it("leaves gaps and perpendicular panels separate", () => {
+    const cells = [0, 1, 2, 3].map(i => ({ x: i % 2, y: i >> 1, z: 0, rot: i === 3 ? 1 : 0 }));
+    expect(portalRects(cells).size).toBe(4);
+    expect(portalRects(cells.slice(0, 3)).size).toBe(3);
+  });
+});
+
+describe("TypeWorld corner lighting", () => {
+  it("warms only the vertices shared with a nearby light", () => {
+    for (const type of ["torch", "street_lamp", "lava"]) {
+      expect(warmCorners(type, 8)).toBe(15);
+      RING.forEach(([dx, dz], i) => {
+        for (let corner = 0; corner < 4; corner++) {
+          const x = corner & 1 ? 1 : -1;
+          const z = corner & 2 ? 1 : -1;
+          expect(!!(warmCorners(type, i) & (1 << corner))).toBe(dx * x >= 0 && dz * z >= 0);
+        }
+      });
+    }
+    expect(warmCorners("stone", 8)).toBe(0);
+  });
+  const bit = (x: number, z: number) => 1 << RING.findIndex(([dx, dz]) => dx === x && dz === z);
+  it("shades only the corners beside a wall or a diagonal neighbour", () => {
+    expect(cornerLight[0]).toEqual([1, 1, 1, 1]);
+    expect(cornerLight[bit(1, 0)]).toEqual([1, 0.73, 1, 0.73]);
+    expect(cornerLight[bit(-1, 1)]).toEqual([1, 1, 0.87, 1]);
+  });
+  it("does not count a diagonal hidden behind two walls twice", () => {
+    const walls = bit(-1, 0) | bit(0, -1);
+    expect(cornerLight[walls]).toEqual(cornerLight[walls | bit(-1, -1)]);
+    expect(cornerLight[255]).toEqual([0.54, 0.54, 0.54, 0.54]);
+  });
+});
 
 describe("TypeWorld shapes", () => {
+  it("keeps site-specific plant poses stable and inside the cell limits", () => {
+    const scale = new Vector3();
+    const turn = plantPose(-7, 3, scale);
+    const repeat = new Vector3();
+    expect(plantPose(-7, 3, repeat)).toBe(turn);
+    expect(repeat).toEqual(scale);
+    expect(plantPose(-6, 3, repeat)).not.toBe(turn);
+    for (const t of BLOCK_TYPES.filter((type) => variesBySite(type.shape))) {
+      const positions = shapeGeometry(t).getAttribute("position");
+      let radius = 0;
+      for (let i = 0; i < positions.count; i++)
+        radius = Math.max(radius, Math.hypot(positions.getX(i), positions.getZ(i)));
+      expect(radius, t.id).toBeLessThanOrEqual(0.55);
+    }
+  });
+
+  it("gives all 26 letters distinct, full-height faces on both sides of the pedestal", () => {
+    const letters = BLOCK_TYPES.filter((t) => t.shape === "letter");
+    expect(letters).toHaveLength(26);
+    expect(new Set(letters.map((t) => JSON.stringify(t.glyph))).size).toBe(26);
+    for (const t of letters) {
+      const geometry = shapeGeometry(t);
+      const face = geometry.groups.find((group) => group.materialIndex === 1)!;
+      const positions = geometry.getAttribute("position");
+      const normals = geometry.getAttribute("normal");
+      for (const sign of [-1, 1]) {
+        const heights: number[] = [];
+        for (let i = face.start; i < face.start + face.count; i++) {
+          if (normals.getZ(i) * sign > 0.99) heights.push(positions.getY(i));
+        }
+        expect(Math.max(...heights) - Math.min(...heights), t.id).toBeGreaterThan(0.8);
+      }
+    }
+  });
+
+  it("keeps the folded canopy separate from solid slabs and road stripes", () => {
+    const type = (id: string) => BLOCK_TYPES.find((t) => t.id === id)!;
+    const canopy = shapeGeometry(type("canvas"));
+    expect(canopy).not.toBe(shapeGeometry(type("slab_stone")));
+    expect(canopy.boundingBox!.max.y).toBeLessThanOrEqual(0.5);
+    expect(type("crosswalk").faces[0]!.p).toBe("zebra");
+    for (const id of ["canvas", "awning_red", "awning_blue", "awning_green", "food_cart"])
+      expect(type(id).faces.some((face) => face.p === "fabric"), id).toBe(true);
+  });
+
   it("every block type has a geometry inside its cell (up to two high) that uses only the surfaces it names", () => {
     for (const t of BLOCK_TYPES) {
       const g = shapeGeometry(t);
@@ -17,6 +121,13 @@ describe("TypeWorld shapes", () => {
       expect(Math.max(-box.min.x, box.max.x, -box.min.z, box.max.z), t.id).toBeLessThanOrEqual(0.55);
       expect(box.min.y, t.id).toBeGreaterThanOrEqual(-0.1);
       expect(box.max.y, t.id).toBeLessThanOrEqual(2);
+    }
+  });
+  it("all block models have finite positions, normals and texture coordinates", () => {
+    for (const t of BLOCK_TYPES) {
+      const g = shapeGeometry(t);
+      for (const name of ["position", "normal", "uv"])
+        expect(g.getAttribute(name).array.every(Number.isFinite), t.id + " " + name).toBe(true);
     }
   });
   it("D162: the corner forms of roofs and stairs stay inside their cell and use only the surfaces of their type", () => {

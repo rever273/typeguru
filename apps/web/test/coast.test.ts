@@ -106,4 +106,30 @@ describe("TypeWorld coast", () => {
     mask.update(Infinity);
     expect(far(0, 0)).toBeGreaterThan(0);
   });
+  it("keeps the far field's origin with its data and marks painted cells, so panning far out shows no jump", () => {
+    const mask = new CoastMask();
+    mask.setKnown(0, 0, true);
+    mask.setLand(8, 8, true);
+    mask.update(Infinity);
+    const alpha = (x: number, z: number) => mask.data[((z - mask.z) * COAST_SIZE + x - mask.x) * 4 + 3]!;
+    expect(alpha(8, 8)).toBe(255);
+    expect([mask.farDataX, mask.farDataZ]).toEqual([mask.farX, mask.farZ]);
+    const farAt = (x: number, z: number) =>
+      mask.far[Math.floor((z - mask.farDataZ) / 16) * FAR_SIZE + Math.floor((x - mask.farDataX) / 16)]!;
+    const before = farAt(200, 8);
+
+    // a pan past the far field's step: the field is repainted later (FAR_EVERY_MS), its data still lies where it was painted
+    mask.update(Infinity); // farAt is now recent
+    mask.center(160, 0);
+    expect(mask.farX).not.toBe(mask.farDataX);
+    const strip = mask.x + COAST_SIZE - 1; // a column the window just moved over
+    expect(alpha(strip, 8)).toBe(0); // not painted: the water uses the far field there
+    expect(alpha(8, 8)).toBe(255); // shifted with the window, still painted
+    mask.update(0);
+    expect(farAt(200, 8)).toBe(before); // the same world place reads the same distance while the repaint waits
+
+    mask.update(Infinity);
+    expect([mask.farDataX, mask.farDataZ]).toEqual([mask.farX, mask.farZ]);
+    expect(farAt(200, 8)).toBe(before);
+  });
 });

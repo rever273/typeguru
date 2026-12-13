@@ -1,13 +1,15 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { blockType, cellKey, chunkKey, chunkOf, FLOOR_HEIGHT, restsOnFloor, slotOf, slotsClash, wallBehind, WORLD, type BlockType } from "@typeguru/core";
-import { cornerGeometry, disposeShapes, shapeGeometry } from "./shapes";
+import { cornerGeometry, disposeShapes, plainCubeGeometry, shapeGeometry } from "./shapes";
 import { cornerOf, turnsCorners, type Corner } from "./corners";
-import { disposeTextures, faceMaterial, setSurfaceDetail, waterTexture } from "./textures";
-import { Birds, disposeAmbient, hasTufts, landShade, tuftAt, tuftGeometry, tuftMaterial, type FlightPath } from "./ambient";
+import { portalRects, type Portal } from "./portals";
+import { cubeMaterial, disposeTextures, worldFade, faceMaterial, layeredSurface, setSurfaceDetail, surfaceLayer, waterTexture } from "./textures";
+import { Birds, cornerLight, RING, disposeAmbient, groundHaze, hasTufts, landShade, plantPose, tuftAt, tuftGeometry, tuftMaterial, variesBySite, warmCorners, type FlightPath } from "./ambient";
 import { CoastMask, isCoastLand } from "./coast";
 import { coastalWater } from "./water";
 import { SeaLife, type SeaPlaces } from "./sealife";
+import { chooseViews, disposeOverview, OVERVIEW_ZOOM, OVERVIEW_ZOOM_OUT, overviewMesh, viewSwitch } from "./overview";
 
 /**
  * The 3D view of TypeWorld (Three.js, WebGL). One InstancedMesh per block type holds every loaded block of that type, so a frame costs
@@ -73,11 +75,62 @@ const SHADOW_STEP = 8;
 /** cells per side of a mesh region (4×4 chunks) */
 const REGION = 64;
 const SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
-const RING = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
+
+// Region-local attributes must not leak into the shared catalogue geometry.
+function instanceBytes(mesh: THREE.InstancedMesh, name: "fieldMask" | "skyCorners") {
+  const size = name === "skyCorners" ? 4 : 1;
+  const existing = mesh.geometry.getAttribute(name);
+  if (existing) return existing;
+  if (!mesh.geometry.getAttribute("fieldMask") && !mesh.geometry.getAttribute("skyCorners")) {
+    const geometry = mesh.geometry.clone();
+    mesh.geometry = geometry;
+    mesh.addEventListener("dispose", () => geometry.dispose());
+  }
+  const attribute = new THREE.InstancedBufferAttribute(new Uint8Array(mesh.instanceMatrix.count * size), size, size === 4);
+  mesh.geometry.setAttribute(name, attribute);
+  return attribute;
+}
+
+// Internal walls can leak a dark line between level tiles under multisampling.
+// One byte per instance, in SIDES order, avoids splitting a region into separate meshes.
+function fieldFaces(mesh: THREE.InstancedMesh, blocks: readonly Pick<Block, "x" | "y" | "z" | "type">[], cells: ReadonlyMap<string, { type: string }>): void {
+  const mask = instanceBytes(mesh, "fieldMask");
+  blocks.forEach((b, i) => {
+    let bits = 0;
+    for (let j = 0; j < SIDES.length; j++) {
+      const [dx, dy, dz] = SIDES[j]!;
+      if (cells.get(cellKey(b.x + dx, b.y + dy, b.z + dz))?.type === b.type) bits |= 1 << j;
+    }
+    mask.setX(i, bits);
+  });
+  mask.needsUpdate = true;
+}
 /** D161: the birds and the sea stop after this long without input */
 const IDLE_MS = 90_000;
 /** D161: the shortest time between two frames of the birds and the sea (about 30 a second) */
 const AMBIENT_FRAME_MS = 31;
+/** up to this many dirty meshes are rebuilt in one frame whatever it takes (one edit touches fewer): a build never shows half done */
+const REBUILD_AT_ONCE = 16;
+/** more dirty meshes (a loaded area) are rebuilt over several frames, nearest the view first, about this long per frame */
+const REBUILD_BUDGET_MS = 6;
+/** what its neighbours make of a block (see WorldEngine.lookOf) */
+interface Look {
+  /** closed on all sides by solid cubes: never drawn */
+  hidden: boolean;
+  /** "" plain, "buried" turf under a solid cap, or a roof/stairs corner "outer:1" etc.: the mesh it is drawn by */
+  form: string;
+  /** D162: drawn this much lower (street furniture resting on a pavement) */
+  drop: number;
+  /** contact darkening and land shade, the instance colour */
+  tint: number;
+  /** Low byte: solid neighbours above in RING order. Next four bits: warm corners. */
+  sky: number;
+  /** rock fields: the sides that meet the same rock (bits in SIDES order) */
+  field: number;
+  /** nothing on top (a grass tuft may grow there) */
+  open: boolean;
+}
+const HIDDEN: Look = { hidden: true, form: "", drop: 0, tint: 1, sky: 0, field: 0, open: false };
 /** a full opaque cube hides what it touches */
 const solidCache = new Map<string, boolean>();
 const solid = (type: string): boolean => {
@@ -127,7 +180,7 @@ export class WorldEngine {
   private readonly byChunk = new Map<string, Set<Block>>();
   private destroyMesh: THREE.Mesh | null = null;
   private readonly meshes = new Map<string, { mesh: THREE.InstancedMesh; ids: number[]; tall: boolean }>();
-  /** D162: roof pieces and stairs drawn as corners, one mesh per region, type and corner form (`group|form`) */
+  /** Corner pieces and buried terrain, one mesh per region, type and form (`group|form`). */
   private readonly parts = new Map<string, THREE.InstancedMesh>();
   /** D161: tufts of grass on the open tops of grass, one mesh per mesh region of a kind of grass */
   private readonly tufts = new Map<string, THREE.InstancedMesh>();
@@ -137,9 +190,32 @@ export class WorldEngine {
   private ambientFrame = 0;
   private ambientLast = 0;
   private ambientTime = 0;
+  /** the frame being drawn is one of the birds and the sea held back by their cost (see ambientStep) */
+  private paced = false;
   private lastInput = performance.now();
   private readonly reducedMotion = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   private readonly dirty = new Set<string>();
+  /** the kept looks of blocks (see lookOf), keyed by the block object so a confirmed build's new id keeps its look */
+  private readonly looks = new Map<Block, Look>();
+  /** the solid cubes of a region drawn by its one cube mesh, by group (`type|region`, `type|region|buried`) */
+  private readonly cubeLists = new Map<string, Map<string, Block[]>>();
+  /** one mesh per region for all its solid cubes (see cubeMaterial) */
+  private readonly cubeMeshes = new Map<string, { mesh: THREE.InstancedMesh; tall: boolean }>();
+  private readonly cubesDirty = new Set<string>();
+  /** the top and side layers of a cube type (`type|buried`) */
+  private readonly surfaces = new Map<string, readonly [number, number]>();
+  /** the far view (overview.ts): one mesh of coloured columns per region, by `rx:rz` */
+  private readonly overview = new Map<string, THREE.Mesh>();
+  /** regions whose blocks changed since their overview mesh was built */
+  private readonly overviewDirty = new Set<string>();
+  /** zoomed far out: the overview is wanted */
+  private overviewOn = false;
+  /** which view is on screen now (both while one replaces the other) */
+  private shown = { real: true, overview: false };
+  /** which views the zoom wants (see draw), and whether each has been complete since it became wanted */
+  private views = viewSwitch();
+  /** a loaded area is being rebuilt in slices (see draw) */
+  private slicing = false;
   private readonly ghost = new THREE.Group();
   private readonly ghostLine: THREE.LineSegments;
   private ghostMesh: THREE.Mesh | null = null;
@@ -232,7 +308,8 @@ export class WorldEngine {
     this.controls.target.set(0, 1, 0);
     this.controls.enableDamping = false;
     this.controls.screenSpacePanning = false;
-    this.controls.minZoom = 0.2;
+    // below about 0.18 the far view draws regions as coloured columns (overview.ts), so zooming out further stays cheap
+    this.controls.minZoom = 0.08;
     this.controls.maxZoom = 5;
     this.controls.minPolarAngle = 0.25;
     this.controls.maxPolarAngle = 1.22;
@@ -285,24 +362,91 @@ export class WorldEngine {
   }
   /** meshes in the scene (one per block type and region) */
   get meshCount(): number {
-    return this.meshes.size;
+    return this.shown.overview && !this.shown.real ? this.overview.size : this.meshes.size + this.parts.size + this.cubeMeshes.size;
   }
   /** instances drawn after hiding the blocks enclosed on all sides */
   get drawnCount(): number {
     let n = 0;
     for (const { mesh } of this.meshes.values()) n += mesh.count;
+    for (const mesh of this.parts.values()) n += mesh.count;
+    for (const { mesh } of this.cubeMeshes.values()) n += mesh.count;
     return n;
   }
 
   /** a block type and a region of REGION×REGION cells: the unit of a mesh, so the camera skips regions out of view */
   private groupOf(b: { x: number; z: number; type: string }): string {
+    // A portal may straddle a region boundary. Regroup only this rare type on edits.
+    if (b.type === "magic_portal") return "magic_portal|0:0";
     return `${b.type}|${Math.floor(b.x / REGION)}:${Math.floor(b.z / REGION)}`;
   }
   /** neighbours may become hidden or visible: their meshes are rebuilt too */
   private touch(b: Block): void {
+    // the same neighbours lose their kept look (see Look): these are all the cells a look reads
     this.dirty.add(this.groupOf(b));
-    for (const [dx, dy, dz] of SIDES) for (const n of this.occupants(cellKey(b.x + dx, b.y + dy, b.z + dz))) this.dirty.add(this.groupOf(n));
-    for (const [dx, dz] of RING) for (const n of this.occupants(cellKey(b.x + dx, b.y - 1, b.z + dz))) this.dirty.add(this.groupOf(n));
+    this.overviewDirty.add(`${Math.floor(b.x / REGION)}:${Math.floor(b.z / REGION)}`);
+    this.looks.delete(b);
+    for (const [dx, dy, dz] of SIDES)
+      for (const n of this.occupants(cellKey(b.x + dx, b.y + dy, b.z + dz))) {
+        this.dirty.add(this.groupOf(n));
+        this.looks.delete(n);
+      }
+    for (const [dx, dz] of RING)
+      for (const n of this.occupants(cellKey(b.x + dx, b.y - 1, b.z + dz))) {
+        this.dirty.add(this.groupOf(n));
+        this.looks.delete(n);
+      }
+  }
+
+  /**
+   * What its neighbours make of a block, kept until one of them changes (touch drops it), so rebuilding a region mesh after an edit
+   * recomputes only the blocks next to the edit. A look may read only the block's 6 side cells, the cell above and the ring of 8 cells
+   * around that one (the cells touch() drops it for); anything else per block that is fixed by its place (plant pose, land shade of the
+   * column) may be read here too.
+   */
+  private lookOf(b: Block, t: BlockType): Look {
+    let look = this.looks.get(b);
+    if (look) return look;
+    if (this.hidden(b)) {
+      look = HIDDEN;
+    } else {
+      const upKey = cellKey(b.x, b.y + 1, b.z);
+      const above = this.cells.get(upKey);
+      const covered = !!above || this.decor.has(upKey);
+      // D162: roof pieces and stairs at a corner, and turf under a solid cap, are drawn by their own meshes (`form`)
+      let form = "";
+      if (t.faces[1]?.p === "grassSide") {
+        if (above && solid(above.type)) form = "buried";
+      } else if (turnsCorners(t.id)) {
+        const c = cornerOf(b, this.blockAt);
+        if (c) form = `${c.kind}:${c.side}`;
+      }
+      // soft contact darkening: a block with others close above it gets less sky; solid ones also darken the corners under solid cubes
+      let near = covered ? 2 : 0;
+      let sky = 0;
+      let warm = above ? warmCorners(above.type, 8) : 0;
+      for (let j = 0; j < RING.length; j++) {
+        const [dx, dz] = RING[j]!;
+        const key = cellKey(b.x + dx, b.y + 1, b.z + dz);
+        const neighbour = this.cells.get(key);
+        if (neighbour || this.decor.has(key)) near++;
+        if (neighbour && solid(neighbour.type)) sky |= 1 << j;
+        if (neighbour) warm |= warmCorners(neighbour.type, j);
+      }
+      sky |= warm << 8;
+      // D161: land in soft patches of lighter and darker colour
+      const land = t.cat === "terrain" && t.faces[0]?.p !== "rockfield";
+      const tint = (1 - Math.min(0.32, near * 0.045)) * (land ? landShade(b.x, b.z) : 1);
+      // rock fields: which sides meet the same rock (one byte, in SIDES order; see fieldFaces)
+      let field = 0;
+      if (t.faces[0]?.p === "rockfield")
+        for (let j = 0; j < SIDES.length; j++) {
+          const [dx, dy, dz] = SIDES[j]!;
+          if (this.cells.get(cellKey(b.x + dx, b.y + dy, b.z + dz))?.type === b.type) field |= 1 << j;
+        }
+      look = { hidden: false, form, drop: this.drop(b), tint, sky, field, open: !covered };
+    }
+    this.looks.set(b, look);
+    return look;
   }
 
 
@@ -368,8 +512,12 @@ export class WorldEngine {
     this.requestRender();
   }
 
-  private materialsOf(t: BlockType): THREE.Material[] {
-    return t.faces.map((f) => faceMaterial(f));
+  private materialsOf(t: BlockType, buried = false, corners = false): THREE.Material[] {
+    if (buried) {
+      const earth = faceMaterial({ p: "dirt", c: t.faces[1]!.c }, corners);
+      return [earth, earth, earth];
+    }
+    return t.faces.map((f) => faceMaterial(f, corners));
   }
 
   /** a block closed on all six sides by solid cubes is never seen (the bottom of the ground level faces the sea floor) */
@@ -387,21 +535,33 @@ export class WorldEngine {
     const t = blockType(type);
     const set = this.byGroup.get(group);
     let entry = this.meshes.get(group);
-    const shown = t && set ? [...set].filter((b) => !this.hidden(b)) : [];
+    const shown = t && set ? [...set].filter((b) => !this.lookOf(b, t).hidden) : [];
     if (t && hasTufts(t)) this.rebuildTufts(group, t, shown);
-    // D162: roof pieces and stairs at a corner are drawn by their own corner meshes
+    // D162: roof pieces and stairs at a corner are drawn by their own corner meshes; a solid cap hides the turf (the block keeps its
+    // type and geometry for editing). Which one a block is comes from its look.
     const forms = new Map<string, Block[]>();
-    let plain = shown;
-    if (t && turnsCorners(t.id)) {
-      plain = [];
-      for (const b of shown) {
-        const c = cornerOf(b, this.blockAt);
-        if (!c) plain.push(b);
-        else {
-          const key = `${c.kind}:${c.side}`;
-          forms.set(key, [...(forms.get(key) ?? []), b]);
-        }
+    const plain: Block[] = [];
+    for (const b of shown) {
+      const form = this.lookOf(b, t!).form;
+      if (!form) plain.push(b);
+      else {
+        const list = forms.get(form);
+        if (list) list.push(b);
+        else forms.set(form, [b]);
       }
+    }
+    // the plain and buried solid cubes go to the region's one cube mesh when all their surfaces can be layers (see cubeMaterial)
+    if (t && this.layered(t)) {
+      const region = group.slice(group.indexOf("|") + 1);
+      let lists = this.cubeLists.get(region);
+      if (!lists) this.cubeLists.set(region, (lists = new Map()));
+      const buried = forms.get("buried");
+      forms.delete("buried");
+      if (plain.length) lists.set(group, plain.splice(0));
+      else lists.delete(group);
+      if (buried) lists.set(`${group}|buried`, buried);
+      else lists.delete(`${group}|buried`);
+      this.cubesDirty.add(region);
     }
     for (const [key, mesh] of this.parts) {
       if (!key.startsWith(`${group}|`) || forms.has(key.slice(group.length + 1))) continue;
@@ -419,13 +579,14 @@ export class WorldEngine {
       }
       if (!mesh) {
         const [kind, side] = form.split(":") as [Corner["kind"], string];
-        mesh = new THREE.InstancedMesh(cornerGeometry(t!, kind, Number(side) as 1 | -1), this.materialsOf(t!), Math.max(8, 2 ** Math.ceil(Math.log2(blocks.length * 1.25))));
+        const geometry = form === "buried" ? shapeGeometry(t!) : cornerGeometry(t!, kind, Number(side) as 1 | -1);
+        mesh = new THREE.InstancedMesh(geometry, this.materialsOf(t!, form === "buried", form === "buried"), Math.max(8, 2 ** Math.ceil(Math.log2(blocks.length * 1.25))));
         this.parts.set(key, mesh);
         this.scene.add(mesh);
       }
       this.fill(mesh, blocks, t!);
     }
-    if (!t || shown.length === 0) {
+    if (!t || plain.length === 0) {
       if (entry) {
         this.scene.remove(entry.mesh);
         entry.mesh.dispose();
@@ -434,19 +595,143 @@ export class WorldEngine {
       if (set && set.size === 0) this.byGroup.delete(group);
       return;
     }
-    if (!entry || entry.mesh.instanceMatrix.count < plain.length) {
+    const portals = type === "magic_portal" ? portalRects(plain) : undefined;
+    const instances = portals ? [...portals.keys()] : plain;
+    if (!entry || entry.mesh.instanceMatrix.count < instances.length) {
       if (entry) {
         this.scene.remove(entry.mesh);
         entry.mesh.dispose();
       }
-      const capacity = Math.max(8, 2 ** Math.ceil(Math.log2(plain.length * 1.25)));
-      const mesh = new THREE.InstancedMesh(shapeGeometry(t), this.materialsOf(t), capacity);
+      const capacity = Math.max(8, 2 ** Math.ceil(Math.log2(instances.length * 1.25)));
+      const mesh = new THREE.InstancedMesh(shapeGeometry(t), this.materialsOf(t, false, solid(t.id) || t.shape === "floor"), capacity);
       entry = { mesh, ids: [], tall: false };
       this.meshes.set(group, entry);
       this.scene.add(mesh);
     }
-    entry.ids = plain.map((b) => b.id);
-    entry.tall = this.fill(entry.mesh, plain, t);
+    entry.ids = instances.map((b) => b.id);
+    entry.tall = this.fill(entry.mesh, instances, t, portals);
+  }
+
+  private readonly layeredTypes = new Map<string, boolean>();
+  /** a solid cube whose surfaces (and buried turf's earth) can all be layers of the region cube mesh */
+  private layered(t: BlockType): boolean {
+    let v = this.layeredTypes.get(t.id);
+    if (v === undefined) {
+      const turf = t.faces[1]?.p === "grassSide";
+      v = t.shape === "cube" && solid(t.id) && t.faces.length > 0 && t.faces.every(layeredSurface) && (!turf || layeredSurface({ p: "dirt", c: t.faces[1]!.c }));
+      this.layeredTypes.set(t.id, v);
+    }
+    return v;
+  }
+
+  /** the top and side layers of a cube type, or of its buried turf (earth all round); +0.5 on a turf side (see cubeMaterial) */
+  private surfacesOf(t: BlockType, buried: boolean): readonly [number, number] {
+    const key = `${t.id}|${buried}`;
+    let s = this.surfaces.get(key);
+    if (!s) {
+      if (buried) {
+        const earth = surfaceLayer({ p: "dirt", c: t.faces[1]!.c });
+        s = [earth, earth];
+      } else {
+        // the cube's slots: the top is the first surface, the sides (and the never seen bottom) the second (shapes.ts cubeSlots)
+        const side = t.faces[1] ?? t.faces[0]!;
+        s = [surfaceLayer(t.faces[0]!), surfaceLayer(side) + (side.p === "grassSide" ? 0.5 : 0)];
+      }
+      this.surfaces.set(key, s);
+    }
+    return s;
+  }
+
+  /** rebuilds the far view's dirty regions, nearest the view first, about REBUILD_BUDGET_MS per frame */
+  private rebuildOverview(): void {
+    const t0 = performance.now();
+    const cx = this.controls.target.x / REGION - 0.5;
+    const cz = this.controls.target.z / REGION - 0.5;
+    const queue = [...this.overviewDirty].map((key) => {
+      const [rx = 0, rz = 0] = key.split(":").map(Number);
+      return { key, rx, rz, d: (rx - cx) ** 2 + (rz - cz) ** 2 };
+    });
+    queue.sort((a, b) => a.d - b.d);
+    const per = REGION / WORLD.chunk;
+    for (const { key, rx, rz } of queue) {
+      const blocks: Block[] = [];
+      for (let i = 0; i < per; i++)
+        for (let j = 0; j < per; j++) for (const b of this.byChunk.get(chunkKey(rx * per + i, rz * per + j)) ?? []) blocks.push(b);
+      const old = this.overview.get(key);
+      if (old) {
+        this.scene.remove(old);
+        disposeOverview(old);
+        this.overview.delete(key);
+      }
+      const mesh = overviewMesh(rx, rz, blocks);
+      if (mesh) {
+        mesh.visible = this.shown.overview;
+        mesh.receiveShadow = mesh.castShadow = this.quality === "beautiful";
+        this.overview.set(key, mesh);
+        this.scene.add(mesh);
+      }
+      this.overviewDirty.delete(key);
+      if (performance.now() - t0 > REBUILD_BUDGET_MS) break;
+    }
+    if (this.overviewDirty.size > 0) this.requestRender();
+    this.lastRebuildMs = performance.now() - t0;
+  }
+
+  /** shows the real blocks, the far view's columns, or both while one replaces the other */
+  private showViews(real: boolean, columns: boolean): void {
+    this.shown = { real, overview: columns };
+    for (const { mesh } of this.meshes.values()) mesh.visible = real;
+    for (const mesh of this.parts.values()) mesh.visible = real;
+    for (const { mesh } of this.cubeMeshes.values()) mesh.visible = real;
+    for (const mesh of this.overview.values()) mesh.visible = columns;
+  }
+
+  /** the region's one mesh for its solid cubes of every type, from the lists its type groups left (see rebuild) */
+  private rebuildCubes(region: string): void {
+    const lists = this.cubeLists.get(region);
+    let entry = this.cubeMeshes.get(region);
+    const blocks: Block[] = [];
+    const layers: number[] = [];
+    let first: BlockType | undefined;
+    for (const [key, list] of lists ?? []) {
+      const t = blockType(key.slice(0, key.indexOf("|")));
+      if (!t) continue;
+      first ??= t;
+      const [top, side] = this.surfacesOf(t, key.endsWith("|buried"));
+      for (const b of list) {
+        blocks.push(b);
+        layers.push(top, side);
+      }
+    }
+    if (!first || blocks.length === 0) {
+      if (entry) {
+        this.scene.remove(entry.mesh);
+        entry.mesh.dispose();
+        this.cubeMeshes.delete(region);
+      }
+      this.cubeLists.delete(region);
+      return;
+    }
+    if (!entry || entry.mesh.instanceMatrix.count < blocks.length) {
+      if (entry) {
+        this.scene.remove(entry.mesh);
+        entry.mesh.dispose();
+      }
+      const capacity = Math.max(8, 2 ** Math.ceil(Math.log2(blocks.length * 1.25)));
+      const mesh = new THREE.InstancedMesh(plainCubeGeometry(), cubeMaterial(), capacity);
+      // the mesh's own geometry (instanceBytes clones it once) carries the layers of each instance
+      instanceBytes(mesh, "skyCorners");
+      mesh.geometry.setAttribute("surface", new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2));
+      entry = { mesh, tall: false };
+      this.cubeMeshes.set(region, entry);
+      this.scene.add(mesh);
+    }
+    entry.tall = this.fill(entry.mesh, blocks, first);
+    const surface = entry.mesh.geometry.getAttribute("surface") as THREE.InstancedBufferAttribute;
+    (surface.array as Float32Array).set(layers);
+    surface.clearUpdateRanges();
+    surface.addUpdateRange(0, layers.length);
+    surface.needsUpdate = true;
   }
 
   /** D162: street furniture on a road, a pavement or a floor is drawn resting on its top, in the cell below its own */
@@ -455,36 +740,73 @@ export class WorldEngine {
   }
 
   /** places the instances of a mesh and shades them; true when one stands above the ground level (it casts a shadow) */
-  private fill(mesh: THREE.InstancedMesh, blocks: Block[], t: BlockType): boolean {
+  private fill(mesh: THREE.InstancedMesh, blocks: Block[], t: BlockType, portals?: Map<Block, Portal>): boolean {
+    // everything that depends on the neighbours comes from the kept looks (lookOf); only the place and turn are worked out here
+    const field = t.faces[0]?.p === "rockfield" ? instanceBytes(mesh, "fieldMask") : null;
+    const corners = solid(t.id) || t.shape === "floor" ? instanceBytes(mesh, "skyCorners") : null;
+    if (!mesh.instanceColor) mesh.setColorAt(0, new THREE.Color(1, 1, 1));
+    const colours = mesh.instanceColor!.array as Float32Array;
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
     const scale = new THREE.Vector3(1, 1, 1);
     const p = new THREE.Vector3();
-    blocks.forEach((b, i) => {
-      q.setFromAxisAngle(up, (b.rot * Math.PI) / 2);
-      m.compose(p.set(b.x, b.y + this.drop(b), b.z), q, scale);
-      mesh.setMatrixAt(i, m);
-    });
-    // soft contact darkening: a block with others close above it gets less sky (cheap, computed only when its region changes)
-    const tint = new THREE.Color();
-    const land = t.cat === "terrain";
-    blocks.forEach((b, i) => {
-      let near = this.has(b.x, b.y + 1, b.z) ? 2 : 0;
-      for (const [dx, dz] of RING) if (this.has(b.x + dx, b.y + 1, b.z + dz)) near++;
-      // D161: land in soft patches of lighter and darker colour
-      const k = (1 - Math.min(0.32, near * 0.045)) * (land ? landShade(b.x, b.z) : 1);
-      mesh.setColorAt(i, tint.setRGB(k, k, k));
-    });
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    const plants = variesBySite(t.shape);
+    let [x0, y0, z0, x1, y1, z1, grow] = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity, 1];
     // the ground level casts no useful shadow (only onto the sea): its meshes skip the shadow pass, the most numerous blocks
-    const tall = blocks.some((b) => b.y >= 1);
+    let tall = false;
+    blocks.forEach((b, i) => {
+      // a region cube mesh holds blocks of several types: each look is its own type's
+      const look = this.lookOf(b, b.type === t.id ? t : blockType(b.type)!);
+      q.setFromAxisAngle(up, (b.rot * Math.PI) / 2 + (plants ? plantPose(b.x, b.z, scale) : 0));
+      const y = b.y + look.drop;
+      p.set(b.x, y, b.z);
+      if (portals) {
+        const rect = portals.get(b)!;
+        p.set(rect.x, y, rect.z);
+        scale.set(rect.width, rect.height, 1);
+        if (rect.height > 1) tall = true;
+      }
+      m.compose(p, q, scale);
+      mesh.setMatrixAt(i, m);
+      if (p.x < x0) x0 = p.x;
+      if (p.x > x1) x1 = p.x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+      if (p.z < z0) z0 = p.z;
+      if (p.z > z1) z1 = p.z;
+      grow = Math.max(grow, scale.x, scale.y, scale.z);
+      if (b.y >= 1) tall = true;
+      colours[i * 3] = colours[i * 3 + 1] = colours[i * 3 + 2] = look.tint;
+      field?.setX(i, look.field);
+      if (corners) {
+        const light = cornerLight[look.sky & 255]!;
+        const warm = look.sky >> 8;
+        // Sky visibility never falls below 0.54. Zero marks a corner lit from above.
+        corners.setXYZW(i, warm & 1 ? 0 : light[0], warm & 2 ? 0 : light[1],
+          warm & 4 ? 0 : light[2], warm & 8 ? 0 : light[3]);
+      }
+    });
+    const n = blocks.length;
+    // only the instances in use go to the graphics card, not the whole capacity
+    const used: Array<[THREE.BufferAttribute | null, number]> = [[mesh.instanceMatrix, 16], [mesh.instanceColor!, 3], [field as THREE.BufferAttribute | null, 1], [corners as THREE.BufferAttribute | null, 4]];
+    for (const [attribute, size] of used) {
+      if (!attribute) continue;
+      attribute.clearUpdateRanges();
+      attribute.addUpdateRange(0, n * size);
+      attribute.needsUpdate = true;
+    }
     mesh.receiveShadow = this.quality === "beautiful";
     mesh.castShadow = tall && this.quality === "beautiful";
-    mesh.count = blocks.length;
-    mesh.instanceMatrix.needsUpdate = true;
-    // bounds of this region's instances: the renderer leaves out regions the camera does not see
-    mesh.computeBoundingSphere();
+    mesh.count = n;
+    // bounds of this region's instances (the renderer leaves out regions the camera does not see): the box of their places, widened by
+    // the reach of the shape from its own origin (any turn, the largest plant scale), instead of measuring every instance again
+    const g = mesh.geometry;
+    if (!g.boundingSphere) g.computeBoundingSphere();
+    const reach = (g.boundingSphere!.center.length() + g.boundingSphere!.radius) * grow;
+    const sphere = (mesh.boundingSphere ??= new THREE.Sphere());
+    sphere.center.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+    sphere.radius = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2 + reach;
     return tall;
   }
 
@@ -492,7 +814,7 @@ export class WorldEngine {
   private rebuildTufts(group: string, t: BlockType, shown: Block[]): void {
     const spots: Array<{ b: Block; at: ReturnType<typeof tuftAt> }> = [];
     for (const b of shown) {
-      if (this.has(b.x, b.y + 1, b.z)) continue;
+      if (!this.lookOf(b, t).open) continue;
       const at = tuftAt(b.x, b.z);
       if (at.show) spots.push({ b, at });
     }
@@ -661,6 +983,7 @@ export class WorldEngine {
       // D162: a roof piece or stairs shows the corner it would make
       const corner = turnsCorners(t.id) ? cornerOf({ x: g.x, y: g.y, z: g.z, type: t.id, rot: g.rot }, this.blockAt) : null;
       this.ghostMesh = new THREE.Mesh(corner ? cornerGeometry(t, corner.kind, corner.side) : shapeGeometry(t), mats);
+      if (variesBySite(t.shape)) this.ghostMesh.rotation.y = plantPose(g.x, g.z, this.ghostMesh.scale);
       this.ghost.add(this.ghostMesh);
     } else if (g.tone === "destroy") {
       this.destroyMesh ??= new THREE.Mesh(new THREE.BoxGeometry(1.03, 1.03, 1.03).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: TONES.destroy, transparent: true, opacity: 0.28, depthWrite: false }));
@@ -680,9 +1003,13 @@ export class WorldEngine {
     // without burning the bright surfaces (otherwise the shade would be as white as the sunlit ground)
     this.renderer.toneMapping = on ? THREE.NeutralToneMapping : THREE.NoToneMapping;
     this.renderer.toneMappingExposure = 1.08;
-    this.sky.intensity = on ? 1.25 : 2.1;
-    this.sky.groundColor.setHex(on ? 0x6f8a78 : 0x7f9a86);
-    this.sun.intensity = on ? 2.9 : 2.2;
+    this.sky.color.setHex(on ? 0xe0f0ff : 0xffffff);
+    this.sky.intensity = on ? 1.78 : 2.1;
+    this.sky.groundColor.setHex(on ? 0xcabba6 : 0x7f9a86);
+    this.sun.intensity = on ? 2.55 : 2.2;
+    this.sun.shadow.radius = on ? 1.65 : 1;
+    this.sun.shadow.bias = on ? -0.00016 : -0.0004;
+    this.shadowArea = "";
     this.sun.castShadow = on;
     this.water.receiveShadow = on;
     (this.water.material as THREE.Material).needsUpdate = true;
@@ -695,6 +1022,11 @@ export class WorldEngine {
     for (const mesh of this.parts.values()) {
       mesh.receiveShadow = on;
       mesh.castShadow = on;
+    }
+    for (const mesh of this.overview.values()) mesh.receiveShadow = mesh.castShadow = on;
+    for (const { mesh, tall } of this.cubeMeshes.values()) {
+      mesh.receiveShadow = on;
+      mesh.castShadow = on && tall;
     }
     // D161: the birds and the sea move in this look only
     this.birds.group.visible = on;
@@ -721,16 +1053,21 @@ export class WorldEngine {
     // the area moves in steps of SHADOW_STEP cells and grows in steps too (with a step of margin), so while the view pans the shadow map
     // stays valid and is not drawn again on every frame
     const t = this.controls.target;
-    const sx = Math.round(t.x / SHADOW_STEP) * SHADOW_STEP;
-    const sz = Math.round(t.z / SHADOW_STEP) * SHADOW_STEP;
-    const want = Math.min(220, SHADOW_HALF / Math.max(0.3, this.camera.zoom) * Math.max(1, this.camera.right / (VIEW_HEIGHT / 2)));
-    const half = Math.ceil(want / (2 * SHADOW_STEP)) * 2 * SHADOW_STEP + SHADOW_STEP;
+    // the far view covers more ground: its shadows reach further, a little softer
+    const want = Math.min(this.overviewOn ? 360 : 220, SHADOW_HALF / Math.max(0.3, this.camera.zoom) * Math.max(1, this.camera.right / (VIEW_HEIGHT / 2)));
+    // the step doubles for a wide area (zoomed out): panning there redraws the shadow map half as often; its margin (one step) makes
+    // that area 3–8% wider, so far shadows are only that much softer
+    const step = want >= 12 * SHADOW_STEP ? 2 * SHADOW_STEP : SHADOW_STEP;
+    const sx = Math.round(t.x / step) * step;
+    const sz = Math.round(t.z / step) * step;
+    const half = Math.ceil(want / (2 * SHADOW_STEP)) * 2 * SHADOW_STEP + step;
     const area = `${sx},${sz},${half}`;
     if (area === this.shadowArea) return;
     this.shadowArea = area;
     this.shadowDirty = true;
     this.sun.target.position.set(sx, 0, sz);
-    this.sun.position.set(sx + 0.55 * SUN_DISTANCE, SUN_DISTANCE, sz + 0.35 * SUN_DISTANCE);
+    const detailed = this.quality === "beautiful";
+    this.sun.position.set(sx + (detailed ? 0.88 : 0.55) * SUN_DISTANCE, SUN_DISTANCE, sz + (detailed ? -0.36 : 0.35) * SUN_DISTANCE);
     const cam = this.sun.shadow.camera;
     cam.left = cam.bottom = -half;
     cam.right = cam.top = half;
@@ -794,7 +1131,9 @@ export class WorldEngine {
       }
     }
     const t = this.controls.target;
-    const half = (MAX_CHUNKS_SIDE / 2) * WORLD.chunk;
+    // zoomed far out (the overview) more is loaded: up to 48 chunks a side, within the sync's MAX_CHUNKS
+    const side = this.camera.zoom < OVERVIEW_ZOOM_OUT ? Math.min(48, Math.ceil((MAX_CHUNKS_SIDE * OVERVIEW_ZOOM_OUT) / this.camera.zoom)) : MAX_CHUNKS_SIDE;
+    const half = (side / 2) * WORLD.chunk;
     const cx0 = chunkOf(Math.max(x0, t.x - half)) - 1;
     const cx1 = chunkOf(Math.min(x1, t.x + half)) + 1;
     const cz0 = chunkOf(Math.max(z0, t.z - half)) - 1;
@@ -900,7 +1239,12 @@ export class WorldEngine {
     scene.add(mesh);
     const cam = new THREE.OrthographicCamera(-0.95, 0.95, 0.95, -0.95, 0.1, 50);
     cam.position.set(4, 4.1, 5);
-    cam.lookAt(0, 0.45, 0);
+    if (t.shape === "letter") {
+      cam.position.set(0.8, 1.55, 6);
+      cam.zoom = 1.54;
+      cam.updateProjectionMatrix();
+    }
+    cam.lookAt(0, t.shape === "letter" ? 0.53 : 0.45, 0);
     const url = this.snapshot(scene, cam, target, size, size);
     this.iconCache.set(typeId, url);
     return url;
@@ -909,11 +1253,15 @@ export class WorldEngine {
   /** renders a scene off screen into a PNG data URL (transparent background) */
   private snapshot(scene: THREE.Scene, cam: THREE.Camera, target: THREE.WebGLRenderTarget, width: number, height: number): string {
     this.renderer.setRenderTarget(target);
+    // an icon or a plan picture is never dissolved, whatever the zoom of the world view
+    const fade = worldFade.value;
+    worldFade.value = 0;
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.clear();
     this.renderer.render(scene, cam);
     const pixels = new Uint8Array(width * height * 4);
     this.renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels);
+    worldFade.value = fade;
     this.renderer.setRenderTarget(null);
     this.renderer.setClearColor(0x000000, 1);
     target.dispose();
@@ -949,7 +1297,8 @@ export class WorldEngine {
     const byType = new Map<string, Array<Omit<Block, "id">>>();
     for (const b of [...blocks, ...land.values()]) {
       const c = turnsCorners(b.type) ? cornerOf(b, near) : null;
-      const key = c ? `${b.type}|${c.kind}:${c.side}` : b.type;
+      const cap = blockType(b.type)?.faces[1]?.p === "grassSide" && near(b.x, b.y + 1, b.z);
+      const key = cap && solid(cap.type) ? b.type + "|buried" : c ? `${b.type}|${c.kind}:${c.side}` : b.type;
       const list = byType.get(key);
       if (list) list.push(b);
       else byType.set(key, [b]);
@@ -958,7 +1307,7 @@ export class WorldEngine {
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
-    const one = new THREE.Vector3(1, 1, 1);
+    const scale = new THREE.Vector3();
     const p = new THREE.Vector3();
     const meshes: THREE.InstancedMesh[] = [];
     for (const [key, list] of byType) {
@@ -966,9 +1315,20 @@ export class WorldEngine {
       const t = blockType(type);
       if (!t) continue;
       const [kind, side] = (form ?? "").split(":") as [Corner["kind"], string];
-      const mesh = new THREE.InstancedMesh(form ? cornerGeometry(t, kind, Number(side) as 1 | -1) : shapeGeometry(t), this.materialsOf(t), list.length);
-      list.forEach((b, i) => {
-        mesh.setMatrixAt(i, m.compose(p.set(b.x, b.y, b.z), q.setFromAxisAngle(up, (b.rot * Math.PI) / 2), one));
+      const mesh = new THREE.InstancedMesh(form && form !== "buried" ? cornerGeometry(t, kind, Number(side) as 1 | -1) : shapeGeometry(t), this.materialsOf(t, form === "buried"), list.length);
+      if (t.faces[0]?.p === "rockfield") fieldFaces(mesh, list, cells);
+      const portals = type === "magic_portal" ? portalRects(list) : undefined;
+      if (portals) mesh.count = portals.size;
+      let instance = 0;
+      const plants = variesBySite(t.shape);
+      scale.setScalar(1);
+      list.forEach((b) => {
+        const rect = portals?.get(b);
+        if (!portals || rect) {
+          const turn = plants ? plantPose(b.x, b.z, scale) : 0;
+          if (rect) scale.set(rect.width, rect.height, 1);
+          mesh.setMatrixAt(instance++, m.compose(p.set(rect?.x ?? b.x, b.y, rect?.z ?? b.z), q.setFromAxisAngle(up, (b.rot * Math.PI) / 2 + turn), scale));
+        }
         box.expandByPoint(p.set(b.x - 0.5, b.y, b.z - 0.5));
         box.expandByPoint(p.set(b.x + 0.5, b.y + 1, b.z + 0.5));
       });
@@ -1027,7 +1387,11 @@ export class WorldEngine {
   private ambientStep = (now: number): void => {
     this.ambientFrame = 0;
     if (!this.ambientOn) return;
-    if (now - this.ambientLast >= AMBIENT_FRAME_MS) {
+    // a frame of the birds and the sea redraws the whole scene: where that is costly (a weak device, a wide busy view) they step less
+    // often, at most a third of the time going to them (the lowest of the last three renders: one slow frame does not count)
+    const cost = Math.min(...this.perf.renders.slice(-3), Infinity);
+    const wait = Number.isFinite(cost) ? Math.max(AMBIENT_FRAME_MS, 3 * cost) : AMBIENT_FRAME_MS;
+    if (now - this.ambientLast >= wait) {
       const dt = Math.min(0.1, (now - this.ambientLast) / 1000);
       this.ambientLast = now;
       const t = (this.ambientTime += dt);
@@ -1039,7 +1403,10 @@ export class WorldEngine {
         cancelAnimationFrame(this.frame);
         this.frame = 0;
       }
+      // a frame held back on purpose says nothing about the device: left out of the slow-device measure
+      this.paced = wait > AMBIENT_FRAME_MS;
       this.draw();
+      this.paced = false;
     }
     this.ambientFrame = requestAnimationFrame(this.ambientStep);
   };
@@ -1092,21 +1459,56 @@ export class WorldEngine {
       this.waterLook.texture.needsUpdate = true;
     }
     if (coast.pending) this.requestRender();
-    const heavy = this.dirty.size > 0;
-    if (heavy) {
+    // the far view (overview.ts): below OVERVIEW_ZOOM_OUT the regions' columns are kept, above OVERVIEW_ZOOM the real meshes; in
+    // between both, the real blocks dissolving into the columns as the view goes out. A view not wanted is not rebuilt (its queue waits).
+    const zoom = this.camera.zoom;
+    const wantOverview = zoom < OVERVIEW_ZOOM_OUT;
+    const wantReal = zoom > OVERVIEW_ZOOM;
+    this.overviewOn = wantOverview;
+    const overviewWork = wantOverview && this.overviewDirty.size > 0;
+    if (overviewWork) this.rebuildOverview();
+    const realWork = wantReal && this.dirty.size > 0;
+    const heavy = realWork || overviewWork;
+    if (realWork) {
       const t0 = performance.now();
-      for (const group of this.dirty) this.rebuild(group);
-      this.dirty.clear();
+      const queue = [...this.dirty];
+      // a loaded area dirties many meshes at once: rebuilt in slices, nearest the view first, so a weak device keeps drawing frames
+      // instead of freezing for the whole area (its last few meshes too); an edit (a few meshes) is rebuilt whole in its frame
+      const sliced = this.slicing || queue.length > REBUILD_AT_ONCE;
+      if (sliced) {
+        const cx = this.controls.target.x / REGION - 0.5;
+        const cz = this.controls.target.z / REGION - 0.5;
+        const away = new Map(
+          queue.map((group) => {
+            const [rx = 0, rz = 0] = group.slice(group.indexOf("|") + 1).split(":").map(Number);
+            return [group, (rx - cx) ** 2 + (rz - cz) ** 2];
+          }),
+        );
+        queue.sort((a, b) => away.get(a)! - away.get(b)!);
+      }
+      for (const group of queue) {
+        this.rebuild(group);
+        this.dirty.delete(group);
+        if (sliced && performance.now() - t0 > REBUILD_BUDGET_MS) break;
+      }
+      // the region cube meshes whose type groups changed, once each (a region's types may all have changed in this slice)
+      for (const region of this.cubesDirty) this.rebuildCubes(region);
+      this.cubesDirty.clear();
+      this.slicing = sliced && this.dirty.size > 0;
+      if (this.slicing) this.requestRender();
       this.lastRebuildMs = performance.now() - t0;
       this.perf.rebuilds++;
       this.perf.rebuildMax = Math.max(this.perf.rebuildMax, this.lastRebuildMs);
     }
-    // a "beautiful" view that moves slower than about 20 frames a second on this device, in two measuring windows in a row (48 frames
-    // while the view, the birds or the sea move, frames that rebuilt the map left out), falls back to the simple one (D145, D161)
+    // a view that moves slower than about 20 frames a second on this device, in two measuring windows in a row (48 frames while the view,
+    // the birds or the sea move, frames that rebuilt the map left out): first fewer pixels in either look (a sharp screen at full
+    // resolution is often what is slow), then the beautiful look falls back to the simple one (D145, D161)
     const now = performance.now();
-    if (this.lastFrame && !this.lastHeavy && now - this.lastFrame < 250) keepLast(this.perf.gaps, now - this.lastFrame);
-    if (this.quality === "beautiful" && this.lastFrame && !this.lastHeavy && now - this.lastFrame < 250) {
-      this.frameGaps.push(now - this.lastFrame);
+    const gap = now - this.lastFrame;
+    const measured = this.lastFrame > 0 && !this.lastHeavy && !this.paced && gap < 250;
+    if (measured) keepLast(this.perf.gaps, gap);
+    if (measured && (this.quality === "beautiful" || this.renderer.getPixelRatio() > 1)) {
+      this.frameGaps.push(gap);
       if (this.frameGaps.length >= 24) {
         const sorted = [...this.frameGaps].sort((a, b) => a - b);
         this.frameGaps = [];
@@ -1114,7 +1516,6 @@ export class WorldEngine {
         if (this.slowWindows >= 2) {
           this.slowWindows = 0;
           this.perf.slowSteps++;
-          // first fewer pixels (a sharp screen at full resolution is often what is slow), then the simple look
           if (this.renderer.getPixelRatio() > 1) {
             this.renderer.setPixelRatio(1);
             this.resize();
@@ -1124,7 +1525,14 @@ export class WorldEngine {
     }
     this.lastFrame = now;
     this.lastHeavy = heavy;
-    this.renderer.shadowMap.needsUpdate = this.shadowDirty || heavy;
+    // a view leaves only once the other is complete; the real blocks dissolve into the columns across the band (overview.ts)
+    const { real, columns, fade } = chooseViews(zoom, this.views, { real: this.dirty.size > 0, overview: this.overviewDirty.size > 0 });
+    const swapped = real !== this.shown.real || columns !== this.shown.overview;
+    if (swapped) this.showViews(real, columns);
+    worldFade.value = fade;
+    const settled = (!wantOverview || this.overviewDirty.size === 0) && (!wantReal || this.dirty.size === 0);
+    // while a loaded area is still being rebuilt in slices the sun's shadows wait for the last slice (one shadow pass, not one per slice)
+    this.renderer.shadowMap.needsUpdate = this.shadowDirty || swapped || (heavy && settled);
     this.shadowDirty = false;
     this.frames++;
     const r0 = performance.now();
@@ -1153,17 +1561,18 @@ export class WorldEngine {
     const t = this.controls.target;
     this.water.position.x = Math.round(t.x / 10) * 10;
     this.water.position.z = Math.round(t.z / 10) * 10;
-    // the haze starts behind the ground under the view: the camera sits some way off the target and a wider view (zoomed out) reaches
-    // further into the depth, so a fixed haze would cover the whole zone once the view is wide
-    if (this.scene.fog instanceof THREE.Fog) {
-      const away = this.camera.position.distanceTo(t);
-      this.scene.fog.near = away + 70 + 300 / this.camera.zoom;
-      this.scene.fog.far = away + 500 + 900 / this.camera.zoom;
-    }
+    this.updateAtmosphere();
     if (this.quality === "beautiful") this.placeSun();
     this.requestRender();
     this.events.onView();
   };
+
+  private updateAtmosphere(): void {
+    const polar = this.controls.getPolarAngle();
+    this.waterLook.setViewAngle(polar);
+    if (this.scene.fog instanceof THREE.Fog)
+      groundHaze(this.scene.fog, this.camera.position.distanceTo(this.controls.target), polar, this.camera.top / this.camera.zoom);
+  }
 
   private resize(): void {
     const w = Math.max(1, this.host.clientWidth);
@@ -1176,6 +1585,7 @@ export class WorldEngine {
     this.camera.top = half;
     this.camera.bottom = -half;
     this.camera.updateProjectionMatrix();
+    this.updateAtmosphere();
     if (this.quality === "beautiful") this.placeSun();
     this.requestRender();
     this.events.onView();
@@ -1235,6 +1645,10 @@ export class WorldEngine {
     for (const mesh of this.tufts.values()) mesh.dispose();
     this.tufts.clear();
     for (const mesh of this.parts.values()) mesh.dispose();
+    for (const { mesh } of this.cubeMeshes.values()) mesh.dispose();
+    this.cubeMeshes.clear();
+    for (const mesh of this.overview.values()) disposeOverview(mesh);
+    this.overview.clear();
     this.parts.clear();
     this.birds.dispose();
     this.seaLife.dispose();

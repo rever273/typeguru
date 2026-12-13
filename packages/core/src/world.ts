@@ -134,6 +134,7 @@ export type Pattern =
   | "plain"
   | "noise"
   | "speckle"
+  | "earth"
   | "grass"
   | "grassSide"
   | "dirt"
@@ -154,6 +155,9 @@ export type Pattern =
   | "asphalt"
   | "line"
   | "zebra"
+  | "rockfield"
+  | "fabric"
+  | "flame"
   | "roof"
   | "metal"
   | "marble"
@@ -169,6 +173,7 @@ export type Pattern =
   | "halfTimber"
   | "bamboo"
   | "light"
+  | "portal"
   | "painting"
   | "lava"
   | "hull"
@@ -194,8 +199,8 @@ export interface BlockType {
   rotatable: boolean;
   /** the surfaces in the order the shape uses them (see apps/web/src/world/shapes.ts) */
   faces: Face[];
-  /** a letter monument: the letter as 5 rows of 5 cells ("1" = stone), top row first */
-  glyph?: readonly string[];
+  /** A letter on a 5 by 5 grid, in half-cell units from bottom left. Outer contour, then holes. */
+  glyph?: readonly (readonly number[])[];
   /** not in the palette: found by typing its secret word in the search (an Easter egg) */
   secret?: string;
   /** false: no longer offered, still drawn and destroyable */
@@ -264,7 +269,7 @@ box("sand", "terrain", f("sand", "#f0d98c", "#dcc276"));
 box("red_sand", "terrain", f("sand", "#d9894f", "#c47740"));
 box("clay", "terrain", f("layers", "#b97a5a", "#a66a4c"));
 box("gravel", "terrain", f("gravel", "#9a9590", "#7d7873"));
-box("rocky_ground", "terrain", f("stone", "#8a8a82", "#73736c"));
+box("rocky_ground", "terrain", f("rockfield", "#8a8a82", "#73736c"));
 box("volcanic_ash", "terrain", f("gravel", "#5a5a5e", "#46464a"));
 box("snow", "terrain", f("grassSide", "#8a7a6a", "#f4f8fb"), f("snow", "#f4f8fb", "#dce8f2"), DIRT);
 box("ice", "terrain", f("glass", "#a8d8f0", "#e8f6fd"));
@@ -382,7 +387,7 @@ arch("slab_stone", "slab", [f("panel", "#b5b5b0", "#9a9a95"), f("panel", "#b5b5b
 arch("slab_wood", "slab", [OAK, OAK, OAK], false);
 arch("slab_concrete", "slab", [f("noise", "#b8b8b4", "#a5a5a1"), f("noise", "#b8b8b4", "#a5a5a1"), f("noise", "#b8b8b4", "#a5a5a1")], false);
 // D168: a thin striped sheet of linen, as the velarium drawn over an amphitheatre's seats
-arch("canvas", "slab", [f("zebra", "#f1e8d0", "#d9c69a"), f("zebra", "#f1e8d0", "#d9c69a"), f("plain", "#e6dcc0")], false);
+arch("canvas", "slab", [f("fabric", "#f1e8d0", "#d9c69a"), f("fabric", "#f1e8d0", "#d9c69a"), f("plain", "#e6dcc0")], false);
 const roof = (id: string, c: string, a: string, p: Pattern = "roof") => arch(id, "roof", [f(p, c, a), f("planks", "#a37a48", "#8a6238")]);
 roof("roof_red", "#b8543a", "#8f3f2a");
 roof("roof_slate", "#4f5862", "#3c434b");
@@ -421,9 +426,9 @@ dec("wall_lantern_brass", "wallLamp", [BRASS, f("light", "#fff1b8", "#ffd86a")],
 dec("planter_red", "planter", [f("plaster", "#c9714a", "#a85c3a"), f("leaves", "#3f9a3f", "#5fb85a"), f("plain", "#e8453c")], "outdoor");
 dec("planter_yellow", "planter", [f("planks", "#a8794a", "#8a6238"), f("leaves", "#3f9a3f", "#5fb85a"), f("plain", "#f7d03b")], "outdoor");
 dec("ivy", "ivy", [f("leaves", "#2f8a3a", "#4caa4c")], "outdoor");
-dec("awning_red", "awning", [f("zebra", "#f4f1ea", "#d2453a"), IRON], "outdoor");
-dec("awning_green", "awning", [f("zebra", "#f4f1ea", "#3f8a55"), IRON], "outdoor");
-dec("awning_blue", "awning", [f("zebra", "#f4f1ea", "#3b6fd6"), IRON], "outdoor");
+dec("awning_red", "awning", [f("fabric", "#f4f1ea", "#d2453a"), IRON], "outdoor");
+dec("awning_green", "awning", [f("fabric", "#f4f1ea", "#3f8a55"), IRON], "outdoor");
+dec("awning_blue", "awning", [f("fabric", "#f4f1ea", "#3b6fd6"), IRON], "outdoor");
 dec("air_conditioner", "acUnit", [f("panel", "#e8e8e4", "#cfcfca"), f("metal", "#5a5e64", "#45484d")], "outdoor");
 dec("shop_sign", "sign", [f("planks", "#b07a45", "#8f6238"), IRON], "outdoor");
 dec("balcony_iron", "balcony", [f("panel", "#b5b5b0", "#9a9a95"), IRON], "outdoor");
@@ -476,7 +481,7 @@ fan("battlement_dark", "battlement", [DARK_CASTLE]);
 fan("spire_red", "spire", [f("noise", "#b8543a", "#8f3f2a"), CASTLE]);
 fan("spire_blue", "spire", [f("noise", "#3f6aa0", "#2f5486"), CASTLE]);
 fan("spire_slate", "spire", [f("noise", "#4f5862", "#3c434b"), DARK_CASTLE]);
-fan("torch", "torch", [f("bark", "#6b4a2b", "#523820"), f("light", "#ffd36a", "#ff7a1a")]);
+fan("torch", "torch", [f("bark", "#6b4a2b", "#523820"), f("flame", "#fff297", "#ff5516"), IRON]);
 fanBox("hieroglyphs", f("hieroglyph", "#e3cf98", "#8a6a3a"), SANDSTONE);
 fan("stairs_sandstone", "stairs", [SANDSTONE, SANDSTONE, SANDSTONE]);
 fan("pyramid_sandstone", "pyramid", [SANDSTONE]);
@@ -491,7 +496,7 @@ fan("crystal_blue", "crystal", [f("light", "#8ae0ff", "#2f7ac9"), f("stone", "#5
 fan("crystal_green", "crystal", [f("light", "#9affb0", "#2fa85a"), f("stone", "#55555c", "#3e3e44")]);
 fan("mushroom_red", "mushroom", [f("plain", "#efe6d2"), f("speckle", "#d2453a", "#f6f4ee")]);
 fan("mushroom_brown", "mushroom", [f("plain", "#efe6d2"), f("noise", "#9a6a45", "#7c542c")]);
-fan("magic_portal", "panel", [f("light", "#e08aff", "#4a2fa8"), f("stoneBricks", "#55555c", "#3e3e44")]);
+fan("magic_portal", "panel", [f("portal", "#e08aff", "#4a2fa8"), f("stoneBricks", "#55555c", "#3e3e44")]);
 
 // ---- space & alien worlds (D147): stations, ships, other planets ----
 const spa = (id: string, shape: BlockShape, faces: Face[]) => add(id, "space", shape, faces);
@@ -521,7 +526,7 @@ str("traffic_light", "trafficLight", [DARK_METAL, f("light", "#ff6a5a", "#e8322a
 str("road_sign", "roadSign", [f("plain", "#d2453a"), f("metal", "#9aa0a6", "#7c8288"), f("plain", "#f4f4f0")]);
 str("bus_stop", "busStop", [f("metal", "#5a8ac2", "#4a76a8"), f("glass", "#bfe6f2", "#ffffff"), f("metal", "#8a9096", "#6f757b")]);
 str("fire_hydrant", "hydrant", [f("metal", "#d2453a", "#b03a30"), f("metal", "#e8e4da", "#cfcabd")]);
-str("food_cart", "cart", [f("plaster", "#f2d24a", "#e0be3a"), DARK_METAL, f("zebra", "#f4f1ea", "#d2453a")]);
+str("food_cart", "cart", [f("plaster", "#f2d24a", "#e0be3a"), DARK_METAL, f("fabric", "#f4f1ea", "#d2453a")]);
 str("bicycle", "bicycle", [f("plain", "#2b2d31"), f("metal", "#3b6fd6", "#2f5ab0")]);
 // D164: three cars (a body, glass, tyres and bumpers, lights; a taxi sign, a van stripe)
 const GLASS = f("glass", "#bfe6f2", "#ffffff");
@@ -553,7 +558,7 @@ const WATER = f("glass", "#6cc4ec", "#d8f4ff");
 // group 1: the town and the harbour
 uni("fountain", "fountain", [f("marble", "#e8e4da", "#c4bfb2"), WATER]);
 uni("windmill", "windmill", [f("plaster", "#f1ead8", "#ddd2b8"), f("roof", "#8f3f2a", "#6e2f1f"), f("planks", "#f4f1ea", "#c9c2b0")]);
-uni("hot_air_balloon", "balloon", [f("zebra", "#e8453c", "#f7cf3b"), f("straw", "#c9a656", "#a8873e"), f("metal", "#5a4a3a", "#45392c")]);
+uni("hot_air_balloon", "balloon", [f("fabric", "#e8453c", "#f7cf3b"), f("straw", "#c9a656", "#a8873e"), f("metal", "#5a4a3a", "#45392c")]);
 uni("ferris_wheel", "ferrisWheel", [f("metal", "#f4f4f0", "#cfcfca"), f("plain", "#3b6fd6"), f("metal", "#8a9096", "#6f757b")]);
 uni("lighthouse_lamp", "beacon", [f("metal", "#c23a35", "#a3302c"), f("light", "#fffbe0", "#ffe9a0"), f("metal", "#2b2d31", "#1f2125")]);
 // group 2: legends and treasures
@@ -570,24 +575,49 @@ uni("teleporter", "teleporter", [f("hull", "#3a4048", "#5fe0f0"), f("light", "#9
 uni("telescope", "telescope", [BRONZE, f("metal", "#2b2d31", "#1f2125"), f("glass", "#bfe6f2", "#ffffff")]);
 // group 4: rare wonders
 uni("golden_trophy", "trophy", [f("metal", "#f2cf4a", "#c9a33a"), f("marble", "#2e2e33", "#8a8a99")]);
-uni("globe", "globe", [f("speckle", "#3b7fd6", "#5aa046"), BRONZE]);
+uni("globe", "globe", [f("earth", "#3b7fd6", "#7fba55"), BRONZE]);
 uni("crystal_tree", "crystalTree", [f("bark", "#3a2e48", "#2a2036"), f("light", "#c8a0ff", "#7ae0ff")]);
 uni("meteorite", "meteorite", [f("stone", "#3a3438", "#2a2428"), f("lava", "#ff7a1a", "#ffd36a")]);
 uni("typewriter", "typewriter", [f("metal", "#2b2d31", "#45484d"), f("plain", "#efe6d2"), f("plain", "#f8f8f4")]);
 
 // ---- letters (26): marble monuments of the letters we type, on a stone pedestal ----
-const GLYPHS: Record<string, string> = {
-  A: "01110 10001 11111 10001 10001", B: "11110 10001 11110 10001 11110", C: "01111 10000 10000 10000 01111", D: "11110 10001 10001 10001 11110",
-  E: "11111 10000 11110 10000 11111", F: "11111 10000 11110 10000 10000", G: "01111 10000 10011 10001 01111", H: "10001 10001 11111 10001 10001",
-  I: "11111 00100 00100 00100 11111", J: "00111 00010 00010 10010 01100", K: "10001 10010 11100 10010 10001", L: "10000 10000 10000 10000 11111",
-  M: "10001 11011 10101 10001 10001", N: "10001 11001 10101 10011 10001", O: "01110 10001 10001 10001 01110", P: "11110 10001 11110 10000 10000",
-  Q: "01110 10001 10101 10010 01101", R: "11110 10001 11110 10010 10001", S: "01111 10000 01110 00001 11110", T: "11111 00100 00100 00100 00100",
-  U: "10001 10001 10001 10001 01110", V: "10001 10001 10001 01010 00100", W: "10001 10001 10101 11011 10001", X: "10001 01010 00100 01010 10001",
-  Y: "10001 01010 00100 00100 00100", Z: "11111 00010 00100 01000 11111",
+// Pairs of x,y coordinates. Chamfered corners and continuous diagonals keep the
+// block lettering legible when seen from above. Each stroke is about one cell wide.
+const GLYPHS: Record<string, number[][]> = {
+  A: [[0,0, 3,10, 7,10, 10,0, 7.5,0, 7,2, 3,2, 2.5,0], [3.5,4, 6.5,4, 5,8.5]],
+  B: [[0,0, 0,10, 8,10, 10,8, 10,6, 9,5, 10,4, 10,2, 8,0],
+      [2,6, 7,6, 8,7, 7,8, 2,8], [2,2, 7,2, 8,3, 7,4, 2,4]],
+  C: [[10,0, 2,0, 0,2, 0,8, 2,10, 10,10, 10,8, 3,8, 2,7, 2,3, 3,2, 10,2]],
+  D: [[0,0, 0,10, 7,10, 10,7, 10,3, 7,0], [2,2, 6,2, 8,4, 8,6, 6,8, 2,8]],
+  E: [[0,0, 0,10, 10,10, 10,8, 2,8, 2,6, 8,6, 8,4, 2,4, 2,2, 10,2, 10,0]],
+  F: [[0,0, 0,10, 10,10, 10,8, 2,8, 2,6, 8,6, 8,4, 2,4, 2,0]],
+  G: [[10,0, 2,0, 0,2, 0,8, 2,10, 10,10, 10,8, 3,8, 2,7, 2,3, 3,2, 8,2, 8,4, 5,4, 5,6, 10,6]],
+  H: [[0,0, 0,10, 2,10, 2,6, 8,6, 8,10, 10,10, 10,0, 8,0, 8,4, 2,4, 2,0]],
+  I: [[1,0, 1,2, 4,2, 4,8, 1,8, 1,10, 9,10, 9,8, 6,8, 6,2, 9,2, 9,0]],
+  J: [[0,4, 2,4, 2,3, 3,2, 6,2, 7,3, 7,8, 4,8, 4,10, 10,10, 10,8, 9,8, 9,2, 7,0, 2,0, 0,2]],
+  K: [[0,0, 0,10, 2,10, 2,6, 3,6, 7,10, 10,10, 5,5, 10,0, 7,0, 3,4, 2,4, 2,0]],
+  L: [[0,0, 0,10, 2,10, 2,2, 10,2, 10,0]],
+  M: [[0,0, 0,10, 2,10, 5,6, 8,10, 10,10, 10,0, 8,0, 8,6.5, 5,2.5, 2,6.5, 2,0]],
+  N: [[0,0, 0,10, 2,10, 8,3.5, 8,10, 10,10, 10,0, 8,0, 2,6.5, 2,0]],
+  O: [[0,2, 0,8, 2,10, 8,10, 10,8, 10,2, 8,0, 2,0], [2,3, 3,2, 7,2, 8,3, 8,7, 7,8, 3,8, 2,7]],
+  P: [[0,0, 0,10, 8,10, 10,8, 10,6, 8,4, 2,4, 2,0], [2,6, 7,6, 8,7, 7,8, 2,8]],
+  Q: [[0,2, 0,8, 2,10, 8,10, 10,8, 10,2, 9,1, 10,0, 7.5,0, 7,0.5, 6.5,0, 2,0],
+      [2,3, 3,2, 5,2, 3.5,3.5, 5,5, 7.5,2.5, 8,3, 8,7, 7,8, 3,8, 2,7]],
+  R: [[0,0, 0,10, 8,10, 10,8, 10,6, 8,4, 6.5,4, 10,0, 7,0, 3.5,4, 2,4, 2,0], [2,6, 7,6, 8,7, 7,8, 2,8]],
+  S: [[0,0, 0,2, 7.5,2, 8,2.5, 8,3.5, 7.5,4, 2,4, 0,6, 0,8, 2,10, 10,10, 10,8, 2.5,8, 2,7.5, 2,6.5, 2.5,6, 8,6, 10,4, 10,2, 8,0]],
+  T: [[0,8, 0,10, 10,10, 10,8, 6,8, 6,0, 4,0, 4,8]],
+  U: [[0,2, 0,10, 2,10, 2,3, 3,2, 7,2, 8,3, 8,10, 10,10, 10,2, 8,0, 2,0]],
+  V: [[0,10, 2.5,10, 5,2.5, 7.5,10, 10,10, 6.5,0, 3.5,0]],
+  W: [[0,10, 2,10, 2.5,3.5, 5,7.5, 7.5,3.5, 8,10, 10,10, 9,0, 7,0, 5,3.5, 3,0, 1,0]],
+  X: [[0,0, 3.5,5, 0,10, 3,10, 5,6.75, 7,10, 10,10, 6.5,5, 10,0, 7,0, 5,3.25, 3,0]],
+  Y: [[0,10, 2.5,10, 5,6, 7.5,10, 10,10, 6,4, 6,0, 4,0, 4,4]],
+  Z: [[0,0, 0,2, 6.5,8, 0,8, 0,10, 10,10, 10,8, 3.5,2, 10,2, 10,0]],
 };
-for (const [ch, rows] of Object.entries(GLYPHS)) {
-  list.push({ id: `letter_${ch.toLowerCase()}`, cat: "letters", shape: "letter", cost: COST.letters, terrain: false, rotatable: true, glyph: rows.split(" "), faces: [f("stoneBricks", "#9e9e98", "#7c7c76"), f("marble", "#f4f2ec", "#c9cad4")] });
+for (const [ch, glyph] of Object.entries(GLYPHS)) {
+  list.push({ id: `letter_${ch.toLowerCase()}`, cat: "letters", shape: "letter", cost: COST.letters, terrain: false, rotatable: true, glyph,
+    faces: [f("plain", "#324255"), f("marble", "#fffaf0", "#e4e0d7")] });
 }
+
 
 // ---- the Easter egg: a marble keyboard monument, shown when the search is exactly "TypeGuru" ----
 list.push({ id: "keyboard_statue", cat: "letters", shape: "keyboard", cost: 100, terrain: false, rotatable: true, secret: "typeguru", faces: [f("stoneBricks", "#9e9e98", "#7c7c76"), f("marble", "#f4f2ec", "#c9cad4"), f("marble", "#ffffff", "#d8d8e0")] });

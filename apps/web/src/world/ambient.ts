@@ -9,6 +9,14 @@ import type { BlockType } from "@typeguru/core";
 
 // ---------- the land ----------
 
+/** Depth from the view centre to the far edge of the ground in an orthographic view.
+ * Leave the build area clear, with a little more atmosphere at wide zooms. */
+export function groundHaze(fog: THREE.Fog, distance: number, polar: number, halfHeight: number): void {
+  const extent = halfHeight * Math.tan(polar);
+  fog.near = distance + 3 + extent * 0.16;
+  fog.far = distance + 22 + extent * 2.5;
+}
+
 /** a stable pseudo-random value in [0, 1) for a lattice point */
 const hash = (x: number, z: number): number => {
   let h = Math.imul(x | 0, 374761393) ^ Math.imul(z | 0, 668265263);
@@ -32,12 +40,41 @@ const patches = (x: number, z: number, size: number): number => {
 /** the brightness of a cell of land: soft patches a few percent lighter or darker, so a meadow is not one flat colour */
 export const landShade = (x: number, z: number): number => 0.94 + 0.1 * (0.65 * patches(x, z, 7) + 0.35 * hash(x + 911, z - 377));
 
+// The bit order is shared by neighbourhood updates and the corner light table.
+export const RING = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
+
+// Corner bits shared with each neighbour in RING order. Slot 8 is directly overhead.
+const sharedCorners = [10, 5, 12, 3, 8, 2, 4, 1, 15] as const;
+export function warmCorners(type: string, index: number): number {
+  return type === "torch" || type === "street_lamp" || type === "lava" ? sharedCorners[index]! : 0;
+}
+
+/** Sky visibility at the four upper corners in world order (-x,-z), (+x,-z), (-x,+z), (+x,+z).
+ * Two adjacent walls already occlude the corner regardless of the diagonal cell. */
+export const cornerLight = Array.from({ length: 256 }, (_, mask) => {
+  const at = (x: number, z: number, diagonal: number) => {
+    const walls = Number(!!(mask & x)) + Number(!!(mask & z));
+    return walls === 2 ? 0.54 : 1 - walls * 0.27 - (mask & diagonal ? 0.13 : 0);
+  };
+  return [at(2, 8, 128), at(1, 8, 32), at(2, 4, 64), at(1, 4, 16)] as const;
+});
+
 /** land whose top is grass carries tufts */
 export const hasTufts = (t: BlockType): boolean => t.cat === "terrain" && t.faces[0]?.p === "grass";
+
+/** Reuse the mesh and its instance matrix. The same planting always grows back on reload. */
+export const variesBySite = (shape: BlockType["shape"]): boolean =>
+  shape === "treeOak" || shape === "treeBirch" || shape === "treePine" || shape === "treePalm" || shape === "bush";
+
+export function plantPose(x: number, z: number, scale: THREE.Vector3): number {
+  const width = 0.83 + 0.17 * hash(x + 41, z - 67);
+  scale.set(width, 0.8 + 0.37 * hash(x - 79, z + 11), width);
+  return hash(x + 29, z + 37) * 2 * Math.PI;
+}
 /** about half the open cells of grass get a tuft, set by the cell (the same on every page) */
 export const tuftAt = (x: number, z: number): { show: boolean; turn: number; dx: number; dz: number; size: number } => {
   const h = hash(x * 3 + 17, z * 5 - 11);
-  return { show: h < 0.5, turn: hash(x - 5, z + 9) * Math.PI * 2, dx: (hash(x + 3, z) - 0.5) * 0.5, dz: (hash(x, z + 3) - 0.5) * 0.5, size: 0.8 + 0.5 * hash(x + 7, z + 7) };
+  return { show: h < 0.5, turn: hash(x - 5, z + 9) * Math.PI * 2, dx: (hash(x + 3, z) - 0.5) * 0.5, dz: (hash(x, z + 3) - 0.5) * 0.5, size: 0.55 + 0.85 * hash(x + 7, z + 7) };
 };
 
 let tuftShape: THREE.BufferGeometry | null = null;
@@ -50,11 +87,11 @@ export function tuftGeometry(): THREE.BufferGeometry {
   for (const [x, z, h, a] of blades) {
     const cx = Math.cos(a) * 0.032;
     const cz = Math.sin(a) * 0.032;
-    const lean = 0.035;
+    const lean = 0.048 + Math.abs(x) * 0.55;
     const tip = [x + Math.cos(a + 1.2) * lean, h, z + Math.sin(a + 1.2) * lean];
     const a0 = [[x - cx, 0, z - cz], 0.7] as const;
     const a1 = [[x + cx, 0, z + cz], 0.7] as const;
-    const top = [tip, 1.35] as const;
+    const top = [tip, 1.05 + h] as const;
     // both windings, so each side faces the camera with its normal up (a two-sided material would turn the back side's normal down)
     for (const [p, c] of [a0, a1, top, a1, a0, top]) {
       pos.push(p[0], p[1], p[2]);
@@ -75,7 +112,7 @@ const tuftMaterials = new Map<string, THREE.Material>();
 export function tuftMaterial(t: BlockType): THREE.Material {
   let m = tuftMaterials.get(t.id);
   if (!m) {
-    const c = new THREE.Color(t.faces[0]!.c).lerp(new THREE.Color(0xd8f070), 0.3);
+    const c = new THREE.Color(t.faces[0]!.c).lerp(new THREE.Color(0xd8f070), 0.19);
     m = new THREE.MeshLambertMaterial({ color: c, vertexColors: true });
     tuftMaterials.set(t.id, m);
   }

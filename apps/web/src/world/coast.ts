@@ -10,7 +10,8 @@ const REACH = Math.ceil(DEEP / CHUNK);
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 
 /** One texel per world cell, with room around the largest loaded camera window: red = shallows, green = surf, blue = nearness to land (D165). */
-export const COAST_SIZE = 24 * CHUNK;
+// 2026-12-13: the far view loads up to 48 chunks a side (engine.ts visibleChunks): the shallows of every loaded island stay smooth
+export const COAST_SIZE = 52 * CHUNK;
 
 /** D165: the far sea, one texel per chunk: the distance to the nearest chunk with land, in cells / FAR_STEP (255 = far out or unknown) */
 export const FAR_SIZE = 64;
@@ -35,6 +36,9 @@ export class CoastMask {
   readonly far = new Uint8Array(FAR_SIZE * FAR_SIZE).fill(255);
   farX = -(FAR_SIZE / 2) * CHUNK;
   farZ = -(FAR_SIZE / 2) * CHUNK;
+  /** the west/north edge the far field was last painted for: the water draws it there until the repaint after a move (no jump) */
+  farDataX = this.farX;
+  farDataZ = this.farZ;
   private readonly landChunks = new Set<string>();
   private farDirty = false;
   private farAt = -Infinity;
@@ -197,6 +201,8 @@ export class CoastMask {
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) d[j * n + i] = Math.sqrt(g[(j + reach) * m + i + reach]!);
     // chunk centre to chunk centre, less half a chunk: about the distance from the nearest edge of the land's chunk
     for (let k = 0; k < n * n; k++) this.far[k] = Math.min(255, Math.round(Math.max(0, d[k]! * CHUNK - CHUNK / 2) / FAR_STEP));
+    this.farDataX = this.farX;
+    this.farDataZ = this.farZ;
   }
 
   private paint(x0: number, z0: number): void {
@@ -270,6 +276,8 @@ export class CoastMask {
     for (let z = 0; z < CHUNK; z++) for (let x = 0; x < CHUNK; x++) {
       const d = far[(z + pad) * size + x + pad]!;
       this.data[offset(x, z) + 2] = Math.max(0, Math.round(255 * (1 - d / DEEP)));
+      // alpha: painted (a strip the window just moved over waits for its paint; the water uses the far field there meanwhile)
+      this.data[offset(x, z) + 3] = 255;
     }
   }
 }

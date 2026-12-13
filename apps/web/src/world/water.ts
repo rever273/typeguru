@@ -11,13 +11,14 @@ export function coastalWater(map: THREE.Texture, mask: CoastMask) {
   const farTexture = new THREE.DataTexture(mask.far, FAR_SIZE, FAR_SIZE, THREE.RedFormat);
   farTexture.magFilter = farTexture.minFilter = THREE.LinearFilter;
   farTexture.needsUpdate = true;
-  const farOrigin = { value: new THREE.Vector2(mask.farX, mask.farZ) };
+  const farOrigin = { value: new THREE.Vector2(mask.farDataX, mask.farDataZ) };
   const waveTime = { value: 0 };
   const material = new THREE.MeshLambertMaterial({ color: 0x9fe3ff, map });
-  const shallow = { value: new THREE.Color(0x42c8c4) };
+  const shallow = { value: new THREE.Color(0x46cfbc) };
   const deep = { value: new THREE.Color(0x1f63a8) };
   const open = { value: new THREE.Color(0x154a8a) };
   const abyss = { value: new THREE.Color(0x061c3e) };
+  const sky = new THREE.Color(0xa9dcf2);
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       coastMask: { value: texture }, coastOrigin: origin, shallowTint: shallow, deepTint: deep, openTint: open, abyssTint: abyss, waveTime, farMask: { value: farTexture }, farOrigin,
@@ -40,8 +41,10 @@ export function coastalWater(map: THREE.Texture, mask: CoastMask) {
     ` + shader.fragmentShader.replace("#include <map_fragment>", `
       #include <map_fragment>
       vec2 uvCoast = (waterXZ - coastOrigin + 0.5) / ${COAST_SIZE}.0;
-      vec3 mask = texture2D(coastMask, uvCoast).rgb;
-      float inCoast = step(0.0, uvCoast.x) * step(uvCoast.x, 1.0) * step(0.0, uvCoast.y) * step(uvCoast.y, 1.0);
+      vec4 painted = texture2D(coastMask, uvCoast);
+      vec3 mask = painted.rgb;
+      // a strip not painted yet (the window just moved) counts as outside: the far field stands in, so panning shows no jump
+      float inCoast = step(0.0, uvCoast.x) * step(uvCoast.x, 1.0) * step(0.0, uvCoast.y) * step(uvCoast.y, 1.0) * painted.a;
       mask *= inCoast;
       vec2 coast = mask.rg;
       // D165: the sea darkens away from the shore. Near it by cells (blue = nearness to land over 32 cells): bluer from about 4 cells
@@ -54,12 +57,14 @@ export function coastalWater(map: THREE.Texture, mask: CoastMask) {
       diffuseColor.rgb = mix(diffuseColor.rgb, deepTint, blue * 0.5);
       diffuseColor.rgb = mix(diffuseColor.rgb, openTint, smoothstep(30.0, 140.0, farCells) * 0.55);
       diffuseColor.rgb = mix(diffuseColor.rgb, abyssTint, smoothstep(110.0, 320.0, farCells) * 0.8);
-      diffuseColor.rgb = mix(diffuseColor.rgb, shallowTint, smoothstep(0.0, 0.96, coast.r) * 0.84);
-      // A broken, flat line of foam follows the existing shoreline mask.
-      float band = smoothstep(0.40, 0.72, coast.g) * (1.0 - smoothstep(0.78, 1.0, coast.g));
-      float segments = smoothstep(-0.45, 0.65, sin(waterXZ.x * 0.8 + waterXZ.y * 0.65));
-      float pulse = 0.55 + 0.20 * sin(waveTime * 1.4 + waterXZ.x * 0.15 + waterXZ.y * 0.12);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.98, 0.96), band * segments * pulse * 0.28);
+      // Reuse the drifting colour sample for glints and breaks in the foam.
+      float crest = smoothstep(0.06, 0.45, sampledDiffuseColor.r);
+      float tide = sin(waveTime * 1.2 + waterXZ.x * 0.85 + waterXZ.y * 0.58);
+      float edge = coast.g + 0.018 * tide + 0.05 * crest;
+      float band = smoothstep(0.74, 0.79, edge) * (1.0 - smoothstep(0.80, 0.84, edge));
+      diffuseColor.rgb = mix(diffuseColor.rgb, shallowTint, smoothstep(0.0, 0.96, coast.r) * 0.72);
+      float foam = band * max(0.0, 0.055 + 0.17 * tide + 0.16 * crest);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.99, 0.97), foam + crest * (0.22 + 0.18 * tide));
     `);
   };
   return {
@@ -67,8 +72,18 @@ export function coastalWater(map: THREE.Texture, mask: CoastMask) {
     farTexture,
     updateOrigin: () => {
       origin.value.set(mask.x, mask.z);
-      farOrigin.value.set(mask.farX, mask.farZ);
+      farOrigin.value.set(mask.farDataX, mask.farDataZ);
       farTexture.needsUpdate = true;
+    },
+    // All orthographic sight lines share one angle. Tint existing uniforms when the
+    // view changes rather than computing a reflection per fragment.
+    setViewAngle: (polar: number) => {
+      const light = (1 - Math.cos(polar)) ** 2;
+      material.color.setHex(0x9fe3ff).lerp(sky, light);
+      shallow.value.setHex(0x46cfbc).lerp(sky, light * 0.42);
+      deep.value.setHex(0x1f63a8).lerp(sky, light * 0.35);
+      open.value.setHex(0x154a8a).lerp(sky, light * 0.23);
+      abyss.value.setHex(0x061c3e).lerp(sky, light * 0.1);
     },
     setTime: (seconds: number) => { waveTime.value = seconds; },
   };
