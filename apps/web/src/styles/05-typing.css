@@ -1798,7 +1798,7 @@ button.typing-paused {
     position: fixed;
     z-index: 40;
     left: 1rem;
-    bottom: 1rem;
+    bottom: 5rem;
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
