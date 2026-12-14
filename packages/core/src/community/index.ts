@@ -47,8 +47,9 @@ export interface Monument {
  * a day), every next one longer by its factor; more typists simply build faster. A block costs that many characters.
  * Owner, 2026-12-14: about 40% slower (`slower`: the building speed × 0.6, a block costs 1/0.6 as much); blocks already placed stay, the
  * monument being built takes the new price from its next run (worker community.ts).
+ * Owner, 2026-12-15: half as fast again (0.6 -> 0.3): Babel's rooms left fewer blocks, and the typing volume grew to about 150 000 a day.
  */
-export const COMMUNITY = { dailyChars: 120_000, baseDays: 7, slower: 0.6 } as const;
+export const COMMUNITY = { dailyChars: 120_000, baseDays: 7, slower: 0.3 } as const;
 
 export const MONUMENTS: readonly Monument[] = [
   { slug: "babel", ord: 1, zone: { x0: -173, z0: -35, x1: -92, z1: 49 }, shift: { x: 42, z: 160 }, factor: 1, ready: true, priceCells: 67_602 },

@@ -242,10 +242,10 @@ describe("shared monuments (D168)", () => {
     const b = (await builds("babel"))!;
     const price = b.price as number;
     expect(price).toBe(monumentPrice(MONUMENTS[0]!, b.total as number));
-    // the pace is about 40% slower than the first one (a block costs 1/0.6 as much)
-    expect(COMMUNITY.slower).toBe(0.6);
+    // the pace is slower than the first one (a block costs 1/0.3 as much)
+    expect(COMMUNITY.slower).toBe(0.3);
     const before = Math.round((COMMUNITY.dailyChars * COMMUNITY.baseDays) / (MONUMENTS[0]!.priceCells ?? (b.total as number)));
-    expect(Math.abs(price - before / 0.6)).toBeLessThanOrEqual(1);
+    expect(Math.abs(price - before / 0.3)).toBeLessThanOrEqual(1);
     // a monument started at the earlier price: its blocks so far stay, the next run charges the current one and stores it
     await db.prepare("UPDATE community_builds SET price = ?2 WHERE slug = ?1").bind("babel", before).run();
     await db.prepare("INSERT INTO community_queue(owner_id, chars, created_at) VALUES (?1, ?2, ?3)").bind(id, before * 5, new Date(clock.ms).toISOString()).run();
