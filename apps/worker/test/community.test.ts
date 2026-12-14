@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { blockType, isFlat, isTopless, lessonText, restsOnFloor, WORLD } from "@typeguru/core";
-import { MONUMENTS, monumentCells, monumentFootprint } from "@typeguru/core/community";
+import { COMMUNITY, landRuns, MONUMENTS, monumentCells, monumentFootprint, monumentPrice } from "@typeguru/core/community";
 import { guestOwnerId } from "../src/guest.js";
 import { communityForgetStatements, communityLand, runCommunity } from "../src/community.js";
 import { Store } from "../src/store.js";
@@ -71,8 +71,9 @@ describe("shared monuments (D168)", () => {
     }
     expect(cells.filter((c) => !joined.has(`${c.x},${c.y},${c.z}`)).slice(0, 3), m.slug).toEqual([]);
     }
-    // the outline served to the world covers every approved monument's columns exactly once
+    // the outline served to the world covers every approved monument's columns exactly once, and the generated copy is current
     const runs = communityLand();
+    expect(runs, "run npm run community:land").toEqual(landRuns());
     const covered = runs.reduce((sum, [, x0, x1]) => sum + x1 - x0 + 1, 0);
     expect(covered).toBe(MONUMENTS.filter((m) => m.ready).reduce((sum, m) => sum + monumentFootprint(m.slug).length, 0));
     // generating every design takes a few seconds under a full parallel run
@@ -217,6 +218,26 @@ describe("shared monuments (D168)", () => {
     expect((await builds("babel"))!.run).toBe(run + 1);
     // a run that read the old counter cannot commit any more
     await expect(db.prepare("UPDATE community_builds SET run = ?2 WHERE slug = ?1").bind("babel", run + 1).run()).rejects.toThrow();
+  });
+
+  it("a slower pace in the core applies to the monument being built from its next run; blocks placed before keep their price", async () => {
+    const clock = start();
+    await signInByEmail(makeApp(clock), clock, "pace@example.test");
+    const id = (await db.prepare('SELECT id FROM "user" WHERE email = ?1').bind("pace@example.test").first<{ id: string }>())!.id;
+    await runCommunity(store(), new Date(clock.ms), babelOnly);
+    const b = (await builds("babel"))!;
+    const price = b.price as number;
+    expect(price).toBe(monumentPrice(MONUMENTS[0]!, b.total as number));
+    // the pace is about 40% slower than the first one (a block costs 1/0.6 as much)
+    expect(COMMUNITY.slower).toBe(0.6);
+    const before = Math.round((COMMUNITY.dailyChars * COMMUNITY.baseDays) / (b.total as number));
+    expect(Math.abs(price - before / 0.6)).toBeLessThanOrEqual(1);
+    // a monument started at the earlier price: its blocks so far stay, the next run charges the current one and stores it
+    await db.prepare("UPDATE community_builds SET price = ?2 WHERE slug = ?1").bind("babel", before).run();
+    await db.prepare("INSERT INTO community_queue(owner_id, chars, created_at) VALUES (?1, ?2, ?3)").bind(id, before * 5, new Date(clock.ms).toISOString()).run();
+    expect((await runCommunity(store(), new Date(clock.ms), babelOnly)).placed).toBe(Math.floor((before * 5) / price));
+    expect((await builds("babel"))!.price).toBe(price);
+    expect(await db.prepare("SELECT carry FROM community_shares WHERE owner_id = ?1").bind(id).first<{ carry: number }>()).toEqual({ carry: (before * 5) % price });
   });
 
   it("two runs that read the same state cannot both commit", async () => {

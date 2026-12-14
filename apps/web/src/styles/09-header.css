@@ -25,7 +25,7 @@
 /* logos */
 .topbar .brand {
     flex: none;
-    /* gap: 0.15rem; */
+    gap: 0.25rem;
 }
 .topbar .brand-mark {
     width: 2rem;
@@ -35,7 +35,7 @@
 .topbar .brand-wordmark {
     width: 6rem;
     height: auto;
-    margin-top: 0.45rem;
+    margin-top: 0.12rem;
     object-fit: contain;
 }
 

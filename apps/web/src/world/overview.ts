@@ -2,12 +2,13 @@ import * as THREE from "three";
 import { blockType, slotOf } from "@typeguru/core";
 import { landShade } from "./ambient";
 import { shapeGeometry } from "./shapes";
+import { cloudShader } from "./sky";
 import { faceTexture } from "./textures";
 
 /**
  * The far view of TypeWorld: zoomed far out a block is a few pixels, so each mesh region (64×64 cells) is drawn as one mesh of coloured
- * columns instead of real blocks: every column (x, z) is a box up to its highest block, in the average colour of that block's top
- * picture (land in its soft patches, as near). One draw call and a few thousand triangles per region, whatever stands on it; the real
+ * columns instead of real blocks: every column (x, z) is drawn as its runs of filled cells, each in the average colour of its top
+ * block's picture (land in its soft patches, as near). One draw call and a few thousand triangles per region, whatever stands on it; the real
  * blocks stay loaded (building and picking use them) and are drawn again when the view comes closer.
  */
 
@@ -112,14 +113,30 @@ export interface Placed {
   rot: number;
 }
 
-/** the overview mesh of region (rx, rz) from its blocks; null when nothing there is seen from far */
+/** a run of filled cells in one column: from its lowest block's bottom to its highest block's top, in that top block's colours */
+interface Span {
+  bottom: number;
+  top: number;
+  /** linear colours of its top and (times the side ratio) of its walls */
+  rgb: [number, number, number];
+  side: readonly [number, number, number];
+}
+
+/** an sRGB channel (0–255) as the linear value vertex colours take */
+const linear = (c: number): number => {
+  const v = c / 255;
+  return v < 0.04045 ? v * 0.0773993808 : Math.pow(v * 0.9478672986 + 0.0521327014, 2.4);
+};
+
+/**
+ * the overview mesh of region (rx, rz) from its blocks; null when nothing there is seen from far. A column is drawn as its runs of filled
+ * cells (2026-12-14: a statue on two legs, an arch or a bridge keep their gaps; one box up to the highest block made them a mountain)
+ */
 export function overviewMesh(rx: number, rz: number, blocks: Iterable<Placed>): THREE.Mesh | null {
   const R = OVERVIEW_REGION;
   const x0 = rx * R;
   const z0 = rz * R;
-  const heights = new Float32Array(R * R);
-  const colours = new Uint8Array(R * R * 4);
-  const sides = new Array<readonly [number, number, number] | undefined>(R * R);
+  const cells: Array<Array<{ y: number; s: Style; k: number }> | undefined> = new Array(R * R);
   let any = false;
   for (const b of blocks) {
     // wall decor hangs on a wall: not a column of its own
@@ -128,24 +145,41 @@ export function overviewMesh(rx: number, rz: number, blocks: Iterable<Placed>): 
     if (!s) continue;
     const i = b.x - x0 + (b.z - z0) * R;
     if (i < 0 || i >= R * R) continue;
-    const top = b.y + s.height;
-    if (top <= heights[i]!) continue;
-    heights[i] = top;
-    sides[i] = s.side;
-    const k = s.land ? landShade(b.x, b.z) : 1;
-    colours[i * 4] = Math.min(255, s.rgb[0] * k);
-    colours[i * 4 + 1] = Math.min(255, s.rgb[1] * k);
-    colours[i * 4 + 2] = Math.min(255, s.rgb[2] * k);
-    colours[i * 4 + 3] = 255;
+    (cells[i] ??= []).push({ y: b.y, s, k: s.land ? landShade(b.x, b.z) : 1 });
     any = true;
   }
   if (!any) return null;
-  // soft contact darkening as near (engine.ts lookOf): a top with higher columns around it gets less sky
+  // the runs of each column, bottom up: cells next to each other (or in the same cell) join one run
+  const spans: Array<Span[] | undefined> = new Array(R * R);
+  const heights = new Float32Array(R * R);
+  for (let i = 0; i < R * R; i++) {
+    const list = cells[i];
+    if (!list) continue;
+    list.sort((a, b) => a.y - b.y);
+    const out: Span[] = [];
+    let last = -Infinity;
+    for (const c of list) {
+      const top = c.y + c.s.height;
+      const run = out[out.length - 1];
+      const colour = (): [number, number, number] => [linear(Math.min(255, c.s.rgb[0] * c.k)), linear(Math.min(255, c.s.rgb[1] * c.k)), linear(Math.min(255, c.s.rgb[2] * c.k))];
+      if (run && c.y <= last + 1) {
+        if (top >= run.top) {
+          run.top = top;
+          run.rgb = colour();
+          run.side = c.s.side;
+        }
+      } else out.push({ bottom: c.y, top, rgb: colour(), side: c.s.side });
+      last = Math.max(last, c.y);
+    }
+    spans[i] = out;
+    heights[i] = out[out.length - 1]!.top;
+  }
+  // soft contact darkening as near (engine.ts lookOf): a top with higher columns around it gets less sky; a top under an overhang, less still
   for (let cz = 0; cz < R; cz++)
     for (let cx = 0; cx < R; cx++) {
-      const i = cx + cz * R;
-      const top = heights[i]!;
-      if (top <= 0) continue;
+      const list = spans[cx + cz * R];
+      if (!list) continue;
+      const top = heights[cx + cz * R]!;
       let near = 0;
       for (let dz = -1; dz <= 1; dz++)
         for (let dx = -1; dx <= 1; dx++) {
@@ -154,16 +188,17 @@ export function overviewMesh(rx: number, rz: number, blocks: Iterable<Placed>): 
           if ((dx || dz) && x >= 0 && z >= 0 && x < R && z < R && heights[x + z * R]! > top + 0.5) near++;
         }
       const k = 1 - Math.min(0.32, near * 0.045);
-      for (let c = 0; c < 3; c++) colours[i * 4 + c] = colours[i * 4 + c]! * k;
+      list.forEach((span, j) => {
+        const shade = j === list.length - 1 ? k : 0.62;
+        for (let c = 0; c < 3; c++) span.rgb[c] = span.rgb[c]! * shade;
+      });
     }
 
   const pos: number[] = [];
   const nor: number[] = [];
-  const uv: number[] = [];
   const col: number[] = [];
-  const WHITE = [1, 1, 1] as const;
-  /** a quad a-b-c-d turned to face `n`, its colour times `tint` */
-  const quad = (a: number[], b: number[], c: number[], d: number[], n: readonly [number, number, number], uvs: number[][], tint: readonly number[] = WHITE): void => {
+  /** a quad a-b-c-d turned to face `n`, in one colour */
+  const quad = (a: number[], b: number[], c: number[], d: number[], n: readonly [number, number, number], rgb: readonly number[]): void => {
     const e1 = [b[0]! - a[0]!, b[1]! - a[1]!, b[2]! - a[2]!];
     const e2 = [c[0]! - a[0]!, c[1]! - a[1]!, c[2]! - a[2]!];
     const cross = [e1[1]! * e2[2]! - e1[2]! * e2[1]!, e1[2]! * e2[0]! - e1[0]! * e2[2]!, e1[0]! * e2[1]! - e1[1]! * e2[0]!];
@@ -173,67 +208,87 @@ export function overviewMesh(rx: number, rz: number, blocks: Iterable<Placed>): 
     for (const j of order) {
       pos.push(...corners[j]!);
       nor.push(...n);
-      uv.push(...uvs[j]!);
-      col.push(...tint);
+      col.push(rgb[0]!, rgb[1]!, rgb[2]!);
     }
   };
-  const u = (x: number) => (x - (x0 - 0.5)) / R;
-  const v = (z: number) => (z - (z0 - 0.5)) / R;
-  const h = (cx: number, cz: number) => (cx < 0 || cz < 0 || cx >= R || cz >= R ? 0 : heights[cx + cz * R]!);
+  const same = (a: Span | undefined, b: Span | undefined) => !!a && !!b && a.top === b.top && a.rgb.every((c, k) => c === b.rgb[k]);
+  const topOf = (cx: number, cz: number) => {
+    const list = spans[cx + cz * R];
+    return list?.[list.length - 1];
+  };
   for (let cz = 0; cz < R; cz++) {
-    // tops: one quad per run of equal height along x (the colours come from the region's picture, a texel per cell)
+    const za = z0 + cz - 0.5;
+    const zb = za + 1;
+    // the highest tops: one quad per run of equal height and colour along x
     for (let cx = 0; cx < R; ) {
-      const top = heights[cx + cz * R]!;
+      const span = topOf(cx, cz);
       let end = cx;
-      while (end + 1 < R && heights[end + 1 + cz * R] === top) end++;
-      if (top > 0) {
+      while (span && end + 1 < R && same(topOf(end + 1, cz), span)) end++;
+      if (span) {
         const xa = x0 + cx - 0.5;
         const xb = x0 + end + 0.5;
-        const za = z0 + cz - 0.5;
-        const zb = za + 1;
-        const y = top - SINK;
-        quad([xa, y, za], [xa, y, zb], [xb, y, zb], [xb, y, za], [0, 1, 0], [[u(xa), v(za)], [u(xa), v(zb)], [u(xb), v(zb)], [u(xb), v(za)]]);
+        const y = span.top - SINK;
+        quad([xa, y, za], [xa, y, zb], [xb, y, zb], [xb, y, za], [0, 1, 0], span.rgb);
       }
       cx = end + 1;
     }
-    // sides: where a column stands above its neighbour (outside the region: down to the sea floor), in the column's colour
     for (let cx = 0; cx < R; cx++) {
-      const top = heights[cx + cz * R]!;
-      if (top <= 0) continue;
+      const list = spans[cx + cz * R];
+      if (!list) continue;
       const x = x0 + cx;
       const z = z0 + cz;
-      const centre = [u(x), v(z)];
-      const flat = [centre, centre, centre, centre];
-      const y1 = top - SINK;
-      const tint = sides[cx + cz * R] ?? WHITE;
-      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        const inside = cx + dx >= 0 && cz + dz >= 0 && cx + dx < R && cz + dz < R;
-        const below = inside ? h(cx + dx, cz + dz) : 0;
-        if (below >= top) continue;
-        const y0 = Math.max(0, below - SINK);
-        if (dx !== 0) {
-          const px = x + dx * 0.5;
-          quad([px, y0, z - 0.5], [px, y1, z - 0.5], [px, y1, z + 0.5], [px, y0, z + 0.5], [dx, 0, 0], flat, tint);
-        } else {
-          const pz = z + dz * 0.5;
-          quad([x - 0.5, y0, pz], [x - 0.5, y1, pz], [x + 0.5, y1, pz], [x + 0.5, y0, pz], [0, 0, dz], flat, tint);
+      list.forEach((span, j) => {
+        // a lower run: its own top (under an overhang) and its underside when it does not stand on the ground
+        if (j < list.length - 1) {
+          const y = span.top - SINK;
+          quad([x - 0.5, y, z - 0.5], [x - 0.5, y, z + 0.5], [x + 0.5, y, z + 0.5], [x + 0.5, y, z - 0.5], [0, 1, 0], span.rgb);
         }
-      }
+        if (span.bottom > 0) {
+          const y = span.bottom - SINK;
+          const dim = span.rgb.map((c) => c * 0.45);
+          quad([x - 0.5, y, z - 0.5], [x - 0.5, y, z + 0.5], [x + 0.5, y, z + 0.5], [x + 0.5, y, z - 0.5], [0, -1, 0], dim);
+        }
+        // the walls: the parts of the run its neighbour's runs do not cover (outside the region: nothing covers it)
+        const tint = span.rgb.map((c, k) => c * span.side[k]!);
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const inside = cx + dx >= 0 && cz + dz >= 0 && cx + dx < R && cz + dz < R;
+          const cover = (inside ? spans[cx + dx + (cz + dz) * R] : undefined) ?? [];
+          let parts: Array<[number, number]> = [[span.bottom, span.top]];
+          for (const c of cover) {
+            const next: Array<[number, number]> = [];
+            for (const [a, b] of parts) {
+              if (c.top <= a || c.bottom >= b) next.push([a, b]);
+              else {
+                if (c.bottom > a) next.push([a, c.bottom]);
+                if (c.top < b) next.push([c.top, b]);
+              }
+            }
+            parts = next;
+          }
+          for (const [a, b] of parts) {
+            const y0 = Math.max(0, a - SINK);
+            const y1 = b - SINK;
+            if (y1 - y0 < 0.01) continue;
+            if (dx !== 0) {
+              const px = x + dx * 0.5;
+              quad([px, y0, z - 0.5], [px, y1, z - 0.5], [px, y1, z + 0.5], [px, y0, z + 0.5], [dx, 0, 0], tint);
+            } else {
+              const pz = z + dz * 0.5;
+              quad([x - 0.5, y0, pz], [x - 0.5, y1, pz], [x + 0.5, y1, pz], [x + 0.5, y0, pz], [0, 0, dz], tint);
+            }
+          }
+        }
+      });
     }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   geometry.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
-  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
   geometry.computeBoundingSphere();
-  const map = new THREE.DataTexture(colours, R, R);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.magFilter = THREE.NearestFilter;
-  map.minFilter = THREE.LinearMipmapLinearFilter;
-  map.generateMipmaps = true;
-  map.needsUpdate = true;
-  const material = new THREE.MeshLambertMaterial({ map, vertexColors: true });
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true });
+  // the cloud shadows drift over the far view too (sky.ts); one shared function, so every region shares one program
+  material.onBeforeCompile = cloudShader;
   material.shadowSide = THREE.FrontSide;
   return new THREE.Mesh(geometry, material);
 }

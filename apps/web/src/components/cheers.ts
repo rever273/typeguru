@@ -78,38 +78,38 @@ const QUICK_MS = 60_000;
 function beginnerCheers(r: TypingKeysResult): Cheer[] {
   const out: Cheer[] = [];
   const wpm = Math.round(r.wpm);
-  if (wpm >= AVERAGE_TYPIST_WPM) out.push({ kind: "record", icon: "🏎️", text: "beginnerTypist", values: { wpm } });
-  else if (wpm >= BEGINNER_WPM) out.push({ kind: "record", icon: "🚀", text: "beginnerAboveAverage", values: { wpm } });
-  else out.push({ kind: "record", icon: "👣", text: "beginnerStart", values: { wpm } });
-  if (r.errors > 0 && r.accuracy >= ACCURATE) out.push({ kind: "accuracy", icon: "🎯", text: "beginnerAccurate", values: { accuracy: Math.round(r.accuracy * 1000) / 10 } });
+  if (wpm >= AVERAGE_TYPIST_WPM) out.push({ kind: "record", icon: "pi-speedometer", text: "beginnerTypist", values: { wpm } });
+  else if (wpm >= BEGINNER_WPM) out.push({ kind: "record", icon: "pi-rocket", text: "beginnerAboveAverage", values: { wpm } });
+  else out.push({ kind: "record", icon: "pi-learning-path", text: "beginnerStart", values: { wpm } });
+  if (r.errors > 0 && r.accuracy >= ACCURATE) out.push({ kind: "accuracy", icon: "pi-bullseye", text: "beginnerAccurate", values: { accuracy: Math.round(r.accuracy * 1000) / 10 } });
   if (r.lessonNumber > 1 && r.previousCpm && r.cpm > r.previousCpm && r.cpm < r.previousCpm * FASTER_BY) {
-    out.push({ kind: "record", icon: "📈", text: "beginnerFaster", values: { percent: Math.max(1, Math.round((r.cpm / r.previousCpm - 1) * 100)) } });
+    out.push({ kind: "record", icon: "pi-trend-up", text: "beginnerFaster", values: { percent: Math.max(1, Math.round((r.cpm / r.previousCpm - 1) * 100)) } });
   }
-  if (r.lessonNumber === BEGINNER_LESSONS) out.push({ kind: "milestone", icon: "🌿", text: "beginnerHabit", values: { count: r.lessonNumber } });
+  if (r.lessonNumber === BEGINNER_LESSONS) out.push({ kind: "milestone", icon: "pi-leaf", text: "beginnerHabit", values: { count: r.lessonNumber } });
   return out;
 }
 
 export function lessonCheers(r: TypingKeysResult): Cheer[] {
   const out: Cheer[] = [];
   const h = r.highlights;
-  if (r.newKeys.length) out.push({ kind: "key", icon: "🔓", text: "newKey", values: { keys: r.newKeys.map((k) => k.toUpperCase()).join(", ") } });
+  if (r.newKeys.length) out.push({ kind: "key", icon: "pi-unlock", text: "newKey", values: { keys: r.newKeys.map((k) => k.toUpperCase()).join(", ") } });
   const settled = r.lessonNumber >= RECORD_FROM_LESSON;
   const speedRecord = settled && h?.speedRecord === true;
-  if (speedRecord) out.push({ kind: "record", icon: "🚀", text: "speedRecord", values: { wpm: r.wpm } });
-  if (r.errors === 0) out.push({ kind: "accuracy", icon: "🎯", text: "flawless" });
-  else if (settled && h?.accuracyRecord) out.push({ kind: "accuracy", icon: "🎯", text: "accuracyRecord", values: { accuracy: Math.round(r.accuracy * 1000) / 10 } });
+  if (speedRecord) out.push({ kind: "record", icon: "pi-rocket", text: "speedRecord", values: { wpm: r.wpm } });
+  if (r.errors === 0) out.push({ kind: "accuracy", icon: "pi-bullseye", text: "flawless" });
+  else if (settled && h?.accuracyRecord) out.push({ kind: "accuracy", icon: "pi-bullseye", text: "accuracyRecord", values: { accuracy: Math.round(r.accuracy * 1000) / 10 } });
   if (!speedRecord && r.lessonNumber >= 3 && r.previousCpm && r.cpm >= r.previousCpm * FASTER_BY) {
-    out.push({ kind: "record", icon: "⚡", text: "faster", values: { percent: Math.round((r.cpm / r.previousCpm - 1) * 100) } });
+    out.push({ kind: "record", icon: "pi-bolt", text: "faster", values: { percent: Math.round((r.cpm / r.previousCpm - 1) * 100) } });
   }
   // the biggest mark this lesson went past
   const chars = h ? [...CHAR_MILESTONES].reverse().find((m) => h.charsBefore < m && h.charsTotal >= m) : undefined;
-  if (chars) out.push({ kind: "milestone", icon: "⌨️", text: "chars", values: { count: chars } });
-  if (r.lessonNumber === 1) out.push({ kind: "milestone", icon: "🌱", text: "firstLesson" });
-  else if (LESSON_MILESTONES.includes(r.lessonNumber)) out.push({ kind: "milestone", icon: "🏅", text: "lessons", values: { count: r.lessonNumber } });
-  if (TODAY_MILESTONES.includes(r.lessonsToday)) out.push({ kind: "goal", icon: "🔥", text: "today", values: { count: r.lessonsToday } });
+  if (chars) out.push({ kind: "milestone", icon: "pi-keyboard", text: "chars", values: { count: chars } });
+  if (r.lessonNumber === 1) out.push({ kind: "milestone", icon: "pi-leaf", text: "firstLesson" });
+  else if (LESSON_MILESTONES.includes(r.lessonNumber)) out.push({ kind: "milestone", icon: "pi-medal", text: "lessons", values: { count: r.lessonNumber } });
+  if (TODAY_MILESTONES.includes(r.lessonsToday)) out.push({ kind: "goal", icon: "pi-streak", text: "today", values: { count: r.lessonsToday } });
   // a quick lesson is worth a word only to somebody who practises for a while and has just been faster than last time
   if (settled && r.activeMs > 0 && r.activeMs < QUICK_MS && r.previousCpm && r.cpm > r.previousCpm) {
-    out.push({ kind: "milestone", icon: "⏱️", text: "beginnerQuick", values: { seconds: Math.max(1, Math.round(r.activeMs / 1000)) } });
+    out.push({ kind: "milestone", icon: "pi-stopwatch", text: "beginnerQuick", values: { seconds: Math.max(1, Math.round(r.activeMs / 1000)) } });
   }
   if (r.lessonNumber <= BEGINNER_LESSONS) {
     // they never repeat the ones above: "beginnerAccurate" needs a mistake ("flawless" none), "beginnerFaster" a smaller step than "faster"
@@ -120,13 +120,13 @@ export function lessonCheers(r: TypingKeysResult): Cheer[] {
 
 /** every new level is said, with its title; every fifth one gets the cup. Null when no level was passed. */
 export const levelCheer = (before: number, after: number, rank: string): Cheer | null =>
-  after > before ? { kind: "level", icon: after % 5 === 0 ? "🏆" : "⭐", text: "level", values: { level: after, rank } } : null;
+  after > before ? { kind: "level", icon: after % 5 === 0 ? "pi-trophy" : "pi-star-fill", text: "level", values: { level: after, rank } } : null;
 
 /** the lesson that takes today's practice past the goal (minutes; 0 = no goal) */
 export const dailyGoalCheer = (secondsBefore: number | null, lessonMs: number, goalMinutes: number): Cheer | null => {
   const goal = goalMinutes * 60;
   return goal > 0 && secondsBefore !== null && secondsBefore < goal && secondsBefore + lessonMs / 1000 >= goal
-    ? { kind: "goal", icon: "✅", text: "dailyGoal", values: { minutes: goalMinutes } }
+    ? { kind: "goal", icon: "pi-daily-goal", text: "dailyGoal", values: { minutes: goalMinutes } }
     : null;
 };
 

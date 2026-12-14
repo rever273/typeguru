@@ -543,8 +543,28 @@ details summary {
     flex-wrap: wrap;
     margin-bottom: 0.6rem;
 }
-.top-card-close {
+/* a quiet round close icon, not a purple button */
+.btn.top-card-close {
     margin-left: auto;
+    flex: none;
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    display: inline-grid;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--muted);
+    box-shadow: none;
+}
+.btn.top-card-close:hover:not(:disabled) {
+    background: var(--surface-2);
+    color: var(--text);
+}
+.btn.top-card-close .pi {
+    font-size: 1rem;
+    margin: 0;
 }
 .xp-words {
     margin: 0.4rem 0;

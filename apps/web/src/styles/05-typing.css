@@ -38,7 +38,7 @@
     cursor: pointer;
 }
 .kbar-tool .pi {
-    font-size: 0.7rem;
+    font-size: 0.85rem;
 }
 .kbar-tool:hover,
 .kbar-tool:focus-visible,
@@ -192,6 +192,10 @@
 }
 .kbar-letter.kbar-mini .kbar-sub {
     font-size: 0.72rem;
+}
+/* why the letter is in focus: one short line per reason, beside the letter */
+.kbar-why {
+    display: block;
 }
 .practice-layout .kbar-letters .kbar-tile {
     min-height: 0;
@@ -697,6 +701,7 @@ kbd {
     border: 1px solid var(--border);
     border-radius: 0.6rem;
     background: var(--surface);
+    box-shadow: inset 0 2px 5px rgb(0 0 0 / 14%);
     transition: border-color 0.15s;
 }
 .lesson-progress {
@@ -789,8 +794,12 @@ kbd {
     opacity: 1;
 }
 .keys-char.cursor {
-    border-bottom-color: var(--accent);
+    border-radius: 3px;
+    border-bottom-color: #57f1dc;
     background: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+.keys-char.cursor.space {
+    box-shadow: inset 0 -1px #57f1dc;
 }
 .keys-legend.pseudo {
     color: var(--word-pseudo-color, var(--accent));
@@ -890,12 +899,13 @@ kbd {
 }
 /* Key Builder keys in opening order: one row whatever the width; the keys shrink with it */
 .keys-chips.keys-chips-row {
+    position: relative;
     display: grid;
     grid-template-columns: repeat(var(--n, 26), minmax(0, 3.1rem));
     justify-content: space-between;
-    gap: 0.15rem;
+    gap: clamp(2px, 0.36vw, 6px);
     container-type: inline-size;
-    padding: 4px 3px;
+    padding: 6px 3px 0;
 }
 .keys-chips-row .keys-chip-cell {
     display: flex;
@@ -904,20 +914,174 @@ kbd {
     min-width: 0;
 }
 .keys-chips-row .keys-chip.keys-heat-key {
+    --depth: clamp(2px, 0.35cqw, 4px);
+    --side: 1px;
+    --edge: color-mix(in srgb, var(--tone, #607086) var(--fill, 0%), #53627a);
+    --empty: #303b50;
+    isolation: isolate;
+    position: relative;
+    overflow: hidden;
+    border: 1px solid transparent;
+    border-radius: clamp(3px, 0.45cqw, 6px);
+    background: color-mix(in srgb, var(--edge) 71%, #101722);
+    color: white;
+    text-shadow: 0 1px 2px #0007;
+    font-weight: 700;
     min-width: 0;
     width: 100%;
     height: auto;
     aspect-ratio: 1 / 1.1;
-    padding: 0;
+    padding: 0 0 calc(var(--depth) - 1px);
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: default;
     font-size: clamp(0.5rem, 3.4cqw, 1.25rem);
 }
+.keys-chips-row .chip-face {
+    position: absolute;
+    inset: 1px var(--side) var(--depth);
+    overflow: hidden;
+    z-index: -1;
+    border-radius: clamp(2px, 0.35cqw, 5px);
+    background: var(--empty);
+    box-shadow: 0 1px #0001;
+}
+.keys-chips-row .chip-face::before {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    z-index: -1;
+    height: var(--fill);
+    background: linear-gradient(to top, color-mix(in srgb, var(--tone) 92%, #121c2b), var(--tone));
+}
+.keys-chips-row .chip-face:not(.complete)::before {
+    mask-image: linear-gradient(transparent, black min(2px, 45%));
+}
+.keys-chips-row .keys-chip.keys-heat-key.off {
+    --empty: #222b39;
+    opacity: 1;
+    color: #738096;
+    background: #1c2330;
+    border-color: transparent;
+    box-shadow: none;
+    text-shadow: none;
+}
+.keys-chips-row .is-next .keys-chip.off {
+    --empty: #34465d;
+    color: #d9e6fa;
+    border: 1px dashed #7091b5;
+    background: #253549;
+}
+.keys-chips-row .keys-chip.fresh {
+    --empty: #475b83;
+}
+.keys-chips-row .keys-chip.focused {
+    transform: translateY(-2px);
+    outline: 2px solid #57f1dc;
+    outline-offset: 0;
+    box-shadow: 0 0 7px #57f1dc33;
+}
+.keys-chips-row .focused::after {
+    content: '';
+    position: absolute;
+    bottom: calc(var(--depth) + 6%);
+    width: 32%;
+    height: clamp(1px, 0.22cqw, 3px);
+    border-radius: 3px;
+    background: #57f1dc;
+}
 .keys-chips-row .keys-chip-num {
     text-align: center;
+    color: #8592a7;
     font-size: clamp(0.4rem, 2.2cqw, 0.7rem);
+}
+.keys-chips-row .focused + .keys-chip-num {
+    color: #57f1dc;
+    font-weight: 700;
+}
+.chip-preview {
+    position: absolute;
+    z-index: 9;
+    top: calc(100% + 4px);
+    left: clamp(0px, calc(100% * var(--pos) - 7.5rem), 100% - 15rem);
+    width: min(15rem, 100%);
+    display: grid;
+    gap: 0.3rem;
+    padding: 0.75rem 0.9rem;
+    background: var(--surface-2);
+    border: 1px solid #44536b;
+    border-radius: 0.75rem;
+    box-shadow: 0 8px 24px #0007;
+    color: var(--text);
+    font-size: 0.82rem;
+    line-height: 1.35;
+    text-align: left;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    animation: chip-tip 180ms step-end;
+}
+.chip-preview > :is(span, strong) {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+.chip-preview strong {
+    color: #57f1dc;
+    margin-bottom: 0.15rem;
+}
+.chip-preview b {
+    white-space: nowrap;
+}
+.chip-preview small {
+    color: var(--muted);
+}
+.chip-preview .chip-lessons::first-letter,
+.chip-preview small::first-letter {
+    text-transform: uppercase;
+}
+.chip-preview .chip-meter {
+    margin-top: 0.25rem;
+    height: 4px;
+    border-radius: 2px;
+    background: linear-gradient(to right, var(--tone) var(--fill), var(--border) var(--fill));
+}
+@keyframes chip-tip {
+    from { opacity: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .keys-chips-row .changed .chip-face::before {
+        animation: chip-progress 500ms ease-out;
+    }
+    .keys-chips-row .just-opened .keys-chip {
+        animation: chip-unlocked 650ms ease-out;
+    }
+}
+@keyframes chip-progress {
+    from { height: var(--before); }
+}
+@keyframes chip-unlocked {
+    35% { box-shadow: 0 0 16px #57f1dc99, inset 0 0 0 2px #57f1dc; }
+}
+@container (max-width: 760px) {
+    .keys-chips-row .keys-chip.focused { outline-width: 1px; }
+    .keys-chips-row .keys-chip.keys-heat-key { min-height: 1.25rem; }
+}
+@media (max-width: 520px) {
+    .keys-chips.keys-chips-row {
+        gap: 1px;
+        padding-inline: 1px;
+    }
+}
+@container (max-width: 480px) {
+    .keys-chips-row .keys-chip.keys-heat-key {
+        font-size: clamp(0.5rem, calc(93cqw / var(--n)), 0.85rem);
+        border-inline-width: 0;
+    }
+    .keys-chips-row .is-next .keys-chip.off { border-inline-width: 1px; }
+    .keys-chips-row .keys-chip-num {
+        font-size: clamp(0.4rem, calc(54cqw / var(--n)), 0.55rem);
+    }
 }
 .keys-chip.keys-heat-key:disabled {
     cursor: default;

@@ -1,4 +1,9 @@
 import * as THREE from "three";
+import { Walkers } from "./walkers";
+import { WorldLife } from "./worldLife";
+import type { WorldCrowd } from "../api";
+import { Butterflies } from "./butterflies";
+import { perchOf, Pigeon, type Perch } from "./pigeon";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { blockType, cellKey, chunkKey, chunkOf, FLOOR_HEIGHT, restsOnFloor, slotOf, slotsClash, wallBehind, WORLD, type BlockType } from "@typeguru/core";
 import { cornerGeometry, disposeShapes, plainCubeGeometry, shapeGeometry } from "./shapes";
@@ -10,6 +15,8 @@ import { CoastMask, isCoastLand } from "./coast";
 import { coastalWater } from "./water";
 import { SeaLife, type SeaPlaces } from "./sealife";
 import { chooseViews, disposeOverview, OVERVIEW_ZOOM, OVERVIEW_ZOOM_OUT, overviewMesh, viewSwitch } from "./overview";
+import { CLOUD_SHADE, cloudStrength, daylight, disposeSky, motionOf, setSkyTime, worldMotion, type Daylight } from "./sky";
+import { Construction, type Cell } from "./construction";
 
 /**
  * The 3D view of TypeWorld (Three.js, WebGL). One InstancedMesh per block type holds every loaded block of that type, so a frame costs
@@ -66,7 +73,6 @@ const MAX_CHUNKS_SIDE = 20;
 /** grass tufts are drawn from this zoom in */
 const TUFT_ZOOM = 0.45;
 const TONES = { ok: 0x47d16c, bad: 0xff5a4f, destroy: 0xff3b30 } as const;
-const SKY = 0xa9dcf2;
 const SUN_DISTANCE = 120;
 /** half the side of the sun's shadow area at zoom 1 (it shrinks as the camera zooms in: sharper shadows near) */
 const SHADOW_HALF = 48;
@@ -186,7 +192,33 @@ export class WorldEngine {
   private readonly tufts = new Map<string, THREE.InstancedMesh>();
   private tuftsShown = true;
   private readonly birds = new Birds();
+  private readonly walkers = new Walkers();
+  private online = 0;
+  /** D173: the look of each walker, one code per page online (0..99: the last digit picks the kind, the tens the colours) */
+  private costumes?: readonly number[];
+  /** D173: the cat on the roofs and the fireworks and applause of the shared celebration clocks (worldLife.ts) */
+  private readonly life = new WorldLife();
+
+  setOnline(crowd: WorldCrowd): void {
+    this.life.notify(crowd.events);
+    if (this.online === crowd.online && sameCodes(this.costumes, crowd.costumes)) return;
+    this.online = crowd.online;
+    this.costumes = crowd.costumes;
+    this.requestRender();
+  }
   private readonly seaLife = new SeaLife(WATER_Y);
+  /** 2026-12-14: butterflies about the flowers in view (butterflies.ts) */
+  private readonly butterflies = new Butterflies();
+  /** 2026-12-14: now and then a pigeon sits on a letter (pigeon.ts) */
+  private readonly pigeon = new Pigeon();
+  /** 2026-12-14: the light of this opening (sky.ts): the player's hour, a little chance */
+  private readonly light: Daylight = daylight(new Date().getHours() + new Date().getMinutes() / 60, Math.random());
+  /** 2026-12-14: the machines at work by the newest monument blocks (construction.ts) */
+  private readonly machines = new Construction((block) => this.standBeside(block));
+  private machineTimer: ReturnType<typeof setTimeout> | null = null;
+  private machineAt = 0;
+  /** the newest monument block the machines were sent to (block ids grow with time) */
+  private machineNewest = 0;
   private ambientFrame = 0;
   private ambientLast = 0;
   private ambientTime = 0;
@@ -270,9 +302,9 @@ export class WorldEngine {
     this.renderer.domElement.className = "world-canvas";
     host.appendChild(this.renderer.domElement);
 
-    this.scene.background = new THREE.Color(SKY);
+    this.scene.background = new THREE.Color(this.light.background);
     // a haze towards the horizon: the far sea melts into the sky (costs nothing per pixel worth noting)
-    this.scene.fog = new THREE.Fog(SKY, 470, 900);
+    this.scene.fog = new THREE.Fog(this.light.background, 470, 900);
     this.sky = new THREE.HemisphereLight(0xffffff, 0x7f9a86, 2.1);
     this.scene.add(this.sky);
     this.sun = new THREE.DirectionalLight(0xfff3dc, 2.2);
@@ -299,8 +331,17 @@ export class WorldEngine {
     this.scene.add(this.water);
     this.birds.group.visible = false;
     this.scene.add(this.birds.group);
+    this.walkers.group.visible = false;
+    this.scene.add(this.walkers.group);
     this.seaLife.group.visible = false;
     this.scene.add(this.seaLife.group);
+    this.butterflies.group.visible = false;
+    this.scene.add(this.butterflies.group);
+    this.pigeon.group.visible = false;
+    this.scene.add(this.pigeon.group);
+    this.life.group.visible = false;
+    this.scene.add(this.life.group);
+    this.scene.add(this.machines.group);
 
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 2000);
     this.camera.position.set(60, 80, 60);
@@ -359,6 +400,15 @@ export class WorldEngine {
   blockById = (id: number): Block | undefined => this.byId.get(id);
   get blockCount(): number {
     return this.byId.size;
+  }
+  /** groups (and far-view regions) waiting for their meshes: the loading line's measure */
+  get pendingRebuild(): number {
+    return (this.camera.zoom > OVERVIEW_ZOOM ? this.dirty.size : 0) + (this.overviewOn ? this.overviewDirty.size : 0);
+  }
+  /** the map is still being rebuilt (a loaded area is drawn in slices): other main-thread work such as the palette's pictures waits */
+  get rebuilding(): boolean {
+    // a queue that waits for its view (the real blocks while far out) does not count
+    return (this.camera.zoom > OVERVIEW_ZOOM && this.dirty.size > 0) || (this.overviewOn && this.overviewDirty.size > 0);
   }
   /** meshes in the scene (one per block type and region) */
   get meshCount(): number {
@@ -469,6 +519,8 @@ export class WorldEngine {
     if (!inChunk) this.byChunk.set(ck, (inChunk = new Set()));
     inChunk.add(b);
     if (isCoastLand(b.y, b.type)) this.coast.setLand(b.x, b.z, true);
+    this.walkers.edit(b, true, this.blockAt);
+    this.life.edit(b, true);
     this.touch(b);
     this.requestRender();
   }
@@ -485,6 +537,8 @@ export class WorldEngine {
     this.byGroup.get(this.groupOf(b))?.delete(b);
     this.byChunk.get(chunkKey(chunkOf(b.x), chunkOf(b.z)))?.delete(b);
     if (isCoastLand(b.y, b.type)) this.coast.setLand(b.x, b.z, false);
+    this.walkers.edit(b, false, this.blockAt);
+    this.life.edit(b, false);
     this.touch(b);
     this.requestRender();
   }
@@ -517,7 +571,8 @@ export class WorldEngine {
       const earth = faceMaterial({ p: "dirt", c: t.faces[1]!.c }, corners);
       return [earth, earth, earth];
     }
-    return t.faces.map((f) => faceMaterial(f, corners));
+    // plants sway, boats rock and a few moving parts (a torch's flame, sails, wheels, glows) move in their own material variant (sky.ts)
+    return t.faces.map((f, i) => faceMaterial(f, corners, motionOf(t.shape, i, f.p)));
   }
 
   /** a block closed on all six sides by solid cubes is never seen (the bottom of the ground level faces the sea floor) */
@@ -758,7 +813,7 @@ export class WorldEngine {
     blocks.forEach((b, i) => {
       // a region cube mesh holds blocks of several types: each look is its own type's
       const look = this.lookOf(b, b.type === t.id ? t : blockType(b.type)!);
-      q.setFromAxisAngle(up, (b.rot * Math.PI) / 2 + (plants ? plantPose(b.x, b.z, scale) : 0));
+      q.setFromAxisAngle(up, (b.rot * Math.PI) / 2 + (plants ? plantPose(b.x, b.z, scale, t.shape) : 0));
       const y = b.y + look.drop;
       p.set(b.x, y, b.z);
       if (portals) {
@@ -910,6 +965,77 @@ export class WorldEngine {
   private static readonly FLASH_MS = 7000;
   private static flashGeometry: THREE.EdgesGeometry | null = null;
 
+  // ---------- 2026-12-14: machines at work on the monuments (construction.ts) ----------
+
+  /** new blocks from the log: those on a monument's land send the machines there */
+  construction(cells: readonly Cell[]): void {
+    if (this.disposed) return;
+    const monument = cells.filter((c) => this.reservedCells.has(`${c.x},${c.z}`) && this.has(c.x, c.y, c.z));
+    if (monument.length === 0) return;
+    for (const c of monument) this.machineNewest = Math.max(this.machineNewest, this.cells.get(cellKey(c.x, c.y, c.z))?.id ?? 0);
+    this.machines.arrive(monument, performance.now());
+    this.runMachines();
+  }
+
+  /**
+   * the machines go to the monument's newest loaded blocks: when the page opens, and when newer blocks than theirs come into the loaded
+   * area (the page opened where the monument was built earlier, the active part loads later)
+   */
+  constructionFromNewest(): void {
+    if (this.disposed || this.reservedCells.size === 0) return;
+    const newest: Block[] = [];
+    for (const b of this.byId.values()) {
+      if (!this.reservedCells.has(`${b.x},${b.z}`)) continue;
+      newest.push(b);
+      if (newest.length > 64) {
+        newest.sort((a, b) => b.id - a.id);
+        newest.length = 32;
+      }
+    }
+    newest.sort((a, b) => a.id - b.id);
+    const latest = newest[newest.length - 1]?.id ?? 0;
+    if (latest <= this.machineNewest) return;
+    this.machineNewest = latest;
+    this.machines.arrive(newest.slice(-32), performance.now());
+    this.runMachines();
+  }
+
+  /** the fades on a short timer of their own (so in either look), then a wake-up when a machine is due to leave */
+  private runMachines = (): void => {
+    if (this.machineTimer) clearTimeout(this.machineTimer);
+    this.machineTimer = null;
+    if (this.disposed) return;
+    const now = performance.now();
+    const dt = this.machineAt ? Math.min(0.1, (now - this.machineAt) / 1000) : 0;
+    this.machineAt = now;
+    const wait = this.machines.step(now, dt);
+    this.requestRender();
+    if (wait === null) this.machineAt = 0;
+    else this.machineTimer = setTimeout(this.runMachines, wait);
+    if (wait !== null && wait > 33) this.machineAt = 0;
+  };
+
+  /** where a machine stands by a block: the nearest neighbouring column with room on top, close to the block's height; else on the block */
+  private standBeside(block: Cell): Cell {
+    let best: Cell | null = null;
+    let bestScore = Infinity;
+    for (let dz = -2; dz <= 2; dz++)
+      for (let dx = -2; dx <= 2; dx++) {
+        if (!dx && !dz) continue;
+        const x = block.x + dx, z = block.z + dz;
+        for (let y = block.y + 1; y >= Math.max(0, block.y - 2); y--) {
+          if (!this.has(x, y, z) || this.has(x, y + 1, z) || this.has(x, y + 2, z)) continue;
+          const score = Math.hypot(dx, dz) + Math.abs(y + 1 - block.y) * 0.7;
+          if (score < bestScore) {
+            bestScore = score;
+            best = { x, y: y + 1, z };
+          }
+          break;
+        }
+      }
+    return best ?? { x: block.x, y: block.y + 1, z: block.z };
+  }
+
   /** another person's new block: a light-blue frame, seen through other blocks, fading out in a few seconds */
   flash(cell: { x: number; y: number; z: number }): void {
     if (this.disposed) return;
@@ -983,7 +1109,7 @@ export class WorldEngine {
       // D162: a roof piece or stairs shows the corner it would make
       const corner = turnsCorners(t.id) ? cornerOf({ x: g.x, y: g.y, z: g.z, type: t.id, rot: g.rot }, this.blockAt) : null;
       this.ghostMesh = new THREE.Mesh(corner ? cornerGeometry(t, corner.kind, corner.side) : shapeGeometry(t), mats);
-      if (variesBySite(t.shape)) this.ghostMesh.rotation.y = plantPose(g.x, g.z, this.ghostMesh.scale);
+      if (variesBySite(t.shape)) this.ghostMesh.rotation.y = plantPose(g.x, g.z, this.ghostMesh.scale, t.shape);
       this.ghost.add(this.ghostMesh);
     } else if (g.tone === "destroy") {
       this.destroyMesh ??= new THREE.Mesh(new THREE.BoxGeometry(1.03, 1.03, 1.03).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: TONES.destroy, transparent: true, opacity: 0.28, depthWrite: false }));
@@ -1006,7 +1132,13 @@ export class WorldEngine {
     this.sky.color.setHex(on ? 0xe0f0ff : 0xffffff);
     this.sky.intensity = on ? 1.78 : 2.1;
     this.sky.groundColor.setHex(on ? 0xcabba6 : 0x7f9a86);
-    this.sun.intensity = on ? 2.55 : 2.2;
+    this.sun.intensity = (on ? 2.55 : 2.2) * this.light.sunScale;
+    // the hour's light (sky.ts): the sun's colour, the sky light half way to the hour's tint
+    this.sun.color.setHex(this.light.sun);
+    this.sky.color.lerp(new THREE.Color(this.light.skyTint), 0.5);
+    // the plants and boats move, the clouds cast shadows, only in this look
+    worldMotion.value = on && !this.reducedMotion ? 1 : 0;
+    cloudStrength.value = on ? CLOUD_SHADE : 0;
     this.sun.shadow.radius = on ? 1.65 : 1;
     this.sun.shadow.bias = on ? -0.00016 : -0.0004;
     this.shadowArea = "";
@@ -1030,7 +1162,16 @@ export class WorldEngine {
     }
     // D161: the birds and the sea move in this look only
     this.birds.group.visible = on;
+    this.walkers.group.visible = on;
     this.seaLife.group.visible = on;
+    this.butterflies.group.visible = on;
+    this.pigeon.group.visible = on;
+    this.life.group.visible = on;
+    if (!on) {
+      this.butterflies.clear();
+      this.pigeon.clear();
+      this.life.clear();
+    }
     if (on) this.startAmbient();
     else if (this.ambientFrame) {
       cancelAnimationFrame(this.ambientFrame);
@@ -1067,7 +1208,10 @@ export class WorldEngine {
     this.shadowDirty = true;
     this.sun.target.position.set(sx, 0, sz);
     const detailed = this.quality === "beautiful";
-    this.sun.position.set(sx + (detailed ? 0.88 : 0.55) * SUN_DISTANCE, SUN_DISTANCE, sz + (detailed ? -0.36 : 0.35) * SUN_DISTANCE);
+    // the hour turns the sun a little round the vertical (sky.ts daylight)
+    const ox = detailed ? 0.88 : 0.55, oz = detailed ? -0.36 : 0.35;
+    const c = Math.cos(this.light.turn), s = Math.sin(this.light.turn);
+    this.sun.position.set(sx + (c * ox - s * oz) * SUN_DISTANCE, SUN_DISTANCE, sz + (s * ox + c * oz) * SUN_DISTANCE);
     const cam = this.sun.shadow.camera;
     cam.left = cam.bottom = -half;
     cam.right = cam.top = half;
@@ -1256,12 +1400,17 @@ export class WorldEngine {
     // an icon or a plan picture is never dissolved, whatever the zoom of the world view
     const fade = worldFade.value;
     worldFade.value = 0;
+    // and never swaying or under a cloud
+    const motion = worldMotion.value, clouds = cloudStrength.value;
+    worldMotion.value = cloudStrength.value = 0;
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.clear();
     this.renderer.render(scene, cam);
     const pixels = new Uint8Array(width * height * 4);
     this.renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels);
     worldFade.value = fade;
+    worldMotion.value = motion;
+    cloudStrength.value = clouds;
     this.renderer.setRenderTarget(null);
     this.renderer.setClearColor(0x000000, 1);
     target.dispose();
@@ -1325,7 +1474,7 @@ export class WorldEngine {
       list.forEach((b) => {
         const rect = portals?.get(b);
         if (!portals || rect) {
-          const turn = plants ? plantPose(b.x, b.z, scale) : 0;
+          const turn = plants ? plantPose(b.x, b.z, scale, t.shape) : 0;
           if (rect) scale.set(rect.width, rect.height, 1);
           mesh.setMatrixAt(instance++, m.compose(p.set(rect?.x ?? b.x, b.y, rect?.z ?? b.z), q.setFromAxisAngle(up, (b.rot * Math.PI) / 2 + turn), scale));
         }
@@ -1395,10 +1544,16 @@ export class WorldEngine {
       const dt = Math.min(0.1, (now - this.ambientLast) / 1000);
       this.ambientLast = now;
       const t = (this.ambientTime += dt);
+      setSkyTime(t);
+      this.machines.animate(t);
       this.waterMap.offset.set(t * 0.012, Math.sin(t * 0.35) * 0.008);
       this.waterLook.setTime(t);
       this.birds.update(dt, t, this.flightPath);
+      this.walkers.step(dt);
       this.seaLife.update(dt, this.seaPlaces);
+      this.butterflies.update(dt, t, this.flowerSpots);
+      this.pigeon.update(dt, t, this.letterPerches, this.letterStands);
+      this.life.update(dt, this.camera, this.blockAt, this.walkers, this.landInView, this.camera.zoom >= 0.7 && !this.shown.overview);
       if (this.frame) {
         cancelAnimationFrame(this.frame);
         this.frame = 0;
@@ -1423,6 +1578,60 @@ export class WorldEngine {
     // a step along the ground looks shorter on screen by the cosine of the tilt: the way is long enough to leave the view at any angle
     const half = Math.hypot(w, hh) / 2 / Math.max(0.3, Math.cos(this.controls.getPolarAngle())) + 4;
     return { from: centre.addScaledVector(dir, -half), dir, length: half * 2 };
+  };
+
+  /** the flower blocks on the screen (at most 200), in random order, for the butterflies; none when the view is too far out to see them */
+  private flowerSpots = (): THREE.Vector3[] => {
+    if (this.camera.zoom < 0.7 || this.shown.overview) return [];
+    const found: THREE.Vector3[] = [];
+    const p = new THREE.Vector3();
+    for (const b of this.cells.values()) {
+      if (blockType(b.type)?.shape !== "flowers") continue;
+      p.set(b.x, b.y + 0.5, b.z).project(this.camera);
+      if (Math.abs(p.x) < 0.85 && Math.abs(p.y) < 0.85 && p.z < 1) found.push(new THREE.Vector3(b.x, b.y + this.drop(b), b.z));
+      if (found.length >= 200) break;
+    }
+    for (let i = found.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [found[i], found[j]] = [found[j]!, found[i]!];
+    }
+    return found;
+  };
+
+  /** the tops of the letter blocks on the screen with nothing on them, for the pigeon; none when the view is too far out */
+  private letterPerches = (): Perch[] => {
+    if (this.camera.zoom < 0.7 || this.shown.overview) return [];
+    const found: Perch[] = [];
+    const p = new THREE.Vector3();
+    for (const [key, b] of this.cells) {
+      const t = blockType(b.type);
+      if (t?.shape !== "letter" || this.cells.has(cellKey(b.x, b.y + 1, b.z))) continue;
+      p.set(b.x, b.y + 1, b.z).project(this.camera);
+      if (Math.abs(p.x) > 0.8 || Math.abs(p.y) > 0.8 || p.z > 1) continue;
+      const perch = perchOf(key, b, t, this.drop(b), Math.random() < 0.5);
+      if (perch) found.push(perch);
+      if (found.length >= 100) break;
+    }
+    return found;
+  };
+  /** a random top of land on the screen, a few blocks above it, for a firework; none when nothing is built in view */
+  private landInView = (): THREE.Vector3 | undefined => {
+    if (this.shown.overview) return undefined;
+    const p = new THREE.Vector3();
+    let chosen: Block | undefined;
+    let seen = 0;
+    for (const b of this.cells.values()) {
+      if (this.cells.has(cellKey(b.x, b.y + 1, b.z))) continue;
+      p.set(b.x, b.y + 1, b.z).project(this.camera);
+      if (Math.abs(p.x) > 0.6 || Math.abs(p.y) > 0.5 || p.z > 1) continue;
+      if (Math.random() * ++seen < 1) chosen = b;
+      if (seen >= 400) break;
+    }
+    return chosen && new THREE.Vector3(chosen.x, chosen.y + 5, chosen.z);
+  };
+  private letterStands = (key: string): boolean => {
+    const b = this.cells.get(key);
+    return !!b && blockType(b.type)?.shape === "letter";
   };
 
   /** D165: open sea in the view for the dolphins and the whale: on the screen, no land near, nothing built on the water around */
@@ -1536,6 +1745,7 @@ export class WorldEngine {
     this.shadowDirty = false;
     this.frames++;
     const r0 = performance.now();
+    if (this.walkers.group.visible) this.walkers.sync(this.online, this.blockAt, this.costumes);
     this.renderer.render(this.scene, this.camera);
     keepLast(this.perf.renders, performance.now() - r0);
   }
@@ -1621,6 +1831,8 @@ export class WorldEngine {
   dispose(): void {
     this.disposed = true;
     if (this.flashTimer) clearTimeout(this.flashTimer);
+    if (this.machineTimer) clearTimeout(this.machineTimer);
+    this.machines.dispose();
     for (const { box } of this.flashes) (box.material as THREE.Material).dispose();
     this.flashes = [];
     this.mark(null);
@@ -1651,8 +1863,13 @@ export class WorldEngine {
     this.overview.clear();
     this.parts.clear();
     this.birds.dispose();
+    this.walkers.dispose();
     this.seaLife.dispose();
+    this.butterflies.dispose();
+    this.pigeon.dispose();
+    this.life.dispose();
     disposeAmbient();
+    disposeSky();
     for (const mats of this.ghostMaterials.values()) for (const m of mats) m.dispose();
     if (this.destroyMesh) {
       this.destroyMesh.geometry.dispose();
@@ -1681,3 +1898,6 @@ function gpuName(gl: WebGLRenderingContext | WebGL2RenderingContext): string {
     return "";
   }
 }
+
+const sameCodes = (a?: readonly number[], b?: readonly number[]): boolean =>
+  a === b || (!!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]));

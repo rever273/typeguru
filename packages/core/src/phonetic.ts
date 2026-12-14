@@ -139,15 +139,18 @@ export class PhoneticModel {
   }
 
   /** one pseudo-word from the allowed letters, started from a prefix with the focused letter when there is one; never a blacklisted word */
-  nextWord(filter: KeyFilter, random: Rng): string {
+  /** `maxLength`: the longest word; without it, the historical rule (about MAX_LENGTH, sometimes longer) */
+  nextWord(filter: KeyFilter, random: Rng, maxLength?: number): string {
     for (let i = 0; i < 20; i++) {
-      const word = this.generate(filter, random);
+      const word = this.generate(filter, random, maxLength == null ? undefined : Math.max(MIN_LENGTH, maxLength));
       if (word.length > 0 && !this.blacklist.has(word)) return word;
     }
     return "";
   }
 
-  private generate(filter: KeyFilter, random: Rng): string {
+  /** a word of MIN_LENGTH..maxLength letters, or "" when the model cannot end one within that length */
+  private generate(filter: KeyFilter, random: Rng, maxLength: number | undefined): string {
+    const limit = maxLength ?? Infinity;
     const allowed = (cp: number): boolean => filter.letters.has(String.fromCodePoint(cp));
     const focused = filter.focused?.codePointAt(0) ?? null;
     let prefixes: number[][] = [];
@@ -174,16 +177,16 @@ export class PhoneticModel {
     while (true) {
       const entries = this.table
         .segment(word)
-        .filter(({ codePoint }) => (codePoint === SPACE ? word.length >= MIN_LENGTH : allowed(codePoint)))
+        .filter(({ codePoint }) => (codePoint === SPACE ? word.length >= MIN_LENGTH : word.length < limit && allowed(codePoint)))
         // the space is boosted as the word grows, so words stay short
         .map(({ codePoint, frequency }) => ({ codePoint, frequency: codePoint === SPACE ? frequency * 1.3 ** word.length : frequency }));
       if (entries.length === 0) {
         if (retry()) continue;
-        return String.fromCodePoint(...word);
+        return maxLength == null || (word.length >= MIN_LENGTH && word.length <= maxLength) ? String.fromCodePoint(...word) : "";
       }
       const entry = weightedRandomSample(entries, (e) => e.frequency, random);
       if (entry.codePoint === SPACE) return String.fromCodePoint(...word);
-      if (word.length > MAX_LENGTH) {
+      if (maxLength == null && word.length > MAX_LENGTH) {
         if (retry()) continue;
         return String.fromCodePoint(...word);
       }

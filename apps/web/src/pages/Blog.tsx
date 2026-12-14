@@ -12,12 +12,17 @@ const BLOG_ICONS: Record<ArticleSlug, string> = {
   "average-typing-speed": "pi-chart-line",
   "wpm-calculator": "pi-calculator",
 };
-const SECTION_EMOJI: Record<ArticleSlug, readonly string[]> = {
-  [SSC_GUIDE]: ["⌨️", "🎯", "📄", "📋"],
-  "how-to-type-faster": ["🎯", "⌨️", "🔎", "📅", "🌱"],
-  "average-typing-speed": ["🌍", "📊", "🔍", "📈"],
-  "wpm-calculator": ["🧮", "🎯", "📈"],
+const SECTION_ICONS: Record<ArticleSlug, readonly string[]> = {
+  [SSC_GUIDE]: ["pi-keyboard", "pi-bullseye", "pi-file", "pi-clipboard"],
+  "how-to-type-faster": ["pi-bullseye", "pi-home-row", "pi-search", "pi-daily-goal", "pi-leaf"],
+  "average-typing-speed": ["pi-globe", "pi-chart-bar", "pi-speedometer", "pi-compare"],
+  "wpm-calculator": ["pi-calculator", "pi-bullseye", "pi-trend-up"],
 };
+const RESEARCH_ICONS = ["pi-key-a", "pi-rhythm", "pi-puzzle", "pi-practice-loop", "pi-trend-up"];
+
+function GuideSection({ section: [heading, body], icon = "pi-book-open" }: { section: readonly [string, string]; icon?: string }) {
+  return <section><h2><i aria-hidden="true" className={`pi ${icon}`} />{heading}</h2><p>{body}</p></section>;
+}
 export function blogPath(lang: SiteLanguage, slug = ""): string {
   return `${lang === "en" ? "" : `/${lang}`}/blog/${slug ? `${slug}/` : ""}`;
 }
@@ -49,17 +54,17 @@ export function Blog({ lang, slug }: { lang: SiteLanguage; slug: string }) {
         <span className="blog-read" aria-hidden="true">{text.read} <i className="pi pi-arrow-right" /></span>
       </article>)}</div>
     </> : <article>
-      <p><a href={blogPath(lang)}>← {text.back}</a></p>
+      <p><a href={blogPath(lang)}><i className="pi pi-arrow-left" aria-hidden="true" /> {text.back}</a></p>
       <h1>{article.title}</h1><p className="blog-intro">{article.description}</p>
       {slug === "wpm-calculator" && <div className="blog-calculator" aria-label={text.calculator}>
         <label><span><i className="pi pi-hashtag" aria-hidden="true" /> {text.characters}</span><input type="number" min="0" step="1" inputMode="numeric" value={characters} onChange={(e) => setCharacters(e.target.value)} /></label>
         <label><span><i className="pi pi-clock" aria-hidden="true" /> {text.seconds}</span><input type="number" min="0.01" step="any" inputMode="decimal" value={seconds} onChange={(e) => setSeconds(e.target.value)} /></label>
         <p aria-live="polite"><i className="pi pi-chart-line" aria-hidden="true" /> {speed === null ? text.empty : `${text.result}: ${new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(speed)} WPM`}</p>
       </div>}
-      {article.sections.map(([heading, body], index) => <section key={heading}><h2><span aria-hidden="true" className="blog-emoji">{SECTION_EMOJI[article.slug][index]}</span>{heading}</h2><p>{body}</p></section>)}
+      {article.sections.map((section, index) => <GuideSection key={section[0]} section={section} icon={SECTION_ICONS[article.slug][index]} />)}
       {slug === "how-to-type-faster" && <>
-        {typingResearch[lang].map(([heading, body], index) => <section key={heading}><h2><span aria-hidden="true" className="blog-emoji">{["🔤", "🎵", "🧩", "🔁", "📈"][index]}</span>{heading}</h2><p>{body}</p></section>)}
-        <div className="blog-sources"><h2>📚 {text.source}</h2><ul>
+        {typingResearch[lang].map((section, index) => <GuideSection key={section[0]} section={section} icon={RESEARCH_ICONS[index]} />)}
+        <div className="blog-sources"><h2><i className="pi pi-library" aria-hidden="true" />{text.source}</h2><ul>
           <li><a href="https://www.repository.cam.ac.uk/items/0d69838b-bde0-4471-b2de-bbfde542df78">Dhakal et al. (2018), Observations on Typing from 136 Million Keystrokes</a></li>
           <li><a href="https://pubmed.ncbi.nlm.nih.gov/42327284/">Motor automaticity in natural keyboard typing (2026, preprint)</a></li>
         </ul></div>

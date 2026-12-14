@@ -11,6 +11,7 @@ import { Chart } from '../components/Chart';
 import { LessonTimeline, type LessonPosition } from '../components/LessonTimeline';
 import { LessonProgress } from '../components/LessonProgress';
 import { keyFillStyle } from '../components/keyFillStyle';
+import { focusReason } from '../components/focusReason';
 import { ErrorMeter, ProgressBar, SpeedMeter, fmtSpeed, useSpeedUnit, type SpeedUnit } from '../components/KeyMeters';
 import { SpeedUnitSwitch } from '../components/SpeedUnitSwitch';
 import { readTypingTextSize } from '../components/typingTextSize';
@@ -95,14 +96,38 @@ interface Engine {
     wordErrors: number[];
 }
 
+// Keep white letters readable across the scale and reserve a distinct green for completion.
+const chipPalette = [
+    [0, '#d95361'], [35, '#da7040'], [60, '#c78c2a'], [75, '#91a137'],
+    [85, '#6da43d'], [99, '#439e51'], [100, '#10b65c'],
+] as const;
+
+function chipTone(percent: number) {
+    for (let i = 1; i < chipPalette.length; i++) {
+        const [end, to] = chipPalette[i]!;
+        if (percent > end) continue;
+        if (percent === end) return to;
+        const [start, from] = chipPalette[i - 1]!;
+        return `color-mix(in srgb, ${from}, ${to} ${(percent - start) * 100 / (end - start)}%)`;
+    }
+    return chipPalette[0][1];
+}
+
+function chipPercent(key: TypingKeyState, target: number, goal: number) {
+    const readiness = key.goalReadiness ?? ((key.confidence ?? 0) * target) / goal;
+    return key.included && key.cpm !== null ? Math.round(Math.max(0, Math.min(1, readiness)) * 100) : 0;
+}
+
 export function KeyChips({
     keys,
+    previousKeys,
     targetCpm,
     goalCpm,
     numbered = true,
     unit,
 }: {
     keys: TypingKeyState[];
+    previousKeys?: TypingKeyState[];
     targetCpm: number;
     goalCpm: number;
     numbered?: boolean;
@@ -110,8 +135,20 @@ export function KeyChips({
 }) {
     const { t } = useTranslation();
     const minimumLessons = minKeyLessons(keys.filter((key) => key.included).length);
+    const next = keys.findIndex(key => !key.included);
+    const [hover, setHover] = useState<number | null>(null);
+    useEffect(() => {
+        if (hover === null) return;
+        const hide = () => setHover(null);
+        window.addEventListener('keydown', hide, true);
+        window.addEventListener('pointerdown', hide);
+        return () => {
+            window.removeEventListener('keydown', hide, true);
+            window.removeEventListener('pointerdown', hide);
+        };
+    }, [hover]);
     return (
-        <div className={`keys-chips${numbered ? ' keys-chips-row' : ''}`} style={{ '--n': keys.length } as CSSProperties} aria-label={t('chips.label')}>
+        <div className={`keys-chips${numbered ? ' keys-chips-row' : ''}`} style={{ '--n': keys.length } as CSSProperties} aria-label={t('chips.label')} onPointerLeave={() => setHover(null)}>
             {keys.map((k, idx) => {
                 const acc = k.errorRate == null ? null : Math.round((1 - k.errorRate) * 1000) / 10;
                 let why = '';
@@ -123,14 +160,23 @@ export function KeyChips({
                 const title = k.included
                     ? `${t('chips.title', { letter: k.letter.toUpperCase(), speed: k.cpm == null ? t('chips.noData') : fmtSpeed(k.cpm, unit), accuracy: acc == null ? '—' : `${acc}%`, target: fmtSpeed(targetCpm, unit) })}${why}${k.focused ? t('chips.focused') : ''}`
                     : t('chips.later', { letter: k.letter.toUpperCase() });
-                // Match the analytics heatmap's goal-speed and accuracy readiness.
-                const style = k.included && k.cpm !== null ? keyFillStyle(k.goalReadiness ?? ((k.confidence ?? 0) * targetCpm) / goalCpm) : undefined;
+                const percent = chipPercent(k, targetCpm, goalCpm);
+                const previous = previousKeys?.[idx];
+                const before = previous?.letter === k.letter ? chipPercent(previous, targetCpm, goalCpm) : percent;
+                const opened = previous?.letter === k.letter && !previous.included && k.included;
+                const style = numbered ? {
+                    '--fill': `${percent}%`, '--before': `${before}%`,
+                    '--tone': chipTone(percent),
+                } as CSSProperties : keyFillStyle(percent / 100);
                 const chip = (
                     <span
                         className={`keys-chip keys-heat-key${!k.included ? ' off' : k.cpm === null ? ' fresh' : ''}${k.focused ? ' focused' : ''}`}
                         style={style}
-                        title={title}
+                        title={numbered ? undefined : title}
+                        role="img"
+                        aria-label={title}
                     >
+                        {numbered && <span aria-hidden="true" className={`chip-face${percent === 100 ? ' complete' : ''}`} />}
                         {k.letter}
                     </span>
                 );
@@ -141,9 +187,26 @@ export function KeyChips({
                         </span>
                     );
                 return (
-                    <span key={k.letter} className="keys-chip-cell">
+                    <span key={k.letter}
+                        className={`keys-chip-cell${idx === next ? ' is-next' : ''}${opened ? ' just-opened' : ''}${before !== percent ? ' changed' : ''}`}
+                        onPointerEnter={e => { if (e.pointerType !== 'touch') setHover(idx); }}
+                        onPointerUp={e => { if (e.pointerType === 'touch') setHover(idx); }}>
                         {chip}
                         <span className="keys-chip-num">{idx + 1}</span>
+                        {hover === idx && (
+                            <span className="chip-preview" aria-hidden="true" style={{ '--pos': (idx + 0.5) / keys.length } as CSSProperties}>
+                                {!k.included ? (idx === next ? `${t('game.nextLetter')} · ${k.letter.toUpperCase()}` : title) : <>
+                                    <strong>{k.letter.toUpperCase()}{k.focused && t('chips.focused')}<b>{k.cpm === null ? t('chips.noData') : `${percent}%`}</b></strong>
+                                    <span>{t('keyboard.speed')}<b>{k.cpm === null ? '—' : fmtSpeed(k.cpm, unit)}</b></span>
+                                    <span>{t('settings.goal')}<b>{fmtSpeed(goalCpm, unit)}</b></span>
+                                    <span>{t('common.accuracy')}<b>{acc === null ? '—' : `${acc}%`}</b></span>
+                                    <span><span className="chip-lessons">{t('activity.lessons')}</span><b>{k.lessons}</b></span>
+                                    <span>{t('settings.target')}<b>{fmtSpeed(targetCpm, unit)}</b></span>
+                                    <small>{why.replace(/^\s*·\s*/, '')}</small>
+                                    <span className="chip-meter" style={style} />
+                                </>}
+                            </span>
+                        )}
                     </span>
                 );
             })}
@@ -192,6 +255,7 @@ const LessonWord = memo(function LessonWord({ token, position, missed, current, 
 
 export function KeysGame({
     plan,
+    previousKeys,
     active = true,
     offline = false,
     onResult,
@@ -207,6 +271,7 @@ export function KeysGame({
     testReport,
 }: {
     plan: TypingKeysStartResponse;
+    previousKeys?: TypingKeyState[];
     active?: boolean;
     offline?: boolean;
     onResult: (report: KeysReport) => void;
@@ -585,10 +650,12 @@ export function KeysGame({
     const e = engine.current;
     const correct = e.charsTyped - e.errors;
     const cpm = e.activeMs >= 3000 ? Math.round(correct / (e.activeMs / 60000)) : null;
-    const focused = plan.keys.find((k) => k.focused)?.letter ?? null;
+    const focusKey = plan.keys.find((k) => k.focused);
+    const focused = focusKey?.letter ?? null;
     const sp = (v: number) => fmtSpeed(v, unit);
     const bar = barStats(plan, lastReport?.result ?? null, minAccuracy);
     const next = e.pos < text.length ? text[e.pos]! : null;
+    const why = focusReason(focusKey, plan.targetCpm, bar.limit, minKeyLessons(plan.keys.filter((k) => k.included).length));
     let offset = 0;
 
     return (
@@ -698,6 +765,13 @@ export function KeysGame({
                             <div className="kbar-tile kbar-letter kbar-mini" title={t('game.focusTitle')} data-testid="kbar-focus">
                                 <span className="kbar-label">{t('game.focusLabel')}</span>
                                 <b className="kbar-big">{focused ?? '—'}</b>
+                                {why && (
+                                    <span className="kbar-sub" data-testid="kbar-focus-why">
+                                        {why.slowCpm !== null && <span className="kbar-why">{t('game.focusSpeed', { speed: fmtSpeed(why.slowCpm, unit, false), target: sp(plan.targetCpm) })}</span>}
+                                        {why.moreLessons > 0 && <span className="kbar-why">{t('next.moreNeeded', { count: why.moreLessons })}</span>}
+                                        {why.errorRate !== null && <span className="kbar-why">{t('game.focusErrors', { rate: pct(why.errorRate) })}</span>}
+                                    </span>
+                                )}
                             </div>
                             {bar.nextLetter != null ? (
                                 <div className="kbar-tile kbar-letter kbar-next kbar-mini" title={t('game.nextTitle')} data-testid="kbar-next">
@@ -781,7 +855,7 @@ export function KeysGame({
                     </div>
                 )}
             </div>
-            {!test && <KeyChips keys={plan.keys} targetCpm={plan.targetCpm} goalCpm={plan.goalCpm} unit={unit} />}
+            {!test && <KeyChips keys={plan.keys} previousKeys={previousKeys} targetCpm={plan.targetCpm} goalCpm={plan.goalCpm} unit={unit} />}
             <div className={`typing-stage${!test && finishing.current ? ' practice-finishing' : ''}`}>
                 <div
                     className={`keys-text${wrongFlash ? ' wrong' : ''}${!test && !introCompleted && plan.lessonNumber === 1 && e.pos === 0 && e.errors === 0 ? ' keys-text-intro' : ''}`}
@@ -1349,7 +1423,7 @@ export function KeysResultView({
             </div>
             {result.newKeys.length > 0 && (
                 <p className="keys-report-new" data-testid="keys-new">
-                    ✓ {t('lessonReport.unlocked', { keys: result.newKeys.map((k) => k.toUpperCase()).join(', ') })}
+                    <i className="pi pi-unlock" aria-hidden="true" /> {t('lessonReport.unlocked', { keys: result.newKeys.map((k) => k.toUpperCase()).join(', ') })}
                 </p>
             )}
             {result.progressPolicy === 'recover-current-v1' ? (

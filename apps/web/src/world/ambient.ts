@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { BlockType } from "@typeguru/core";
+import { cloudShader, motionShader } from "./sky";
 
 /**
  * D161: a livelier world at little cost. Birds and the sea's slow drift move only in the "beautiful" look while somebody is at the page
@@ -64,9 +65,17 @@ export const hasTufts = (t: BlockType): boolean => t.cat === "terrain" && t.face
 
 /** Reuse the mesh and its instance matrix. The same planting always grows back on reload. */
 export const variesBySite = (shape: BlockType["shape"]): boolean =>
-  shape === "treeOak" || shape === "treeBirch" || shape === "treePine" || shape === "treePalm" || shape === "bush";
+  shape === "treeOak" || shape === "treeBirch" || shape === "treePine" || shape === "treePalm" || shape === "bush" || shape === "flowers";
 
-export function plantPose(x: number, z: number, scale: THREE.Vector3): number {
+/**
+ * the turn (and in `scale` the size) of a plant at a cell. A flower bed (2026-12-14) keeps its square bed on the grid: it turns by
+ * quarter turns only and is only taller or shorter, never narrower
+ */
+export function plantPose(x: number, z: number, scale: THREE.Vector3, shape?: BlockType["shape"]): number {
+  if (shape === "flowers") {
+    scale.set(1, 0.82 + 0.4 * hash(x - 79, z + 11), 1);
+    return Math.floor(hash(x + 29, z + 37) * 4) * (Math.PI / 2);
+  }
   const width = 0.83 + 0.17 * hash(x + 41, z - 67);
   scale.set(width, 0.8 + 0.37 * hash(x - 79, z + 11), width);
   return hash(x + 29, z + 37) * 2 * Math.PI;
@@ -108,12 +117,18 @@ export function tuftGeometry(): THREE.BufferGeometry {
 }
 
 const tuftMaterials = new Map<string, THREE.Material>();
+const tuftShader = (shader: THREE.WebGLProgramParametersWithUniforms): void => {
+  motionShader(shader, "tuft");
+  cloudShader(shader);
+};
 /** one material per kind of grass: the colour of its top turned a little towards a sunny yellow-green, so the blades stand out from the texture */
 export function tuftMaterial(t: BlockType): THREE.Material {
   let m = tuftMaterials.get(t.id);
   if (!m) {
     const c = new THREE.Color(t.faces[0]!.c).lerp(new THREE.Color(0xd8f070), 0.19);
     m = new THREE.MeshLambertMaterial({ color: c, vertexColors: true });
+    // the blades bend in the wind and lie under the drifting cloud shadows (sky.ts)
+    m.onBeforeCompile = tuftShader;
     tuftMaterials.set(t.id, m);
   }
   return m;

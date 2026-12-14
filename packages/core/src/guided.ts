@@ -11,6 +11,15 @@ import { polynomialRegression, r2, type Polynomial } from "./regression.js";
  */
 export const SMOOTHING_ALPHA = 0.1;
 export const WARMUP_LESSONS = 10;
+/**
+ * A lesson's mean is the mean of the key's clean presses, sometimes only one of them, so one hesitation could cost a key a quarter of its
+ * speed (keys-guided-v7). A slower lesson (and the first one) weighs by its clean presses, fully from FULL_SAMPLE_PRESSES on, and once
+ * SLOW_LIMIT_AFTER lessons have set the key's usual time it counts as at most SLOW_LIMIT times that. A faster lesson counts in full:
+ * a hesitation cannot make a press fast, and weighing it down too would hide the progress of a rarely met key for a long time.
+ */
+export const FULL_SAMPLE_PRESSES = 5;
+export const SLOW_LIMIT = 1.5;
+export const SLOW_LIMIT_AFTER = 3;
 /** default: a key counts as reached only with at most 5% wrong presses */
 export const DEFAULT_MIN_ACCURACY = 0.95;
 /** how fast readiness falls with errors above the limit: 5 points of extra error rate cost a quarter */
@@ -28,7 +37,6 @@ export function wilsonLower(p: number, n: number, z = ERROR_Z): number {
   const z2 = z * z;
   return Math.max(0, (p + z2 / (2 * n) - z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))) / (1 + z2 / n));
 }
-const alphaAt = (n: number): number => Math.max(SMOOTHING_ALPHA, 1 / n);
 /** letters open from the start */
 export const MIN_KEYS = 6;
 /** Minimum valid timed lessons with each open key at the current stage. */
@@ -115,6 +123,8 @@ export const RECENT_RING = 10;
 export interface KeyAcc {
   /** valid timed samples so far */
   n: number;
+  /** the sum of their weights (at most 1 a lesson, see FULL_SAMPLE_PRESSES): what the early mean is taken over */
+  weight: number;
   filtered: number | null;
   best: number | null;
   /** unscaled smoothed wrong presses and all presses (see above) */
@@ -128,7 +138,7 @@ export interface KeyAcc {
   recent: Array<[number, number]>;
 }
 
-export const emptyKeyAcc = (): KeyAcc => ({ n: 0, filtered: null, best: null, um: 0, up: 0, hits: 0, misses: 0, samples: [], recent: [] });
+export const emptyKeyAcc = (): KeyAcc => ({ n: 0, weight: 0, filtered: null, best: null, um: 0, up: 0, hits: 0, misses: 0, samples: [], recent: [] });
 
 /** one finished lesson's facts about one key as the reducer takes them; `open` is the number of keys open in that lesson */
 export interface KeyFold {
@@ -140,8 +150,11 @@ export interface KeyFold {
   meanMs: number;
 }
 
-/** folds one lesson into a key's running state (mutates and returns it) */
-export function foldKey(acc: KeyAcc, r: KeyFold): KeyAcc {
+/**
+ * folds one lesson into a key's running state (mutates and returns it). `plainSpeed`: the rule before keys-guided-v7, where every lesson's
+ * mean counts in full; only the replay of recorded v4 lessons uses it.
+ */
+export function foldKey(acc: KeyAcc, r: KeyFold, plainSpeed = false): KeyAcc {
   acc.hits += r.hits;
   acc.misses += r.misses;
   if (r.hits + r.misses > 0) {
@@ -152,8 +165,14 @@ export function foldKey(acc: KeyAcc, r: KeyFold): KeyAcc {
   }
   if (isKeyTiming(r.meanMs)) {
     acc.n += 1;
-    const a = alphaAt(acc.n);
-    acc.filtered = acc.filtered == null ? r.meanMs : a * r.meanMs + (1 - a) * acc.filtered;
+    // the clean presses are the correct ones without a wrong key before them: each missed position is one of the hits
+    const faster = acc.filtered != null && r.meanMs <= acc.filtered;
+    const weight = plainSpeed || faster ? 1 : Math.min(1, Math.max(1, r.hits - r.misses) / FULL_SAMPLE_PRESSES);
+    acc.weight += weight;
+    const ms = plainSpeed || acc.filtered == null || acc.n <= SLOW_LIMIT_AFTER ? r.meanMs : Math.min(r.meanMs, SLOW_LIMIT * acc.filtered);
+    // a weighted mean over the first lessons, then exponential smoothing; with full weights this is alphaAt(n)
+    const a = Math.max(SMOOTHING_ALPHA * weight, weight / acc.weight);
+    acc.filtered = acc.filtered == null ? ms : a * ms + (1 - a) * acc.filtered;
     // the best counts from the third sample on, so one lucky first lesson is not the best ever
     if (acc.n >= Math.min(WARMUP_LESSONS, 3)) acc.best = Math.min(acc.best ?? Infinity, acc.filtered);
     acc.samples.push({ index: r.lessonIndex, at: r.at, timeToType: r.meanMs, filteredTimeToType: acc.filtered });
@@ -216,16 +235,16 @@ function grouped(rows: readonly KeyLessonRow[]): { mostOpen: number; byLetter: (
 export const rowsOfLetter = (rows: readonly KeyLessonRow[], letter: string): readonly KeyLessonRow[] => grouped(rows).byLetter(letter);
 
 /** the running state of one letter folded over rows (a row without openKeys weighs as a lesson with the most keys open) */
-export function keyAccOf(letter: string, rows: readonly KeyLessonRow[]): { acc: KeyAcc; mostOpen: number } {
+export function keyAccOf(letter: string, rows: readonly KeyLessonRow[], plainSpeed = false): { acc: KeyAcc; mostOpen: number } {
   const { mostOpen, byLetter } = grouped(rows);
   const acc = emptyKeyAcc();
-  for (const r of byLetter(letter)) foldKey(acc, { lessonIndex: r.lessonIndex, at: r.at, open: r.openKeys || (mostOpen > 0 ? mostOpen : 1), hits: r.hits, misses: r.misses, meanMs: r.meanMs });
+  for (const r of byLetter(letter)) foldKey(acc, { lessonIndex: r.lessonIndex, at: r.at, open: r.openKeys || (mostOpen > 0 ? mostOpen : 1), hits: r.hits, misses: r.misses, meanMs: r.meanMs }, plainSpeed);
   return { acc, mostOpen };
 }
 
 /** keyStats over rows is the fold of the same reducer the owner state uses (foldKey): there is one implementation */
-export function keyStats(letter: string, rows: readonly KeyLessonRow[]): KeyStats {
-  const { acc, mostOpen } = keyAccOf(letter, rows);
+export function keyStats(letter: string, rows: readonly KeyLessonRow[], plainSpeed = false): KeyStats {
+  const { acc, mostOpen } = keyAccOf(letter, rows, plainSpeed);
   return keyStatsOf(letter, acc, mostOpen);
 }
 

@@ -9,6 +9,7 @@ import { colosseum } from "./colosseum.js";
 import { colossus } from "./colossus.js";
 import { greatWall } from "./great-wall.js";
 import { petra } from "./petra.js";
+export { LAND_RUNS } from "./land.data.js";
 
 export interface MonumentCell {
   x: number;
@@ -39,8 +40,10 @@ export interface Monument {
 /**
  * The pace (owner, 2026-12-13): the first monument takes about a week at the typing volume measured on 2026-12-13 (about 120 000 characters
  * a day), every next one longer by its factor; more typists simply build faster. A block costs that many characters.
+ * Owner, 2026-12-14: about 40% slower (`slower`: the building speed × 0.6, a block costs 1/0.6 as much); blocks already placed stay, the
+ * monument being built takes the new price from its next run (worker community.ts).
  */
-export const COMMUNITY = { dailyChars: 120_000, baseDays: 7 } as const;
+export const COMMUNITY = { dailyChars: 120_000, baseDays: 7, slower: 0.6 } as const;
 
 export const MONUMENTS: readonly Monument[] = [
   { slug: "babel", ord: 1, zone: { x0: -173, z0: -35, x1: -92, z1: 49 }, shift: { x: 42, z: 160 }, factor: 1, ready: true },
@@ -53,7 +56,7 @@ export const monument = (slug: string): Monument | undefined => MONUMENTS.find((
 export const inZone = (m: Monument, x: number, z: number): boolean => x >= m.zone.x0 && x <= m.zone.x1 && z >= m.zone.z0 && z <= m.zone.z1;
 
 /** characters per block of a monument with `total` cells */
-export const monumentPrice = (m: Monument, total: number): number => Math.max(1, Math.round((COMMUNITY.dailyChars * COMMUNITY.baseDays * m.factor) / Math.max(1, total)));
+export const monumentPrice = (m: Monument, total: number): number => Math.max(1, Math.round((COMMUNITY.dailyChars * COMMUNITY.baseDays * m.factor) / COMMUNITY.slower / Math.max(1, total)));
 
 /** each design and the bounds it was drawn in (in its own coordinates, before the shift) */
 const DESIGNS: Record<string, { draw: () => MonumentCell[]; bounds: Monument["zone"] }> = {
@@ -117,4 +120,25 @@ export function monumentCells(slug: string): readonly MonumentCell[] {
     cache.set(slug, list);
   }
   return list;
+}
+
+
+/**
+ * The columns of every approved monument as runs along x, [z, x0, x1], sorted by z then x. Computing them draws every design (about two
+ * seconds of CPU), so the Worker serves the copy in land.data.ts (written by `npm run community:land`; a test keeps the two equal).
+ */
+export function landRuns(): Array<[number, number, number]> {
+  const rows = new Map<number, number[]>();
+  for (const m of MONUMENTS) if (m.ready) for (const [x, z] of monumentFootprint(m.slug)) (rows.get(z) ?? rows.set(z, []).get(z)!).push(x);
+  const runs: Array<[number, number, number]> = [];
+  for (const [z, xs] of [...rows].sort((a, b) => a[0] - b[0])) {
+    xs.sort((a, b) => a - b);
+    let start = xs[0]!;
+    for (let i = 1; i <= xs.length; i++)
+      if (i === xs.length || xs[i]! > xs[i - 1]! + 1) {
+        runs.push([z, start, xs[i - 1]!]);
+        start = xs[i]!;
+      }
+  }
+  return runs;
 }

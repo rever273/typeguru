@@ -157,6 +157,8 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
     const [showStats, setShowStats] = useState(readShowStats);
     const showStatsRef = useRef(showStats);
     const [lastReport, setLastReport] = useState<KeysReport | null>(() => readLastReport());
+    // The lesson component remounts between plans. Keep only the last row for its visual transition.
+    const [previousRow, setPreviousRow] = useState<Pick<TypingKeysStartResponse, 'keys' | 'lessonNumber' | 'lang' | 'ownerTag'>>();
     const [highlightReport, setHighlightReport] = useState(false);
     const [autoReport, setAutoReport] = useState(false);
     const [failedReport, setFailedReport] = useState(false);
@@ -374,6 +376,8 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                         <KeysGame
                             key={screen.plan.lessonId}
                             plan={screen.plan}
+                            previousKeys={previousRow && previousRow.lessonNumber + 1 === screen.plan.lessonNumber &&
+                                previousRow.lang === screen.plan.lang && previousRow.ownerTag === screen.plan.ownerTag ? previousRow.keys : undefined}
                             active={!syncingLayout}
                             offline={screen.offline}
                             onLocal={(summary, mode) => setScreen({ kind: 'local', summary, mode })}
@@ -388,6 +392,8 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                                 toOverview();
                             }}
                             onResult={(report) => {
+                                const { keys, lessonNumber, lang, ownerTag } = screen.plan;
+                                setPreviousRow({ keys, lessonNumber, lang, ownerTag });
                                 const { recommendation, ...result } = report.result;
                                 report = { ...report, result };
                                 setLastReport(report);

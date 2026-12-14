@@ -1,3 +1,5 @@
+import { LETTER_ORDERS } from "./letterOrder.js";
+
 /**
  * TypeWorld (D126): the shared building world. The catalog of block types and the pure placement rules are here, so the Worker (prices,
  * foundation, rotation and height rules) and the page (shapes, materials, previews) use one source. The database triggers of migration
@@ -127,7 +129,20 @@ export type BlockShape =
   | "globe"
   | "crystalTree"
   | "meteorite"
-  | "typewriter";
+  | "typewriter"
+  // D172: achievement pieces
+  | "quill"
+  | "alphabetTree"
+  | "stopwatch"
+  | "raceFlag"
+  | "bolt"
+  | "comet"
+  | "gem"
+  | "laurel"
+  | "books"
+  | "owl"
+  | "scroll"
+  | "abcBlocks";
 
 /** a procedural surface: pattern, base colour, accent colour */
 export type Pattern =
@@ -211,6 +226,8 @@ export interface BlockType {
   vehicle?: boolean;
   /** D167: a special piece: placed only by somebody who has opened this group (1..4) of letters (see unlockNeed); everybody sees it */
   unlock?: UnlockGroup;
+  /** D172: an achievement piece: placed only by somebody who has earned this achievement (see ACHIEVEMENTS); everybody sees it */
+  achievement?: Achievement;
 }
 
 /**
@@ -223,6 +240,13 @@ export const UNLOCK = { startLetters: 6, lettersPerGroup: 5, lessonsPerLetter: 3
 export interface UnlockProgress {
   letters: number;
   lessons: number;
+  /** D172 (the achievements; missing = 0): the best speed and accuracy of one practice lesson, its longest run of correct characters,
+   * the practice characters typed in all, and 1 once every letter of a layout is open */
+  bestWpm?: number;
+  bestAccuracy?: number;
+  bestStreak?: number;
+  chars?: number;
+  alphabet?: number;
 }
 export const unlockNeed = (group: UnlockGroup): UnlockProgress => ({
   letters: UNLOCK.startLetters + UNLOCK.lettersPerGroup * group,
@@ -238,7 +262,62 @@ export function unlockedGroup(p: UnlockProgress): number {
   }
   return g;
 }
-export const isUnlocked = (t: BlockType, p: UnlockProgress): boolean => !t.unlock || unlockedGroup(p) >= t.unlock;
+
+/**
+ * D172 (owner, 2026-12-14): achievement pieces, each opened by one achievement of practice (Key Builder lessons of any layout; the Test
+ * mode counts for none, as in D167). An achievement only ever grows: a best of one lesson or a total.
+ */
+export type AchievementStat = "bestWpm" | "bestAccuracy" | "bestStreak" | "lessons" | "chars" | "alphabet";
+export type Achievement = "speed30" | "speed50" | "speed70" | "speed100" | "flawless" | "streak300" | "lessons100" | "lessons1000" | "chars1m" | "alphabet";
+export const ACHIEVEMENTS: Readonly<Record<Achievement, { stat: AchievementStat; need: number }>> = {
+  speed30: { stat: "bestWpm", need: 30 },
+  speed50: { stat: "bestWpm", need: 50 },
+  speed70: { stat: "bestWpm", need: 70 },
+  speed100: { stat: "bestWpm", need: 100 },
+  flawless: { stat: "bestAccuracy", need: 100 },
+  streak300: { stat: "bestStreak", need: 300 },
+  lessons100: { stat: "lessons", need: 100 },
+  lessons1000: { stat: "lessons", need: 1000 },
+  chars1m: { stat: "chars", need: 1_000_000 },
+  alphabet: { stat: "alphabet", need: 1 },
+};
+/** how far a person is with an achievement's measure */
+export const achievementHave = (a: Achievement, p: UnlockProgress): number => {
+  const stat = ACHIEVEMENTS[a].stat;
+  return (stat === "lessons" ? p.lessons : p[stat]) ?? 0;
+};
+/** an accuracy of 100% may come out as 99.99999… after division */
+export const achieved = (a: Achievement, p: UnlockProgress): boolean => achievementHave(a, p) >= ACHIEVEMENTS[a].need - 1e-6;
+export const isUnlocked = (t: BlockType, p: UnlockProgress): boolean =>
+  t.achievement ? achieved(t.achievement, p) : !t.unlock || unlockedGroup(p) >= t.unlock;
+/** D167/D172: one owner_state row (one layout) as the unlock check reads it */
+export interface ProgressRow {
+  lang: string;
+  letters: number;
+  lessons: number;
+  bestWpm: number;
+  bestAccuracy: number;
+  bestStreak: number;
+  chars: number;
+}
+/** the progress over all layouts: the most letters and the bests of any, the lessons and characters of all; the alphabet once one
+ * layout has every letter of its language open */
+export function unlockProgress(rows: readonly ProgressRow[]): UnlockProgress {
+  const p: Required<UnlockProgress> = { letters: 0, lessons: 0, bestWpm: 0, bestAccuracy: 0, bestStreak: 0, chars: 0, alphabet: 0 };
+  for (const r of rows) {
+    p.letters = Math.max(p.letters, r.letters);
+    p.lessons += r.lessons;
+    p.bestWpm = Math.max(p.bestWpm, r.bestWpm);
+    p.bestAccuracy = Math.max(p.bestAccuracy, r.bestAccuracy);
+    p.bestStreak = Math.max(p.bestStreak, r.bestStreak);
+    p.chars += r.chars;
+    const order = (LETTER_ORDERS as Readonly<Record<string, string>>)[r.lang];
+    if (order && r.letters >= [...order].length) p.alphabet = 1;
+  }
+  return p;
+}
+/** a piece that not everybody may place (a group of letters or an achievement) */
+export const isSpecial = (t: BlockType): boolean => !!t.unlock || !!t.achievement;
 
 const f = (p: Pattern, c: string, a?: string): Face => (a ? { p, c, a } : { p, c });
 /** build prices (D127: a tenth of the spec's defaults, so one lesson of about 150 characters buys about ten blocks) */
@@ -579,6 +658,24 @@ uni("globe", "globe", [f("earth", "#3b7fd6", "#7fba55"), BRONZE]);
 uni("crystal_tree", "crystalTree", [f("bark", "#3a2e48", "#2a2036"), f("light", "#c8a0ff", "#7ae0ff")]);
 uni("meteorite", "meteorite", [f("stone", "#3a3438", "#2a2428"), f("lava", "#ff7a1a", "#ffd36a")]);
 uni("typewriter", "typewriter", [f("metal", "#2b2d31", "#45484d"), f("plain", "#efe6d2"), f("plain", "#f8f8f4")]);
+// D172: achievement pieces (new); four more come from the groups above (see ACHIEVEMENT_PIECES)
+uni("keyboard_bronze", "keyboard", [f("marble", "#4a3a2e", "#6e5642"), BRONZE, f("metal", "#d8a25a", "#a8743a")]);
+uni("keyboard_silver", "keyboard", [f("marble", "#3a3e46", "#5a606a"), f("metal", "#d4d8de", "#a8aeb6"), f("metal", "#f4f6f8", "#c4c8ce")]);
+uni("keyboard_gold", "keyboard", [f("marble", "#2e2e33", "#8a8a99"), f("metal", "#f2cf4a", "#c9a33a"), f("metal", "#fff0a8", "#e6c14a")]);
+uni("keyboard_crystal", "keyboard", [f("marble", "#2a2440", "#4a3f70"), f("light", "#bfe9ff", "#6ab8f0"), f("light", "#f0fbff", "#9ad8ff")]);
+uni("crystal_quill", "quill", [f("marble", "#1e2a3a", "#3a4a66"), f("light", "#e0f4ff", "#8ad0ff"), f("metal", "#f2cf4a", "#c9a33a")]);
+uni("alphabet_tree", "alphabetTree", [f("bark", "#7a5230", "#5e3e22"), f("leaves", "#4fa84a", "#7cc862"), f("plain", "#f6f1e4")]);
+// D172 (owner, same day): a second piece for every achievement
+uni("bronze_stopwatch", "stopwatch", [BRONZE, f("plain", "#f6f1e4"), f("metal", "#2b2d31", "#1f2125")]);
+uni("race_flag", "raceFlag", [f("metal", "#d4d8de", "#a8aeb6"), f("checker", "#1e1e22", "#f4f4f0"), f("stone", "#6c6e70", "#55575a")]);
+uni("golden_lightning", "bolt", [f("metal", "#f7d64a", "#d9a92a"), f("marble", "#2e2e33", "#8a8a99")]);
+uni("comet", "comet", [f("stone", "#3a3438", "#2a2428"), f("light", "#d8f4ff", "#7ac8ff")]);
+uni("flawless_diamond", "gem", [f("light", "#eafcff", "#9fe2ff"), f("fabric", "#8a1e3a", "#b8325a"), f("metal", "#f2cf4a", "#c9a33a")]);
+uni("laurel_wreath", "laurel", [f("leaves", "#6f9a3a", "#c9b04a"), f("marble", "#f1ede4", "#c9c2b0"), f("fabric", "#c23a35", "#e8665a")]);
+uni("book_stack", "books", [f("fabric", "#8a2e2e", "#a8443a"), f("plain", "#f4ecd8"), f("fabric", "#2e4a8a", "#44609e")]);
+uni("wise_owl", "owl", [f("stone", "#9a8f80", "#7c7266"), f("light", "#ffd36a", "#ff9a1a"), f("metal", "#3a3d42", "#2a2d31")]);
+uni("great_scroll", "scroll", [f("plain", "#efe2bf"), f("planks", "#8a5a3b", "#6e4630"), f("metal", "#3a3d42", "#2a2d31")]);
+uni("abc_blocks", "abcBlocks", [f("plain", "#e8453c"), f("plain", "#3b6fd6"), f("plain", "#f7d03b")]);
 
 // ---- letters (26): marble monuments of the letters we type, on a stone pedestal ----
 // Pairs of x,y coordinates. Chamfered corners and continuous diagonals keep the
@@ -628,11 +725,25 @@ for (const t of list) t.cost = PRICE_OVERRIDES[t.id] ?? t.cost;
 // D167: the special pieces and the group of letters each needs (about a third of the catalogue with the letters; the rest is open to everybody)
 const UNLOCK_GROUPS: Record<UnlockGroup, readonly string[]> = {
   1: ["fountain", "windmill", "hot_air_balloon", "ferris_wheel", "lighthouse_lamp", "floodlight", "car", "taxi", "van", "bicycle", "sailboat", "traffic_light", "bus_stop", "food_cart"],
-  2: ["treasure_chest", "sphinx", "dragon_egg", "rune_stone", "great_bell", "magic_portal", "crystal_purple", "crystal_blue", "crystal_green", "lava", "magma_rock", "pyramid_gold", "dome_gold", "gold_block"],
+  2: ["treasure_chest", "sphinx", "dragon_egg", "rune_stone", "magic_portal", "crystal_purple", "crystal_blue", "crystal_green", "lava", "magma_rock", "pyramid_gold", "dome_gold", "gold_block"],
   3: ["rocket", "satellite", "robot", "teleporter", "telescope", "saucer", "antenna", "energy_pillar", "glass_dome", "hull_dome", "neon_cyan", "neon_magenta", "neon_lime", "alien_plant"],
-  4: ["golden_trophy", "globe", "crystal_tree", "meteorite", "typewriter", "obsidian", "ice_swan", "christmas_tree", "snowman", "hull_alien"],
+  4: ["crystal_tree", "meteorite", "obsidian", "ice_swan", "christmas_tree", "snowman", "hull_alien"],
 };
 for (const [group, ids] of Object.entries(UNLOCK_GROUPS)) for (const id of ids) list.find((t) => t.id === id)!.unlock = Number(group) as UnlockGroup;
+// D172: the piece each achievement opens (the trophy, the bell, the typewriter and the globe leave their groups of letters for these)
+export const ACHIEVEMENT_PIECES: Readonly<Record<Achievement, readonly string[]>> = {
+  speed30: ["keyboard_bronze", "bronze_stopwatch"],
+  speed50: ["keyboard_silver", "race_flag"],
+  speed70: ["keyboard_gold", "golden_lightning"],
+  speed100: ["keyboard_crystal", "comet"],
+  flawless: ["crystal_quill", "flawless_diamond"],
+  streak300: ["golden_trophy", "laurel_wreath"],
+  lessons100: ["great_bell", "book_stack"],
+  lessons1000: ["typewriter", "wise_owl"],
+  chars1m: ["globe", "great_scroll"],
+  alphabet: ["alphabet_tree", "abc_blocks"],
+};
+for (const [a, ids] of Object.entries(ACHIEVEMENT_PIECES)) for (const id of ids) list.find((x) => x.id === id)!.achievement = a as Achievement;
 // owner: the letter monuments (and the keyboard of the Easter egg) open with group 2, at 16 letters
 for (const t of list) if (t.cat === "letters") t.unlock = 2;
 // D163: vehicles may stand on a roadway
@@ -648,7 +759,7 @@ export const blockType = (id: string): BlockType | undefined => byId.get(id);
 /** a short fingerprint of ids and prices: the page compares it with the Worker's to notice a price change */
 export const CATALOG_VERSION: string = (() => {
   let h = 2166136261;
-  for (const t of list) for (const ch of `${t.id}:${t.cost}:${t.sale === false ? 0 : 1}${t.unlock ? `:u${t.unlock}` : ""};`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  for (const t of list) for (const ch of `${t.id}:${t.cost}:${t.sale === false ? 0 : 1}${t.unlock ? `:u${t.unlock}` : ""}${t.achievement ? `:a${t.achievement}` : ""};`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
   return h.toString(36);
 })();
 
@@ -763,7 +874,7 @@ export const isSeaLevel = (typeId: string | undefined): boolean => SEA_LEVEL.has
  */
 const TOPLESS = new Set<BlockShape>(["treeOak", "treePine", "treeBirch", "treePalm", "bush", "flowers", "boulder", "lamp", "bench", "letter", "keyboard", "roof", "battlement", "spire", "pyramid", "obelisk", "torch", "crystal", "mushroom", "deadTree", "cactus", "dome", "antenna", "saucer", "floodlight",
   "bin", "mailbox", "trafficLight", "roadSign", "busStop", "hydrant", "cart", "bicycle", "boat", "sailboat", "buoy", "anchor", "barrel", "snowman", "xmasTree", "gift", "drift", "iceSculpture", "sled", "car", "taxi", "van",
-  "fountain", "windmill", "balloon", "ferrisWheel", "beacon", "chest", "sphinx", "dragonEgg", "runeStone", "bell", "rocket", "satellite", "robot", "teleporter", "telescope", "trophy", "globe", "crystalTree", "meteorite", "typewriter"]);
+  "fountain", "windmill", "balloon", "ferrisWheel", "beacon", "chest", "sphinx", "dragonEgg", "runeStone", "bell", "rocket", "satellite", "robot", "teleporter", "telescope", "trophy", "globe", "crystalTree", "meteorite", "typewriter", "quill", "alphabetTree", "stopwatch", "raceFlag", "bolt", "comet", "gem", "laurel", "books", "owl", "scroll", "abcBlocks"]);
 export const isTopless = (typeId: string | undefined): boolean => {
   const t = typeId ? byId.get(typeId) : undefined;
   return !!t && TOPLESS.has(t.shape);

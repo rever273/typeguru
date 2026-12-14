@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { CHUNK_CELLS, COAST_SIZE, CoastMask, FAR_SIZE, FAR_STEP } from "./coast";
+import { cloudShader } from "./sky";
 
 /** Add coast colour to the existing Lambert material so Three still handles fog and lighting. */
 export function coastalWater(map: THREE.Texture, mask: CoastMask) {
@@ -66,6 +67,8 @@ export function coastalWater(map: THREE.Texture, mask: CoastMask) {
       float foam = band * max(0.0, 0.055 + 0.17 * tide + 0.16 * crest);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.99, 0.97), foam + crest * (0.22 + 0.18 * tide));
     `);
+    // the drifting cloud shadows reach the sea too (sky.ts)
+    cloudShader(shader);
   };
   return {
     material, texture,

@@ -1,0 +1,35 @@
+/* TypeGuru glyphs. Keep the same classes in React and prerendered HTML.
+   The three third-party marks still use the PrimeIcons font. */
+.pi:not(.pi-google, .pi-github, .pi-telegram) {
+    display: inline-grid;
+    place-content: center;
+    font-family: inherit;
+}
+.pi:not(.pi-google, .pi-github, .pi-telegram)::before,
+.pi:not(.pi-google, .pi-github, .pi-telegram)::after {
+    content: "";
+    grid-area: 1 / 1;
+    width: 1em;
+    height: 1em;
+    background-color: currentColor;
+    -webkit-mask: var(--glyph) center / contain no-repeat;
+    mask: var(--glyph) center / contain no-repeat;
+}
+.pi:not(.pi-google, .pi-github, .pi-telegram)::after {
+    background-color: var(--icon-detail, #ac96ff);
+    -webkit-mask-image: var(--detail, linear-gradient(transparent, transparent));
+    mask-image: var(--detail, linear-gradient(transparent, transparent));
+}
+.btn-primary, .typing-paused {
+    --icon-detail: currentColor;
+}
+.tab-on .pi {
+    --icon-detail: #57f1dc;
+}
+@media (forced-colors: active) {
+    .pi::before, .pi::after {
+        forced-color-adjust: none;
+        background-color: currentColor;
+        --icon-detail: currentColor;
+    }
+}

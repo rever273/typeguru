@@ -23,7 +23,8 @@ describe("planLesson", () => {
     state.mostOpen = 6;
     for (const [index, letter] of state.openEver.entries()) {
       const key = state.keys[letter] = emptyKeyAcc();
-      for (let i = 0; i < 13; i++) foldKey(key, { lessonIndex: i, at: T0 + i * 60000, open: 6, hits: 20, misses: 0, meanMs: index === 0 && i >= 3 ? 800 : 100 });
+      // a slow lesson counts as at most half as slow again (keys-guided-v7), so a large slowdown takes many lessons to show
+      for (let i = 0; i < 40; i++) foldKey(key, { lessonIndex: i, at: T0 + i * 60000, open: 6, hits: 20, misses: 0, meanMs: index === 0 && i >= 3 ? 800 : 100 });
     }
     const now = currentKeysOf(data, {}, state);
     expect(now.keys.filter((key) => key.included).map((key) => key.letter)).toEqual(state.openEver);

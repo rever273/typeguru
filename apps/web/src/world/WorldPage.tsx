@@ -10,6 +10,7 @@ import {
     buildPrice,
     destroyPrice,
     findShore,
+    isSpecial,
     isUnlocked,
     isWallDecor,
     pickCoastChunk,
@@ -18,7 +19,6 @@ import {
     removalKind,
     removalPrice,
     REMOVAL_FACTOR,
-    unlockNeed,
     wallRot,
     wallRotAt,
     WORLD,
@@ -29,6 +29,7 @@ import {
 import { ApiRequestError, fetchCommunity, fetchCommunityLand, fetchWorldBlock, fetchWorldChanges, fetchWorldChunks, fetchWorldTile, fetchWorldTileIndex, fetchWorldState, worldBuild, worldPresence, worldDestroy, worldUndo } from '../api';
 import { currentLocale } from '../i18n';
 import { WorldEngine, type Block, type CameraView, type Hover } from './engine';
+import { lockShort, lockText } from './locks';
 import { isPendingId, PENDING_BASE, WorldSync, type SyncBlock } from './sync';
 import { WorldAdmin } from './WorldAdmin';
 import { WorldIdeas } from './WorldIdeas';
@@ -54,6 +55,8 @@ interface Notice {
 }
 
 const CAMERA_KEY = 'tg_world_camera';
+/** the loading line of the first opening goes away after this long at the latest */
+const OPENING_MS = 30_000;
 const RECENT_KEY = 'tg_world_recent';
 const DESTROY_KEY = 'tg_world_destroy_ok';
 const SEED_KEY = 'tg_world_seed';
@@ -100,21 +103,21 @@ const seedOf = (): number => {
 
 const CATEGORY_ICONS: Record<BlockCategory | 'all', string> = {
     all: 'pi-th-large',
-    terrain: 'pi-globe',
-    roads: 'pi-directions',
-    construction: 'pi-building',
-    architecture: 'pi-home',
-    decor: 'pi-star',
-    stone: 'pi-stop',
-    wood: 'pi-bars',
+    terrain: 'pi-terrain',
+    roads: 'pi-road',
+    construction: 'pi-brick',
+    architecture: 'pi-landmark',
+    decor: 'pi-image',
+    stone: 'pi-stone',
+    wood: 'pi-wood',
     colors: 'pi-palette',
-    nature: 'pi-sun',
-    letters: 'pi-language',
-    fantasy: 'pi-sparkles',
-    space: 'pi-send',
+    nature: 'pi-tree',
+    letters: 'pi-key-a',
+    fantasy: 'pi-castle',
+    space: 'pi-planet',
     street: 'pi-car',
-    harbor: 'pi-compass',
-    winter: 'pi-gift',
+    harbor: 'pi-anchor',
+    winter: 'pi-snowflake',
     unique: 'pi-crown',
 };
 
@@ -125,7 +128,7 @@ const HELP_MOUSE = [
     ['drag', 'pi-arrows-alt'],
     ['pan', 'pi-sync'],
     ['zoom', 'pi-search-plus'],
-    ['keys', 'pi-key'],
+    ['keys', 'pi-keyboard'],
     ['look', 'pi-eye'],
     ['rules', 'pi-info-circle'],
 ] as const;
@@ -147,14 +150,26 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const requestLog = useRef<RequestLog | null>(null);
     const openedAt = useRef(performance.now());
     const [state, setState] = useState<WorldState | null>(null);
-    // people online: a heartbeat of this open page (a random id made here, never stored) once a minute while the tab is visible
+    // people online: a heartbeat of this open page once a minute while the tab is visible. The id is random, kept only in this
+    // tab's sessionStorage so a reload is the same page (not a second one for 150 seconds); its last two hex digits are the look code
     const [online, setOnline] = useState<number | null>(null);
+    const onlineRef = useRef<Awaited<ReturnType<typeof worldPresence>>>({ online: 0 });
     useEffect(() => {
-        const viewer = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+        const look = (seedOf() % 100).toString(16).padStart(2, '0');
+        let kept: string | null = null;
+        try { kept = sessionStorage.getItem('tg_world_viewer'); } catch { /* storage off */ }
+        const viewer = kept && /^[0-9a-f]{24}$/.test(kept.slice(0, 24)) && kept.length === 26 ? kept.slice(0, 24) + look
+            : Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('') + look;
+        try { sessionStorage.setItem('tg_world_viewer', viewer); } catch { /* storage off */ }
         let off = false;
         const beat = () => {
             if (document.visibilityState === 'hidden') return;
-            worldPresence(viewer).then((r) => { if (!off) setOnline(r.online); }).catch(() => {});
+            worldPresence(viewer).then((r) => {
+                if (off) return;
+                onlineRef.current = r;
+                engineRef.current?.setOnline(r);
+                setOnline(r.online);
+            }).catch(() => {});
         };
         beat();
         const timer = window.setInterval(beat, 60_000);
@@ -162,6 +177,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         return () => { off = true; window.clearInterval(timer); document.removeEventListener('visibilitychange', beat); };
     }, []);
     const [failed, setFailed] = useState<'webgl' | 'load' | null>(null);
+    // the first opening, step by step: the state, then the map around the first view, then its drawing (share: the bar, 0..1)
+    const [loading, setLoading] = useState<{ step: 'connect' | 'map' | 'draw'; share: number } | null>({ step: 'connect', share: 0.05 });
     const [mode, setMode] = useState<Mode>('build');
     // no block is chosen at first: the cursor only looks around (D133); a click on the chosen card lets go of it again
     const [typeId, setTypeId] = useState<string | null>(null);
@@ -250,15 +267,13 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const seq = useRef({ sent: 0, applied: 0 });
     const live = useRef({ mode, typeId, rot, state, adminOn });
     live.current = { mode, typeId, rot, state, adminOn };
-    /** D167: the notice for a special piece this person has not opened yet, or null (open, not special, or admin mode) */
+    /** D167/D172: the notice for a special piece this person has not opened yet, or null (open, not special, or admin mode) */
     const lockOf = (id: string | null | undefined, s: { progress?: UnlockProgress } | null = live.current.state): Notice | null => {
         const b = id ? blockType(id) : undefined;
         const have = s?.progress ?? NO_PROGRESS;
-        if (!b?.unlock || live.current.adminOn || isUnlocked(b, have)) return null;
-        const need = unlockNeed(b.unlock);
+        if (!b || !isSpecial(b) || live.current.adminOn || isUnlocked(b, have)) return null;
         return {
-            key: 'world.locked',
-            values: { name: t(`worldBlocks.${b.id}`), letters: need.letters, lessons: need.lessons, haveLetters: have.letters, haveLessons: have.lessons },
+            ...lockText(b, have, t(`worldBlocks.${b.id}`), (v) => v.toLocaleString(currentLocale()), (key, values) => t(key, values)),
             tone: 'info',
             practice: true,
         };
@@ -308,6 +323,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             return;
         }
         engineRef.current = engine;
+        engine.setOnline(onlineRef.current);
         if (reservedRuns.current) engine.setReserved(reservedRuns.current);
         const log = new RequestLog();
         log.start();
@@ -339,18 +355,52 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             (c) => {
                 applyServer((c as WorldChanges & { stamp?: number }).stamp ?? 0, c.wallet, c.figures);
                 showActivity.current(c);
+                // the machines go to the monument's new blocks (engine: only those on its land)
+                engine.construction(c.changes.filter((ch) => ch[1] === 'build').map((ch) => ({ x: ch[2], y: ch[3], z: ch[4] })));
             },
         );
         syncRef.current = sync;
         if (debug) (window as unknown as { __worldSync?: WorldSync }).__worldSync = sync;
         let closed = false;
+        // the loading line: 'connect' until the state, 'map' until the chunks in view are known (after the first view is placed),
+        // 'draw' until their meshes are built; given up after OPENING_MS whatever happens (a failed chunk waits for its retry)
+        let phase: 'connect' | 'map' | 'draw' = 'connect';
+        let placed = false;
+        let mostLeft = 0;
+        const openedAtMs = performance.now();
+        const show = (step: 'connect' | 'map' | 'draw', share: number) =>
+            setLoading((prev) => (prev && prev.step === step && Math.abs(prev.share - share) < 0.02 ? prev : { step, share }));
+        const openingTimer = setInterval(() => {
+            if (closed) return;
+            const late = performance.now() - openedAtMs > OPENING_MS;
+            if (phase === 'connect') return show('connect', 0.08);
+            if (phase === 'map') {
+                if (!placed && !late) return show('map', 0.15);
+                const keys = engine.visibleChunks();
+                const known = keys.filter(([cx, cz]) => sync.isLoaded(cx, cz)).length;
+                if (known < keys.length && !late) return show('map', 0.15 + (0.55 * known) / keys.length);
+                phase = 'draw';
+            }
+            const left = engine.pendingRebuild;
+            mostLeft = Math.max(mostLeft, left);
+            if (!engine.rebuilding || late) {
+                clearInterval(openingTimer);
+                setLoading(null);
+                engine.constructionFromNewest();
+                return;
+            }
+            show('draw', 0.7 + 0.3 * (mostLeft ? 1 - left / mostLeft : 1));
+        }, 120);
         let loadTimer: ReturnType<typeof setTimeout> | null = null;
         let saveTimer: ReturnType<typeof setTimeout> | null = null;
         const load = () => {
             if (loadTimer) clearTimeout(loadTimer);
             loadTimer = setTimeout(() => {
                 // nearest first; what was read before stays known, so only new ground is asked for
-                sync.ensure(engine.visibleChunks()).catch(() => {});
+                sync
+                    .ensure(engine.visibleChunks())
+                    .then(() => engine.constructionFromNewest())
+                    .catch(() => {});
             }, 250);
         };
         refreshChunks.current = load;
@@ -370,6 +420,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 sync.since = s.revision;
                 serverWallet.current = s.wallet;
                 setState(s);
+                phase = 'map';
                 // D168: "Look" on the practice page opens the world at a shared monument (?x=..&z=..)
                 const asked = new URLSearchParams(window.location.search);
                 const ax = Number(asked.get('x'));
@@ -387,9 +438,14 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 // D151: a builder's first view opens at their newest block, wherever the world has grown since
                 else if (s.home) await goHome(engine, sync, s.home);
                 else await goCoast(engine, sync, s, seedOf());
+                placed = true;
                 sync.start();
             } catch {
-                if (!closed) setFailed('load');
+                clearInterval(openingTimer);
+                if (!closed) {
+                    setLoading(null);
+                    setFailed('load');
+                }
             }
         })();
         // Render one picture per task to keep GPU readbacks from blocking a whole batch.
@@ -401,6 +457,11 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             iconTimer = null;
             if (closed) return;
             if (document.visibilityState === 'hidden') return;
+            // the world first: while the loaded area is still being drawn (the first opening) the pictures wait, a readback each
+            if (engine.rebuilding) {
+                iconTimer = setTimeout(next, 120);
+                return;
+            }
             const id = iconPriority.current.find((candidate) => remaining.has(candidate));
             if (!id) {
                 if (madeCount) {
@@ -462,6 +523,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         }
         return () => {
             closed = true;
+            clearInterval(openingTimer);
             wakeIcons.current = () => {};
             document.removeEventListener('visibilitychange', wake);
             sync.stop();
@@ -1256,15 +1318,15 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             type="button"
                             role="option"
                             aria-selected={b.id === typeId}
-                            className={`world-card${b.id === typeId && mode === 'build' ? ' on' : ''}${b.unlock && !adminOn && !isUnlocked(b, progress) ? ' locked' : ''}`}
+                            className={`world-card${b.id === typeId && mode === 'build' ? ' on' : ''}${isSpecial(b) && !adminOn && !isUnlocked(b, progress) ? ' locked' : ''}`}
                             onClick={() => chooseRef.current(b.id)}
                             data-testid={`block-${b.id}`}
                         >
                             {icons[b.id] ? <img src={icons[b.id]} alt="" /> : <span className="world-icon-empty" />}
                             <span className="world-card-name">{name(b.id)}</span>
-                            {b.unlock && !adminOn && !isUnlocked(b, progress) ? (
+                            {isSpecial(b) && !adminOn && !isUnlocked(b, progress) ? (
                                 <span className="world-card-price world-card-lock">
-                                    <i className="pi pi-lock" aria-hidden="true" /> {t('world.lockedShort', { letters: unlockNeed(b.unlock).letters })}
+                                    <i className="pi pi-lock" aria-hidden="true" /> {(({ key, values }) => t(key, values))(lockShort(b, fmt))}
                                 </span>
                             ) : (
                                 <span className={`world-card-price${balance < b.cost ? ' short' : ''}`}>{fmt(b.cost)}</span>
@@ -1358,8 +1420,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         (
                             [
                                 ['land', 'pi-map'],
-                                ['blocks', 'pi-box'],
-                                ['typed', 'pi-pencil'],
+                                ['blocks', 'pi-blocks'],
+                                ['typed', 'pi-keyboard'],
                                 ['builders', 'pi-users'],
                             ] as const
                         ).map(([k, icon]) => (
@@ -1401,7 +1463,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             [
                                 ['earned', 'pi-wallet'],
                                 ['buildSpent', 'pi-hammer'],
-                                ['destroySpent', 'pi-eraser'],
+                                ['destroySpent', 'pi-pickaxe'],
                                 ['built', 'pi-plus-circle'],
                                 ['destroyed', 'pi-minus-circle'],
                             ] as const
@@ -1444,7 +1506,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             className={`world-mode${mode === 'build' ? ' on' : ''}`}
                             onClick={() => setMode('build')}
                         >
-                            <i className="pi pi-plus" aria-hidden="true" /> {t('world.build')}
+                            <i className="pi pi-hammer" aria-hidden="true" /> {t('world.build')}
                         </button>
                         <button
                             type="button"
@@ -1453,7 +1515,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             className={`world-mode world-mode-destroy${mode === 'destroy' ? ' on' : ''}`}
                             onClick={toDestroy}
                         >
-                            <i className="pi pi-eraser" aria-hidden="true" /> {t('world.destroy')}
+                            <i className="pi pi-pickaxe" aria-hidden="true" /> {t('world.destroy')}
                         </button>
                         <button
                             type="button"
@@ -1581,7 +1643,20 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         </div>
                     )}
                     {DEBUG_PANEL && <pre className="world-debug" ref={debugEl} />}
-                    {!state && !failed && <div className="world-overlay">{t('common.loading')}</div>}
+                    {loading && !failed && (
+                        <div className="world-overlay world-loading" role="status" aria-live="polite">
+                            <span>
+                                {loading.step === 'connect'
+                                    ? t('world.loadingSteps.connect')
+                                    : loading.step === 'map'
+                                      ? t('world.loadingSteps.map')
+                                      : t('world.loadingSteps.draw')}
+                            </span>
+                            <span className="world-loading-bar" aria-hidden="true">
+                                <span style={{ width: `${Math.round(loading.share * 100)}%` }} />
+                            </span>
+                        </div>
+                    )}
                     {failed === 'load' && <div className="world-overlay">{t('world.errors.NETWORK')}</div>}
                     {state && state.figures.land === 0 && <div className="world-empty">{t('world.empty')}</div>}
                     {state && !state.signedIn && (
@@ -1643,7 +1718,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             <i className="pi pi-compass" aria-hidden="true" /> <span className="world-tool-label">{t('world.centre')}</span>
                         </button>
                         <button type="button" className="btn" onClick={() => void coast()} title={t('world.coast')}>
-                            <i className="pi pi-send" aria-hidden="true" /> <span className="world-tool-label">{t('world.coast')}</span>
+                            <i className="pi pi-ocean" aria-hidden="true" /> <span className="world-tool-label">{t('world.coast')}</span>
                         </button>
                         <button type="button" className="btn" onClick={() => setIdeasOpen((v) => !v)} aria-expanded={ideasOpen} title={t('world.ideas.title')}>
                             <i className="pi pi-lightbulb" aria-hidden="true" /> <span className="world-tool-label">{t('world.ideas.button')}</span>

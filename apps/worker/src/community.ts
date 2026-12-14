@@ -2,7 +2,7 @@ import type { Hono } from "hono";
 import type { CommunityLand, CommunityStatus } from "@typeguru/contracts";
 import { chunkOf } from "@typeguru/core";
 // the monuments' data stays out of the web bundle: a subpath of its own
-import { MONUMENTS, monument, monumentCells, monumentFootprint, monumentPrice } from "@typeguru/core/community";
+import { LAND_RUNS, monument, monumentCells, monumentFootprint, monumentPrice, MONUMENTS } from "@typeguru/core/community";
 import { readBatch } from "./owner.js";
 import type { Store } from "./store.js";
 import type { AppEnv } from "./types.js";
@@ -119,8 +119,11 @@ export async function runCommunity(s: Store, now: Date, ready: (slug: string) =>
   }
   const slug = String(current.slug);
   const cells = monumentCells(slug);
-  const price = n(current.price);
   const total = Math.min(n(current.total), cells.length);
+  // the price follows the pace in core (COMMUNITY): a change of the pace applies to the monument being built from this run on; the
+  // blocks placed before keep the price they were paid with (world_actions.price), the carried remainders are characters and stay
+  const def = monument(slug);
+  const price = def ? monumentPrice(def, n(current.total)) : n(current.price);
   let placed = n(current.placed);
   const queue = (await s.prepare("SELECT id, owner_id, chars FROM community_queue ORDER BY id LIMIT ?1", COMMUNITY_LIMITS.lessonsPerRun).all<Record<string, unknown>>()).results;
   if (queue.length === 0 || price <= 0) return out;
@@ -206,7 +209,7 @@ export async function runCommunity(s: Store, now: Date, ready: (slug: string) =>
   }
   placed += blocks.length;
   const finished = placed >= total;
-  statements.push(s.prepare(`UPDATE community_builds SET placed = ?2${finished ? ", finished_at = ?3" : ""} WHERE slug = ?1`, slug, placed, ...(finished ? [iso] : [])));
+  statements.push(s.prepare(`UPDATE community_builds SET placed = ?2, price = ?3${finished ? ", finished_at = ?4" : ""} WHERE slug = ?1`, slug, placed, price, ...(finished ? [iso] : [])));
   // the lessons stop queueing until the next monument starts (the next run)
   if (finished) statements.push(s.prepare("UPDATE world_meta SET community = NULL WHERE id = 1"));
   await s.batch(statements);
@@ -215,25 +218,8 @@ export async function runCommunity(s: Store, now: Date, ready: (slug: string) =>
   return out;
 }
 
-let landMemo: CommunityLand["runs"] | null = null;
-/** the columns of every approved monument as runs along x, computed once per isolate (no database read) */
-export function communityLand(): CommunityLand["runs"] {
-  if (landMemo) return landMemo;
-  const rows = new Map<number, number[]>();
-  for (const m of MONUMENTS)
-    if (m.ready) for (const [x, z] of monumentFootprint(m.slug)) (rows.get(z) ?? rows.set(z, []).get(z)!).push(x);
-  const runs: CommunityLand["runs"] = [];
-  for (const [z, xs] of [...rows].sort((a, b) => a[0] - b[0])) {
-    xs.sort((a, b) => a - b);
-    let start = xs[0]!;
-    for (let i = 1; i <= xs.length; i++)
-      if (i === xs.length || xs[i]! > xs[i - 1]! + 1) {
-        runs.push([z, start, xs[i - 1]!]);
-        start = xs[i]!;
-      }
-  }
-  return (landMemo = runs);
-}
+/** the columns of every approved monument as runs along x: generated with the designs (core land.data.ts), no drawing and no database read */
+export const communityLand = (): CommunityLand["runs"] => LAND_RUNS as CommunityLand["runs"];
 
 /** the current monument, how far it is and this person's share; null when none is being built (the campaign is over or not started) */
 export function communityRoutes(app: Hono<AppEnv>): void {

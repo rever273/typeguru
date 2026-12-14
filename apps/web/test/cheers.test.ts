@@ -69,8 +69,8 @@ describe("encouragement after a lesson", () => {
   });
 
   it("speaks of every new level with its title, and of the daily goal once", () => {
-    expect(levelCheer(4, 5, "Eager Beginner")).toMatchObject({ icon: "🏆", values: { level: 5, rank: "Eager Beginner" } });
-    expect(levelCheer(5, 6, "X")).toMatchObject({ icon: "⭐", values: { level: 6 } });
+    expect(levelCheer(4, 5, "Eager Beginner")).toMatchObject({ icon: "pi-trophy", values: { level: 5, rank: "Eager Beginner" } });
+    expect(levelCheer(5, 6, "X")).toMatchObject({ icon: "pi-star-fill", values: { level: 6 } });
     expect(levelCheer(8, 11, "X")?.values).toMatchObject({ level: 11 });
     expect(levelCheer(6, 6, "X")).toBeNull();
     expect(dailyGoalCheer(14 * 60, 90_000, 15)?.text).toBe("dailyGoal");

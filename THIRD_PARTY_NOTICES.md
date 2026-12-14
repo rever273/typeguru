@@ -28,6 +28,8 @@ derived lists are shared under [CC BY-SA 4.0](https://creativecommons.org/licens
   the notice is reproduced in `third-party/scowl-COPYRIGHT.txt`.
 - Russian valid words: [russian-words](https://github.com/danakt/russian-words), MIT, Copyright (c) 2020 Danakt Frost
   (`third-party/russian-words-LICENSE.txt`).
+- Russian spellings are also checked against [dictionary-ru](https://github.com/wooorm/dictionaries/tree/main/dictionaries/ru)
+  (BSD-3-Clause) with `nspell`. Both are local build inputs and are not bundled.
 - keybr.com's blacklists (AGPL-3.0) were applied to remove offensive words.
 
 The Spanish list `content/typing/words-es.txt` and its derived `content/typing/models/model-es.data` use

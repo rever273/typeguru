@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import { typeGuruIcons } from "./icons.ts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import en from "./src/i18n/locales/en.ts";
@@ -130,7 +131,7 @@ export default defineConfig({
   root: here,
   // model file is bundled into the Worker as a data URL (apps/worker/src/keyData.ts)
   assetsInclude: ["**/*.data"],
-  plugins: [devPages(), searchPages(), devLicences(), react(), cloudflare({ configPath: path.join(root, "wrangler.jsonc"), persistState: { path: path.join(root, ".wrangler", "state") } })],
+  plugins: [typeGuruIcons(), devPages(), searchPages(), devLicences(), react(), cloudflare({ configPath: path.join(root, "wrangler.jsonc"), persistState: { path: path.join(root, ".wrangler", "state") } })],
   server: { host: "127.0.0.1", port: 5173 },
   // the licence texts of the bundled libraries are published with the page, as their licences ask
   build: { sourcemap: false, license: { fileName: "third-party-licenses.txt" } },

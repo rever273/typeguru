@@ -145,6 +145,8 @@ const es = {
     dailyGoal: "Meta del día: {{minutes}} de {{goal}} min ({{percent}}%)",
     offlineBanner: "Práctica sin conexión — no se guarda, sin XP",
     focusLabel: "Foco",
+    focusSpeed: "velocidad {{speed}} → {{target}}",
+    focusErrors: "errores {{rate}}",
     focusTitle: "La letra que más entrena esta lección: la tecla abierta más débil.",
     avgSpeed: "Velocidad media",
     avgSpeedTitle: "Mediana de velocidad de tus últimas 10 lecciones. Cada tecla abierta debe alcanzar la velocidad objetivo antes de que se abra la siguiente letra; la meta es hacia dónde vas. Ambas se fijan en Ajustes.",

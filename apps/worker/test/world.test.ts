@@ -241,7 +241,7 @@ describe("TypeWorld map rules", () => {
       db.prepare("INSERT INTO owner_state(owner_id, lang, state_version, rules_version, seq, lessons_done, state_json, rings_json, pairs_json, updated_at) VALUES (?1, ?2, 1, 'x', ?3, ?3, ?4, '{}', '{}', 'x')").bind(a.id, lang, lessons, JSON.stringify({ m, o: open, t: null, k: {}, l: {} }));
     await db.prepare("INSERT OR IGNORE INTO owners(id, kind, created_at, last_seen_at) VALUES (?1, 'user', 'x', 'x')").bind(a.id).run();
     await db.batch([state("en", 9, [..."enitrlsauo".split(""), "d"], 10), state("ru", 10, [], 4)]);
-    expect((await raw(app, "GET", "/api/v1/world/state", { jar: a.jar })).body.progress).toEqual({ letters: 11, lessons: 14 });
+    expect((await raw(app, "GET", "/api/v1/world/state", { jar: a.jar })).body.progress).toEqual({ letters: 11, lessons: 14, bestWpm: 0, bestAccuracy: 0, bestStreak: 0, chars: 0, alphabet: 0 });
     expect((await build(app, clock, a, 1, 0, 0)).status).toBe(201);
     expect((await build(app, clock, a, 1, 1, 0, "fountain")).body.error.code).toBe("BLOCK_LOCKED");
     await db.prepare("UPDATE owner_state SET lessons_done = 5 WHERE owner_id = ?1 AND lang = 'ru'").bind(a.id).run();
@@ -250,6 +250,35 @@ describe("TypeWorld map rules", () => {
     expect((await blockAt(1, 1, 0))!.type).toBe("fountain");
     // group 2 needs 16 letters
     expect((await build(app, clock, a, 0, 2, 0, "treasure_chest")).body.error.code).toBe("BLOCK_LOCKED");
+  });
+
+  it("D172: an achievement piece needs its achievement, from the owner state of any layout; letters and lessons alone do not open it", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 1000);
+    expect((await build(app, clock, a, 0, 0, 0)).status).toBe(201);
+    await db.prepare("INSERT OR IGNORE INTO owners(id, kind, created_at, last_seen_at) VALUES (?1, 'user', 'x', 'x')").bind(a.id).run();
+    const state = (lang: string, open: number, wpm: number, chars: number) =>
+      db
+        .prepare("INSERT INTO owner_state(owner_id, lang, state_version, rules_version, seq, lessons_done, best_wpm, chars_total, state_json, rings_json, pairs_json, updated_at) VALUES (?1, ?2, 1, 'x', 50, 50, ?3, ?4, ?5, '{}', '{}', 'x')")
+        .bind(a.id, lang, wpm, chars, JSON.stringify({ m: open, o: [], t: null, k: {}, l: {} }));
+    await db.batch([state("en", 26, 48.7, 400_000), state("ru", 12, 31, 650_000)]);
+    const refused = await build(app, clock, a, 0, 1, 0, "keyboard_silver");
+    expect(refused.status).toBe(403);
+    expect(refused.body.error.code).toBe("BLOCK_LOCKED");
+    expect(refused.body.error.details).toMatchObject({ achievement: "speed50", need: 50, progress: { letters: 26, lessons: 100, bestWpm: 48.7, chars: 1_050_000, alphabet: 1 } });
+    expect((await wallet(a.id))!.balance).toBe(990);
+    // 30 WPM, a million characters over both layouts, every English letter: open; a hundred lessons over both layouts: the bell
+    for (const [x, type] of [[0, "keyboard_bronze"], [1, "globe"], [2, "alphabet_tree"], [3, "great_bell"]] as const) {
+      expect((await build(app, clock, a, x, 0, 1)).status).toBe(201);
+      const placed = await build(app, clock, a, x, 1, 1, type);
+      expect(placed.status, type).toBe(201);
+    }
+    // the rest stay closed: no 100% lesson, no long run, not 1000 lessons
+    for (const type of ["crystal_quill", "golden_trophy", "typewriter", "keyboard_gold"])
+      expect((await build(app, clock, a, 0, 1, 0, type)).body.error.code, type).toBe("BLOCK_LOCKED");
+    await db.prepare("UPDATE owner_state SET best_wpm = 50.2 WHERE owner_id = ?1 AND lang = 'ru'").bind(a.id).run();
+    expect((await build(app, clock, a, 0, 1, 0, "keyboard_silver")).status).toBe(201);
   });
 
   it("a retry with the same id answers the stored outcome without paying again; another payload under that id is refused", async () => {
@@ -1004,5 +1033,41 @@ describe("TypeWorld online", () => {
     await beat(app, "c".repeat(24));
     expect(await count("world_presence")).toBe(1);
     expect((await beat(app, "not hex!")).status).toBe(400);
+  });
+
+  // D173: the crowd answer carries one look code per page and the shared celebration clocks of the last 150 seconds
+  const crowd = (app: App, viewer: string, jar?: Jar) => raw(app, "POST", "/api/v1/world/presence?crowd=1", { body: { viewer }, jar });
+  it("answers the crowd's look codes: a guest's from its id's last two hex digits, an account's from its id", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    expect((await crowd(app, "a".repeat(22) + "11")).body).toEqual({ online: 1, costumes: [17], events: {} });
+    expect((await crowd(app, "b".repeat(22) + "63")).body).toEqual({ online: 2, costumes: [17, 99], events: {} });
+    // the same page again: still one page and one code
+    expect((await crowd(app, "b".repeat(22) + "63")).body).toEqual({ online: 2, costumes: [17, 99], events: {} });
+    const a = await player(app, clock, "crowd@example.test", 0);
+    const r = await crowd(app, "c".repeat(24), a.jar);
+    const digits = a.id.replace(/\D/g, "").slice(-2);
+    const code = digits ? Number(digits) : Array.from(a.id).reduce((v, ch) => (31 * v + ch.charCodeAt(0)) % 100, 0);
+    expect(r.body.costumes).toEqual([17, 99, code].sort((x, y) => x - y));
+    expect((await beat(app, "d".repeat(24))).body).toEqual({ online: 4 });
+  });
+
+  it("a lesson that opens a letter sets the shared letter clock, which the crowd sees for 150 seconds", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const jar = new Jar();
+    let opened = false;
+    for (let i = 0; i < 8 && !opened; i++) {
+      const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+      const done = await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: typed(clock, plan, 60000 / plan.targetCpm / 1.5) });
+      expect(done.status).toBe(200);
+      opened = done.body.newKeys.length > 0;
+      if (!opened) clock.ms += 60_000;
+    }
+    expect(opened).toBe(true);
+    const events = (await crowd(app, "e".repeat(24))).body.events;
+    expect(events.letter).toBe(Math.floor(clock.ms / 10_000) * 10_000);
+    clock.ms += 160_000;
+    expect((await crowd(app, "e".repeat(24))).body.events).toEqual({});
   });
 });

@@ -59,6 +59,8 @@ export interface OwnerState {
   today: [string, number] | null;
   /** the figures of the Top boards (TG_006) */
   top: TopState;
+  /** replay of recorded v4 lessons only (foldKey); never stored */
+  plainSpeed?: boolean;
   /** which stored parts are in memory; a state with a missing part can be read but never folded */
   loaded: { rings: boolean; pairs: boolean };
 }
@@ -99,7 +101,7 @@ export function foldLesson(state: OwnerState, r: LessonRecord, localDay: string,
   state.mostOpen = Math.max(state.mostOpen, open);
   for (const l of r.open) if (!state.openEver.includes(l)) state.openEver.push(l);
   for (const l of r.opened ?? []) if (!state.openEver.includes(l)) state.openEver.push(l);
-  for (const f of r.letters) foldKey((state.keys[f.letter] ??= emptyKeyAcc()), { lessonIndex, at, open, hits: f.hits, misses: f.misses, meanMs: f.meanMs });
+  for (const f of r.letters) foldKey((state.keys[f.letter] ??= emptyKeyAcc()), { lessonIndex, at, open, hits: f.hits, misses: f.misses, meanMs: f.meanMs }, state.plainSpeed);
   for (const p of r.pairs) {
     const s = (state.pairs[p.pair] ??= [0, 0, 0]);
     s[0] += p.count;
@@ -232,7 +234,7 @@ export function serializeState(s: OwnerState): StoredState {
   const samples: Record<string, number[][]> = {};
   const recent: Record<string, Array<[number, number]>> = {};
   for (const [letter, a] of Object.entries(s.keys)) {
-    k[letter] = [a.n, a.filtered, a.best, a.um, a.up, a.hits, a.misses];
+    k[letter] = [a.n, a.filtered, a.best, a.um, a.up, a.hits, a.misses, a.weight];
     samples[letter] = a.samples.map((x) => [x.index, x.at, x.timeToType, x.filteredTimeToType]);
     recent[letter] = a.recent;
   }
@@ -264,9 +266,9 @@ export const scalarsOf = (s: OwnerState): StateScalars => ({
 
 /** the inverse of serializeState; a part that is not given stays empty and is marked as not loaded (such a state is never folded) */
 export function deserializeState(scalars: StateScalars, parts: { core: string; rings?: string | null; pairs?: string | null }): OwnerState {
-  const core = JSON.parse(parts.core) as { m: number; o: string[]; t: [string, number] | null; l: TopState; q?: number; k: Record<string, [number, number | null, number | null, number, number, number, number]> };
+  const core = JSON.parse(parts.core) as { m: number; o: string[]; t: [string, number] | null; l: TopState; q?: number; k: Record<string, [number, number | null, number | null, number, number, number, number, number]> };
   const s: OwnerState = { ...emptyState(), ...scalars, mostOpen: core.m, openEver: core.o, today: core.t, top: core.l };
-  for (const [letter, [n, filtered, best, um, up, hits, misses]] of Object.entries(core.k)) s.keys[letter] = { n, filtered, best, um, up, hits, misses, samples: [], recent: [] };
+  for (const [letter, [n, filtered, best, um, up, hits, misses, weight]] of Object.entries(core.k)) s.keys[letter] = { n, weight, filtered, best, um, up, hits, misses, samples: [], recent: [] };
   s.loaded = { rings: parts.rings != null, pairs: parts.pairs != null };
   s.training.count = core.q ?? 0;
   if (parts.rings != null) {

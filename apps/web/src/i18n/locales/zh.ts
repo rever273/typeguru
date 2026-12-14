@@ -145,6 +145,8 @@ const zh = {
     dailyGoal: "每日目标：{{minutes}}/{{goal}} 分钟（{{percent}}%）",
     offlineBanner: "离线练习 — 不保存，无 XP",
     focusLabel: "重点",
+    focusSpeed: "速度 {{speed}} → {{target}}",
+    focusErrors: "错误 {{rate}}",
     focusTitle: "本课重点练习的字母：已解锁按键中最弱的一个。",
     avgSpeed: "平均速度",
     avgSpeedTitle: "最近 10 节课速度的中位数。每个已解锁按键达到目标速度后才会解锁下一个字母；最终目标是你努力的方向。两者都在设置中指定。",

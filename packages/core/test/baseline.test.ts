@@ -18,7 +18,7 @@ describe("golden: data", () => {
   });
   it("lesson text for given open keys, focus and seed is identical", () => {
     for (const c of fixture<any[]>("lesson-text.json")) {
-      const tokens = keyLessonText(data.words, data.wordSet, data.model, { letters: new Set(data.lettersByFrequency.slice(0, c.open)), focused: c.focused }, c.count, seeded(c.seed));
+      const tokens = keyLessonText(data.words, data.wordSet, data.model, { letters: new Set(data.lettersByFrequency.slice(0, c.open)), focused: c.focused }, c.count, seeded(c.seed), undefined, true);
       expect(tokens).toEqual(c.tokens);
     }
   });

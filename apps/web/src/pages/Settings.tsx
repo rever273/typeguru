@@ -428,7 +428,7 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
                         />
                         <div className="settings-keyboard">
                             <label className="settings-label" htmlFor="set-keyboard-view">
-                                <i className="pi pi-th-large" aria-hidden="true" /> {t('settings.keyboard')}
+                                <i className="pi pi-keyboard" aria-hidden="true" /> {t('settings.keyboard')}
                             </label>
                             <span className="settings-keyboard-row">
                             <select

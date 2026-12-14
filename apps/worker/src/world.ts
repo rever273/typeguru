@@ -1,6 +1,6 @@
 import type { Context, Hono } from "hono";
 import { WorldBanRequestSchema, WorldPresenceSchema, WorldPerfReportSchema, type WorldPerfReport, type WorldPerfReportRow, WorldBuildRequestSchema, WorldDestroyRequestSchema, WorldUndoRequestSchema, type WorldActionResult, type WorldAdminUser, type WorldBlockInfo, type WorldChangeTuple, type WorldChanges, type WorldChunks, type WorldFigures, type WorldMode, type WorldState, type WorldTile, type WorldTileIndex, type WorldWallet, WORLD_TILE_CHUNKS } from "@typeguru/contracts";
-import { blockType, buildFactor, isUnlocked, unlockNeed, type UnlockProgress, buildPrice, buildShapeError, CATALOG_VERSION, cellKey, chunkOf, flatError, holdsDecor, isWallDecor, packChunk, removalKind, removalPrice, slotOf, wallBehind, wallError, wouldFloat, WORLD, type Neighbour, type NeighbourAt, type PlacedBlock } from "@typeguru/core";
+import { ACHIEVEMENTS, blockType, buildFactor, isSpecial, isUnlocked, unlockNeed, unlockProgress, type UnlockProgress, buildPrice, buildShapeError, CATALOG_VERSION, cellKey, chunkOf, flatError, holdsDecor, isWallDecor, packChunk, removalKind, removalPrice, slotOf, wallBehind, wallError, wouldFloat, WORLD, type Neighbour, type NeighbourAt, type PlacedBlock } from "@typeguru/core";
 import type { ZodType } from "zod";
 import { isAdmin } from "./acquisition.js";
 import { communityForgetStatements, communityMergeStatements } from "./community.js";
@@ -145,7 +145,7 @@ const RULE_TEXT: Record<string, string> = {
   UNDO_EXPIRED: "It is too late to undo this block",
   NOT_ADMIN: "Only an administrator can do that",
   ROTATION_INVALID: "This block cannot be turned that way",
-  BLOCK_LOCKED: "This piece opens with more learned letters",
+  BLOCK_LOCKED: "This piece is not open for this account yet",
   ZONE_RESERVED: "This place is kept for a shared monument",
 };
 /** the trigger's code inside a D1 error message, or null for any other failure */
@@ -279,16 +279,28 @@ async function smallBody<T>(c: Context<AppEnv>, schema: ZodType<T>, max = MAX_BO
 /**
  * D167: the learned letters (the most open in any layout: the most open in one lesson, or the letters ever opened) and the completed
  * practice lessons of all layouts, from the derived owner state (one row per layout). The Test mode keeps its own table and counts for neither.
+ * D172: with the bests and the characters of each layout, for the achievements (unlockProgress folds the rows).
  */
 const PROGRESS_SQL =
-  "SELECT COALESCE(MAX(MAX(COALESCE(json_extract(state_json, '$.m'), 0), COALESCE(json_array_length(state_json, '$.o'), 0))), 0) AS letters, COALESCE(SUM(lessons_done), 0) AS lessons FROM owner_state WHERE owner_id = ?1";
-const progressOf = (r: Record<string, unknown> | undefined): UnlockProgress => ({ letters: n(r?.letters), lessons: n(r?.lessons) });
+  "SELECT lang, MAX(COALESCE(json_extract(state_json, '$.m'), 0), COALESCE(json_array_length(state_json, '$.o'), 0)) AS letters, lessons_done AS lessons, best_wpm, best_accuracy, best_streak, chars_total FROM owner_state WHERE owner_id = ?1";
+const progressOf = (rows: Array<Record<string, unknown>> | undefined): UnlockProgress =>
+  unlockProgress(
+    (rows ?? []).map((r) => ({
+      lang: String(r.lang ?? ""),
+      letters: n(r.letters),
+      lessons: n(r.lessons),
+      bestWpm: n(r.best_wpm),
+      bestAccuracy: n(r.best_accuracy),
+      bestStreak: n(r.best_streak),
+      chars: n(r.chars_total),
+    })),
+  );
 
 /** the owner reads of a world route, plus the shared ones; the wallet (and with `progress` the learned letters) of nobody is empty */
 async function readWorld(c: Context<AppEnv>, shared: D1PreparedStatement[], progress = false): Promise<{ owner: string | null; shared: Array<D1Result<Record<string, unknown>>>; wallet: WorldWallet; progress: UnlockProgress }> {
   const s = c.get("store");
   const { owner, results } = await readBatch(c, (o) => [...shared, s.prepare(WALLET_SQL, o), ...(progress ? [s.prepare(PROGRESS_SQL, o)] : [])]);
-  if (owner) return { owner, shared: results.slice(0, shared.length), wallet: walletOf(results[shared.length]!.results[0]), progress: progressOf(progress ? results[shared.length + 1]!.results[0] : undefined) };
+  if (owner) return { owner, shared: results.slice(0, shared.length), wallet: walletOf(results[shared.length]!.results[0]), progress: progressOf(progress ? results[shared.length + 1]!.results : undefined) };
   return { owner: null, shared: shared.length ? await s.batch(shared) : [], wallet: walletOf(undefined), progress: progressOf(undefined) };
 }
 
@@ -659,9 +671,13 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
       async () => {
         // D167: a special piece needs its group of letters (an administrator builds anything); the progress only grows, so a check before
         // the insert is enough
-        if (type.unlock && !admin) {
-          const progress = progressOf((await s.prepare(PROGRESS_SQL, owner).first<Record<string, unknown>>()) ?? undefined);
-          if (!isUnlocked(type, progress)) throw ruleError("BLOCK_LOCKED", { group: type.unlock, need: unlockNeed(type.unlock), progress });
+        if (isSpecial(type) && !admin) {
+          const progress = progressOf((await s.prepare(PROGRESS_SQL, owner).all<Record<string, unknown>>()).results);
+          if (!isUnlocked(type, progress))
+            throw ruleError("BLOCK_LOCKED", {
+              ...(type.achievement ? { achievement: type.achievement, need: ACHIEVEMENTS[type.achievement].need } : { group: type.unlock, need: unlockNeed(type.unlock!) }),
+              progress,
+            });
         }
         // D129: nothing on a thin block, no thin block under a block
         if (body.y >= 1) {
@@ -850,21 +866,35 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
   // "online": the heartbeat of an open page (once a minute) and the number of pages seen in the last 150 seconds
   app.post("/api/v1/world/presence", async (c) => {
     const body = await smallBody(c, WorldPresenceSchema);
+    const crowd = c.req.query("crowd") === "1";
+    const account = await accountOf(c);
+    const digits = account?.id.replace(/\D/g, "").slice(-2);
+    const costume = digits ? Number(digits) : account
+      ? Array.from(account.id).reduce((v, ch) => (31 * v + ch.charCodeAt(0)) % 100, 0)
+      : parseInt(body.viewer.slice(-2), 16) % 100;
     const s = c.get("store");
     const now = deps.now().getTime();
-    const [, , count] = await s.batch([
+    const [, , count, events] = await s.batch([
       s.prepare("DELETE FROM world_presence WHERE seen_ms < ?1", now - PRESENCE_KEEP_MS),
       s.prepare(
-        `INSERT INTO world_presence(viewer, seen_ms) SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM world_presence WHERE viewer = ?1)
+        `INSERT INTO world_presence(viewer, seen_ms, costume) SELECT ?1, ?2, ?5 WHERE EXISTS (SELECT 1 FROM world_presence WHERE viewer = ?1)
            OR (SELECT COUNT(*) FROM world_presence WHERE seen_ms >= ?3) < ?4
-         ON CONFLICT(viewer) DO UPDATE SET seen_ms = excluded.seen_ms`,
+         ON CONFLICT(viewer) DO UPDATE SET seen_ms = excluded.seen_ms, costume = excluded.costume`,
         body.viewer,
         now,
         now - PRESENCE_ONLINE_MS,
         PRESENCE_MAX,
+        costume,
       ),
-      s.prepare("SELECT COUNT(*) AS online FROM world_presence WHERE seen_ms >= ?1", now - PRESENCE_ONLINE_MS),
+      s.prepare(crowd ? "SELECT costume, COUNT(*) AS online FROM world_presence WHERE seen_ms >= ?1 GROUP BY costume"
+        : "SELECT COUNT(*) AS online FROM world_presence WHERE seen_ms >= ?1", now - PRESENCE_ONLINE_MS),
+      ...(crowd ? [s.prepare("SELECT kind, seen_ms FROM world_celebrations WHERE seen_ms >= ?1", now - 150_000)] : []),
     ]);
+    if (crowd) {
+      const costumes = count!.results.flatMap(row => Array<number>(n(row.online)).fill(n(row.costume)));
+      return c.json({ online: costumes.length, costumes,
+        events: Object.fromEntries(events!.results.map(row => [row.kind, n(row.seen_ms)])) });
+    }
     return c.json({ online: n(count!.results[0]?.online) });
   });
 

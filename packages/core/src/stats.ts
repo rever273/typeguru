@@ -250,7 +250,7 @@ export function statsFrom(data: KeyData, settings: KeySettings, src: StatsSource
  */
 export function buildStats(data: KeyData, settings: KeySettings, records: readonly LessonRecord[], input: StatsInput): Stats {
   const sorted = records.filter((r) => r.status === "completed" || r.status === "interrupted").slice().sort(byEnd);
-  const state = stateOf(sorted, input.timezone);
+  const state = stateOf(sorted, input.timezone, settings);
   const recent = sorted.slice(-STATS_LESSONS);
   const daily = sorted.length > STATS_LESSONS ? dailyOfRecords(sorted, (r) => localDateIn(input.timezone, new Date(r.endedAt))) : null;
   return statsFrom(data, settings, { state, recent, daily, rebuilding: false }, input);

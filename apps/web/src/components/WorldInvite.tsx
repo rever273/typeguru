@@ -29,7 +29,7 @@ export async function inviteAfterLesson(charsTotal: number | undefined): Promise
   saveInviteState(state);
   if (!invite) return;
   if (invite.first) window.dispatchEvent(new CustomEvent<WorldInviteDetail>(WORLD_INVITE_EVENT, { detail: { points: invite.points, guest } }));
-  else cheer({ kind: "world", icon: "🌍", text: guest ? "worldInviteGuest" : "worldInvite", values: { points: invite.points }, to: "/world", ms: 12_000 });
+  else cheer({ kind: "world", icon: "pi-globe", text: guest ? "worldInviteGuest" : "worldInvite", values: { points: invite.points }, to: "/world", ms: 12_000 });
 }
 
 /** the first invitation, in the middle of the screen */
@@ -47,9 +47,9 @@ export function WorldInvite({ points, guest, onOpen, onClose }: { points: number
         <i className="pi pi-times" aria-hidden="true" />
       </button>
       <div className="world-invite-hero" aria-hidden="true">
-        <span className="world-invite-side">🌋</span>
-        <span className="world-invite-main">🏰</span>
-        <span className="world-invite-side">🛸</span>
+        <span className="world-invite-side"><i className="pi pi-volcano" /></span>
+        <span className="world-invite-main"><i className="pi pi-castle" /></span>
+        <span className="world-invite-side"><i className="pi pi-planet" /></span>
         <span className="world-invite-ground" />
       </div>
       <div className="world-invite-body">

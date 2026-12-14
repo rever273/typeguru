@@ -15,6 +15,21 @@ Object.assign(globalThis, { React });
 afterEach(() => vi.unstubAllGlobals());
 
 describe("statistics speed units", () => {
+  it("fills by goal readiness and distinguishes focus, newly opened and next keys", async () => {
+    vi.stubGlobal("window", { addEventListener() {}, removeEventListener() {} });
+    const { KeyChips } = await import("../src/pages/KeyBuilder");
+    const base = fixture.analytics.all.summary.keyBuilder.keys[0];
+    const keys = ["e", "n", "i", "a"].map((letter, i) => ({
+      ...base, letter, included: i < 2, focused: i === 0, cpm: i === 0 ? 200 : null, goalReadiness: 0.72,
+    }));
+    const previousKeys = keys.map((k, i) => ({ ...k, included: i === 0, goalReadiness: 0.6 }));
+    const html = renderToStaticMarkup(React.createElement(KeyChips, { keys, previousKeys, targetCpm: 200, goalCpm: 300, unit: "cpm" }));
+    expect(html).toContain("--fill:72%;--before:60%");
+    expect(html).toContain("keys-heat-key focused");
+    expect(html).toContain("keys-heat-key fresh");
+    expect(html.match(/just-opened/g)).toHaveLength(1);
+    expect(html.match(/is-next/g)).toHaveLength(1);
+  });
   it("shows that a key still needs speed when rounding makes it look on target", async () => {
     vi.stubGlobal("window", { addEventListener() {}, removeEventListener() {} });
     const { KeyChips } = await import("../src/pages/KeyBuilder");

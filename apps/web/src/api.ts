@@ -119,7 +119,8 @@ export type { BuilderRow, BuildersResponse, AuthConfig, Me, SettingsView, Stats,
 
 // ---------- TypeWorld (D126) ----------
 
-export const worldPresence = (viewer: string) => send<{ online: number }>("POST", "/api/v1/world/presence", { viewer });
+export type WorldCrowd = { online: number; costumes?: number[]; events?: Partial<Record<"speed" | "accuracy" | "letter", number>> };
+export const worldPresence = (viewer: string) => send<WorldCrowd>("POST", "/api/v1/world/presence?crowd=1", { viewer });
 /** D168: the shared monument being built now and this person's share */
 export const fetchCommunity = () => send<CommunityStatus>("GET", "/api/v1/community");
 export const fetchCommunityLand = () => send<CommunityLand>("GET", "/api/v1/community/land");

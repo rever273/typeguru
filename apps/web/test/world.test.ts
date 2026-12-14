@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { Walkers, walkways } from "../src/world/walkers";
 import { portalRects } from "../src/world/portals";
 import { Fog, Vector3 } from "three";
 import { BLOCK_CATEGORIES, BLOCK_TYPES, packChunk, unpackChunk } from "@typeguru/core";
@@ -18,6 +19,129 @@ it("keeps the target clear and the far ground visible at every supported zoom an
     expect(fog.far).toBeGreaterThan(edge);
     if (zoom <= 1 && polar >= 0.85) expect(fog.near).toBeLessThan(edge);
   }
+});
+
+describe("sidewalk walkers", () => {
+  it("joins mixed paving and pauses at a tile before resuming", () => {
+    const crowd = new Walkers();
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.1);
+    try {
+      const path = ["sidewalk", "crosswalk", "paving_red", "garden_path", "sidewalk", "paving_red", "garden_path", "sidewalk"].map((type, x) => ({ type, x, y: 1, z: 0 }));
+      for (const tile of path) crowd.edit(tile, true, clear);
+      crowd.sync(1, clear);
+      const mesh = crowd.group.children[0] as import("three").InstancedMesh;
+      // Track the foot, since the torso moves during the gesture.
+      const x = () => mesh.instanceMatrix.array[3 * 16 + 12];
+      for (let i = 0; i < 18; i++) crowd.step(0.1);
+      const stopped = x();
+      const pose = mesh.instanceMatrix.array.slice();
+      for (let i = 0; i < 8; i++) crowd.step(0.1);
+      expect(x()).toBe(stopped);
+      expect(mesh.instanceMatrix.array).not.toEqual(pose);
+      for (let i = 0; i < 14; i++) crowd.step(0.1);
+      expect(x()).not.toBe(stopped);
+      // Even when every roll triggers a gesture, walk straight through the next tile.
+      for (let i = 0; i < 20; i++) crowd.step(0.1);
+      expect(x()! - stopped!).toBeGreaterThan(1.1);
+      crowd.edit(path[1]!, false, clear);
+      crowd.edit({ ...path[1]!, type: "asphalt" }, true, clear);
+      crowd.sync(1, clear);
+      expect(mesh.count).toBe(0);
+    } finally {
+      random.mockRestore();
+      crowd.dispose();
+    }
+  });
+  const tiles = [[0, 0], [1, 0], [1, 1], [1, 2], [1, 3], [1, 4], [1, 5], [1, 6], [4, 4]].map(([x, z]) => ({ x: x!, y: 1, z: z!, type: "sidewalk" }));
+  const clear = () => undefined;
+  it.each([["wave", 0.1], ["talk", 0.8]] as const)("ends a paired %s when the other walker leaves", (action, roll) => {
+    const crowd = new Walkers();
+    for (const tile of tiles) crowd.edit(tile, true, clear);
+    crowd.sync(2, clear);
+    const [a, b] = crowd["people"];
+    const paths = crowd["paths"];
+    const straight = { offsetX: 0, offsetZ: 0, progress: 0 };
+    Object.assign(a!, straight, { from: paths.get("0,1,0"), to: paths.get("1,1,0") });
+    Object.assign(b!, straight, { from: paths.get("1,1,0"), to: paths.get("0,1,0") });
+    const random = vi.spyOn(Math, "random").mockReturnValue(roll);
+    try {
+      crowd["stop"](a!);
+      expect(a!.gesture).toBe(action);
+      expect(b!.gesture).toBe(action);
+      expect(Math.abs(a!.facing - b!.facing)).toBeCloseTo(Math.PI);
+      crowd.sync(1, clear);
+      expect(a!.gesture).toBeNull();
+      expect(a!.cooldown).toBeGreaterThanOrEqual(8);
+      crowd["stop"](a!);
+      if (roll === 0.8) {
+        expect(a!.gesture).toBe("type");
+        crowd.step(0.1);
+        expect((crowd.group.children[0] as import("three").InstancedMesh).count).toBe(16);
+      }
+    } finally {
+      random.mockRestore();
+      crowd.dispose();
+    }
+  });
+  it.each(["bench", "door_wood", "door_glass", "door_red"])("approaches a nearby %s and resumes when removed", type => {
+    const crowd = new Walkers();
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.1);
+    const item = { x: 1, y: 1, z: -1, rot: 0, type };
+    const at = (x: number, y: number, z: number) => x === 1 && y === 1 && z === -1 ? item : undefined;
+    try {
+      for (const tile of tiles) crowd.edit(tile, true, at);
+      crowd.sync(1, at);
+      const mesh = crowd.group.children[0] as import("three").InstancedMesh;
+      const body = mesh.count;
+      for (let i = 0; i < 31; i++) crowd.step(0.1);
+      expect(mesh.instanceMatrix.array[14]).toBeLessThan(-0.65);
+      if (type === "bench") {
+        // a roll under one half: the walker sits with a small typewriter (four seated-leg boxes and four of the machine)
+        expect(crowd["people"][0]!.machine).toBe(true);
+        expect(mesh.count).toBe(body + 8);
+        for (let i = 0; i < 95; i++) crowd.step(0.1);
+        expect(mesh.count).toBe(body + 8);
+      }
+      crowd.edit(item, false, clear);
+      crowd.sync(1, clear);
+      expect(mesh.count).toBe(body);
+      expect(mesh.instanceMatrix.array[14]).toBeGreaterThan(-0.25);
+    } finally {
+      random.mockRestore();
+      crowd.dispose();
+    }
+  });
+  it("turns corners and rejects isolated, blocked and disconnected tiles", () => {
+    const paths = walkways(tiles, clear);
+    expect(paths.size).toBe(8);
+    expect(paths.get("1,1,0")?.neighbours).toHaveLength(2);
+    expect(walkways(tiles, (x, y, z) => x === 1 && y === 2 && z === 0).size).toBe(0);
+  });
+  it("updates a single crowd mesh when presence or the pavement changes", () => {
+    const crowd = new Walkers();
+    for (const tile of tiles) crowd.edit(tile, true, clear);
+    crowd.sync(1, clear);
+    const mesh = crowd.group.children[0] as import("three").InstancedMesh;
+    const parts = mesh.count;
+    expect(parts).toBeGreaterThan(0);
+    crowd.sync(8, clear);
+    for (let i = 0; i < 200; i++) crowd.step(0.1);
+    const batch = crowd.group.children[0] as import("three").InstancedMesh;
+    expect(crowd.group.children).toHaveLength(1);
+    expect(batch.count).toBeGreaterThanOrEqual(parts * 8);
+    expect(batch.count).toBeLessThanOrEqual((parts + 4) * 8);
+    const colours = batch.instanceColor!;
+    const coats = Array.from({ length: 8 }, (_, i) => {
+      const torso = i * parts;
+      return [colours.getX(torso), colours.getY(torso), colours.getZ(torso)].join(",");
+    });
+    expect(new Set(coats).size).toBe(8);
+    expect(batch.instanceMatrix.array.every(Number.isFinite)).toBe(true);
+    crowd.edit(tiles[1]!, false, clear);
+    crowd.sync(8, clear);
+    expect(batch.count).toBe(0);
+    crowd.dispose();
+  });
 });
 
 describe("Magic Portal", () => {
@@ -74,7 +198,13 @@ describe("TypeWorld shapes", () => {
     expect(plantPose(-7, 3, repeat)).toBe(turn);
     expect(repeat).toEqual(scale);
     expect(plantPose(-6, 3, repeat)).not.toBe(turn);
-    for (const t of BLOCK_TYPES.filter((type) => variesBySite(type.shape))) {
+    // a flower bed turns by quarter turns only and keeps its width: its square bed stays on the grid
+    for (let x = 0; x < 20; x++) {
+      const turn = plantPose(x, 5, repeat, "flowers");
+      expect(Math.abs(turn / (Math.PI / 2) - Math.round(turn / (Math.PI / 2)))).toBeLessThan(1e-9);
+      expect([repeat.x, repeat.z]).toEqual([1, 1]);
+    }
+    for (const t of BLOCK_TYPES.filter((type) => variesBySite(type.shape) && type.shape !== "flowers")) {
       const positions = shapeGeometry(t).getAttribute("position");
       let radius = 0;
       for (let i = 0; i < positions.count; i++)

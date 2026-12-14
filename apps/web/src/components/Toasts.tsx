@@ -37,7 +37,7 @@ export function Toasts({ onNavigate }: { onNavigate: (path: string) => void }) {
     <div className="toasts" role="status" aria-live="polite">
       {items.map((c) => (
         <button key={c.id} type="button" tabIndex={-1} className={`toast toast-${c.kind}`} onClick={() => { drop(c.id); if (c.to) onNavigate(c.to); }} data-testid={`toast-${c.text}`}>
-          <span className="toast-icon" aria-hidden="true">{c.icon}</span>
+          <i className={`pi ${c.icon} toast-icon`} aria-hidden="true" />
           <span>
             <strong>{t(`cheers.${c.text}.title`, values(c.values))}</strong>
             <span className="toast-text">{t(`cheers.${c.text}.text`, values(c.values))}</span>

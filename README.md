@@ -63,7 +63,7 @@ Open `http://127.0.0.1:5173`. Practice works without credentials. For local sign
 | `npm run build`                   | Build the client and Worker and check the output.     |
 | `npm run typecheck`               | Check TypeScript across the workspaces.               |
 | `npm test`                        | Run the unit tests and local Worker tests.            |
-| `node scripts/build-wordlist.mjs` | Rebuild the English word list. Pass `ru` for Russian. |
+| `node scripts/build-wordlist.mjs` | Rebuild the English word list. For Russian pass `ru` and a directory with `nspell` and `dictionary-ru`. |
 
 See the [architecture](docs/architecture.md), [deployment guide](docs/deployment.md) and [capacity notes](docs/capacity.md). Report bugs and suggest improvements in [GitHub Issues](https://github.com/rever273/typeguru/issues).
 

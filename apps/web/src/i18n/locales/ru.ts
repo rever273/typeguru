@@ -231,6 +231,8 @@ const ru = {
         dailyGoal: 'Цель на день: {{minutes}} из {{goal}} мин ({{percent}}%)',
         offlineBanner: 'Урок без сети — не сохраняется, без XP',
         focusLabel: 'Фокус',
+        focusSpeed: 'скорость {{speed}} → {{target}}',
+        focusErrors: 'ошибки {{rate}}',
         focusTitle: 'Буква, которую этот урок тренирует больше всего: самая слабая из открытых.',
         avgSpeed: 'Средняя скорость',
         avgSpeedTitle:

@@ -23,7 +23,7 @@ import {
 import { ownerLetterOrder } from './letterOrder.js';
 import { isKeyLetter, mangleTokens } from './mangle.js';
 import type { Rng } from './phonetic.js';
-import { byEnd, foldLesson, foldRecords, lessonCpm, type OwnerState } from './state.js';
+import { byEnd, emptyState, foldLesson, foldRecords, lessonCpm, type OwnerState } from './state.js';
 import { keyLessonText } from './text.js';
 import { lessonXpV1, lessonXpV2, xpWordsOf, type XpWords } from './xp.js';
 
@@ -134,8 +134,13 @@ export class LessonRuleError extends Error {
 }
 
 /** the state of a list of finished lessons, the learner's day taken in `timeZone` */
-export const stateOf = (records: readonly LessonRecord[], timeZone: string): OwnerState =>
-    foldRecords(records, (r) => localDateIn(timeZone, new Date(r.endedAt)));
+export const stateOf = (records: readonly LessonRecord[], timeZone: string, settings: KeySettings = {}): OwnerState =>
+    foldRecords(records, (r) => localDateIn(timeZone, new Date(r.endedAt)), replayState(settings));
+
+/** the empty state a history is folded into: recorded v4 lessons keep the speed smoothing of their time */
+const replayState = (settings: KeySettings): OwnerState => ({ ...emptyState(), ...(settings.guidedRule === 'keys-guided-v4' ? { plainSpeed: true } : {}) });
+
+const recordsState = (records: readonly LessonRecord[], settings: KeySettings): OwnerState => foldRecords(records, undefined, replayState(settings));
 
 const median = (v: number[]): number => {
     const s = [...v].sort((a, b) => a - b);
@@ -231,7 +236,7 @@ export function keysOverviewFrom(data: KeyData, settings: KeySettings, state: Ow
     return { nextLesson: lessons + 1, openKeys: keys.filter((k) => k.included).length, focused: keys.find((k) => k.focused)?.letter ?? null };
 }
 
-export const keysOverview = (data: KeyData, settings: KeySettings, records: readonly LessonRecord[]) => keysOverviewFrom(data, settings, foldRecords(records));
+export const keysOverview = (data: KeyData, settings: KeySettings, records: readonly LessonRecord[]) => keysOverviewFrom(data, settings, recordsState(records, settings));
 
 export interface LessonPlan {
     /** the response of `start` without the lesson id */
@@ -259,6 +264,7 @@ export function planLessonFrom(data: KeyData, settings: KeySettings, state: Owne
         Math.round(GENERATED_TOKENS * stretch),
         random,
         settings.typingKeysPseudoPercent,
+        settings.guidedRule === 'keys-guided-v4',
     );
     const length = Math.round(LESSON_CHARS * stretch);
     const tokens: TypingKeyToken[] = [];
@@ -341,7 +347,7 @@ export function offlineLessonTokens(data: KeyData, open: readonly string[], focu
 }
 
 export const planLesson = (data: KeyData, settings: KeySettings, records: readonly LessonRecord[], random: Rng): LessonPlan =>
-    planLessonFrom(data, settings, foldRecords(records), random);
+    planLessonFrom(data, settings, recordsState(records, settings), random);
 
 /** The counters kept when an active lesson is abandoned: they only grow, and the time cannot exceed the time the lesson was open. */
 export function abortCounters(
@@ -556,7 +562,7 @@ export function completeLesson(
     nowMs: number,
     timeZone: string,
 ): Completion {
-    return completeLessonFrom(data, settings, stateOf(before, timeZone), active, req, nowMs, timeZone);
+    return completeLessonFrom(data, settings, stateOf(before, timeZone, settings), active, req, nowMs, timeZone);
 }
 
 /** keys before the lesson, the lesson folded in, then the report from both */
@@ -637,7 +643,7 @@ export function lessonResult(
     const done = records.filter((r) => r.status === 'completed').sort(byEnd);
     const at = done.findIndex((r) => r.id === lessonId);
     const record = done[at]!;
-    const state = stateOf(done.slice(0, at), timeZone);
+    const state = stateOf(done.slice(0, at), timeZone, settings);
     return foldAndReport(
         data,
         settings,

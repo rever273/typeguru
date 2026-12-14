@@ -13,6 +13,7 @@ import "./styles/05-typing.css";
 import "./styles/06-brand.css";
 import "./styles/07-chat.css";
 import "./styles/09-header.css";
+import "./icons/typeguru.css";
 
 // static files are served without the Worker, so www and plain HTTP are sent to the site's address from the page itself
 const better = canonicalAddress(window.location);

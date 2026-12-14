@@ -1,0 +1,480 @@
+import * as THREE from "three";
+import { shapeGeometry } from "./shapes";
+import { BLOCK_TYPES, cellKey, FLOOR_HEIGHT, isRoadway, restsOnFloor } from "@typeguru/core";
+
+const walkable = new Set(BLOCK_TYPES.filter(t =>
+  t.cat === "roads" && t.shape === "floor" && (!isRoadway(t.id) || t.id === "crosswalk")
+).map(t => t.id));
+const gestures = ["scratch", "stretch", "bend", "read", "type", "stumble"] as const;
+type Gesture = typeof gestures[number] | "sit" | "knock" | "wave" | "talk" | "clap" | "photo" | "letter";
+type Fixture = Tile & { type: string; rot: number };
+type Lookup = (x: number, y: number, z: number) => Fixture | undefined;
+const doors = new Set(BLOCK_TYPES.filter(t => t.shape === "door").map(t => t.id));
+const letters = BLOCK_TYPES.filter(t => t.shape === "letter");
+const directions = [[0, 1], [1, 0], [0, -1], [-1, 0]] as const;
+
+type Tile = { x: number; y: number; z: number };
+type Path = Tile & { neighbours: Path[] };
+
+/** the fewest joined pavement tiles a walker uses: a smaller patch is a terrace or a porch, not a street */
+export const MIN_WALKWAY = 8;
+
+export function walkways(tiles: Iterable<Tile>, occupied: (x: number, y: number, z: number) => unknown) {
+  const nodes = new Map<string, Path>();
+  for (const { x, y, z } of tiles) {
+    if (!occupied(x, y + 1, z)) nodes.set(cellKey(x, y, z), { x, y, z, neighbours: [] });
+  }
+  for (const node of nodes.values()) {
+    const { x, y, z } = node;
+    for (const key of [cellKey(x + 1, y, z), cellKey(x, y, z + 1)]) {
+      const other = nodes.get(key);
+      if (other) {
+        node.neighbours.push(other);
+        other.neighbours.push(node);
+      }
+    }
+  }
+  const seen = new Set<Path>();
+  for (const start of nodes.values()) {
+    if (seen.has(start)) continue;
+    const group = [start];
+    seen.add(start);
+    for (const node of group) for (const next of node.neighbours) {
+      if (seen.has(next)) continue;
+      seen.add(next);
+      group.push(next);
+    }
+    if (group.length < MIN_WALKWAY) for (const p of group) nodes.delete(cellKey(p.x, p.y, p.z));
+  }
+  return nodes;
+}
+
+const pick = <T>(items: readonly T[]): T => items[Math.floor(Math.random() * items.length)]!;
+const keyOf = (p: Tile) => cellKey(p.x, p.y, p.z);
+const outfits = [
+  { style: "wizard", coats: [0x6548ad, 0x34569b], trim: 0xffcb60, legs: 0x382956 },
+  { style: "ranger", coats: [0x398065, 0x827835], trim: 0xd89b55, legs: 0x523b32 },
+  { style: "punk", coats: [0x383348, 0x302e31], trim: 0xf45885, legs: 0x454b69 },
+  { style: "knight", coats: [0x8897ae, 0x75898a], trim: 0xcc4143, legs: 0x414e62 },
+  { style: "explorer", coats: [0xc07939, 0x49888b], trim: 0xffdd8f, legs: 0x58482f },
+  { style: "pilot", coats: [0xe9e5d7, 0xf18445], trim: 0x50daec, legs: 0x44516a },
+  { style: "poet", coats: [0x843d5f, 0x385372], trim: 0xe6ab62, legs: 0x312b41 },
+  { style: "sailor", coats: [0x25588b, 0x247675], trim: 0xffead0, legs: 0x253952 },
+  { style: "chef", coats: [0xfff3dc, 0xe6e3d5], trim: 0xb53340, legs: 0x393552 },
+  { style: "bard", coats: [0x537a40, 0x995b37], trim: 0xffba3e, legs: 0x563947 },
+] as const;
+const skins = [0xffc798, 0xc98557, 0x874e36, 0xf1aa78];
+const hair = [0x352732, 0x79442c, 0xd99747, 0x413b3b];
+const parts = 12;
+/** D173: at most this many walkers however many pages are online (each one is ~20 boxes a frame) */
+export const MAX_WALKERS = 40;
+const accessories = 8;
+function spawn(from: Path, code: number) {
+  const outfit = outfits[code % 10]!;
+  const palette = Math.floor(code / 10);
+  const shirt = new THREE.Color(outfit.coats[palette % 2]!).offsetHSL(Math.floor(palette / 2) * 0.16, 0, 0).getHex();
+  return {
+    code, machine: false, letter: 0,
+    from, to: pick(from.neighbours), progress: Math.random(), speed: 0.48 + Math.random() * 0.32,
+    offsetX: Math.random() * 0.44 - 0.22, offsetZ: Math.random() * 0.44 - 0.22,
+    outfit, shirt, skin: skins[code % skins.length]!, hair: hair[(palette + code) % hair.length]!,
+    height: 0.88 + (code * 7 % 11) * 0.02, width: 0.9 + (code * 3 % 11) * 0.02,
+    gesture: null as Gesture | null, elapsed: 0, duration: 0, cooldown: 0,
+    fixture: null as Fixture | null, reply: false,
+    facing: 0, targetX: 0, targetZ: 0, seatHeight: 0,
+  };
+}
+
+type Person = ReturnType<typeof spawn> & { partner?: Person | null };
+const worldX = (p: Person) => p.from.x + (p.to.x - p.from.x) * p.progress + p.offsetX;
+const worldZ = (p: Person) => p.from.z + (p.to.z - p.from.z) * p.progress + p.offsetZ;
+
+function pause(p: Person, gesture: Gesture, duration: number, facing: number) {
+  p.gesture = gesture;
+  p.duration = duration;
+  p.elapsed = 0;
+  p.facing = facing;
+  p.targetX = worldX(p);
+  p.targetZ = worldZ(p);
+}
+
+function resume(p: Person) {
+  const other = p.partner;
+  p.partner = null;
+  p.fixture = null;
+  p.gesture = null;
+  p.cooldown = 8 + Math.random() * 6;
+  if (other?.partner === p) resume(other);
+}
+
+export class Walkers {
+  private at: Lookup = () => undefined;
+  readonly group = new THREE.Group();
+  private readonly tiles = new Set<Tile>();
+  private paths = new Map<string, Path>();
+  private people: Person[] = [];
+  private dirty = false;
+  private count = 0;
+  private codes?: readonly number[];
+  private readonly magic = new THREE.MeshBasicMaterial({ color: 0xffdc71 });
+  private readonly glyphs: THREE.Mesh[] = [];
+  private mesh?: THREE.InstancedMesh;
+  private readonly pose = new THREE.Object3D();
+  private readonly root = new THREE.Matrix4();
+  private readonly colour = new THREE.Color();
+  private readonly size = new THREE.Vector3();
+
+  edit(block: Tile & { type: string }, added: boolean, at: (x: number, y: number, z: number) => { type: string } | undefined) {
+    if (walkable.has(block.type)) {
+      if (added) this.tiles.add(block);
+      else this.tiles.delete(block);
+    } else if (block.type !== "bench" && !doors.has(block.type) &&
+      (this.dirty || !this.tiles.size || !walkable.has(at(block.x, block.y - 1, block.z)?.type ?? ""))) return;
+    this.dirty = true;
+  }
+
+  sync(count: number, occupied: Lookup, codes?: readonly number[]) {
+    this.at = occupied;
+    if (!this.dirty && this.count === count && this.codes === codes) return;
+    this.codes = codes;
+    if (this.dirty) this.paths = walkways(this.tiles, occupied);
+    this.dirty = false;
+    this.count = count;
+    const available = [...this.paths.values()];
+    const target = available.length ? Math.min(count, MAX_WALKERS) : 0;
+    // a crowd larger than the cap: an even sample of the codes ordered by kind, so every kind keeps its share
+    const ordered = codes && codes.length > target ? [...codes].sort((a, b) => a % 10 - b % 10 || a - b) : codes;
+    const needed = new Map<number, number>();
+    for (let i = 0; i < target; i++) {
+      const code = ordered?.length ? ordered[Math.floor(i * ordered.length / target)]! : i % 100;
+      needed.set(code, (needed.get(code) ?? 0) + 1);
+    }
+    this.people = this.people.filter(p => {
+      const left = needed.get(p.code) ?? 0;
+      if (!left) resume(p);
+      else needed.set(p.code, left - 1);
+      return left > 0;
+    });
+    const used = new Set<Path>();
+    for (const person of this.people) {
+      const f = person.fixture;
+      if (f && occupied(f.x, f.y, f.z) !== f) resume(person);
+      const from = this.paths.get(keyOf(person.from));
+      const to = this.paths.get(keyOf(person.to));
+      if (from && to) {
+        person.from = from;
+        person.to = to;
+        used.add(from);
+      } else {
+        resume(person);
+        person.from = pick(available);
+        person.to = pick(person.from.neighbours);
+        used.add(person.from);
+      }
+    }
+    const free = available.filter(p => !used.has(p));
+    for (const [code, missing] of needed) for (let n = 0; n < missing; n++) {
+      const i = Math.floor(Math.random() * free.length);
+      const start = free[i] ?? pick(available);
+      if (free.length) {
+        free[i] = free[free.length - 1]!;
+        free.pop();
+      }
+      this.people.push(spawn(start, code));
+    }
+    if (!target) {
+      if (this.mesh) this.mesh.count = 0;
+      return;
+    }
+    const capacity = target * (parts + accessories);
+    if (!this.mesh || this.mesh.instanceMatrix.count < capacity) {
+      this.dispose();
+      this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshLambertMaterial(), capacity);
+      this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.mesh.frustumCulled = false;
+      this.group.add(this.mesh);
+    }
+    this.mesh.count = target * parts;
+    this.step(0, true);
+  }
+
+  applaud() {
+    const free = this.people.filter(p => !p.gesture && !p.cooldown);
+    if (!free.length) return false;
+    const p = pick(free);
+    pause(p, "clap", 2.4, Math.atan2(p.to.x - p.from.x, p.to.z - p.from.z));
+    return true;
+  }
+
+  private stop(p: Person) {
+    const { x, y, z } = p.from;
+    for (const [dx, dz] of directions) {
+      const base = this.at(x + dx, y, z + dz);
+      if (base?.type === "keyboard_statue" || this.at(x + dx, y + 1, z + dz)?.type === "keyboard_statue") {
+        pause(p, "photo", 2.5, Math.atan2(dx, dz));
+        return;
+      }
+      const item = base?.type === "bench" || doors.has(base?.type ?? "") ? base : this.at(x + dx, y + 1, z + dz);
+      if (!item || (item.type !== "bench" && !doors.has(item.type))) continue;
+      const [fx, fz] = directions[item.rot]!;
+      const seat = item.type === "bench";
+      if (seat ? fx !== -dx || fz !== -dz : fx * dx + fz * dz === 0) continue;
+      if (item.y > y && (!seat || !restsOnFloor(item.type, base?.type))) continue;
+      if (this.people.some(other => other.fixture === item)) continue;
+      pause(p, seat ? "sit" : "knock", seat ? 12 + Math.random() * 10 : 3.6, Math.atan2(dx, dz));
+      p.fixture = item;
+      p.machine = seat && Math.random() < 0.5;
+      p.targetX = item.x - dx * (seat ? 0.055 : 0.26);
+      p.targetZ = item.z - dz * (seat ? 0.055 : 0.26);
+      p.seatHeight = 0.39 - (item.y === y ? FLOOR_HEIGHT : 0);
+      return;
+    }
+    for (const other of this.people) {
+      if (other === p || other.gesture || other.cooldown || other.from.y !== y) continue;
+      const dx = worldX(other) - worldX(p), dz = worldZ(other) - worldZ(p);
+      const distance = dx * dx + dz * dz;
+      if (distance < 0.25 || distance > 1.44) continue;
+      if (other.from !== p.from && !p.from.neighbours.includes(other.from)) continue;
+      if (dx * (other.to.x - other.from.x) + dz * (other.to.z - other.from.z) >= 0) continue;
+      const action = Math.random() < 0.5 ? "wave" : "talk";
+      const duration = action === "wave" ? 1.8 : 4 + Math.random() * 3;
+      pause(p, action, duration, Math.atan2(dx, dz));
+      pause(other, action, duration, Math.atan2(-dx, -dz));
+      p.partner = other;
+      other.partner = p;
+      p.reply = false;
+      other.reply = true;
+      return;
+    }
+    const action = p.outfit.style === "wizard" && Math.random() < 0.3 ? "letter" : pick(gestures);
+    if (action === "letter") p.letter = Math.floor(Math.random() * letters.length);
+    pause(p, action, action === "letter" ? 1 : action === "type" || action === "read" ? 3.8 : 1.6 + Math.random() * 1.2,
+      Math.atan2(p.to.x - x, p.to.z - z));
+  }
+
+  step(dt: number, paint = false) {
+    const mesh = this.mesh;
+    if (!mesh?.count || !this.group.visible && !paint) return;
+    const pose = this.pose;
+    let index = 0;
+    let glyphCount = 0;
+    const baseCount = this.people.length * parts;
+    let tail = baseCount;
+    const box = (x: number, y: number, z: number, w: number, h: number, d: number, colour: number, angle = 0) => {
+      pose.position.set(x, y, z);
+      pose.rotation.set(angle, 0, 0);
+      pose.scale.set(w, h, d);
+      pose.updateMatrix();
+      mesh.setMatrixAt(index, pose.matrix.premultiply(this.root));
+      if (paint || index >= baseCount) mesh.setColorAt(index, this.colour.setHex(colour));
+      index++;
+    };
+    for (const p of this.people) {
+      if (p.gesture) {
+        p.elapsed += dt;
+        if (p.elapsed >= p.duration) resume(p);
+      } else {
+        p.cooldown = Math.max(0, p.cooldown - dt);
+        p.progress += dt * p.speed;
+      }
+      if (p.progress >= 1) {
+        p.progress--;
+        const options = p.to.neighbours.filter(n => n !== p.from);
+        const next = options.length ? pick(options) : p.from;
+        p.from = p.to;
+        p.to = next;
+        if (p.cooldown === 0 && Math.random() < 0.2) {
+          p.progress = 0;
+          this.stop(p);
+        }
+      }
+    }
+    for (const p of this.people) {
+      const dx = p.to.x - p.from.x, dz = p.to.z - p.from.z;
+      const remaining = p.duration - p.elapsed;
+      const edge = Math.min(p.elapsed, remaining);
+      const reach = p.fixture ? THREE.MathUtils.smoothstep(edge, 0, 0.85) : 0;
+      const sit = p.gesture === "sit" ? THREE.MathUtils.smoothstep(edge, 0.65, 1) : 0;
+      const walking = !p.gesture || (p.fixture && reach < 1);
+      const swing = walking ? Math.sin((p.fixture ? reach : p.progress) * Math.PI * 4) * 0.48 : 0;
+      const returning = p.fixture && remaining < 0.85;
+      const stumble = p.gesture === "stumble" ? p.elapsed / p.duration : 0;
+      const glance = stumble > 0.4 ? Math.sin((stumble - 0.4) * Math.PI / 0.6) * 2.35 : 0;
+      const angle = p.gesture ? p.facing + Math.PI * (returning ? 1 : sit) + glance : Math.atan2(dx, dz);
+      this.root.makeRotationY(angle);
+      this.root.scale(this.size.set(p.width, p.height, p.width));
+      const lift = sit * (p.seatHeight - 0.17 * p.height);
+      this.root.setPosition(THREE.MathUtils.lerp(worldX(p), p.targetX, reach),
+        p.from.y + FLOOR_HEIGHT + lift + p.height * (0.0525 * Math.abs(Math.sin(swing)) - 0.22 * (1 - Math.cos(swing))),
+        THREE.MathUtils.lerp(worldZ(p), p.targetZ, reach));
+      const phase = p.gesture ? p.elapsed / p.duration : 0;
+      if (p.gesture === "letter") {
+        const geo = shapeGeometry(letters[p.letter]!);
+        let glyph = this.glyphs[glyphCount];
+        if (!glyph) {
+          glyph = new THREE.Mesh(geo, this.magic);
+          this.glyphs.push(glyph);
+          this.group.add(glyph);
+        }
+        glyphCount++;
+        glyph.visible = true;
+        glyph.geometry = geo;
+        glyph.position.setFromMatrixPosition(this.root);
+        glyph.rotation.y = angle + phase * Math.PI * 2;
+        glyph.scale.setScalar(0.75);
+        this.root.scale(this.size.setScalar(0.001));
+      }
+      const amount = Math.sin(Math.PI * phase) ** 2;
+      const beat = Math.sin(p.elapsed * 4 + (p.reply ? Math.PI : 0));
+      const machine = sit === 1 && p.machine;
+      const trip = stumble && stumble < 0.4 ? Math.sin(stumble * Math.PI / 0.4) : 0;
+      const bend = trip ? trip * 0.87 : p.gesture === "talk" ? 0.085 * beat : p.gesture === "sit" ? 0.04 * sit :
+        amount * (p.gesture === "bend" ? 0.95 : p.gesture === "stretch" ? -0.16 : 0.22);
+      const cos = Math.cos(bend), sin = Math.sin(bend);
+      // Rotate the upper body about the hips, keeping both feet planted.
+      box(0, 0.22 + 0.11 * cos, 0.11 * sin, 0.2, 0.23, 0.14, p.shirt, bend);
+      box(0, 0.22 + 0.32 * cos - 0.01 * sin, 0.32 * sin + 0.01 * cos, 0.21, 0.2, 0.2, p.skin, bend);
+      box(0, 0.22 + 0.407 * cos + 0.01 * sin, 0.407 * sin - 0.01 * cos, 0.23, 0.085, 0.23, p.hair, bend);
+      for (const side of [-1, 1]) {
+        const leg = -side * swing - sit * Math.PI / 2;
+        box(side * 0.052, 0.22 - 0.11 * Math.cos(leg), -Math.sin(leg) * 0.11, 0.088, 0.22, 0.105, p.outfit.legs, leg);
+        let arm = side * swing;
+        let x = side * 0.135;
+        const active = THREE.MathUtils.smoothstep(edge, 0, 0.35);
+        if (p.gesture === "type" || machine) {
+          arm = active * (-1.24 + side * 0.08 * Math.sin(22 * p.elapsed));
+          x *= 1 - 0.45 * active;
+        }
+        if (p.gesture === "read" || p.gesture === "photo") {
+          arm = active * (p.gesture === "photo" ? -2.14 : -1.4);
+          x *= 1 - 0.38 * active;
+        }
+        if (p.gesture === "clap") {
+          arm = -1.49 * active;
+          x -= side * active * (0.06 + 0.04 * Math.cos(p.elapsed * 17));
+        }
+        if (trip) arm = -trip * (1.5 + side * 0.55);
+        if (p.gesture === "wave" && side === 1) arm = active * (-2.65 + 0.34 * Math.sin(13 * p.elapsed));
+        if (p.gesture === "talk" && side === 1) arm = -active * (0.3 + 0.95 * Math.max(0, beat));
+        if (p.gesture === "knock" && side === 1) arm = THREE.MathUtils.smoothstep(edge, 0.7, 1) * (-1.55 + 0.65 * Math.cos(12 * p.elapsed));
+        if (p.gesture === "stretch") arm = -Math.PI * amount;
+        if (p.gesture === "scratch" && side === 1) {
+          arm = amount * (0.78 + 0.22 * Math.sin(phase * Math.PI * 12));
+          x -= 0.035 * amount;
+        }
+        box(x, 0.22 + 0.205 * cos - 0.095 * Math.cos(arm), 0.205 * sin - 0.095 * Math.sin(arm),
+          0.067, 0.19, 0.09, p.shirt, arm);
+      }
+      // Local clothing coordinates follow the same hip pivot as the head and torso.
+      const detail = (y: number, z: number, w: number, h: number, d: number, colour: number, x = 0) =>
+        box(x, 0.22 + (y - 0.22) * cos - z * sin, (y - 0.22) * sin + z * cos, w, h, d, colour, bend);
+      const { style, trim } = p.outfit;
+      for (const x of [-0.05, 0.05]) detail(0.544, 0.112, 0.025, 0.034, 0.01, 0x292031, x);
+      switch (style) {
+        case "wizard":
+          detail(0.64, 0, 0.35, 0.04, 0.33, trim);
+          detail(0.71, 0, 0.2, 0.11, 0.2, p.shirt);
+          detail(0.8, -0.025, 0.105, 0.09, 0.11, p.shirt);
+          break;
+        case "ranger":
+          detail(0.624, -0.04, 0.26, 0.13, 0.26, p.shirt);
+          detail(0.4, -0.113, 0.24, 0.39, 0.065, p.shirt);
+          detail(0.443, 0, 0.235, 0.055, 0.195, trim);
+          break;
+        case "punk":
+          detail(0.705, -0.015, 0.056, 0.115, 0.235, trim);
+          detail(0.65, -0.142, 0.056, 0.13, 0.04, trim);
+          detail(0.281, 0, 0.21, 0.035, 0.16, 0xc4cbce);
+          break;
+        case "knight":
+          detail(0.621, 0, 0.25, 0.16, 0.26, p.shirt);
+          detail(0.544, 0.12, 0.212, 0.049, 0.033, 0x303543);
+          detail(0.738, -0.06, 0.057, 0.09, 0.19, trim);
+          break;
+        case "explorer":
+          detail(0.633, 0, 0.35, 0.04, 0.31, trim);
+          detail(0.688, 0, 0.21, 0.083, 0.2, trim);
+          detail(0.338, -0.113, 0.17, 0.217, 0.1, 0x80432c);
+          break;
+        case "pilot":
+          detail(0.596, -0.025, 0.272, 0.22, 0.245, p.shirt);
+          detail(0.552, 0.108, 0.246, 0.107, 0.07, 0x25435f);
+          detail(0.58, 0.144, 0.127, 0.018, 0.01, trim, -0.032);
+          break;
+        case "poet":
+          detail(0.646, 0, 0.308, 0.03, 0.292, 0x292334);
+          detail(0.729, 0, 0.215, 0.15, 0.21, 0x292334);
+          detail(0.682, 0, 0.225, 0.033, 0.22, trim);
+          break;
+        case "chef":
+          detail(0.67, 0, 0.22, 0.115, 0.22, 0xfff6df);
+          detail(0.757, 0, 0.3, 0.09, 0.27, 0xfff6df);
+          detail(0.432, 0, 0.222, 0.045, 0.18, trim);
+          break;
+        case "bard":
+          detail(0.63, 0, 0.32, 0.045, 0.3, p.shirt);
+          detail(0.692, 0, 0.214, 0.085, 0.215, p.shirt);
+          detail(0.749, -0.04, 0.035, 0.17, 0.074, trim, 0.11);
+          break;
+        case "sailor":
+          detail(0.656, 0, 0.265, 0.075, 0.247, trim);
+          detail(0.717, 0, 0.071, 0.055, 0.071, 0xe24949);
+          detail(0.424, 0, 0.22, 0.048, 0.19, trim);
+          break;
+      }
+      if (!sit && p.gesture !== "type" && p.gesture !== "read" && p.gesture !== "photo") continue;
+      const nextBody = index;
+      index = tail;
+      if (sit > 0) {
+        for (const side of [-1, 1]) {
+          box(side * 0.052, 0.22 - 0.09 * sit, 0.205, 0.088, 0.18 * sit, 0.09, p.outfit.legs);
+          box(side * 0.052, 0.22 - 0.18 * sit, 0.228, 0.095, 0.05 * sit, 0.14, 0x302c32);
+        }
+      }
+      if (machine) {
+        box(0, 0.31, 0.19, 0.31, 0.061, 0.18, 0x285959);
+        box(0, 0.35, 0.158, 0.247, 0.025, 0.083, 0xffdb98);
+        box(0, 0.38, 0.242, 0.33, 0.06, 0.055, 0x293139);
+        box(0, 0.44, 0.24, 0.202, 0.13, 0.014, 0xfff6dc);
+      } else if (p.gesture === "read") {
+        box(0, 0.396, 0.205, 0.29, 0.029, 0.16, 0xa54237, -0.48);
+        for (const side of [-1, 1]) box(side * 0.069, 0.415, 0.196, 0.128, 0.02, 0.147, 0xffeace, -0.48);
+      } else if (p.gesture === "photo") {
+        box(0, 0.526, 0.165, 0.2, 0.111, 0.07, 0x252331);
+        box(0, 0.526, 0.217, 0.075, 0.075, 0.052, 0x71a6ac);
+        if (phase > 0.51 && phase < 0.61) box(0.066, 0.59, 0.215, 0.095, 0.095, 0.07, 0xffffff);
+      } else if (!sit) {
+        const typing = Math.max(0.01, THREE.MathUtils.smoothstep(edge, 0, 0.35));
+        const y = 0.33, z = 0.185 * typing;
+        box(0, y, z, 0.29 * typing, 0.025, 0.15, 0x24334e);
+        for (let row = -1; row <= 1; row++)
+          box(0, y + 0.016, z + row * 0.042, (row === 1 ? 0.14 : 0.255) * typing, 0.012, 0.029, 0xb7e9ff);
+      }
+      tail = index;
+      index = nextBody;
+    }
+    for (let i = glyphCount; i < this.glyphs.length; i++) this.glyphs[i]!.visible = false;
+    mesh.count = tail;
+    mesh.instanceMatrix.clearUpdateRanges();
+    mesh.instanceMatrix.addUpdateRange(0, tail * 16);
+    mesh.instanceMatrix.needsUpdate = true;
+    if ((paint || tail > baseCount) && mesh.instanceColor) {
+      const first = paint ? 0 : baseCount;
+      mesh.instanceColor.clearUpdateRanges();
+      mesh.instanceColor.addUpdateRange(first * 3, (tail - first) * 3);
+      mesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  dispose() {
+    for (const glyph of this.glyphs) this.group.remove(glyph);
+    this.glyphs.length = 0;
+    this.magic.dispose();
+    if (!this.mesh) return;
+    this.group.remove(this.mesh);
+    this.mesh.geometry.dispose();
+    (this.mesh.material as THREE.Material).dispose();
+    this.mesh.dispose();
+    this.mesh = undefined;
+  }
+}

@@ -6,9 +6,12 @@ import { z } from "zod";
  */
 
 /** Key Builder: letters open one by one as the open ones reach the target speed */
-export const TYPING_KEYS_RULES_VERSION = "keys-guided-v6";
-/** Top v2 replays historical lessons with the lower qualification threshold. The key-opening gate is independent. */
-export const TYPING_KEYS_STATE_RULES_VERSION = "keys-guided-v4/top-v2";
+export const TYPING_KEYS_RULES_VERSION = "keys-guided-v7";
+/**
+ * Top v2 replays historical lessons with the lower qualification threshold; the key-opening gate is independent. keys-guided-v7 smooths
+ * key speeds differently (FULL_SAMPLE_PRESSES, SLOW_LIMIT), so every stored state is rebuilt from the raw lessons.
+ */
+export const TYPING_KEYS_STATE_RULES_VERSION = "keys-guided-v7/top-v2";
 /** typing-keys-xp-v2 (TG_006): per word of the text +3 without a wrong key, +1 with one, -1 with two or more; a lesson never pays less than 0. v1 rows stay in the ledger */
 export const TYPING_KEYS_XP_VERSION = "typing-keys-xp-v2";
 export const TYPING_KEYS_XP_VERSION_V1 = "typing-keys-xp-v1";
@@ -774,7 +777,16 @@ export interface WorldState {
   /** D151: an administrator (user_roles 'admin'): may build and remove without points, anywhere */
   admin: boolean;
   /** D167: the most Key Builder letters open in any layout and the completed practice lessons: which special pieces are open */
-  progress: { letters: number; lessons: number };
+  progress: {
+    letters: number;
+    lessons: number;
+    /** D172: the achievements' measures (best speed, accuracy and run of one practice lesson, practice characters, a whole alphabet = 1) */
+    bestWpm?: number;
+    bestAccuracy?: number;
+    bestStreak?: number;
+    chars?: number;
+    alphabet?: number;
+  };
   /** D151, with ?coast=1 for an account: the cell of its newest standing block, where the first view opens */
   home?: [number, number];
   mode: WorldMode;

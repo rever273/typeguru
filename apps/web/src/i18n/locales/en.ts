@@ -228,6 +228,8 @@ const en = {
         dailyGoal: 'Daily goal: {{minutes}}/{{goal}} minutes ({{percent}}%)',
         offlineBanner: 'Offline practice — not saved, no XP',
         focusLabel: 'Focus',
+        focusSpeed: 'speed {{speed}} → {{target}}',
+        focusErrors: 'errors {{rate}}',
         focusTitle: 'The letter this lesson trains most: the weakest open key.',
         avgSpeed: 'Average speed',
         avgSpeedTitle:

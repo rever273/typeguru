@@ -23,6 +23,8 @@ const blocked = new Set([
 const foreign = new Set(["home", "miss", "time", "yes", "york", ...("sr sra km ss cm kg vs ben san pat cal ed ji gil kit seo che tac rae tao ka ye ne ju etc ice kan qu uf uy in is rita vera jane pepe luis juan paulo bruce celia apolo judas times show shows flash cross light tour chat test club golf hope grey gong sida capone teresa castro hale joda jodan cago guarra").split(" ")]);
 // These ordinary Spanish forms are absent from the pinned spelling-checker output.
 const reviewed = new Set(["pingüino", "pingüinos"]);
+// Names, surnames, abbreviations, foreign words and misspelled accents that the spelling checker lets through.
+for (const word of "ésto éso pié dí franklin gilbert newton maxwell watts grant yang troy rob pete ali dom cap art srta her der reg cho james pedro maría luisa adán moisés japón áfrica francisco jorge ramón enrique diego garcía california montana virginia carolina charles henry simón salomón napoleón césar víctor martín mateo rodrigo santiago carmen patricia cristina".split(" ")) foreign.add(word);
 const goal = (word) => word.replace(/[áéíóúü]/g, (ch) => ({ á: "a", é: "e", í: "i", ó: "o", ú: "u", ü: "u" })[ch]);
 for (const word of [...blocked]) blocked.add(goal(word));
 const words = new Map();

@@ -1,6 +1,6 @@
 // Ported from the source app (tests/unit/typing/keyBuilder.test.ts): the progression rules of Key Builder.
 import { describe, expect, it } from "vitest";
-import { accuracyOutlook, accuracyScore, confidence, DEFAULT_TARGET_CPM, goalForecast, keyStats, learningRate, lessonKeys, polynomialRegression, r2, keyLessonText, pseudoShare, realWordPool, type KeyLessonRow } from "../src/index.js";
+import { accuracyOutlook, accuracyScore, confidence, DEFAULT_TARGET_CPM, goalForecast, keyStats, learningRate, lessonKeys, polynomialRegression, r2, keyLessonText, pseudoShare, realWordPool, maxPseudoLength, MAX_PSEUDO_LEN, RARE_RANK, type KeyLessonRow } from "../src/index.js";
 import { loadData, seeded } from "./helpers.js";
 
 const target = 60000 / DEFAULT_TARGET_CPM; // ms per key at the target
@@ -32,9 +32,25 @@ describe("lesson model data", () => {
     expect(tokens).toHaveLength(300);
     for (const t of tokens) expect(t.kind === "word" ? data.wordSet.has(t.text) : !data.wordSet.has(t.text)).toBe(true);
     const pseudo = tokens.filter((t) => t.kind === "pseudo").length / tokens.length;
-    expect(pseudo).toBeGreaterThan(0.25); // ~0.7 generated, some of them turn out to be real words
+    expect(pseudo).toBeGreaterThan(0.2); // ~0.7 generated; short ones often turn out to be real words
+    for (const t of tokens) if (t.kind === "pseudo") expect(t.text.length).toBeLessThanOrEqual(maxPseudoLength(6));
     for (let i = 1; i < tokens.length; i++) expect(tokens[i]!.text).not.toBe(tokens[i - 1]!.text);
     expect(realWordPool(data.words, filter).every((w) => w.length <= 6)).toBe(true); // short words while few keys are open
+  });
+  it("keeps pseudo-words short and draws real words by frequency", () => {
+    const letters = new Set(data.lettersByFrequency.slice(0, 20));
+    const focused = data.lettersByFrequency[19]!;
+    const rank = new Map(data.words.map((w, i) => [w, i]));
+    const tokens = keyLessonText(data.words, data.wordSet, data.model, { letters, focused }, 2000, seeded(5));
+    expect(maxPseudoLength(20)).toBe(MAX_PSEUDO_LEN);
+    for (const t of tokens) if (t.kind === "pseudo") expect(t.text.length).toBeLessThanOrEqual(MAX_PSEUDO_LEN);
+    // an explicit 0% share: every token is a picked word (a generated string may be a rare real word)
+    const picked = keyLessonText(data.words, data.wordSet, data.model, { letters, focused }, 2000, seeded(5), 0);
+    const ranks = picked.map((t) => rank.get(t.text)!).sort((a, b) => a - b);
+    const pool = realWordPool(data.words, { letters, focused });
+    // the rare tail of a large pool stays out; the median word is far more frequent than the median fitting word
+    expect(ranks.every((r) => r < RARE_RANK)).toBe(true);
+    expect(ranks[ranks.length >> 1]!).toBeLessThan(rank.get(pool[pool.length >> 1]!)! / 2);
   });
   it("pseudo share falls as the real-word pool grows", () => {
     expect(pseudoShare(0)).toBe(0.5);
@@ -204,5 +220,37 @@ describe("accuracy outlook", () => {
   it("is 0 when the key is already within the limit", () => {
     const o = accuracyOutlook("a", Array.from({ length: 5 }, (_, i) => row(i, 99, 1)), 0.95);
     expect(o).toMatchObject({ cleanLessons: 0, usualLessons: 0 });
+  });
+});
+
+describe("speed of a key from uneven lessons (keys-guided-v7)", () => {
+  /** `steady` lessons at 200 ms (300 CPM) with five presses, then the given lessons */
+  const after = (steady: number, last: Array<[presses: number, meanMs: number, misses?: number]>, plain = false) => {
+    const lessons: Array<[number, number, number?]> = [...Array.from({ length: steady }, (): [number, number] => [5, 200]), ...last];
+    const rows = lessons.map(([hits, meanMs, misses = 0], i) => ({ lessonIndex: i, at: i, letter: "k", hits, misses, meanMs }));
+    return keyStats("k", rows, plain).timeToType!;
+  };
+  it("one hesitated press barely moves the key", () => {
+    expect(after(20, [[1, 2000]])).toBeCloseTo(202, 6);
+    expect(after(20, [[1, 2000]], true)).toBeCloseTo(380, 6);
+  });
+  it("a slower lesson weighs by its clean presses: missed positions do not count", () => {
+    expect(after(20, [[5, 250]])).toBeCloseTo(205, 6);
+    expect(after(20, [[5, 250, 3]])).toBeCloseTo(202, 6);
+    expect(after(20, [[12, 250]])).toBeCloseTo(205, 6);
+  });
+  it("a full slow lesson counts as at most half as slow again, a fast one in full", () => {
+    expect(after(20, [[5, 3000]])).toBeCloseTo(210, 6);
+    expect(after(20, [[5, 100]])).toBeCloseTo(190, 6);
+  });
+  it("a faster lesson counts in full, so a rarely met key shows its progress", () => {
+    expect(after(20, [[1, 100]])).toBeCloseTo(190, 6);
+    expect(after(0, [...Array.from({ length: 5 }, (): [number, number] => [1, 600]), ...Array.from({ length: 30 }, (): [number, number] => [1, 250])])).toBeLessThan(270);
+  });
+  it("still follows a real slowdown", () => {
+    expect(after(20, Array.from({ length: 30 }, (): [number, number] => [5, 320]))).toBeGreaterThan(310);
+  });
+  it("a slow first lesson seen once does not stay with the key", () => {
+    expect(after(0, [[1, 2000], [5, 200], [5, 200], [5, 200]])).toBeLessThan(320);
   });
 });

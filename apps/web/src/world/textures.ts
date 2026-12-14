@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { Face } from "@typeguru/core";
+import { cloudShader, motionShader, WINDOW_LIGHT, WINDOW_LIT, worldMotion, worldTime, type Motion } from "./sky";
 
 /**
  * Procedural surfaces of TypeWorld: every material is drawn once on a 64×64 grid from its pattern and two colours, with a seed taken
@@ -811,7 +812,8 @@ function bumpTexture(face: Face): THREE.CanvasTexture {
   if (!t) {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = face.p === "rockfield" ? SIZE * 2 : SIZE;
-    const g = canvas.getContext("2d")!;
+    // read back once into the texture arrays (copyLayer, writeBump): a canvas kept in memory, not on the GPU, so no readback stall
+    const g = canvas.getContext("2d", { willReadFrequently: true })!;
     g.scale(canvas.width / SIZE, canvas.height / SIZE);
     flat = true;
     try {
@@ -834,7 +836,8 @@ export function faceTexture(face: Face): THREE.CanvasTexture {
     // drawn at twice the pattern size (D130): crisper lines when zoomed in, 64 KB per surface
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = SIZE * (face.p === "rockfield" ? 4 : 2);
-    const g = canvas.getContext("2d")!;
+    // read back into the texture arrays and the far view's colours: kept in memory (a GPU canvas stalls on every read, ~1 s per first load)
+    const g = canvas.getContext("2d", { willReadFrequently: true })!;
     g.scale(canvas.width / SIZE, canvas.height / SIZE);
     draw(g, face, rngOf(key));
     t = new THREE.CanvasTexture(canvas);
@@ -879,20 +882,25 @@ function fadeShader(shader: THREE.WebGLProgramParametersWithUniforms): void {
       if (n < worldFade) discard;
     }`,
   );
+  // 2026-12-14: the drifting cloud shadows (sky.ts) on every block material too
+  cloudShader(shader);
 }
 function fadeable(m: THREE.Material): void {
   const prepare = m.onBeforeCompile;
   const key = m.customProgramCacheKey();
-  m.customProgramCacheKey = () => key + "|fade";
+  m.customProgramCacheKey = () => key + "|fade|clouds";
   m.onBeforeCompile = function (shader, renderer) {
     prepare.call(this, shader, renderer);
     fadeShader(shader);
   };
 }
 
-/** one shared material per surface (never disposed while the page is open: chunks come and go, materials stay) */
-export function faceMaterial(face: Face, corners = false): THREE.Material {
-  const key = faceKey(face) + (corners ? "|corners" : "");
+/**
+ * one shared material per surface (never disposed while the page is open: chunks come and go, materials stay); `motion`: the variant of
+ * the plants that sway and the boats that rock (sky.ts)
+ */
+export function faceMaterial(face: Face, corners = false, motion?: Motion): THREE.Material {
+  const key = faceKey(face) + (corners ? "|corners" : "") + (motion ? `|${motion}` : "");
   let m = materials.get(key);
   if (!m) {
     const map = faceTexture(face);
@@ -935,6 +943,15 @@ export function faceMaterial(face: Face, corners = false): THREE.Material {
       m.onBeforeCompile = function (shader, renderer) {
         prepare.call(this, shader, renderer);
         if (detail) skyCornersShader(shader);
+      };
+    }
+    if (motion) {
+      const prepare = m.onBeforeCompile;
+      const program = m.customProgramCacheKey();
+      m.customProgramCacheKey = () => `${program}|${motion}`;
+      m.onBeforeCompile = function (shader, renderer) {
+        prepare.call(this, shader, renderer);
+        motionShader(shader, motion);
       };
     }
     // the sun's shadow map keeps the faces turned to the sun (three.js keeps the far faces by default): with the far faces, a shadow
@@ -987,6 +1004,8 @@ const layers = new Map<string, number>();
 const layerFaces: Face[] = [];
 const surfaceMaps = { value: null as THREE.DataArrayTexture | null };
 const surfaceBumps = { value: null as THREE.DataArrayTexture | null };
+/** the layers holding a window picture (-1: none); a window beyond the first eight simply stays unlit */
+const windowLayers = { value: [-1, -1, -1, -1, -1, -1, -1, -1] };
 /** layers whose relief is in surfaceBumps (reliefs are drawn only for the beautiful look) */
 const bumpDone = new Set<number>();
 /** arrays not yet sent to the graphics card: sent whole, not layer by layer */
@@ -1063,6 +1082,11 @@ export function surfaceLayer(face: Face): number {
   layer = layerFaces.length;
   layers.set(key, layer);
   layerFaces.push(face);
+  // 2026-12-14: the window layers light up now and then (see cubeMaterial)
+  if (face.p === "window") {
+    const free = windowLayers.value.indexOf(-1);
+    if (free >= 0) windowLayers.value[free] = layer;
+  }
   const depth = surfaceMaps.value?.image.depth ?? 0;
   if (layer >= depth) {
     const grown = Math.max(32, depth * 2);
@@ -1081,15 +1105,23 @@ export function cubeMaterial(): THREE.MeshLambertMaterial {
   m.bumpMap = detail ? blank() : null;
   m.bumpScale = 2.2;
   m.shadowSide = THREE.FrontSide;
-  m.customProgramCacheKey = () => `surfaceLayers|${detail}|fade`;
+  m.customProgramCacheKey = () => `surfaceLayers|${detail}|fade|clouds|windows`;
   m.onBeforeCompile = (shader) => {
     shader.uniforms.surfaceMaps = surfaceMaps;
     shader.uniforms.surfaceBumps = surfaceBumps;
+    shader.uniforms.worldTime = worldTime;
+    shader.uniforms.worldMotion = worldMotion;
+    shader.uniforms.windowLayers = windowLayers;
     shader.vertexShader =
-      "attribute vec2 surface;\nflat varying float vLayer;\nflat varying float vHeld;\n" +
+      "attribute vec2 surface;\nflat varying float vLayer;\nflat varying float vHeld;\nflat varying vec3 vWinSeed;\n" +
       shader.vertexShader.replace(
         "#include <uv_vertex>",
         `#include <uv_vertex>
+        #ifdef USE_INSTANCING
+          vWinSeed = instanceMatrix[3].xyz + normal * 0.31;
+        #else
+          vWinSeed = normal * 0.31;
+        #endif
         // tops (the shape's own up) take the first layer, every other face the second
         float pick = normal.y > 0.5 ? surface.x : surface.y;
         vLayer = floor(pick + 0.01);
@@ -1099,8 +1131,18 @@ export function cubeMaterial(): THREE.MeshLambertMaterial {
     const held = (size: number) => `vec2 heldUv${size}(vec2 uv) { if (vHeld > 0.5) uv.y = clamp(uv.y, ${(0.5 / size).toFixed(6)}, ${(1 - 0.5 / size).toFixed(6)}); return uv; }`;
     shader.fragmentShader =
       `uniform highp sampler2DArray surfaceMaps;\nuniform highp sampler2DArray surfaceBumps;\nflat varying float vLayer;\nflat varying float vHeld;\n${held(LAYER)}\n${held(BUMP)}\n` +
+      `uniform float worldTime;\nuniform float worldMotion;\nuniform float windowLayers[8];\nflat varying vec3 vWinSeed;\n${WINDOW_LIT}\n` +
       shader.fragmentShader
         .replace("#include <map_fragment>", `diffuseColor *= texture(surfaceMaps, vec3(heldUv${LAYER}(vMapUv), vLayer));`)
+        .replace(
+          "#include <opaque_fragment>",
+          `if (worldMotion > 0.0) {
+            bool isWindow = false;
+            for (int i = 0; i < 8; i++) isWindow = isWindow || abs(windowLayers[i] - vLayer) < 0.5;
+            if (isWindow) ${WINDOW_LIGHT}
+          }
+          #include <opaque_fragment>`,
+        )
         .replace(
           "#include <bumpmap_pars_fragment>",
           THREE.ShaderChunk.bumpmap_pars_fragment
@@ -1170,5 +1212,7 @@ export function disposeTextures(): void {
   blankTexture = null;
   layers.clear();
   layerFaces.length = 0;
+  // the layer numbers start again: an old window number would light whatever surface takes it next (grass, roofs)
+  windowLayers.value.fill(-1);
   bumpDone.clear();
 }

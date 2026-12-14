@@ -1060,7 +1060,6 @@ base
 solía
 cliente
 irse
-james
 encuentro
 encontró
 pelea
@@ -1103,7 +1102,6 @@ hogar
 volveré
 fondo
 humano
-henry
 iremos
 unidos
 habían
@@ -1486,7 +1484,6 @@ hubiese
 asiento
 tuviste
 herido
-maría
 seguramente
 proyecto
 pared
@@ -1677,7 +1674,6 @@ hubieras
 piedra
 éramos
 habló
-charles
 paga
 secretos
 digamos
@@ -1944,7 +1940,6 @@ olvides
 volviendo
 coge
 llamaba
-pete
 tendrán
 instituto
 disparo
@@ -2161,7 +2156,6 @@ estómago
 disparó
 legal
 conseguí
-california
 rara
 estudiantes
 reino
@@ -2696,7 +2690,6 @@ preocuparse
 martes
 feo
 cristo
-francisco
 virgen
 distrito
 decidió
@@ -2733,7 +2726,6 @@ mantén
 verlos
 biblioteca
 fila
-ésto
 misterio
 ganador
 puerto
@@ -3081,13 +3073,11 @@ capacidad
 aliento
 placa
 rata
-áfrica
 entendí
 metas
 cuadro
 afortunado
 puestos
-japón
 división
 subtítulos
 entradas
@@ -3429,7 +3419,6 @@ gorda
 juventud
 hayamos
 preocupación
-grant
 envié
 señoritas
 carreras
@@ -3560,7 +3549,6 @@ diseño
 condenado
 convencido
 italiano
-pedro
 camiseta
 vendrán
 extrañas
@@ -3842,7 +3830,6 @@ probarlo
 viuda
 reporte
 monedas
-rob
 advertencia
 jugo
 pico
@@ -3893,7 +3880,6 @@ encontremos
 dimos
 cabina
 deporte
-virginia
 fuga
 sospechosos
 ala
@@ -3958,7 +3944,6 @@ enteré
 escapado
 matarla
 casó
-ali
 salgas
 pasajeros
 debilidad
@@ -4014,7 +3999,6 @@ vendedor
 federales
 pudiéramos
 estrés
-césar
 soltera
 gustará
 brujas
@@ -4061,7 +4045,6 @@ pavo
 origen
 considerar
 fiel
-diego
 embajador
 tatuaje
 población
@@ -4317,7 +4300,6 @@ representante
 empiezas
 tareas
 vodka
-dí
 re
 terribles
 infeliz
@@ -5000,7 +4982,6 @@ quedaron
 saludar
 prométeme
 caen
-franklin
 aguarda
 causó
 darás
@@ -5322,7 +5303,6 @@ desesperada
 águila
 rebeldes
 apunta
-troy
 líquido
 llegaré
 rompí
@@ -5362,7 +5342,6 @@ trabajador
 acabaron
 quirófano
 aéreo
-carmen
 misa
 riqueza
 separado
@@ -5457,7 +5436,6 @@ dejad
 desconocida
 oírte
 cristiano
-víctor
 invasión
 permanece
 botones
@@ -5853,7 +5831,6 @@ baloncesto
 pacto
 aceptó
 vientre
-yang
 tuviéramos
 callar
 deliciosa
@@ -5942,7 +5919,6 @@ camaradas
 asustó
 revelar
 sugerencia
-srta
 echas
 legales
 legalmente
@@ -5993,7 +5969,6 @@ fiscalía
 reunido
 fumando
 ríes
-enrique
 mediante
 expresar
 sientan
@@ -6479,7 +6454,6 @@ lesiones
 desear
 cerebros
 ra
-jorge
 indican
 tuviese
 oyen
@@ -6922,7 +6896,6 @@ explico
 canales
 armar
 preparación
-garcía
 neumáticos
 pedirme
 participación
@@ -7043,7 +7016,6 @@ abandona
 cuidados
 terrorismo
 arrancar
-carolina
 elegiste
 misiones
 masculino
@@ -7147,7 +7119,6 @@ explicaciones
 tumbas
 industrial
 amos
-napoleón
 dudar
 cómico
 limpios
@@ -7240,7 +7211,6 @@ admite
 comas
 millonario
 sobrevivientes
-éso
 frio
 involucrados
 fumo
@@ -7299,7 +7269,6 @@ apuntando
 guardas
 establo
 asombrosa
-gilbert
 religioso
 latas
 traerla
@@ -7309,7 +7278,6 @@ perlas
 cargamento
 alrededores
 entendía
-cristina
 saltando
 pensaban
 obtuve
@@ -7578,7 +7546,6 @@ inodoro
 denle
 terraza
 eternamente
-patricia
 estancia
 confesó
 molestias
@@ -7705,7 +7672,6 @@ mejilla
 proceder
 cortando
 unirme
-martín
 significaría
 creerás
 pica
@@ -8024,7 +7990,6 @@ pagarás
 mapas
 tenerlos
 hongos
-mateo
 gorila
 facial
 cambies
@@ -8047,7 +8012,6 @@ clubes
 violador
 rompieron
 respaldo
-simón
 besado
 ofensiva
 continuará
@@ -8433,7 +8397,6 @@ retira
 adoptar
 cuervo
 fijamente
-art
 lastimó
 narcóticos
 simpática
@@ -8447,12 +8410,10 @@ nombrado
 paras
 figuras
 terminen
-dom
 empuje
 vendes
 recurso
 creyeron
-ramón
 adicional
 zombis
 turco
@@ -8564,7 +8525,6 @@ centros
 puños
 cuidarte
 visitante
-newton
 enteras
 patos
 laboral
@@ -8676,7 +8636,6 @@ ayúdanos
 aprendiz
 trueno
 operativo
-adán
 discreto
 procedimientos
 típica
@@ -8713,7 +8672,6 @@ recordé
 finca
 pagarte
 únete
-montana
 rompa
 amigable
 nombrar
@@ -8800,7 +8758,6 @@ enmienda
 encajar
 burdel
 indiana
-santiago
 pulsera
 entrego
 doblar
@@ -8890,7 +8847,6 @@ difícilmente
 antigüedad
 bajé
 conecta
-cap
 montando
 practica
 utilizan
@@ -8915,7 +8871,6 @@ espaciales
 secuestrador
 videojuegos
 deriva
-luisa
 campesino
 comía
 órgano
@@ -9011,7 +8966,6 @@ buscarle
 rodeados
 puestas
 subiré
-maxwell
 maquina
 detectar
 tesis
@@ -9294,7 +9248,6 @@ repetirlo
 títulos
 amplio
 indias
-moisés
 desgraciada
 cenamos
 solucionarlo
@@ -9772,7 +9725,6 @@ pilas
 vales
 antibióticos
 pasto
-cho
 forzada
 golpee
 destruirlo
@@ -11198,7 +11150,6 @@ dañada
 cierres
 escriben
 matarían
-her
 traed
 presto
 precedentes
@@ -11494,7 +11445,6 @@ escultura
 viajo
 triunfar
 algas
-rodrigo
 enfermero
 vudú
 chispas
@@ -12394,7 +12344,6 @@ sordos
 suicidas
 cafeína
 prenda
-der
 latino
 enemigas
 pulmonar
@@ -12593,7 +12542,6 @@ automóviles
 funda
 distancias
 veníamos
-reg
 taladro
 visitarla
 contenedores
@@ -13293,7 +13241,6 @@ mosquito
 aprendas
 reclutamiento
 too
-pié
 tóxicos
 discreta
 quemadura
@@ -14452,7 +14399,6 @@ degenerado
 antemano
 plantó
 notará
-salomón
 concursantes
 conviertas
 aspirinas
@@ -14461,7 +14407,6 @@ viéndote
 tracción
 lanzaron
 sácate
-watts
 interpreta
 sensata
 trinidad

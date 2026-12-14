@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { blockType, buildFactor, isSeaLevel, isUnlocked, unlockedGroup, unlockNeed, removalKind, removalPrice, type NeighbourAt, isTopless, BLOCK_CATEGORIES, BLOCK_TYPES, buildShapeError, cellKey, chunkOf, findShore, flatError, holdsDecor, isWallDecor, pickCoastChunk, placementError, removalError, slotOf, slotsClash, wallBehind, wallError, wallRot, wallRotAt, wouldFloat, WORLD, type LandChunk, type MapView } from "../src/world.js";
+import { ACHIEVEMENT_PIECES, blockType, isSpecial, unlockProgress, buildFactor, isSeaLevel, isUnlocked, unlockedGroup, unlockNeed, removalKind, removalPrice, type NeighbourAt, isTopless, BLOCK_CATEGORIES, BLOCK_TYPES, buildShapeError, cellKey, chunkOf, findShore, flatError, holdsDecor, isWallDecor, pickCoastChunk, placementError, removalError, slotOf, slotsClash, wallBehind, wallError, wallRot, wallRotAt, wouldFloat, WORLD, type LandChunk, type MapView } from "../src/world.js";
 
 const mapOf = (cells: Array<[number, number, number]>): MapView => {
   const set = new Set(cells.map(([x, y, z]) => cellKey(x, y, z)));
@@ -8,9 +8,9 @@ const mapOf = (cells: Array<[number, number, number]>): MapView => {
 };
 
 describe("TypeWorld catalog", () => {
-  it("has 100-300 unique types with integer prices, every category used, foundations only in terrain", () => {
+  it("has 100-400 unique types with integer prices, every category used, foundations only in terrain", () => {
     expect(BLOCK_TYPES.length).toBeGreaterThanOrEqual(100);
-    expect(BLOCK_TYPES.length).toBeLessThanOrEqual(300);
+    expect(BLOCK_TYPES.length).toBeLessThanOrEqual(400);
     expect(new Set(BLOCK_TYPES.map((t) => t.id)).size).toBe(BLOCK_TYPES.length);
     for (const t of BLOCK_TYPES) {
       expect(t.id).toMatch(/^[a-z0-9_]{1,40}$/);
@@ -357,18 +357,62 @@ describe("D167: special pieces opened by learned letters", () => {
     expect(unlockedGroup({ letters: 11, lessons: 15 })).toBe(1);
     expect(unlockedGroup({ letters: 26, lessons: 59 })).toBe(3);
     expect(unlockedGroup({ letters: 33, lessons: 200 })).toBe(4);
-    const special = BLOCK_TYPES.filter((t) => t.unlock);
-    expect(special.length / BLOCK_TYPES.length).toBeLessThan(0.3);
+    const special = BLOCK_TYPES.filter(isSpecial);
+    // D172: with the twenty achievement pieces a little under a third of the catalogue is special
+    expect(special.length / BLOCK_TYPES.length).toBeLessThan(0.33);
     // the letter monuments open with group 2
     for (const t of BLOCK_TYPES.filter((b) => b.cat === "letters")) expect(t.unlock, t.id).toBe(2);
-    // the twenty unique pieces are all special, five per group
+    // the unique pieces are all special: by groups of letters, and (D172) twenty by achievements, four of them taken from the groups
     const unique = BLOCK_TYPES.filter((t) => t.cat === "unique");
-    expect(unique).toHaveLength(20);
-    for (const g of [1, 2, 3, 4]) expect(unique.filter((t) => t.unlock === g)).toHaveLength(5);
+    expect(unique).toHaveLength(36);
+    expect(unique.every(isSpecial)).toBe(true);
+    expect([1, 2, 3, 4].map((g) => unique.filter((t) => t.unlock === g).length)).toEqual([5, 4, 5, 2]);
+    expect(unique.filter((t) => t.achievement)).toHaveLength(20);
     expect(isUnlocked(blockType("fountain")!, { letters: 11, lessons: 15 })).toBe(true);
     expect(isUnlocked(blockType("rocket")!, { letters: 20, lessons: 100 })).toBe(false);
     expect(isUnlocked(blockType("red_brick")!, { letters: 0, lessons: 0 })).toBe(true);
     // nothing stands on a unique piece
     for (const t of unique) expect(isTopless(t.id), t.id).toBe(true);
+  });
+});
+
+describe("D172: achievement pieces", () => {
+  const none = { letters: 0, lessons: 0 };
+  it("each achievement opens two pieces, which no group of letters opens", () => {
+    for (const [a, ids] of Object.entries(ACHIEVEMENT_PIECES)) for (const id of ids) {
+      expect(ids, a).toHaveLength(2);
+      const t = blockType(id)!;
+      expect(t.achievement, id).toBe(a);
+      expect(t.unlock, id).toBeUndefined();
+      expect(isUnlocked(t, { letters: 33, lessons: 5000 }), id).toBe(a === "lessons100" || a === "lessons1000");
+    }
+  });
+
+  it("opens with the measure of the achievement only", () => {
+    const silver = blockType("keyboard_silver")!;
+    expect(isUnlocked(silver, { ...none, bestWpm: 49.9 })).toBe(false);
+    expect(isUnlocked(silver, { ...none, bestWpm: 50 })).toBe(true);
+    expect(isUnlocked(blockType("keyboard_bronze")!, { ...none, bestWpm: 50 })).toBe(true);
+    expect(isUnlocked(blockType("keyboard_gold")!, { ...none, bestWpm: 50 })).toBe(false);
+    expect(isUnlocked(blockType("crystal_quill")!, { ...none, bestAccuracy: 99.6 })).toBe(false);
+    expect(isUnlocked(blockType("crystal_quill")!, { ...none, bestAccuracy: 99.99999999 })).toBe(true);
+    expect(isUnlocked(blockType("golden_trophy")!, { ...none, bestStreak: 300 })).toBe(true);
+    expect(isUnlocked(blockType("typewriter")!, { ...none, lessons: 999 })).toBe(false);
+    expect(isUnlocked(blockType("globe")!, { ...none, chars: 1_000_000 })).toBe(true);
+    expect(isUnlocked(blockType("alphabet_tree")!, { letters: 26, lessons: 0 })).toBe(false);
+    expect(isUnlocked(blockType("alphabet_tree")!, { ...none, alphabet: 1 })).toBe(true);
+  });
+
+  it("folds the layouts: bests of any, totals of all, a whole alphabet in one layout", () => {
+    const row = { letters: 0, lessons: 0, bestWpm: 0, bestAccuracy: 0, bestStreak: 0, chars: 0 };
+    const p = unlockProgress([
+      { ...row, lang: "en", letters: 25, lessons: 40, bestWpm: 62, bestAccuracy: 98, bestStreak: 120, chars: 9000 },
+      { ...row, lang: "ru", letters: 33, lessons: 70, bestWpm: 41, bestAccuracy: 100, bestStreak: 310, chars: 12000 },
+    ]);
+    expect(p).toEqual({ letters: 33, lessons: 110, bestWpm: 62, bestAccuracy: 100, bestStreak: 310, chars: 21000, alphabet: 1 });
+    // 26 letters open in Russian (33 letters) is not the whole alphabet; an unknown layout never is
+    expect(unlockProgress([{ ...row, lang: "ru", letters: 26 }, { ...row, lang: "xx", letters: 99 }]).alphabet).toBe(0);
+    expect(unlockProgress([{ ...row, lang: "en", letters: 26 }]).alphabet).toBe(1);
+    expect(unlockProgress([])).toEqual({ letters: 0, lessons: 0, bestWpm: 0, bestAccuracy: 0, bestStreak: 0, chars: 0, alphabet: 0 });
   });
 });

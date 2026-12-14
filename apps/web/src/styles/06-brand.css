@@ -704,8 +704,16 @@ body.typing-focus:has(.keys-game) .typing-keyboard .tk-svg {
 .blog-page a.btn-primary:hover {
     color: var(--on-accent);
 }
-.blog-emoji {
-    margin-right: 0.5rem;
+.blog-page > article h2 {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+}
+.blog-page > article h2 .pi {
+    align-self: flex-start;
+    margin: 0.15em 0 0;
+    color: var(--text-icon);
+    --icon-detail: #57f1dc;
 }
 .blog-sources {
     margin: 2rem 0;
@@ -880,7 +888,7 @@ body.typing-focus:has(.keys-game) .typing-keyboard .tk-svg {
         margin: 0.3rem 0 0.4rem;
     }
     .keys-chips-row .keys-chip.keys-heat-key {
-        aspect-ratio: 1 / 0.8;
+        aspect-ratio: 1 / 0.94;
     }
     .typing-stage {
         margin-top: 0.9rem;

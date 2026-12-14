@@ -513,6 +513,21 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
           lang, alphabet: keyData(lang).lettersByFrequency, complete: done.result.nextKey.letter === null,
           unlockBestCpm: Object.fromEntries(done.result.nextKey.keys.map((key) => [key.letter, key.cpm])),
         }, id) : null;
+      const highlights = done.result.highlights;
+      const settled = done.result.lessonNumber >= 4;
+      const celebrations = [
+        settled && highlights?.speedRecord && "speed",
+        settled && highlights?.accuracyRecord && "accuracy",
+        done.result.newKeys.length > 0 && "letter",
+      ].filter(Boolean);
+      // TypeWorld fireworks and applause (D173): one shared clock per kind, in the lesson's own batch (no extra round trip; the
+      // deploy stops unless migration 0035 is applied); the recommendation claim stays the last statement
+      for (const kind of celebrations) {
+        statements.push(s.prepare(
+          "INSERT INTO world_celebrations(kind, seen_ms) VALUES (?1, ?2) ON CONFLICT(kind) DO UPDATE SET seen_ms = MAX(seen_ms, excluded.seen_ms)",
+          String(kind), Math.floor(nowDate.getTime() / 10000) * 10000,
+        ));
+      }
       const claimed = candidate ? claimRecommendation(s, owner, settingsRows!.results[0], candidate, now) : null;
       if (claimed) statements.push(claimed.statement);
       let results: Awaited<ReturnType<Store["batch"]>>;
