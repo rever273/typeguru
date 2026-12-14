@@ -604,7 +604,7 @@ const zh = {
     messages: "消息",
     empty: "还没有消息。",
     mention: "回复 {{name}}",
-    wpmTitle: "这条消息的打字速度",
+    wpmTitle: "最快语言的平均打字速度",
     report: "举报",
     delete: "删除",
     mute10: "禁言 10 分钟",

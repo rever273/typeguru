@@ -720,7 +720,7 @@ const en = {
         messages: 'Messages',
         empty: 'No messages yet.',
         mention: 'Address {{name}}',
-        wpmTitle: 'Typing speed of this message',
+        wpmTitle: 'Average typing speed in their fastest language',
         report: 'Report',
         delete: 'Delete',
         mute10: 'Mute 10 min',

@@ -618,7 +618,7 @@ const es = {
     messages: "Mensajes",
     empty: "Aún no hay mensajes.",
     mention: "Responder a {{name}}",
-    wpmTitle: "Velocidad con la que se escribió este mensaje",
+    wpmTitle: "Velocidad media de escritura en su idioma más rápido",
     report: "Denunciar",
     delete: "Eliminar",
     mute10: "Silenciar 10 min",

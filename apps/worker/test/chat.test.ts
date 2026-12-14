@@ -3,7 +3,7 @@ import { runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CHAT_CLOSE, CHAT_MAX_CHARS, type ChatServerEvent } from "@typeguru/contracts";
 import { signIdentity } from "../src/chat.js";
-import { makeApp, type Clock } from "./helpers.js";
+import { makeApp, typed, type Clock } from "./helpers.js";
 import { Jar, raw, signInByEmail } from "./authHelpers.js";
 import { JPEG } from "./avatarFixture.js";
 import { asRole, ident, inRoom, open, resetRoom, roomStub, Tab } from "./chatHelpers.js";
@@ -353,6 +353,17 @@ describe("the Worker in front of the room", () => {
     expect((await (await connect(jar)).next("hello")).you.level).toBe(3);
   });
 
+  it("a message shows the writer's average practice speed (the fastest language), none before any practice", async () => {
+    const jar = await signInByEmail(app, clock, "speedy@example.test");
+    const before = await connect(jar);
+    expect((await before.ask({ t: "send", text: "nothing typed yet" }) as Msg).m).not.toHaveProperty("wpm");
+    const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+    expect((await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: typed(clock, plan, 150) })).status).toBe(200);
+    const row = (await env.DB.prepare("SELECT chars_correct_total AS c, active_ms_total AS ms FROM owner_state").first<{ c: number; ms: number }>())!;
+    const tab = await connect(jar);
+    expect((await tab.ask({ t: "send", text: "after a lesson", wpm: 250 }) as Msg).m.wpm).toBe(Math.round((row.c * 12000) / row.ms));
+  });
+
   it("a guest reads; a signed-in person writes with the name and level of the account; logout closes the socket", async () => {
     const guest = await connect(null);
     expect((await guest.next("hello")).you).toMatchObject({ seed: null, canSend: false });
@@ -510,13 +521,14 @@ describe("typing speed of a message", () => {
     expect(history.messages[0]).not.toHaveProperty("wpm");
   });
 
-  it("is stored with the message and kept in the history; short messages and impossible figures have none", async () => {
-    const a = await track(ident("aaa"));
-    expect(await a.ask({ t: "send", text: "a long enough message", wpm: 52 })).toMatchObject({ t: "msg", m: { wpm: 52 } });
-    expect((await a.ask({ t: "send", text: "short", wpm: 52 }) as Msg).m).not.toHaveProperty("wpm");
-    expect((await a.ask({ t: "send", text: "another long message" }) as Msg).m).not.toHaveProperty("wpm");
+  it("is the writer's own average speed from the signed identity, stored with the message; a figure the browser sends is ignored", async () => {
+    const a = await track(ident("aaa", { wpm: 37 }));
+    expect(await a.ask({ t: "send", text: "a long enough message", wpm: 52 })).toMatchObject({ t: "msg", m: { wpm: 37 } });
+    expect((await a.ask({ t: "send", text: "short" }) as Msg).m.wpm).toBe(37);
     for (const wpm of [0, 301, 1.5, "52"]) expect(code(await a.ask({ t: "send", text: "a third long message", wpm }))).toBe("BAD_MESSAGE");
+    const b = await track(ident("bbb"));
+    expect((await b.ask({ t: "send", text: "no practice yet", wpm: 52 }) as Msg).m).not.toHaveProperty("wpm");
     const history = (await (await roomStub().fetch("https://chat.internal/history")).json()) as { messages: Array<{ wpm?: number }> };
-    expect(history.messages.map((m) => m.wpm)).toEqual([52, undefined, undefined]);
+    expect(history.messages.map((m) => m.wpm)).toEqual([37, 37, undefined]);
   });
 });

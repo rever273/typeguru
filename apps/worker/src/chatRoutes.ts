@@ -1,7 +1,7 @@
 import type { Context, Hono } from "hono";
 import { levelFromTotal } from "@typeguru/core";
 import { z } from "zod";
-import { CHAT_PAGE, ChatRoleSchema, type ChatHistory } from "@typeguru/contracts";
+import { CHAT_MAX_WPM, CHAT_PAGE, ChatRoleSchema, type ChatHistory } from "@typeguru/contracts";
 import { CHAT_REAUTH_MS, signIdentity, STAFF_MAX, type ChatIdentity } from "./chat.js";
 import type { Env } from "./env.js";
 import { ApiError } from "./errors.js";
@@ -72,13 +72,16 @@ export function chatRoutes(app: Hono<AppEnv>, deps: Deps): void {
     let identity: ChatIdentity = { seed: null, name: "Guest", level: 0, role: null, canSend: false, exp: null, iat: now };
     if (account) {
       const s = c.get("store");
-      const row = (await s.batch([s.prepare("SELECT (SELECT SUM(xp_total) FROM owner_state WHERE owner_id = ?1) AS xp, (SELECT role FROM user_roles WHERE user_id = ?1) AS role, (SELECT deleting_at FROM owners WHERE id = ?1) AS deleting", account.id)]))[0]!.results[0];
+      const row = (await s.batch([s.prepare("SELECT (SELECT SUM(xp_total) FROM owner_state WHERE owner_id = ?1) AS xp, (SELECT MAX(chars_correct_total * 12000.0 / active_ms_total) FROM owner_state WHERE owner_id = ?1 AND active_ms_total > 0) AS wpm, (SELECT role FROM user_roles WHERE user_id = ?1) AS role, (SELECT deleting_at FROM owners WHERE id = ?1) AS deleting", account.id)]))[0]!.results[0];
       const role = ChatRoleSchema.safeParse(row?.role);
+      const wpm = Math.round(Number(row?.wpm ?? 0));
       identity = {
         seed: await s.publicSeed(account.id),
         name: account.name,
         level: levelFromTotal(Number(row?.xp ?? 0)).level,
         role: role.success ? role.data : null,
+        // the average practice speed of the fastest language (the figure the profile shows as the average), not one lesson's
+        ...(wpm >= 1 ? { wpm: Math.min(CHAT_MAX_WPM, wpm) } : {}),
         // writing needs a verified identity and an account that is not being deleted
         canSend: account.emailVerified && !row?.deleting,
         // a session end that cannot be read counts as now: the person reconnects at once and is checked again

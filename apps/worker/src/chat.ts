@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { CHAT_CLOSE, CHAT_MAX_CHARS, CHAT_PAGE, CHAT_WPM_MIN_CHARS, ChatClientEventSchema, type ChatClientEvent, type ChatHistory, type ChatMessage, type ChatReport, type ChatRole, type ChatSanction, type ChatServerEvent } from "@typeguru/contracts";
+import { CHAT_CLOSE, CHAT_MAX_CHARS, CHAT_PAGE, ChatClientEventSchema, type ChatClientEvent, type ChatHistory, type ChatMessage, type ChatReport, type ChatRole, type ChatSanction, type ChatServerEvent } from "@typeguru/contracts";
 import type { Env } from "./env.js";
 import { hmacHex } from "./guest.js";
 
@@ -63,6 +63,8 @@ export interface ChatIdentity {
   /** epoch ms after which this identity may not send (null for a guest, who never can) */
   exp: number | null;
   iat: number;
+  /** the writer's typing speed shown by their messages: the average speed of practice (WPM) in their fastest language; absent before any practice */
+  wpm?: number;
   /** moderators only: the public seeds of everybody who holds a role (online or not), so a moderator cannot sanction staff (D91); at most STAFF_MAX */
   staff?: string[];
 }
@@ -226,7 +228,7 @@ export class ChatRoom extends DurableObject<Env> {
     }
     const e = event.data;
     try {
-      if (e.t === "send") return this.send(ws, who, e.text, now, e.wpm);
+      if (e.t === "send") return this.send(ws, who, e.text, now);
       if (e.t === "report") return this.report(ws, who, e.id, now);
       return this.moderate(ws, who, e, now);
     } catch (err) {
@@ -246,7 +248,7 @@ export class ChatRoom extends DurableObject<Env> {
 
   // ---------- sending ----------
 
-  private send(ws: WebSocket, who: Attachment, raw: string, now: number, claimed?: number): void {
+  private send(ws: WebSocket, who: Attachment, raw: string, now: number): void {
     if (!who.seed || !who.canSend) return this.tell(ws, { t: "error", code: "NOT_ALLOWED", message: "Log in to write in the chat." });
     const sanction = this.activeSanction(who.seed, now);
     if (sanction) return this.tell(ws, { t: "error", code: sanction.kind === "ban" ? "BANNED" : sanction.kind === "mute" ? "MUTED" : "COOLDOWN", message: sanction.kind === "ban" ? "You cannot write in the chat." : sanction.kind === "mute" ? "You are muted for a while." : "Chat is paused for you for a minute.", retryAfterSec: sanction.until ? Math.ceil((sanction.until - now) / 1000) : undefined });
@@ -260,7 +262,8 @@ export class ChatRoom extends DurableObject<Env> {
     }
     if (this.sql("SELECT 1 FROM messages WHERE user_seed = ?1 AND created_at > ?2 AND text = ?3 LIMIT 1", who.seed, now - l.repeatMs, text).length > 0) return this.tell(ws, { t: "error", code: "DUPLICATE", message: "You just sent that." });
     // only what the writer's browser says (the room never sees the keystrokes): shown next to the message, used for nothing else
-    const wpm = claimed !== undefined && [...text].length >= CHAT_WPM_MIN_CHARS ? claimed : undefined;
+    // the writer's own average speed from the signed identity (owner, 2026-12-15); a figure a browser still sends with the message is ignored
+    const wpm = who.wpm;
     const id = Number(this.sql("INSERT INTO messages(user_seed, name, level, text, created_at, wpm) VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id", who.seed, who.name, who.level, text, now, wpm ?? null)[0]!.id);
     this.broadcast({ t: "msg", m: { id, seed: who.seed, name: who.name, level: who.level, text, at: now, ...(wpm === undefined ? {} : { wpm }) } });
   }
