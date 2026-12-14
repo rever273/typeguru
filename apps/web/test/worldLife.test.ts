@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OrthographicCamera, Vector3 } from "three";
+import { OrthographicCamera, Ray, Vector3 } from "three";
+import { StreetLife, junctionTurn, laneAt, nextLane, roadExits } from "../src/world/streetLife";
+import { talents } from "../src/world/reactions";
 import { Walkers } from "../src/world/walkers";
-import { WorldLife } from "../src/world/worldLife";
+import { WorldLife, roofRoute } from "../src/world/worldLife";
 import type { Block } from "../src/world/engine";
 
 const tiles = [[0, 0], [1, 0], [1, 1], [1, 2], [1, 3], [1, 4], [1, 5], [1, 6]].map(([x, z]) => ({ x: x!, y: 1, z: z!, type: "sidewalk" }));
@@ -82,20 +84,173 @@ describe("D173 world life", () => {
     life.dispose();
   });
 
+  it("holds right through a three-wide crossing in both directions, then merges onto a bridge", () => {
+    const cells: Block[] = [];
+    const add = (x: number, z: number, type: string, y = 1) => cells.push({ x, y, z, type, id: cells.length, rot: 1 });
+    for (let x = 0; x < 14; x++) for (const z of [-1, 0, 1])
+      add(x, z, x === 4 || x === 8 ? "crosswalk" : z === 0 ? "asphalt_line" : "asphalt");
+    for (let x = 5; x <= 7; x++) for (const z of [-4, -3, -2, 2, 3, 4]) add(x, z, "asphalt");
+    add(14, 0, "asphalt_line");
+    add(15, 0, "bridge_wood", 0);
+    add(16, 0, "bridge_wood", 0);
+    add(17, 0, "asphalt_line");
+    const at = (x: number, y: number, z: number) => cells.find(b => b.x === x && b.y === y && b.z === z);
+    for (const d of [-1, 1]) {
+      let lane = laneAt(at(d === 1 ? 0 : 13, 1, 0)!, d, 0, at);
+      for (let i = 0; i < 13; i++) {
+        lane = nextLane(lane, at)!;
+        expect(lane.dx).toBe(d);
+        expect(lane.z).toBeCloseTo(d * 0.88);
+      }
+      if (d === 1) for (let x = 14; x <= 17; x++) {
+        lane = nextLane(lane, at)!;
+        expect(lane.x).toBe(x);
+        expect(lane.z).toBeCloseTo(0.216);
+      }
+      expect(nextLane(lane, at)).toBeUndefined();
+    }
+  });
+
+  it.each([1, 2, 3])("chooses straight, right or left once across a %i-wide junction", width => {
+    const cells = new Map<string, Block>();
+    for (let x = -5; x <= 6; x++) for (let z = -5; z <= 6; z++) {
+      if ((x < 0 || x >= width) && (z < 0 || z >= width)) continue;
+      cells.set([x, z].join(), { x, y: 1, z, rot: 0, type: x === -1 ? "crosswalk" : "asphalt", id: cells.size });
+    }
+    const at = (x: number, y: number, z: number) => y === 1 ? cells.get([x, z].join()) : undefined;
+    const before = laneAt(at(-1, 1, 0)!, 1, 0, at);
+    expect(junctionTurn(before, at, () => 0.9)).toBeUndefined();
+    const entry = nextLane(before, at)!;
+    expect(junctionTurn(entry, at, () => 0.3)).toBeUndefined();
+    const left = junctionTurn(entry, at, () => 0.9);
+    const rolls = [0.8, 0.1];
+    const near = junctionTurn(entry, at, () => rolls.shift()!)!;
+    expect(near.at(-1)).toEqual(laneAt(at(0, 1, width)!, 0, 1, at));
+    expect(left?.at(-1)).toEqual(laneAt(at(width - 1, 1, -1)!, 0, -1, at));
+    expect(left).toHaveLength(width * 2 - 1);
+    if (width > 1) expect(junctionTurn(nextLane(entry, at)!, at, () => 0.9)).toBeUndefined();
+  });
+
+  it("enters a wide road only at its ends, including when it narrows", () => {
+    const row: Block[] = [];
+    for (let x = -8; x <= 8; x++) for (const z of Math.abs(x) < 4 ? [0] : [-1, 0, 1])
+      row.push({ x, y: 1, z, id: row.length, rot: 1, type: "asphalt" });
+    const at = (x: number, y: number, z: number) => row.find(b => b.x === x && b.y === y && b.z === z);
+    const street = new StreetLife();
+    for (const b of row) street.edit(b, true);
+    street.update(0.1, camera(), at);
+    expect(Math.abs(street["cars"][0]!.from.x)).toBe(8);
+    expect(street["cars"][0]!.from.dx).toBe(-Math.sign(street["cars"][0]!.from.x));
+    street.dispose();
+  });
+
+  it("enters from outside the frame when neither end is visible", () => {
+    const street = new StreetLife();
+    const road = Array.from({ length: 61 }, (_, id) => ({ id, x: id - 30, y: 1, z: 0, rot: 1, type: "asphalt" }));
+    for (const b of road) street.edit(b, true);
+    street.update(0.1, camera(), (x, y, z) => y === 1 && z === 0 ? road[x + 30] : undefined);
+    const car = street["cars"][0]!;
+    expect(Math.abs(car.from.x)).toBeGreaterThanOrEqual(10);
+    expect(Math.abs(car.to.x)).toBeLessThan(10);
+    street.dispose();
+  });
+
+  it("keeps a car alive past 45 seconds while it still has open road ahead", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const street = new StreetLife();
+    const road = Array.from({ length: 120 }, (_, x) => ({ x, y: 1, z: 0, id: x, rot: 1, type: "asphalt" }));
+    const at = (x: number, y: number, z: number) => y === 1 && z === 0 ? road[x] : undefined;
+    for (const b of road) street.edit(b, true);
+    const view = camera();
+    view.zoom = 0.05;
+    view.updateProjectionMatrix();
+    street.update(0.1, view, at);
+    const first = street["cars"][0]!;
+    expect(first).toBeDefined();
+    expect(first.from.x).toBe(119);
+    street["spawnIn"] = 90;
+    for (let i = 0; i < 470; i++) street.update(0.1, view, at);
+    expect(street["cars"][0]).toBe(first);
+    expect(first.age).toBeGreaterThan(45);
+    street.dispose();
+  });
+
+  it("routes traffic around a bend and clears cars at road ends and obstructions", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const street = new StreetLife();
+    const row = tiles.slice(0, 4).map((tile, id) => ({ ...tile, id, rot: 0, type: id === 1 ? "crosswalk" : "asphalt" }));
+    const at = (x: number, y: number, z: number) => row.find(b => b.x === x && b.y === y && b.z === z);
+    for (const b of row) street.edit(b, true);
+    expect(roadExits(row[1]!, row[0], at)).toEqual([row[2]]);
+    const view = camera();
+    street.update(0.1, view, at);
+    expect(street.mesh.count).toBe(10);
+    street["spawnIn"] = 3;
+    for (let i = 0; i < 29; i++) street.update(0.1, view, at);
+    expect(street.mesh.visible).toBe(false);
+    row.push({ ...row[2]!, y: 2, type: "van" });
+    street.update(0.4, view, at);
+    expect(street.mesh.visible).toBe(false);
+    street.dispose();
+  });
+
+  it("keeps opposing walkers on their left and greets a click", () => {
+    const crowd = crowdOf();
+    crowd.sync(2, clear, [1, 2]);
+    const [p, q] = crowd["people"];
+    const paths = crowd["paths"];
+    const a = paths.get("1,1,2")!, b = paths.get("1,1,3")!;
+    Object.assign(p!, { from: a, to: b, progress: 0.5 });
+    Object.assign(q!, { from: b, to: a, progress: 0.5 });
+    crowd.step(0);
+    const matrices = crowd["mesh"]!.instanceMatrix.array;
+    expect(matrices[12]).toBeGreaterThan(1.19);
+    expect(matrices[12 * 16 + 12]).toBeLessThan(0.81);
+    expect(crowd.greet(new Ray(new Vector3(1.22, 5, 2.5), new Vector3(0, -1, 0)), Infinity)).toBe(true);
+    expect(p!.gesture).toBe("wave");
+    expect(q!.gesture).toBeNull();
+    crowd.dispose();
+  });
+
+  it("renders two distinct reactions per outfit within the instance budget", () => {
+    const crowd = crowdOf();
+    crowd.sync(10, clear, Array.from({ length: 10 }, (_, i) => i));
+    expect(new Set(Object.values(talents).flat()).size).toBe(20);
+    for (const slot of [0, 1] as const) {
+      for (const p of crowd["people"]) {
+        p.gesture = talents[p.outfit.style][slot];
+        p.duration = 2;
+        p.elapsed = 0.8;
+      }
+      crowd.step(0.1);
+      const mesh = crowd["mesh"]!;
+      expect(mesh.count).toBeLessThanOrEqual(mesh.instanceMatrix.count);
+      expect(mesh.instanceMatrix.array.every(Number.isFinite)).toBe(true);
+    }
+    crowd.dispose();
+  });
+
   it("a cat comes onto an open roof in view and leaves when something is built on it", () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
     const life = new WorldLife();
     const roof: Block = { id: 1, x: 0, y: 1, z: 0, rot: 0, type: "roof_red" } as unknown as Block;
     const walkers = { applaud: () => false } as unknown as Walkers;
     let above: Block | undefined;
-    const at = (x: number, y: number, z: number) => x === 0 && y === 2 && z === 0 ? above : y === 1 && x === 0 && z === 0 ? roof : undefined;
-    life.edit(roof, true);
-    expect(life["roofs"].size).toBe(1);
+    const row = [roof, { ...roof, id: 3, x: 1 }, { ...roof, id: 4, x: 2 }];
+    const at = (x: number, y: number, z: number) => x === 0 && y === 2 && z === 0 ? above : row.find(b => b.x === x && b.z === z && b.y === y);
+    expect(roofRoute(roof, at)).toBeUndefined();
+    row.push({ ...roof, id: 5, x: 2, z: 1, rot: 1 });
+    expect(roofRoute(roof, at)).toHaveLength(4);
+    for (const b of row) life.edit(b, true);
     life.update(15, camera(), at, walkers, () => undefined);
     // not yet: the first wait
     expect(life["cat"].visible).toBe(false);
     life.update(6, camera(), at, walkers, () => undefined);
     expect(life["cat"].visible).toBe(true);
+    life["catTime"] = 6.2;
+    life.update(0.1, camera(), at, walkers, () => undefined);
+    expect(life["cat"].position.y).toBeGreaterThan(1.9);
+    expect(life["cat"].scale.x).toBe(1);
     // a far view sends the cat away
     life.update(0.1, camera(), at, walkers, () => undefined, false);
     expect(life["cat"].visible).toBe(false);

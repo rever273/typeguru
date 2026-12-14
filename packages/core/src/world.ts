@@ -976,6 +976,8 @@ export function flatError(map: Pick<MapView, "typeAt">, typeId: string, x: numbe
   const below = y > 1 || isSeaLevel(under) ? under : undefined;
   // D162: street furniture stands on a road, a pavement or a floor (drawn resting on its top)
   const onFloor = restsOnFloor(typeId, below);
+  // Existing parked vehicles retain their original support and height. Reserve new road space for traffic.
+  if (isRoadway(below) && (typeId === "car" || typeId === "taxi" || typeId === "van")) return "ON_FLAT";
   if (isFlat(below) && !onFloor) return "ON_FLAT";
   if (isTopless(below)) return "NOTHING_ON_TOP";
   // D158: trees, plants, rocks, lamps and benches stand on land (level 1 always does), never on a wall, a roof or beside a wall in the air

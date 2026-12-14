@@ -26,11 +26,34 @@ export function admitSound(kind: Sound, now: number, pressedAt: number = now): b
 let ctx: AudioContext | null | undefined;
 const buffers = new Map<Sound, Promise<AudioBuffer | null>>();
 
-function context(): AudioContext | null {
+export function sharedAudioContext(): AudioContext | null {
   if (ctx === undefined) {
     try { ctx = new AudioContext(); } catch { ctx = null; }
   }
   return ctx;
+}
+
+/** A quiet two-note answer on a deliberate tap, sharing the app's audio context. */
+export function playGreeting(voice: number, enabled: Promise<boolean>): void {
+  const c = sharedAudioContext();
+  if (!c) return;
+  const asked = performance.now();
+  void Promise.all([enabled, c.resume()]).then(([on]) => {
+    if (!on || c.state !== "running" || performance.now() - asked > 500) return;
+    const start = c.currentTime;
+    for (const i of [0, 1]) {
+      const note = c.createOscillator();
+      const gain = c.createGain();
+      const time = start + i * 0.105;
+      note.frequency.value = 330 * 2 ** ((voice % 10 + i * (voice % 2 ? 5 : 3)) / 12);
+      gain.gain.setValueAtTime(0, time);
+      gain.gain.linearRampToValueAtTime(0.035, time + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.145);
+      note.connect(gain).connect(c.destination);
+      note.start(time);
+      note.stop(time + 0.15);
+    }
+  }).catch(() => {});
 }
 
 function buffer(c: AudioContext, kind: Sound): Promise<AudioBuffer | null> {
@@ -52,7 +75,7 @@ export function playSound(kind: Sound, enabled = true, volume?: number, pressedA
   if (!admitSound(kind, asked, pressedAt ?? asked)) return;
   const gainValue = volume ?? VOLUME[kind];
   try {
-    const c = context();
+    const c = sharedAudioContext();
     if (c) {
       // a source started in a stopped context waits and then sounds together with all the others: it is only started in a running one
       const ready = c.state === "running" ? Promise.resolve() : c.resume();

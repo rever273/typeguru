@@ -61,6 +61,8 @@ interface Events {
   /** `at`: where the pointer is on the screen (absent when it left) */
   onHover(h: Hover, at?: { x: number; y: number }): void;
   onClick(h: Hover, touch: boolean): void;
+  canGreet?(): boolean;
+  onGreet?(voice: number): void;
   onView(): void;
 }
 
@@ -1819,7 +1821,13 @@ export class WorldEngine {
     this.down = null;
     // a click, not a drag: the pointer stayed within a few pixels and was not held long
     if (!d || d.id !== e.pointerId || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6 || performance.now() - d.t > 700) return;
-    this.events.onClick(this.pick(e.clientX, e.clientY), d.touch);
+    const hit = this.pick(e.clientX, e.clientY);
+    if (this.events.canGreet?.() && this.ambientOn) {
+      const ray = this.raycaster.ray;
+      const limit = hit?.kind === "block" ? ray.origin.distanceTo(new THREE.Vector3(hit.block.x, hit.block.y + 0.5, hit.block.z)) + 0.25 : Infinity;
+      if (this.walkers.greet(ray, limit, this.events.onGreet)) return;
+    }
+    this.events.onClick(hit, d.touch);
   };
   private onPointerLeave = (): void => {
     this.lastPointer = null;

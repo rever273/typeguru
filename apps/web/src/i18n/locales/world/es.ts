@@ -331,7 +331,7 @@ const world = {
       "SIGN_IN_REQUIRED": "Inicia sesión para construir.",
       "ACCOUNT_DELETING": "Esta cuenta se está eliminando.",
       "UNDO_EXPIRED": "Ya es tarde para deshacer este bloque.",
-      "ON_FLAT": "En la calzada solo van vehículos (coche, bicicleta, trineo); el mobiliario urbano (farola, banco, parada, semáforo…), en una acera o un suelo; sobre una losa o un puente, nada.",
+      "ON_FLAT": "En la calzada solo se permiten bicicletas y trineos. Aparca los coches en zonas pavimentadas o en tierra. Coloca el mobiliario urbano en la acera o el suelo. Deja libres las losas y los puentes.",
       "FLAT_UNDER_BLOCK": "Una calle, un suelo o una losa no puede ir debajo de un bloque.",
       "NO_WALL": "La decoración de pared se cuelga de un bloque completo: apunta al lado de una pared.",
       "HOLDS_DECOR": "Hay decoración colgada en este bloque. Quítala primero.",
@@ -356,6 +356,7 @@ const world = {
     "qualitySimpleHint": "Más rápido en un dispositivo lento: sin sombras ni relieve",
     "slowSwitched": "Este dispositivo dibuja despacio, así que se activaron los gráficos simples. Puedes volver a activar las sombras con el botón de abajo.",
     "softwareRender": "Este navegador dibuja sin la tarjeta gráfica (la aceleración por hardware está desactivada), así que el mundo puede ir lento. Se activaron los gráficos simples; activa la aceleración por hardware en los ajustes del navegador para que vaya fluido.",
+    "sound": "Sonidos del mundo",
     "report": {
       "open": "¿Va lento?",
       "hint": "¿El mundo va lento? Envía un informe",

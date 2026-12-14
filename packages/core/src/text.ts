@@ -148,27 +148,45 @@ function pickWord({ words, cumulative }: { words: readonly string[]; cumulative:
   return words[lo]!;
 }
 
-/** `count` tokens; never the same text twice in a row. `historical`: the rule of the recorded keys-guided-v4 lessons (uniform picks, long pseudo-words). */
-export function keyLessonText(words: readonly string[], wordSet: ReadonlySet<string>, model: PhoneticModel, filter: KeyFilter, count: number, random: Rng, requestedPercent?: number | null, historical = false): KeyToken[] {
-  const fitting = realWordPool(words, filter);
-  // the pseudo-word share follows every fitting word, as before the rare tail was cut
-  const size = fitting.length;
-  const lesson = lessonPool(fitting);
-  const pool = historical ? fitting : lesson.words;
-  const common = fitting.slice(0, COMMON_TOP);
-  const pick = (): string => (historical ? randomSample(random() < COMMON_SHARE ? common : fitting, random) : pickWord(lesson, random));
+/** the share of words that carry the focused letter (keys-guided-v8); the others are made of the open letters only, like any word */
+export const FOCUS_WORD_SHARE = 0.75;
+
+/**
+ * `count` tokens; never the same text twice in a row. `historical`: the rule of the recorded keys-guided-v4 lessons (uniform picks, long pseudo-words).
+ * `focusShare`: the share of tokens that must contain the focused letter (1 = every token, as before keys-guided-v8); the rest are drawn without
+ * the focus, from the same open letters. At 1 (or without a focused letter) the draws of `random` are exactly those of the older rule.
+ */
+export function keyLessonText(words: readonly string[], wordSet: ReadonlySet<string>, model: PhoneticModel, filter: KeyFilter, count: number, random: Rng, requestedPercent?: number | null, historical = false, focusShare = 1): KeyToken[] {
+  const source = (f: KeyFilter) => {
+    const fitting = realWordPool(words, f);
+    // the pseudo-word share follows every fitting word, as before the rare tail was cut
+    const size = fitting.length;
+    const lesson = lessonPool(fitting);
+    const common = fitting.slice(0, COMMON_TOP);
+    return {
+      filter: f,
+      pool: historical ? fitting : lesson.words,
+      pick: (): string => (historical ? randomSample(random() < COMMON_SHARE ? common : fitting, random) : pickWord(lesson, random)),
+      // Use mostly pseudo-words when the pool has fewer than 15 real words.
+      share: requestedPercent == null ? (size < 15 ? Math.max(pseudoShare(size), 1 - size / 15) : pseudoShare(size)) : requestedPercent / 100,
+    };
+  };
+  const focused = source(filter);
+  const mixed = filter.focused != null && focusShare < 1;
+  const free = mixed ? source({ letters: filter.letters, focused: null }) : focused;
+  // the focus decision is drawn only when the text mixes, so a text with the focus in every word draws exactly as before
+  const next = () => (mixed && random() >= focusShare ? free : focused);
   const maxPseudo = historical ? undefined : maxPseudoLength(filter.letters.size);
-  // Use mostly pseudo-words when the pool has fewer than 15 real words.
-  const share = requestedPercent == null ? (size < 15 ? Math.max(pseudoShare(size), 1 - size / 15) : pseudoShare(size)) : requestedPercent / 100;
   const out: KeyToken[] = [];
   let last = "";
   if (requestedPercent != null) {
     for (let guard = 0; out.length < count && guard < count * 20; guard++) {
+      const { filter: f, pool, pick, share } = next();
       const pseudo = pool.length === 0 || (pool.length === 1 && last === pool[0]) || random() < share;
       let text = "";
       if (pseudo) {
         for (let tries = 0; tries < 30; tries++) {
-          const candidate = model.nextWord(filter, random, maxPseudo);
+          const candidate = model.nextWord(f, random, maxPseudo);
           if (candidate && candidate !== last && (!wordSet.has(candidate) || pool.length < 2)) { text = candidate; break; }
         }
       }
@@ -180,8 +198,9 @@ export function keyLessonText(words: readonly string[], wordSet: ReadonlySet<str
     return out;
   }
   for (let guard = 0; out.length < count && guard < count * 20; guard++) {
+    const { filter: f, pool, pick, share } = next();
     const pseudo = pool.length === 0 || random() < share;
-    const text = pseudo ? model.nextWord(filter, random, maxPseudo) || (pool.length && !historical ? pick() : "") : pick();
+    const text = pseudo ? model.nextWord(f, random, maxPseudo) || (pool.length && !historical ? pick() : "") : pick();
     if (!text || text === last) continue;
     last = text;
     // a generated string that happens to be a real word is a real word

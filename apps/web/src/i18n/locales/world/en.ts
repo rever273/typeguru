@@ -331,7 +331,7 @@ const world = {
       "SIGN_IN_REQUIRED": "Log in to build.",
       "ACCOUNT_DELETING": "This account is being deleted.",
       "UNDO_EXPIRED": "It is too late to undo this block.",
-      "ON_FLAT": "Only vehicles (a car, a bicycle, a sled) stand on a road; street furniture (a lamp, a bench, a bus stop, a traffic light…) on a pavement or a floor; nothing on a slab or a bridge.",
+      "ON_FLAT": "Only bicycles and sleds can be placed on roads. Park cars on paving or land. Place street furniture on a pavement or floor. Keep slabs and bridges clear.",
       "FLAT_UNDER_BLOCK": "A road, a floor or a slab cannot go under a block.",
       "NO_WALL": "Wall decor hangs on a full block: point at the side of a wall.",
       "HOLDS_DECOR": "Wall decor hangs on this block. Remove the decor first.",
@@ -356,6 +356,7 @@ const world = {
     "qualitySimpleHint": "Faster on a slow device: no shadows or relief",
     "slowSwitched": "This device draws slowly, so the simple graphics are on. You can turn shadows back on with the button below.",
     "softwareRender": "This browser draws without the graphics card (hardware acceleration is off), so the world can be slow. Simple graphics are on; turning hardware acceleration on in the browser settings makes it smooth.",
+    "sound": "World sounds",
     "report": {
       "open": "Lag report",
       "hint": "The world is slow? Send a lag report",

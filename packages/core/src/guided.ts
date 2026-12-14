@@ -39,6 +39,8 @@ export function wilsonLower(p: number, n: number, z = ERROR_Z): number {
 }
 /** letters open from the start */
 export const MIN_KEYS = 6;
+/** keys-guided-v8: a letter opened by progress stays the focus until it has this many timed lessons */
+export const NEW_KEY_FOCUS_LESSONS = 3;
 /** Minimum valid timed lessons with each open key at the current stage. */
 export const minKeyLessons = (openKeys: number): number => openKeys <= 8 ? 1 : openKeys <= 10 ? 2 : 3;
 /** a lesson's per-key mean outside this range says nothing (300 WPM to 1 WPM) */
@@ -293,6 +295,11 @@ export interface GuidedOptions {
   legacyMinimum?: boolean;
   /** During full-layout practice, sustained problems on one well-observed key can attract focus. */
   focusLetterAccuracy?: boolean;
+  /**
+   * keys-guided-v8 focus: a newly opened letter is the focus for its first NEW_KEY_FOCUS_LESSONS lessons, and the accuracy part of the choice
+   * reads the error rate allowing for chance (errorBound) instead of the measured share, so one slip on a rarely met key does not take the focus.
+   */
+  focusV8?: boolean;
 }
 
 /**
@@ -328,11 +335,13 @@ export function lessonKeysOf(lettersByFrequency: readonly string[], statsOf: (le
   const judged = (k: LessonKey): number => k.readiness;
   // Focus is separate from the opening gate: 80% judged speed against target, 20% smoothed accuracy.
   // Cap speed at the target so exceptional speed cannot hide poor accuracy; unknown accuracy is neutral.
-  const focusScore = (k: LessonKey): number => 0.8 * Math.min(1, judged(k)) + 0.2 * (1 - (k.stats.errorRate ?? 0));
+  const focusScore = (k: LessonKey): number => 0.8 * Math.min(1, judged(k)) + 0.2 * (1 - ((opts.focusV8 ? k.stats.errorBound : k.stats.errorRate) ?? 0));
   const accuracyProblem = (k: LessonKey): boolean => opts.focusLetterAccuracy === true && k.stats.sampleCount >= 2
     && (k.stats.errorBound ?? 0) > 1 - (opts.minAccuracy ?? DEFAULT_MIN_ACCURACY) + 1e-9;
   const needsPractice = open.some((k) => judged(k) < 1 || accuracyProblem(k)) || !accuracyOk(open);
-  const weakest = needsPractice ? [...open].sort((a, b) => focusScore(a) - focusScore(b))[0] : undefined;
+  // the latest letter opened by progress (not one of the first MIN_KEYS) that has not had its first lessons yet
+  const fresh = opts.focusV8 ? open.slice(MIN_KEYS).reverse().find((k) => k.stats.sampleCount < NEW_KEY_FOCUS_LESSONS) : undefined;
+  const weakest = fresh ?? (needsPractice ? [...open].sort((a, b) => focusScore(a) - focusScore(b))[0] : undefined);
   if (weakest) weakest.focused = true;
   return keys;
 }

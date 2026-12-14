@@ -22,5 +22,7 @@ it("recovers the weakest open key from an older cached plan", async () => {
   const plan = await makeOfflinePlan();
   expect(plan.keys.filter((key) => key.included).map((key) => key.letter)).toEqual(open);
   expect(plan.keys.filter((key) => key.focused).map((key) => key.letter)).toEqual(["e"]);
-  expect(plan.tokens.every((token) => token.text.includes("e"))).toBe(true);
+  // three words in four carry the focus (keys-guided-v8); every word is made of the open letters
+  expect(plan.tokens.filter((token) => token.text.includes("e")).length).toBeGreaterThanOrEqual(plan.tokens.length * 0.6);
+  expect(plan.tokens.every((token) => [...token.text].every((ch) => open.includes(ch)))).toBe(true);
 });

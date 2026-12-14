@@ -26,7 +26,9 @@ import {
     type NeighbourAt,
     type UnlockProgress,
 } from '@typeguru/core';
-import { ApiRequestError, fetchCommunity, fetchCommunityLand, fetchWorldBlock, fetchWorldChanges, fetchWorldChunks, fetchWorldTile, fetchWorldTileIndex, fetchWorldState, worldBuild, worldPresence, worldDestroy, worldUndo } from '../api';
+import { ApiRequestError, fetchCommunity, fetchCommunityLand, fetchSettings, fetchWorldBlock, fetchWorldChanges, fetchWorldChunks, fetchWorldTile, fetchWorldTileIndex, fetchWorldState, worldBuild, worldPresence, worldDestroy, worldUndo } from '../api';
+import { playGreeting } from '../practiceSounds';
+import { placementSound, playBlockSound } from './blockSounds';
 import { currentLocale } from '../i18n';
 import { WorldEngine, type Block, type CameraView, type Hover } from './engine';
 import { lockShort, lockText } from './locks';
@@ -61,6 +63,7 @@ const RECENT_KEY = 'tg_world_recent';
 const DESTROY_KEY = 'tg_world_destroy_ok';
 const SEED_KEY = 'tg_world_seed';
 const DRAG_KEY = 'tg_world_drag_rotate';
+const SOUND_KEY = 'tg_world_sound';
 // D145: a new key, so the plain look saved as a phone's old default is not kept; only a choice (or a slow device) is saved
 const QUALITY_KEY = 'tg_world_quality_v2';
 /** ?worldDebug in the address: the measurements panel over the map (technical, not translated; nothing is sent anywhere) */
@@ -210,6 +213,15 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const wakeIcons = useRef<() => void>(() => {});
     // the main button moves the view; while this is on, it turns the view (D127)
     const [dragRotate, setDragRotate] = useState(() => store.get<boolean>(DRAG_KEY, false));
+    const [soundOn, setSoundOn] = useState(() => store.get<boolean>(SOUND_KEY, true));
+    const soundRef = useRef(soundOn);
+    const toggleSound = () => {
+        const enabled = !soundRef.current;
+        soundRef.current = enabled;
+        setSoundOn(enabled);
+        store.set(SOUND_KEY, enabled);
+        if (enabled) playBlockSound('wood');
+    };
     // D145: shadows and relief by default on every device; one that really cannot keep up falls back to the plain look by itself
     const [quality, setQualityState] = useState<'beautiful' | 'simple'>(() => store.get<'beautiful' | 'simple'>(QUALITY_KEY, 'beautiful'));
     const softwareChecked = useRef(false);
@@ -313,9 +325,16 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         if (!host.current) return;
         let engine: WorldEngine;
         try {
+            let soundEnabled: Promise<boolean> | undefined;
             engine = new WorldEngine(host.current, {
+                onGreet: (voice) => {
+                    if (!soundRef.current) return;
+                    soundEnabled ??= fetchSettings().then(s => s.values.typingSoundsEnabled ?? true).catch(() => false);
+                    playGreeting(voice, soundEnabled);
+                },
                 onHover: (h, at) => onHover.current(h, at),
                 onClick: (h, touch) => onClick.current(h, touch),
+                canGreet: () => live.current.mode === 'build' && !live.current.typeId,
                 onView: () => onView.current(),
             });
         } catch {
@@ -751,6 +770,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         // a removal still waiting is sent first: replacing it would leave its block hidden here and never removed (two quick removals)
         if (pendingDestroy.current) void flushDestroy();
         sync.hide(block.id);
+        if (soundRef.current) playBlockSound('remove');
         const timer = setTimeout(() => void flushDestroy(), UNDO_SECONDS * 1000);
         pendingDestroy.current = { block, price, admin, timer };
         setUndo({ kind: 'destroy', actionId: block.id, left: UNDO_SECONDS });
@@ -814,6 +834,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         if (target.kind === 'build') {
             shown = { id: PENDING_BASE + ++pendingSeq.current, x: target.x, y: target.y, z: target.z, type: tid!, rot };
             syncNow()?.addPending(shown);
+            if (soundRef.current) playBlockSound(placementSound(shown.type));
             unanswered.current++;
             if (debit) {
                 if (!serverWallet.current && live.current.state) serverWallet.current = { ...live.current.state.wallet, balance: live.current.state.wallet.balance + owed.current };
@@ -1199,6 +1220,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             pendingDestroy.current = null;
             clearTimeout(p.timer);
             sync.unhide(p.block);
+            if (soundRef.current) playBlockSound(placementSound(p.block.type));
             onHover.current(lastHover.current);
             showBuildUndo();
             return;
@@ -1214,6 +1236,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         // the next one is offered at once; this block goes now and comes back only if the server refuses
         showBuildUndo();
         sync.hide(entry.block.id);
+        if (soundRef.current) playBlockSound('remove');
         onHover.current(lastHover.current);
         await enqueue(async () => {
             const stamp = ++seq.current.sent;
@@ -1726,9 +1749,11 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         <button type="button" className="btn" onClick={() => setMapOpen(!mapOpen)} aria-pressed={mapOpen} title={t(mapOpen ? 'world.map.hide' : 'world.map.show')}>
                             <i className="pi pi-map" aria-hidden="true" /> <span className="world-tool-label">{t(mapOpen ? 'world.map.hide' : 'world.map.show')}</span>
                         </button>
-                        {/* D157: an icon only, the toolbar is full; the tooltip and the screen-reader name say what it does */}
+                        <button type="button" className="btn" onClick={toggleSound} aria-pressed={soundOn} title={t('world.sound')} aria-label={t('world.sound')}>
+                            <i className={soundOn ? 'pi pi-volume-up' : 'pi pi-volume-off'} aria-hidden="true" />
+                        </button>
                         <button type="button" className="btn" onClick={() => setReportOpen((v) => !v)} aria-expanded={reportOpen} title={t('world.report.hint')} aria-label={t('world.report.open')}>
-                            <i className="pi pi-chart-line" aria-hidden="true" />
+                            <i className="pi pi-exclamation-triangle" aria-hidden="true" />
                         </button>
                         <button type="button" className="btn" onClick={() => setHelp((v) => !v)} aria-expanded={help} title={t('world.help')}>
                             <i className="pi pi-question-circle" aria-hidden="true" /> <span className="world-tool-label">{t('world.help')}</span>

@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { admitSound, MAX_LATE_MS, MIN_GAP_MS } from "../src/practiceSounds";
+import { placementSound } from "../src/world/blockSounds";
+
+it("selects placement sounds by material and gives unique and indoor objects a chime", () => {
+  expect(placementSound("grass")).toBe("soft");
+  expect(placementSound("bench")).toBe("wood");
+  expect(placementSound("red_brick")).toBe("solid");
+  expect(placementSound("wall_clock")).toBe("special");
+  expect(placementSound("fountain")).toBe("special");
+});
 
 describe("key sounds", () => {
   it("plays one sound for a burst of keys handled at once", () => {

@@ -248,6 +248,13 @@ describe("TypeWorld map rules", () => {
     const placed = await build(app, clock, a, 1, 1, 0, "fountain");
     expect(placed.status).toBe(201);
     expect((await blockAt(1, 1, 0))!.type).toBe("fountain");
+    for (const [x, base] of [[2, "asphalt"], [3, "paving_grey"]] as const) {
+      expect((await build(app, clock, a, x, 0, 0)).status).toBe(201);
+      expect((await build(app, clock, a, x, 1, 0, base)).status).toBe(201);
+      const parked = await build(app, clock, a, x, 2, 0, "car");
+      if (base === "asphalt") expect(parked.body.error.code).toBe("ON_FLAT");
+      else expect(parked.status).toBe(201);
+    }
     // group 2 needs 16 letters
     expect((await build(app, clock, a, 0, 2, 0, "treasure_chest")).body.error.code).toBe("BLOCK_LOCKED");
   });

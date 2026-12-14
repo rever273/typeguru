@@ -6,7 +6,7 @@ import { z } from "zod";
  */
 
 /** Key Builder: letters open one by one as the open ones reach the target speed */
-export const TYPING_KEYS_RULES_VERSION = "keys-guided-v7";
+export const TYPING_KEYS_RULES_VERSION = "keys-guided-v8";
 /**
  * Top v2 replays historical lessons with the lower qualification threshold; the key-opening gate is independent. keys-guided-v7 smooths
  * key speeds differently (FULL_SAMPLE_PRESSES, SLOW_LIMIT), so every stored state is rebuilt from the raw lessons.

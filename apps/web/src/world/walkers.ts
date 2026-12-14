@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { props, talents, type Reaction } from "./reactions";
 import { shapeGeometry } from "./shapes";
 import { BLOCK_TYPES, cellKey, FLOOR_HEIGHT, isRoadway, restsOnFloor } from "@typeguru/core";
 
@@ -6,7 +7,7 @@ const walkable = new Set(BLOCK_TYPES.filter(t =>
   t.cat === "roads" && t.shape === "floor" && (!isRoadway(t.id) || t.id === "crosswalk")
 ).map(t => t.id));
 const gestures = ["scratch", "stretch", "bend", "read", "type", "stumble"] as const;
-type Gesture = typeof gestures[number] | "sit" | "knock" | "wave" | "talk" | "clap" | "photo" | "letter";
+type Gesture = typeof gestures[number] | "sit" | "knock" | "wave" | "talk" | "clap" | Reaction;
 type Fixture = Tile & { type: string; rot: number };
 type Lookup = (x: number, y: number, z: number) => Fixture | undefined;
 const doors = new Set(BLOCK_TYPES.filter(t => t.shape === "door").map(t => t.id));
@@ -76,7 +77,7 @@ function spawn(from: Path, code: number) {
   return {
     code, machine: false, letter: 0,
     from, to: pick(from.neighbours), progress: Math.random(), speed: 0.48 + Math.random() * 0.32,
-    offsetX: Math.random() * 0.44 - 0.22, offsetZ: Math.random() * 0.44 - 0.22,
+    offsetX: 0, offsetZ: 0, lane: 0.2 + Math.random() * 0.05,
     outfit, shirt, skin: skins[code % skins.length]!, hair: hair[(palette + code) % hair.length]!,
     height: 0.88 + (code * 7 % 11) * 0.02, width: 0.9 + (code * 3 % 11) * 0.02,
     gesture: null as Gesture | null, elapsed: 0, duration: 0, cooldown: 0,
@@ -86,8 +87,12 @@ function spawn(from: Path, code: number) {
 }
 
 type Person = ReturnType<typeof spawn> & { partner?: Person | null };
-const worldX = (p: Person) => p.from.x + (p.to.x - p.from.x) * p.progress + p.offsetX;
-const worldZ = (p: Person) => p.from.z + (p.to.z - p.from.z) * p.progress + p.offsetZ;
+const laneX = (p: Person) => (p.to.z - p.from.z) * p.lane;
+const laneZ = (p: Person) => (p.from.x - p.to.x) * p.lane;
+const worldX = (p: Person) => p.from.x + (p.to.x - p.from.x) * p.progress +
+  THREE.MathUtils.lerp(p.offsetX, laneX(p), THREE.MathUtils.smoothstep(p.progress, 0, 0.36));
+const worldZ = (p: Person) => p.from.z + (p.to.z - p.from.z) * p.progress +
+  THREE.MathUtils.lerp(p.offsetZ, laneZ(p), THREE.MathUtils.smoothstep(p.progress, 0, 0.36));
 
 function pause(p: Person, gesture: Gesture, duration: number, facing: number) {
   p.gesture = gesture;
@@ -180,7 +185,10 @@ export class Walkers {
         free[i] = free[free.length - 1]!;
         free.pop();
       }
-      this.people.push(spawn(start, code));
+      const p = spawn(start, code);
+      p.offsetX = laneX(p);
+      p.offsetZ = laneZ(p);
+      this.people.push(p);
     }
     if (!target) {
       if (this.mesh) this.mesh.count = 0;
@@ -206,10 +214,47 @@ export class Walkers {
     return true;
   }
 
+  greet(ray: THREE.Ray, limit: number, sound?: (voice: number) => void) {
+    if (!this.mesh || !this.group.visible || !this.mesh.count) return false;
+    const centre = new THREE.Vector3();
+    let hit: Person | undefined;
+    for (const [i, p] of this.people.entries()) {
+      centre.fromArray(this.mesh.instanceMatrix.array, i * parts * 16 + 12);
+      const distance = centre.distanceTo(ray.origin);
+      if (distance >= limit || ray.distanceSqToPoint(centre) > 0.081) continue;
+      hit = p;
+      limit = distance;
+    }
+    if (!hit) return false;
+    resume(hit);
+    pause(hit, "wave", 1.8, Math.atan2(-ray.direction.x, -ray.direction.z));
+    sound?.(hit.code);
+    return true;
+  }
+
   private stop(p: Person) {
     const { x, y, z } = p.from;
     for (const [dx, dz] of directions) {
       const base = this.at(x + dx, y, z + dz);
+      const neighbour = this.at(x + dx, y + 1, z + dz);
+      if (p.outfit.style === "explorer" && (doors.has(base?.type ?? "") || neighbour?.type.startsWith("window_") || base?.type.startsWith("window_"))) {
+        pause(p, "photo", 2.5, Math.atan2(dx, dz));
+        return;
+      }
+      const mailbox = base?.type === "mailbox" ? base : neighbour?.type === "mailbox" ? neighbour : null;
+      if (mailbox && !this.people.some(other => other.fixture === mailbox)) {
+        const [fx, fz] = directions[mailbox.rot]!;
+        if (fx !== -dx || fz !== -dz) continue;
+        pause(p, "post", 3.6, Math.atan2(dx, dz));
+        p.fixture = mailbox;
+        p.targetX = mailbox.x - dx * 0.55;
+        p.targetZ = mailbox.z - dz * 0.55;
+        return;
+      }
+      if (base?.type === "fountain") {
+        pause(p, "coin", 1.6, Math.atan2(dx, dz));
+        return;
+      }
       if (base?.type === "keyboard_statue" || this.at(x + dx, y + 1, z + dz)?.type === "keyboard_statue") {
         pause(p, "photo", 2.5, Math.atan2(dx, dz));
         return;
@@ -246,8 +291,8 @@ export class Walkers {
       other.reply = true;
       return;
     }
-    const action = p.outfit.style === "wizard" && Math.random() < 0.3 ? "letter" : pick(gestures);
-    if (action === "letter") p.letter = Math.floor(Math.random() * letters.length);
+    const action = Math.random() < 0.45 ? pick(talents[p.outfit.style]) : pick(gestures);
+    if (action === "letter") p.letter = Math.max(0, letters.findIndex(t => t.id === "letter_t"));
     pause(p, action, action === "letter" ? 1 : action === "type" || action === "read" ? 3.8 : 1.6 + Math.random() * 1.2,
       Math.atan2(p.to.x - x, p.to.z - z));
   }
@@ -281,6 +326,8 @@ export class Walkers {
         p.progress--;
         const options = p.to.neighbours.filter(n => n !== p.from);
         const next = options.length ? pick(options) : p.from;
+        p.offsetX = laneX(p);
+        p.offsetZ = laneZ(p);
         p.from = p.to;
         p.to = next;
         if (p.cooldown === 0 && Math.random() < 0.2) {
@@ -328,7 +375,8 @@ export class Walkers {
       const beat = Math.sin(p.elapsed * 4 + (p.reply ? Math.PI : 0));
       const machine = sit === 1 && p.machine;
       const trip = stumble && stumble < 0.4 ? Math.sin(stumble * Math.PI / 0.4) : 0;
-      const bend = trip ? trip * 0.87 : p.gesture === "talk" ? 0.085 * beat : p.gesture === "sit" ? 0.04 * sit :
+      const bend = p.gesture === "bow" ? amount * 1.04 : p.gesture === "headbang" ? amount * (0.36 + 0.37 * Math.sin(phase * 26)) :
+        trip ? trip * 0.87 : p.gesture === "talk" ? 0.085 * beat : p.gesture === "sit" ? 0.04 * sit :
         amount * (p.gesture === "bend" ? 0.95 : p.gesture === "stretch" ? -0.16 : 0.22);
       const cos = Math.cos(bend), sin = Math.sin(bend);
       // Rotate the upper body about the hips, keeping both feet planted.
@@ -341,6 +389,20 @@ export class Walkers {
         let arm = side * swing;
         let x = side * 0.135;
         const active = THREE.MathUtils.smoothstep(edge, 0, 0.35);
+        if (p.gesture && talents[p.outfit.style].some(g => g === p.gesture)) {
+          arm = -active * (1.25 + 0.2 * side * beat);
+          if (p.gesture === "airGuitar" || p.gesture === "lute") {
+            arm = side > 0 ? -1.12 + 0.48 * Math.sin(22 * p.elapsed) : -1.62;
+            x *= 0.63;
+          } else if (p.gesture === "salute" || p.gesture === "hatTip") {
+            arm = side > 0 ? -2.63 * active : 0;
+          } else if (p.gesture === "scope" || p.gesture === "binoculars" || p.gesture === "flute") {
+            arm = -2.02 * active;
+            x *= 0.6;
+          } else if (p.gesture === "spell") arm = -2.4 + side * beat * 0.55;
+          else if (p.gesture === "bow") arm = bend;
+        }
+        if ((p.gesture === "coin" || p.gesture === "post") && side > 0) arm = -2.15 * amount;
         if (p.gesture === "type" || machine) {
           arm = active * (-1.24 + side * 0.08 * Math.sin(22 * p.elapsed));
           x *= 1 - 0.45 * active;
@@ -402,6 +464,12 @@ export class Walkers {
           detail(0.58, 0.144, 0.127, 0.018, 0.01, trim, -0.032);
           break;
         case "poet":
+          if (p.gesture === "hatTip") {
+            box(0.12 * amount, 0.646 + 0.14 * amount, 0.12 * amount, 0.308, 0.03, 0.292, 0x292334);
+            box(0.12 * amount, 0.729 + 0.14 * amount, 0.12 * amount, 0.215, 0.15, 0.21, 0x292334);
+            box(0.12 * amount, 0.682 + 0.14 * amount, 0.12 * amount, 0.225, 0.033, 0.22, trim);
+            break;
+          }
           detail(0.646, 0, 0.308, 0.03, 0.292, 0x292334);
           detail(0.729, 0, 0.215, 0.15, 0.21, 0x292334);
           detail(0.682, 0, 0.225, 0.033, 0.22, trim);
@@ -422,7 +490,7 @@ export class Walkers {
           detail(0.424, 0, 0.22, 0.048, 0.19, trim);
           break;
       }
-      if (!sit && p.gesture !== "type" && p.gesture !== "read" && p.gesture !== "photo") continue;
+      if (!p.gesture) continue;
       const nextBody = index;
       index = tail;
       if (sit > 0) {
@@ -443,13 +511,23 @@ export class Walkers {
         box(0, 0.526, 0.165, 0.2, 0.111, 0.07, 0x252331);
         box(0, 0.526, 0.217, 0.075, 0.075, 0.052, 0x71a6ac);
         if (phase > 0.51 && phase < 0.61) box(0.066, 0.59, 0.215, 0.095, 0.095, 0.07, 0xffffff);
-      } else if (!sit) {
+      } else if (p.gesture === "type") {
         const typing = Math.max(0.01, THREE.MathUtils.smoothstep(edge, 0, 0.35));
         const y = 0.33, z = 0.185 * typing;
         box(0, y, z, 0.29 * typing, 0.025, 0.15, 0x24334e);
         for (let row = -1; row <= 1; row++)
           box(0, y + 0.016, z + row * 0.042, (row === 1 ? 0.14 : 0.255) * typing, 0.012, 0.029, 0xb7e9ff);
-      }
+      } else if (p.gesture === "post" && p.fixture && reach === 1) {
+        const open = THREE.MathUtils.smoothstep(edge, 0.85, 1.34);
+        const slide = THREE.MathUtils.smoothstep(p.elapsed, 1.28, 2.1);
+        const slot = 0.696 - (p.fixture.y === p.from.y ? FLOOR_HEIGHT : 0);
+        this.root.makeRotationY(p.facing);
+        this.root.setPosition(p.targetX, p.from.y + FLOOR_HEIGHT, p.targetZ);
+        box(0, slot, 0.312, 0.2, 0.045, 0.01, 0x30252c);
+        box(0, slot + 0.024 - 0.024 * Math.cos(open * 1.5), 0.303 - 0.024 * Math.sin(open * 1.5),
+          0.208, 0.048, 0.012, 0xcc3933, open * 1.5);
+        if (slide < 1) box(0, slot - 0.1 * (1 - slide), 0.166 + slide * 0.225, 0.169, 0.012, 0.136, 0xffedba);
+      } else props(p.gesture, phase, box);
       tail = index;
       index = nextBody;
     }

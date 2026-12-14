@@ -328,7 +328,11 @@ describe("D162: street furniture on a pavement", () => {
   it("D163: only a vehicle stands on a roadway; it also stands on a pavement", () => {
     for (const road of ["asphalt", "asphalt_line", "crosswalk"]) {
       for (const id of ["bus_stop", "traffic_light", "street_lamp", "bench", "food_cart"]) expect(flatError(at({ "0,1,0": road }), id, 0, 2, 0)).toBe("ON_FLAT");
-      for (const id of ["bicycle", "sled", "car", "taxi", "van"]) expect(flatError(at({ "0,1,0": road }), id, 0, 2, 0)).toBeNull();
+      for (const id of ["bicycle", "sled"]) expect(flatError(at({ "0,1,0": road }), id, 0, 2, 0)).toBeNull();
+      for (const id of ["car", "taxi", "van"]) {
+        expect(flatError(at({ "0,1,0": road }), id, 0, 2, 0)).toBe("ON_FLAT");
+        expect(flatError(at({ "0,1,0": "paving_grey" }), id, 0, 2, 0)).toBeNull();
+      }
     }
     for (const id of ["bicycle", "sled"]) expect(flatError(at({ "0,1,0": "sidewalk" }), id, 0, 2, 0)).toBeNull();
     expect(flatError(at({ "0,1,0": "slab_stone" }), "bicycle", 0, 2, 0)).toBe("ON_FLAT");

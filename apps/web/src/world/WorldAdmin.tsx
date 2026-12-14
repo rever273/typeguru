@@ -157,7 +157,7 @@ export function WorldAdmin({ onClose }: { onClose: () => void }) {
                 }}
                 aria-expanded={reports !== null}
             >
-                <i className="pi pi-chart-line" aria-hidden="true" /> {t(reports ? 'world.admin.hideReports' : 'world.admin.showReports')}
+                <i className="pi pi-exclamation-triangle" aria-hidden="true" /> {t(reports ? 'world.admin.hideReports' : 'world.admin.showReports')}
             </button>
             {reports && (
                 <ul className="world-admin-list" aria-label={t('world.admin.reports')}>

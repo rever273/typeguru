@@ -655,7 +655,10 @@ export function KeysGame({
     const sp = (v: number) => fmtSpeed(v, unit);
     const bar = barStats(plan, lastReport?.result ?? null, minAccuracy);
     const next = e.pos < text.length ? text[e.pos]! : null;
-    const why = focusReason(focusKey, plan.targetCpm, bar.limit, minKeyLessons(plan.keys.filter((k) => k.included).length));
+    const openKeys = plan.keys.filter((k) => k.included);
+    const why = focusReason(focusKey, plan.targetCpm, bar.limit, minKeyLessons(openKeys.length), focusKey ? plan.keys.indexOf(focusKey) : -1);
+    // with every letter open: how many letters have reached the goal speed (plans without a verdict keep the older estimate)
+    const atGoal = bar.nextLetter == null && openKeys.every((k) => k.speedReady !== undefined) ? { ready: openKeys.filter((k) => k.speedReady).length, total: openKeys.length } : null;
     let offset = 0;
 
     return (
@@ -762,11 +765,12 @@ export function KeysGame({
                 ) : plan.lessonNumber === 1 ? null : ( // before the first lesson there are no figures to show
                     <div className="kbar-grid">
                         <div className="kbar-letters">
-                            <div className="kbar-tile kbar-letter kbar-mini" title={t('game.focusTitle')} data-testid="kbar-focus">
+                            <div className="kbar-tile kbar-letter kbar-mini" data-tip={t('game.focusTitle')} aria-description={t('game.focusTitle')} data-testid="kbar-focus">
                                 <span className="kbar-label">{t('game.focusLabel')}</span>
                                 <b className="kbar-big">{focused ?? '—'}</b>
                                 {why && (
                                     <span className="kbar-sub" data-testid="kbar-focus-why">
+                                        {why.newLetter && <span className="kbar-why">{t('game.focusNew')}</span>}
                                         {why.slowCpm !== null && <span className="kbar-why">{t('game.focusSpeed', { speed: fmtSpeed(why.slowCpm, unit, false), target: sp(plan.targetCpm) })}</span>}
                                         {why.moreLessons > 0 && <span className="kbar-why">{t('next.moreNeeded', { count: why.moreLessons })}</span>}
                                         {why.errorRate !== null && <span className="kbar-why">{t('game.focusErrors', { rate: pct(why.errorRate) })}</span>}
@@ -774,7 +778,7 @@ export function KeysGame({
                                 )}
                             </div>
                             {bar.nextLetter != null ? (
-                                <div className="kbar-tile kbar-letter kbar-next kbar-mini" title={t('game.nextTitle')} data-testid="kbar-next">
+                                <div className="kbar-tile kbar-letter kbar-next kbar-mini" data-tip={t('game.nextTitle')} aria-description={t('game.nextTitle')} data-testid="kbar-next">
                                     <span className="kbar-label">{t('game.nextLetter')}</span>
                                     <b className="kbar-big">{bar.nextLetter}</b>
                                     <span className="kbar-sub">
@@ -786,21 +790,23 @@ export function KeysGame({
                                     </span>
                                 </div>
                             ) : (
-                                <div className="kbar-tile kbar-letter kbar-next kbar-mini" title={t('game.goalTitle')} data-testid="kbar-next">
+                                <div className="kbar-tile kbar-letter kbar-next kbar-mini" data-tip={t(atGoal ? 'game.goalTitle' : 'game.goalTitleEstimate')} aria-description={t(atGoal ? 'game.goalTitle' : 'game.goalTitleEstimate')} data-testid="kbar-next">
                                     <span className="kbar-label">{t('game.goalLabel')}</span>
                                     <b className="kbar-big kbar-big-speed">{fmtSpeed(plan.goalCpm, unit, false)}</b>
                                     <span className="kbar-sub">
                                         {unit.toUpperCase()}
-                                        {bar.lessonsToGoal === 0
-                                            ? ` · ${t('game.reached')}`
-                                            : bar.lessonsToGoal != null
-                                              ? ` · ${t('game.aboutLessons', { count: bar.lessonsToGoal })}`
-                                              : ''}
+                                        {atGoal
+                                            ? ` · ${t('game.goalLetters', atGoal)}`
+                                            : bar.lessonsToGoal === 0
+                                              ? ` · ${t('game.reached')}`
+                                              : bar.lessonsToGoal != null
+                                                ? ` · ${t('game.aboutLessons', { count: bar.lessonsToGoal })}`
+                                                : ''}
                                     </span>
                                 </div>
                             )}
                         </div>
-                        <div className="kbar-tile kbar-speed" title={t('game.avgSpeedTitle')} data-testid="kbar-speed">
+                        <div className="kbar-tile kbar-speed" data-tip={t('game.avgSpeedTitle')} aria-description={t('game.avgSpeedTitle')} data-testid="kbar-speed">
                             <span className="kbar-label">
                                 {t('game.avgSpeed')}
                                 <SpeedUnitSwitch variant="bar" />
@@ -827,7 +833,7 @@ export function KeysGame({
                             </span>
                             <span className="kbar-sub typing-live">{t('game.thisLesson', { value: cpm === null ? '—' : sp(cpm) })}</span>
                         </div>
-                        <div className="kbar-tile kbar-errors" title={t('game.errorsTitle', { limit: pct(bar.limit) })} data-testid="kbar-errors">
+                        <div className="kbar-tile kbar-errors" data-tip={t('game.errorsTitle', { limit: pct(bar.limit) })} aria-description={t('game.errorsTitle', { limit: pct(bar.limit) })} data-testid="kbar-errors">
                             <span className="kbar-label">{t('game.errorRate')}</span>
                             <span className={`kbar-value${bar.errorRate == null ? '' : bar.accuracyReached ? ' ok' : ' bad'}`}>
                                 {bar.errorRate == null ? <small>{t('game.noLessonsYet')}</small> : pct(bar.errorRate)}{' '}

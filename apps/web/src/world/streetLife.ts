@@ -1,0 +1,350 @@
+import * as THREE from "three";
+import { FLOOR_HEIGHT, isRoadway } from "@typeguru/core";
+import type { Block } from "./engine";
+
+type Lookup = (x: number, y: number, z: number) => Block | undefined;
+const bridge = (b: Block) => b.type === "bridge_wood" || b.type === "bridge_stone";
+const level = (b: Block) => bridge(b) ? b.y + 1 : b.y;
+const road = (b: Block) => bridge(b) || (b.type !== "bike_lane" && isRoadway(b.type));
+const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+const colours = [0xffb230, 0x42c0c5, 0xf4776b, 0x9788db, 0xe7ecef];
+const maxCars = 6;
+type Lane = { tile: Block; dx: number; dz: number; x: number; z: number; width: number };
+type Car = { from: Lane; to: Lane; progress: number; colour: number; age: number; exiting: boolean; turn?: Lane[] };
+
+function surface(x: number, y: number, z: number, at: Lookup) {
+  const b = at(x, y, z) ?? (y === 1 ? at(x, 0, z) : undefined);
+  return b && road(b) && level(b) === y && !at(x, b.y + 1, z) ? b : undefined;
+}
+
+function along(b: Block, dx: number, dz: number, at: Lookup) {
+  const next = surface(b.x + dx, level(b), b.z + dz, at);
+  if (!next) return;
+  for (const tile of [b, next]) {
+    if (bridge(tile) && (tile.rot % 2 === 0 ? dx !== 0 : dz !== 0)) return;
+  }
+  return next;
+}
+
+export function roadExits(b: Block, previous: Block | undefined, at: Lookup) {
+  const out: Block[] = [];
+  for (const [dx, dz] of dirs) {
+    const next = along(b, dx, dz, at);
+    if (next && next !== previous) out.push(next);
+  }
+  return out;
+}
+
+// Looking along +X, the right kerb is at +Z. Keep a separate half-lane on a single tile.
+export function laneAt(tile: Block, dx: number, dz: number, at: Lookup): Lane {
+  let left = 0, right = 0;
+  if (!bridge(tile)) {
+    const y = level(tile);
+    while (left < 3 && surface(tile.x + dz * (left + 1), y, tile.z - dx * (left + 1), at)) left++;
+    while (right < 3 && surface(tile.x - dz * (right + 1), y, tile.z + dx * (right + 1), at)) right++;
+  }
+  const width = left + right + 1;
+  const offset = width === 1 ? 0.216 : right - (width === 3 ? 0.12 : 0);
+  const edge = right && width <= 3 ? surface(tile.x - dz * right, level(tile), tile.z + dx * right, at)! : tile;
+  return { tile: edge, dx, dz, width, x: tile.x - dz * offset, z: tile.z + dx * offset };
+}
+
+function roadEnd({ tile, width, dx, dz }: Lane, at: Lookup) {
+  const y = level(tile);
+  for (let i = 0; i < width; i++) {
+    const x = tile.x + dz * i, z = tile.z - dx * i;
+    const previous = at(x - dx, y, z - dz) ?? (y === 1 ? at(x - dx, 0, z - dz) : undefined);
+    if (previous && road(previous)) return false;
+    if (!surface(x + dx, y, z + dz, at)) return false;
+  }
+  return true;
+}
+
+/** Plan the whole turn at the leading edge of a junction. The left turn crosses
+ * the oncoming lanes before joining the right side of the outgoing street. */
+export function junctionTurn(lane: Lane, at: Lookup, random = Math.random): Lane[] | undefined {
+  const { tile, dx, dz, width } = lane;
+  if (bridge(tile)) return;
+  const options: Lane[][] = [];
+  let span = 0;
+  for (const sign of [1, -1]) {
+    const tx = dz === 0 ? 0 : -dz * sign;
+    const tz = dx === 0 ? 0 : dx * sign;
+    const distance = sign === 1 ? 1 : width;
+    const outside = surface(tile.x + distance * tx, level(tile), tile.z + distance * tz, at);
+    if (!outside || along(outside, -dx, -dz, at)) continue;
+    const exit = laneAt(outside, tx, tz, at);
+    if (exit.width > 3 || !along(exit.tile, tx, tz, at)) continue;
+    const path: Lane[] = [];
+    let current: Block | undefined = tile;
+    const across = sign === 1 ? 0 : exit.width - 1;
+    for (let i = 1; i <= across && current; i++) {
+      current = along(current, dx, dz, at);
+      if (current) path.push({ ...lane, tile: current, x: lane.x + i * dx, z: lane.z + i * dz });
+    }
+    for (let i = 1; i <= distance && current; i++) {
+      current = along(current, tx, tz, at);
+      if (current) path.push({ ...exit, tile: current, x: exit.x - (distance - i) * tx, z: exit.z - (distance - i) * tz });
+    }
+    if (current !== exit.tile) continue;
+    span = Math.max(span, exit.width);
+    options.push(path);
+  }
+  if (!options.length) return;
+  let straight: Block | undefined = tile;
+  for (let i = 0; i < span && straight; i++) straight = along(straight, dx, dz, at);
+  if (straight && random() < 0.6) return;
+  return options[Math.floor(random() * options.length)];
+}
+
+/** Keep the heading through crossings. A wider cross-section lasting only a few cells is a junction. */
+export function nextLane(lane: Lane, at: Lookup): Lane | undefined {
+  const { tile, dx, dz, width } = lane;
+  const ahead = along(tile, dx, dz, at);
+  // On a wide right bend the near lane turns before the far edge. Through traffic
+  // keeps priority whenever the incoming road continues beyond the junction.
+  const right = along(tile, -dz, dx, at);
+  if (ahead && right && !along(right, -dx, -dz, at)) {
+    const branch = laneAt(right, -dz, dx, at);
+    if (branch.width <= 3) {
+      let straight: Block | undefined = tile;
+      for (let i = 0; i < branch.width && straight; i++) straight = along(straight, dx, dz, at);
+      if (!straight) return branch;
+    }
+  }
+  if (ahead) {
+    const next = laneAt(ahead, dx, dz, at);
+    if (next.width > width) {
+      let scan = ahead;
+      for (let i = 0; i < 3; i++) {
+        const further = along(scan, dx, dz, at);
+        if (!further) return { ...lane, tile: ahead, x: lane.x + dx, z: lane.z + dz };
+        scan = further;
+        if (laneAt(scan, dx, dz, at).width <= width)
+          return { ...lane, tile: ahead, x: lane.x + dx, z: lane.z + dz };
+      }
+    }
+    if (next.width > 3) return { ...lane, tile: ahead, x: lane.x + dx, z: lane.z + dz };
+    return next;
+  }
+  // A narrowing may leave the current row behind. Merge onto the continuing pavement.
+  for (let distance = 1; distance < width; distance++) {
+    for (const side of [-1, 1]) {
+      const neighbour = surface(tile.x + dz * distance * side, level(tile), tile.z - dx * distance * side, at);
+      if (!neighbour) continue;
+      const forward = along(neighbour, dx, dz, at);
+      if (forward) return laneAt(forward, dx, dz, at);
+    }
+  }
+  for (const sign of [1, -1]) {
+    const tx = -dz * sign, tz = dx * sign;
+    const turn = along(tile, tx, tz, at);
+    if (!turn) continue;
+    // A bare road end also has neighbours across its width. Only turn onto an extending branch.
+    let scan: Block | undefined = turn;
+    for (let i = 1; i < width && scan && along(scan, -dx, -dz, at); i++)
+      scan = along(scan, tx, tz, at);
+    if (!scan) continue;
+    if (along(scan, -dx, -dz, at) && !along(scan, tx, tz, at)) continue;
+    const next = laneAt(turn, tx, tz, at);
+    return next.width > 3 ? { tile: turn, dx: tx, dz: tz, width: 1, x: turn.x, z: turn.z } : next;
+  }
+  return undefined;
+}
+
+/** Decorative street traffic and an occasional parrot. Only visible props occupy the shared batch. */
+export class StreetLife {
+  readonly mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshLambertMaterial(), maxCars * 10 + 10);
+  private readonly streets = new Set<Block>();
+  private readonly windows = new Set<Block>();
+  private readonly cars: Car[] = [];
+  private readonly pose = new THREE.Object3D();
+  private readonly root = new THREE.Matrix4();
+  private readonly colour = new THREE.Color();
+  private readonly point = new THREE.Vector3();
+  private window?: Block;
+  private birdTime = -10;
+  private spawnIn = 0;
+  private count = 0;
+
+  constructor() {
+    this.mesh.visible = false;
+    this.mesh.frustumCulled = false;
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  }
+
+  edit(b: Block, added: boolean) {
+    const set = road(b) ? this.streets : b.type.startsWith("window_") ? this.windows : null;
+    if (added) set?.add(b);
+    else set?.delete(b);
+  }
+
+  clear() {
+    this.mesh.visible = false;
+    this.cars.length = 0;
+    this.window = undefined;
+    this.birdTime = -10;
+  }
+
+  private visible(b: Block, camera: THREE.Camera) {
+    const v = this.point.set(b.x, b.y + 0.4, b.z).project(camera);
+    return Math.abs(v.x) < 1 && Math.abs(v.y) < 1 && Math.abs(v.z) <= 1;
+  }
+
+  private box(x: number, y: number, z: number, w: number, h: number, d: number, colour: number, tilt = 0) {
+    this.pose.position.set(x, y, z);
+    this.pose.scale.set(w, h, d);
+    this.pose.rotation.set(tilt, 0, 0);
+    this.pose.updateMatrix();
+    this.mesh.setMatrixAt(this.count, this.pose.matrix.premultiply(this.root));
+    this.mesh.setColorAt(this.count++, this.colour.setHex(colour));
+  }
+
+  private spawn(at: Lookup, camera: THREE.Camera) {
+    let seen = 0;
+    let route: { start: Lane; next: Lane; entering: boolean } | undefined;
+    for (const from of this.streets) {
+      if (!this.visible(from, camera) || at(from.x, from.y + 1, from.z)) continue;
+      for (const [dx, dz] of dirs) {
+        const behind = along(from, -dx, -dz, at);
+        if (behind && this.visible(behind, camera)) continue;
+        if (!along(from, dx, dz, at)) continue;
+        const start = laneAt(behind ?? from, dx, dz, at);
+        if (start.width > 3 || start.tile !== (behind ?? from)) continue;
+        // The entire incoming cross-section must end here. A newly widened
+        // shoulder, an inside corner or a parked vehicle is not an entrance.
+        if (!behind && !roadEnd(start, at)) continue;
+        if (this.cars.some(c => level(c.from.tile) === level(from) &&
+          Math.hypot(c.from.x - start.x, c.from.z - start.z) < 4)) continue;
+        const next = nextLane(start, at);
+        if (!next || (behind && next.tile !== from)) continue;
+        const third = nextLane(next, at);
+        const fourth = third && nextLane(third, at);
+        if (!third || !fourth || fourth.tile === start.tile) continue;
+        if (start.width > 1 && (third.dx !== dx || third.dz !== dz || fourth.dx !== dx || fourth.dz !== dz)) continue;
+        if (Math.random() * ++seen < 1) route = { start, next, entering: !!behind };
+      }
+    }
+    if (route) this.cars.push({ from: route.start, to: route.next, age: route.entering ? 1 : 0,
+      progress: route.entering ? 0 : -0.12, colour: colours[Math.floor(Math.random() * colours.length)]!, exiting: false });
+  }
+
+  update(dt: number, camera: THREE.Camera, at: Lookup) {
+    this.count = 0;
+    this.spawnIn -= dt;
+    if (this.spawnIn <= 0 && this.cars.length < maxCars) {
+      this.spawnIn = 2.5;
+      this.spawn(at, camera);
+    }
+    for (let i = this.cars.length - 1; i >= 0; i--) {
+      const car = this.cars[i]!;
+      const { from, to } = car;
+      if (!this.streets.has(from.tile) || !this.streets.has(to.tile) ||
+          (!this.visible(from.tile, camera) && !this.visible(to.tile, camera))) {
+        this.cars.splice(i, 1);
+        continue;
+      }
+      car.age += dt;
+      const step = dt * 1.45 / Math.max(0.6, Math.hypot(to.x - from.x, to.z - from.z));
+      const progress = car.progress + step;
+      const x = from.x + (to.x - from.x) * progress;
+      const z = from.z + (to.z - from.z) * progress;
+      const blocked = this.cars.some((other, otherIndex) => {
+        if (other === car || level(other.from.tile) !== level(from.tile)) return false;
+        const ox = other.from.x + (other.to.x - other.from.x) * other.progress - x;
+        const oz = other.from.z + (other.to.z - other.from.z) * other.progress - z;
+        const ahead = ox * to.dx + oz * to.dz;
+        if (ahead < 0 || ahead > 0.88 || Math.abs(ox * to.dz - oz * to.dx) > 0.39) return false;
+        // Earlier arrivals have priority at crossings. Followers always yield.
+        return (to.dx === other.to.dx && to.dz === other.to.dz) || i > otherIndex;
+      });
+      if (!blocked) car.progress = progress;
+      if (car.progress >= 1 && !car.exiting) {
+        if (!car.turn?.length) car.turn = junctionTurn(to, at);
+        const planned = car.turn?.shift();
+        const valid = planned && surface(planned.tile.x, level(planned.tile), planned.tile.z, at) === planned.tile;
+        if (!valid) car.turn = undefined;
+        const next = valid ? planned : nextLane(to, at);
+        if (next) {
+          car.from = to;
+          car.to = next;
+          car.progress--;
+        } else car.exiting = true;
+      }
+      if (car.progress >= 1.34) {
+        this.cars.splice(i, 1);
+        continue;
+      }
+      const turn = THREE.MathUtils.smoothstep(car.progress, 0, 0.55);
+      const dx = THREE.MathUtils.lerp(car.from.dx, car.to.dx, turn);
+      const dz = THREE.MathUtils.lerp(car.from.dz, car.to.dz, turn);
+      const size = Math.min(1, car.age * 4, (1.34 - car.progress) / 0.34);
+      this.root.makeRotationY(Math.atan2(-dz, dx));
+      this.root.scale(this.point.setScalar(size));
+      this.root.setPosition(THREE.MathUtils.lerp(car.from.x, car.to.x, car.progress), level(car.from.tile) + FLOOR_HEIGHT,
+        THREE.MathUtils.lerp(car.from.z, car.to.z, car.progress));
+      this.box(0, 0.124, 0, 0.69, 0.15, 0.34, car.colour);
+      this.box(-0.035, 0.247, 0, 0.42, 0.11, 0.3, 0x2b435c);
+      this.box(-0.045, 0.31, 0, 0.395, 0.035, 0.317, car.colour);
+      for (const s of [-1, 1]) {
+        for (const x of [-0.21, 0.21]) this.box(x, 0.068, s * 0.159, 0.13, 0.136, 0.054, 0x242534);
+        this.box(0.347, 0.144, 0.107 * s, 0.018, 0.051, 0.08, 0xfff4b3);
+      }
+      this.box(-0.348, 0.131, 0, 0.018, 0.045, 0.27, 0xcc3844);
+    }
+    this.birdTime += dt;
+    if (this.birdTime >= 0) this.parrot(camera, at);
+    this.mesh.visible = this.count > 0;
+    this.mesh.count = this.count;
+    if (this.count) {
+      this.mesh.instanceMatrix.needsUpdate = true;
+      this.mesh.instanceColor!.needsUpdate = true;
+    }
+  }
+
+  private parrot(camera: THREE.Camera, at: Lookup) {
+    if (!this.window) {
+      let seen = 0;
+      for (const w of this.windows) {
+        if (!this.visible(w, camera)) continue;
+        const a = w.rot * Math.PI / 2;
+        if (at(w.x + Math.round(Math.sin(a)), w.y, w.z + Math.round(Math.cos(a)))) continue;
+        if (Math.random() * ++seen < 1) this.window = w;
+      }
+    }
+    const w = this.window;
+    const t = this.birdTime;
+    if (!w || t > 4 || !this.windows.has(w)) {
+      this.window = undefined;
+      this.birdTime = -20 - Math.random() * 35;
+      return;
+    }
+    const a = w.rot * Math.PI / 2;
+    this.root.makeRotationY(a);
+    const opening = THREE.MathUtils.smoothstep(Math.min(t, 2.4 - t), 0, 0.42);
+    if (opening > 0) {
+      this.root.setPosition(w.x, w.y, w.z);
+      this.box(0, 0.5, 0.506, 0.64, 0.59 * opening, 0.012, 0x222738);
+      const tilt = opening * 1.32;
+      this.box(0, 0.795 - 0.295 * Math.cos(tilt), 0.523 + 0.295 * Math.sin(tilt), 0.655, 0.59, 0.03, 0x9bc5ce, -tilt);
+    }
+    if (t < 0.42) return;
+    const flight = t - 0.42;
+    this.root.scale(this.point.setScalar(Math.min(1, 4 - t)));
+    this.root.setPosition(w.x + Math.sin(a) * (0.46 + flight * 1.45), w.y + 0.46 + flight * flight * 0.37, w.z + Math.cos(a) * (0.46 + flight * 1.45));
+    this.box(0, 0, 0, 0.15, 0.15, 0.25, 0xe63c32);
+    this.box(0, 0.078, 0.11, 0.145, 0.143, 0.14, 0xfc5344);
+    this.box(0, 0.061, 0.197, 0.09, 0.07, 0.075, 0xffc237);
+    this.box(0, -0.025, -0.2, 0.103, 0.046, 0.22, 0x366cda);
+    for (const s of [-1, 1]) {
+      this.box(s * 0.073, 0.102, 0.133, 0.02, 0.028, 0.025, 0x151929);
+      this.box(s * 0.16, 0.051 + 0.11 * Math.sin(18 * t), 0, 0.203, 0.048, 0.157, 0x22b5c1);
+    }
+  }
+
+  dispose() {
+    this.mesh.dispose();
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+  }
+}

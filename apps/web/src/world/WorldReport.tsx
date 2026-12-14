@@ -27,7 +27,7 @@ export function WorldReport({ collect, onClose }: { collect: () => WorldPerfRepo
         <div className="world-admin world-report" role="dialog" aria-label={t('world.report.title')}>
             <div className="world-admin-head">
                 <strong>
-                    <i className="pi pi-chart-line" aria-hidden="true" /> {t('world.report.title')}
+                    <i className="pi pi-exclamation-triangle" aria-hidden="true" /> {t('world.report.title')}
                 </strong>
                 <button type="button" className="world-notice-close" onClick={onClose} aria-label={t('world.close')}>
                     ×

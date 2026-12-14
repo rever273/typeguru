@@ -89,6 +89,43 @@
     border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
     cursor: help;
 }
+/* the explanation of a tile: shown under it on hover (a native title appears late, not while typing, and never on touch) */
+.kbar-tile[data-tip] {
+    position: relative;
+}
+.kbar-tile[data-tip]:hover::after {
+    content: attr(data-tip);
+    position: absolute;
+    z-index: 20;
+    left: 0;
+    top: calc(100% + 0.4rem);
+    width: max-content;
+    max-width: min(20rem, 80vw);
+    white-space: normal;
+    text-align: left;
+    font-size: 0.8rem;
+    font-weight: 400;
+    line-height: 1.4;
+    letter-spacing: normal;
+    text-transform: none;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    padding: 0.55rem 0.7rem;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+    pointer-events: none;
+    animation: kbar-tip-in 0.15s 0.35s both;
+}
+.kbar-errors[data-tip]:hover::after {
+    left: auto;
+    right: 0;
+}
+@keyframes kbar-tip-in {
+    from {
+        opacity: 0;
+    }
+}
 .kbar-speed {
     --kc: #a98bff;
 }
@@ -196,6 +233,7 @@
 /* why the letter is in focus: one short line per reason, beside the letter */
 .kbar-why {
     display: block;
+    white-space: nowrap;
 }
 .practice-layout .kbar-letters .kbar-tile {
     min-height: 0;

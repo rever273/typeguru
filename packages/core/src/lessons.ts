@@ -24,7 +24,7 @@ import { ownerLetterOrder } from './letterOrder.js';
 import { isKeyLetter, mangleTokens } from './mangle.js';
 import type { Rng } from './phonetic.js';
 import { byEnd, emptyState, foldLesson, foldRecords, lessonCpm, type OwnerState } from './state.js';
-import { keyLessonText } from './text.js';
+import { FOCUS_WORD_SHARE, keyLessonText } from './text.js';
 import { lessonXpV1, lessonXpV2, xpWordsOf, type XpWords } from './xp.js';
 
 /**
@@ -190,6 +190,7 @@ export function currentKeysOf(data: KeyData, settings: KeySettings, state: Owner
         minAccuracy,
         legacyMinimum: settings.guidedRule === 'keys-guided-v4',
         recoverKeys: settings.guidedRule !== 'keys-guided-v4',
+        focusV8: settings.guidedRule !== 'keys-guided-v4',
     };
     const order = ownerLetterOrder(letterOrderOf(data, settings), [...state.openEver, ...alsoOpen]);
     const acquiring = lessonKeysOf(order, stats, opts);
@@ -265,6 +266,7 @@ export function planLessonFrom(data: KeyData, settings: KeySettings, state: Owne
         random,
         settings.typingKeysPseudoPercent,
         settings.guidedRule === 'keys-guided-v4',
+        settings.guidedRule === 'keys-guided-v4' ? 1 : FOCUS_WORD_SHARE,
     );
     const length = Math.round(LESSON_CHARS * stretch);
     const tokens: TypingKeyToken[] = [];
@@ -335,7 +337,7 @@ export function lessonsToNextKey(next: TypingKeysResult['nextKey']): number | nu
  * the same generator and the same length as a real lesson. Nothing here is stored or counted anywhere.
  */
 export function offlineLessonTokens(data: KeyData, open: readonly string[], focused: string | null, random: Rng): TypingKeyToken[] {
-    const generated = keyLessonText(data.words, data.wordSet, data.model, { letters: new Set(open), focused }, GENERATED_TOKENS, random);
+    const generated = keyLessonText(data.words, data.wordSet, data.model, { letters: new Set(open), focused }, GENERATED_TOKENS, random, undefined, false, FOCUS_WORD_SHARE);
     const tokens: TypingKeyToken[] = [];
     let chars = 0;
     for (const g of generated) {

@@ -254,3 +254,47 @@ describe("speed of a key from uneven lessons (keys-guided-v7)", () => {
     expect(after(0, [[1, 2000], [5, 200], [5, 200], [5, 200]])).toBeLessThan(320);
   });
 });
+
+describe("focus and lesson text (keys-guided-v8)", () => {
+  const data = loadData();
+  const order = ["e", "t", "a", "o", "i", "n", "s", "h", "r"];
+  const lesson = (letter: string, n: number, meanMs: number, hits = 20, misses = 0) => Array.from({ length: n }, (_, i) => ({ lessonIndex: i, at: i, letter, hits, misses, meanMs }));
+  const fast = target * 0.8;
+  it("a letter opened by progress is the focus for its first three lessons, even when it is fast", () => {
+    const six = order.slice(0, 6).flatMap((l) => lesson(l, 3, l === "t" ? target * 1.2 : fast));
+    const opts = { targetCpm: DEFAULT_TARGET_CPM, alreadyOpen: new Set(order.slice(0, 7)), focusV8: true };
+    for (const seen of [0, 1, 2]) expect(lessonKeys(order, [...six, ...lesson("s", seen, fast)], opts).find((k) => k.focused)?.letter).toBe("s");
+    // after three lessons the weakest key is practised again
+    expect(lessonKeys(order, [...six, ...lesson("s", 3, fast)], opts).find((k) => k.focused)?.letter).toBe("t");
+    // the older rule moved on at once
+    expect(lessonKeys(order, [...six, ...lesson("s", 1, fast)], { ...opts, focusV8: false }).find((k) => k.focused)?.letter).toBe("t");
+  });
+  it("the first six letters are not new letters", () => {
+    const keys = lessonKeys(order, order.slice(0, 5).flatMap((l) => lesson(l, 3, fast)), { targetCpm: DEFAULT_TARGET_CPM, focusV8: true });
+    expect(keys.find((k) => k.focused)?.letter).toBe("n"); // the weakest (no data), not forced as new
+  });
+  it("one slip on a rarely met key does not take the focus from a key that is often wrong", () => {
+    const all = order.slice(0, 7);
+    const rows = [
+      ...all.filter((l) => l !== "s" && l !== "t").flatMap((l) => lesson(l, 12, fast)),
+      // t: wrong about 8% over many presses; s: met once a lesson, one slip in the last lesson
+      ...lesson("t", 12, fast, 23, 2),
+      ...lesson("s", 11, fast, 1, 0), { lessonIndex: 11, at: 11, letter: "s", hits: 1, misses: 1, meanMs: fast },
+    ];
+    const opts = { targetCpm: DEFAULT_TARGET_CPM, alreadyOpen: new Set(all), focusLetterAccuracy: true };
+    expect(lessonKeys(all, rows, { ...opts, focusV8: true }).find((k) => k.focused)?.letter).toBe("t");
+    expect(lessonKeys(all, rows, opts).find((k) => k.focused)?.letter).toBe("s");
+  });
+  it("three words in four carry the focused letter; the others use only the open letters", () => {
+    const letters = new Set(data.lettersByFrequency.slice(0, 20));
+    const focused = data.lettersByFrequency[19]!;
+    const tokens = keyLessonText(data.words, data.wordSet, data.model, { letters, focused }, 2000, seeded(9), undefined, false, 0.75);
+    const share = tokens.filter((t) => t.text.includes(focused)).length / tokens.length;
+    expect(share).toBeGreaterThan(0.72);
+    expect(share).toBeLessThan(0.85);
+    expect(tokens.every((t) => [...t.text].every((c) => letters.has(c)))).toBe(true);
+    for (let i = 1; i < tokens.length; i++) expect(tokens[i]!.text).not.toBe(tokens[i - 1]!.text);
+    // with the focus in every word the text is exactly the older one
+    expect(keyLessonText(data.words, data.wordSet, data.model, { letters, focused }, 80, seeded(9), undefined, false, 1)).toEqual(keyLessonText(data.words, data.wordSet, data.model, { letters, focused }, 80, seeded(9)));
+  });
+});

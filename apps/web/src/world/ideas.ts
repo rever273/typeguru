@@ -317,7 +317,8 @@ const greenhouse = (): Plan => {
 };
 
 const driveIn = (): Plan => {
-  const p = new Plan().fill(0, 1, 0, 12, 1, 10, "asphalt");
+  // the cars are parked on paving: a roadway is kept for traffic (vehicles are not placed on it)
+  const p = new Plan().fill(0, 1, 0, 12, 1, 10, "asphalt").fill(1, 1, 5, 11, 1, 5, "paving_grey").fill(1, 1, 8, 11, 1, 8, "paving_grey");
   p.fill(1, 1, 0, 1, 3, 0, "dark_concrete").fill(11, 1, 0, 11, 3, 0, "dark_concrete");
   p.fill(1, 4, 0, 11, 9, 0, "dark_concrete").fill(2, 5, 0, 10, 8, 0, "color_white");
   p.fill(2, 5, 0, 10, 5, 0, "color_sky").fill(3, 6, 0, 5, 6, 0, "color_sky").put(8, 7, 0, "color_yellow");
