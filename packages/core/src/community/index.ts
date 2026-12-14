@@ -35,6 +35,11 @@ export interface Monument {
   factor: number;
   /** false: designed but not approved by the owner yet; the campaign waits before it */
   ready: boolean;
+  /**
+   * the cell count the price is measured on when it is not the design's own: Babel keeps the price of its first, solid design (owner,
+   * 2026-12-15: the rooms make fewer blocks, the building speed stays)
+   */
+  priceCells?: number;
 }
 
 /**
@@ -46,7 +51,7 @@ export interface Monument {
 export const COMMUNITY = { dailyChars: 120_000, baseDays: 7, slower: 0.6 } as const;
 
 export const MONUMENTS: readonly Monument[] = [
-  { slug: "babel", ord: 1, zone: { x0: -173, z0: -35, x1: -92, z1: 49 }, shift: { x: 42, z: 160 }, factor: 1, ready: true },
+  { slug: "babel", ord: 1, zone: { x0: -173, z0: -35, x1: -92, z1: 49 }, shift: { x: 42, z: 160 }, factor: 1, ready: true, priceCells: 67_602 },
   { slug: "colosseum", ord: 2, zone: { x0: -77, z0: 89, x1: 12, z1: 164 }, shift: { x: -28, z: 312 }, factor: 1.3, ready: true },
   { slug: "petra", ord: 3, zone: { x0: 73, z0: 112, x1: 127, z1: 178 }, shift: { x: 198, z: 40 }, factor: 1.5, ready: true },
   { slug: "colossus", ord: 4, zone: { x0: 78, z0: -24, x1: 174, z1: 61 }, shift: { x: 72, z: -177 }, factor: 1.8, ready: true },
@@ -56,7 +61,8 @@ export const monument = (slug: string): Monument | undefined => MONUMENTS.find((
 export const inZone = (m: Monument, x: number, z: number): boolean => x >= m.zone.x0 && x <= m.zone.x1 && z >= m.zone.z0 && z <= m.zone.z1;
 
 /** characters per block of a monument with `total` cells */
-export const monumentPrice = (m: Monument, total: number): number => Math.max(1, Math.round((COMMUNITY.dailyChars * COMMUNITY.baseDays * m.factor) / COMMUNITY.slower / Math.max(1, total)));
+export const monumentPrice = (m: Monument, total: number): number =>
+  Math.max(1, Math.round((COMMUNITY.dailyChars * COMMUNITY.baseDays * m.factor) / COMMUNITY.slower / Math.max(1, m.priceCells ?? total)));
 
 /** each design and the bounds it was drawn in (in its own coordinates, before the shift) */
 const DESIGNS: Record<string, { draw: () => MonumentCell[]; bounds: Monument["zone"] }> = {

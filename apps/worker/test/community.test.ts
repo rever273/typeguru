@@ -244,7 +244,7 @@ describe("shared monuments (D168)", () => {
     expect(price).toBe(monumentPrice(MONUMENTS[0]!, b.total as number));
     // the pace is about 40% slower than the first one (a block costs 1/0.6 as much)
     expect(COMMUNITY.slower).toBe(0.6);
-    const before = Math.round((COMMUNITY.dailyChars * COMMUNITY.baseDays) / (b.total as number));
+    const before = Math.round((COMMUNITY.dailyChars * COMMUNITY.baseDays) / (MONUMENTS[0]!.priceCells ?? (b.total as number)));
     expect(Math.abs(price - before / 0.6)).toBeLessThanOrEqual(1);
     // a monument started at the earlier price: its blocks so far stay, the next run charges the current one and stores it
     await db.prepare("UPDATE community_builds SET price = ?2 WHERE slug = ?1").bind("babel", before).run();
