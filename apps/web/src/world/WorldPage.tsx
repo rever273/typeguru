@@ -220,7 +220,6 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         soundRef.current = enabled;
         setSoundOn(enabled);
         store.set(SOUND_KEY, enabled);
-        if (enabled) playBlockSound('wood');
     };
     // D145: shadows and relief by default on every device; one that really cannot keep up falls back to the plain look by itself
     const [quality, setQualityState] = useState<'beautiful' | 'simple'>(() => store.get<'beautiful' | 'simple'>(QUALITY_KEY, 'beautiful'));

@@ -106,7 +106,7 @@ export class WorldLife {
     }
     if (this.burst > 0) this.firework(dt, camera);
     if (close) this.street.update(dt, camera, at);
-    else if (this.street.mesh.visible) this.street.clear();
+    else this.street.mesh.visible = false; // Pause traffic in overview, preserving routes and positions.
     this.catTime += dt;
     if (this.catTime < 0) return;
     if (!this.route && close) {

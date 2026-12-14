@@ -144,6 +144,29 @@ describe("D173 world life", () => {
     street.dispose();
   });
 
+  it("pauses traffic in overview and resumes the same car on zoom in", () => {
+    const life = new WorldLife();
+    const crowd = new Walkers();
+    const view = camera();
+    const road = Array.from({ length: 15 }, (_, id) => ({ id, x: id - 7, y: 1, z: 0, rot: 1, type: "asphalt" }));
+    for (const b of road) life.edit(b, true);
+    const tick = (close: boolean) => life.update(0.1, view,
+      (x, y, z) => y === 1 && z === 0 ? road[x + 7] : undefined, crowd, clear, close);
+    const street = life["street"];
+    tick(true);
+    const car = street["cars"][0]!;
+    const age = car.age;
+    for (let i = 0; i < 50; i++) tick(false);
+    expect(street.mesh.visible).toBe(false);
+    expect(car.age).toBe(age);
+    tick(true);
+    expect(street.mesh.visible).toBe(true);
+    expect(street["cars"][0]).toBe(car);
+    expect(car.age).toBeCloseTo(age + 0.1);
+    life.dispose();
+    crowd.dispose();
+  });
+
   it("enters from outside the frame when neither end is visible", () => {
     const street = new StreetLife();
     const road = Array.from({ length: 61 }, (_, id) => ({ id, x: id - 30, y: 1, z: 0, rot: 1, type: "asphalt" }));
