@@ -119,12 +119,25 @@ export async function runCommunity(s: Store, now: Date, ready: (slug: string) =>
   }
   const slug = String(current.slug);
   const cells = monumentCells(slug);
-  const total = Math.min(n(current.total), cells.length);
+  // a release may redraw the part of the monument not built yet (the cells already placed keep their numbers, D168 2026-12-15): the total
+  // follows the design from the next run on, and so does the price (below)
+  const total = cells.length;
+  let placed = n(current.placed);
+  if (n(current.total) !== total) {
+    const done = placed >= total;
+    await s.batch([
+      s.prepare(`UPDATE community_builds SET total = ?2${done ? ", finished_at = ?3" : ""} WHERE slug = ?1 AND finished_at IS NULL`, slug, total, ...(done ? [now.toISOString()] : [])),
+      ...(done ? [s.prepare("UPDATE world_meta SET community = NULL WHERE id = 1")] : []),
+    ]);
+    if (done) {
+      out.finished = slug;
+      return out;
+    }
+  }
   // the price follows the pace in core (COMMUNITY): a change of the pace applies to the monument being built from this run on; the
   // blocks placed before keep the price they were paid with (world_actions.price), the carried remainders are characters and stay
   const def = monument(slug);
-  const price = def ? monumentPrice(def, n(current.total)) : n(current.price);
-  let placed = n(current.placed);
+  const price = def ? monumentPrice(def, total) : n(current.price);
   const queue = (await s.prepare("SELECT id, owner_id, chars FROM community_queue ORDER BY id LIMIT ?1", COMMUNITY_LIMITS.lessonsPerRun).all<Record<string, unknown>>()).results;
   if (queue.length === 0 || price <= 0) return out;
   const owners = [...new Set(queue.map((q) => String(q.owner_id)))];

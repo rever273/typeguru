@@ -1,5 +1,5 @@
 import type { MonumentCell } from "./index.js";
-import { hash, riseRot, Cells, island } from "./cells.js";
+import { FILLED, hash, onWall, riseRot, Cells, island, SIDES } from "./cells.js";
 
 /**
  * The Colosseum: an elliptic amphitheatre of four storeys (three arcades with Tuscan, then white columns, and a windowed attic under a
@@ -12,8 +12,6 @@ export function colosseum(): MonumentCell[] {
   const cx = -5;
   const cz = -187;
   const shore = island(c, cx, cz, 36, 2.9, 1.22);
-  const A = 33;
-  const B = 27;
   const inside = (dx: number, dz: number, a: number, b: number) => (dx / a) ** 2 + (dz / b) ** 2 <= 1;
   // the island always holds the whole square with a strip of grass and a beach round it (the coast never cuts the paving)
   for (let x = cx - A - 9; x <= cx + A + 9; x++)
@@ -66,6 +64,8 @@ export function colosseum(): MonumentCell[] {
         continue;
       }
       const put = (y: number, type: string, rot = 0) => c.put(x, y, z, type, rot);
+      // a floor of stone under the building (the island's grass stays outside it)
+      c.put(x, 0, z, "stone");
       if (k === 0 || k === 3) {
         // an arcade: a pier with a column every other cell, an arch over each opening, a solid band above; the attic has small windows
         const bay = bays.get(`${dx},${dz}`)!;
@@ -111,10 +111,19 @@ export function colosseum(): MonumentCell[] {
         continue;
       }
       if (k <= 12) {
-        // the cavea: rows of stone seats rising outwards on solid masonry
+        // the cavea: rows of stone seats rising outwards on a sloping vault (down to the next row in), and under it the substructure of
+        // the real building: radial walls every ninth of a turn's fortieth, an annular wall with doorways half-way in, and a floor at each
+        // storey of the arcades, so the galleries under the seats open on the inner arcade at every level (the row by the podium is solid)
         const h = seat(k);
+        const under = k < 12 ? seat(k + 1) - 1 : 1;
+        const sub = substructure(dx, dz, k);
         // the gates' passages run under the seats to the arena (open up to 4, vaulted above)
-        for (let y = 1; y < h; y++) if (!(gate && y <= 4)) c.put(x, y, z, y < h - 2 ? (gate && y === 5 ? "stone_bricks" : "stone") : k % 3 === 0 ? "limestone" : "stone_bricks");
+        for (let y = 1; y < h; y++) {
+          if (gate && y <= 4) continue;
+          if (y >= under || gate) c.put(x, y, z, y < h - 2 ? (gate && y === 5 ? "stone_bricks" : "stone") : k % 3 === 0 ? "limestone" : "stone_bricks");
+          else if (sub.radial || (sub.annular && !(sub.door && y - level(y) < 3))) c.put(x, y, z, "travertine");
+          else if (y === 8 || y === 15 || y === 22) c.put(x, y, z, "stone_bricks");
+        }
         c.put(x, h, z, k === 12 ? "marble" : "stairs_stone", outward);
         continue;
       }
@@ -135,7 +144,21 @@ export function colosseum(): MonumentCell[] {
       const k = ringOf(x - cx, z - cz);
       if (k >= 0 && k <= 13 && !c.has(x, top, z)) c.put(x, top, z, "canvas");
     }
-  c.fillEnclosed(() => "stone");
+  // the galleries under the seats: lanterns on the radial walls, barrels and crates of the games stored at their feet
+  for (let x = cx - A; x <= cx + A; x++)
+    for (let z = cz - B; z <= cz + B; z++) {
+      const k = ringOf(x - cx, z - cz);
+      if (k < 5 || k > 11) continue;
+      for (const y of [1, 9, 16]) {
+        if (c.has(x, y, z) || !c.has(x, y - 1, z) || c.has(x, y, z) || substructure(x - cx, z - cz, k).radial) continue;
+        const wall = SIDES.find(([dx, dz]) => c.typeAt(x + dx, y, z + dz) === "travertine");
+        if (!wall) continue;
+        const n = hash(x, z, 64 + y);
+        if (n < 0.05 && !c.has(x, y + 2, z) && c.typeAt(x + wall[0], y + 2, z + wall[1]) === "travertine") c.put(x, y + 2, z, "wall_lantern", onWall(wall[0], wall[1]));
+        else if (n > 0.93 && y === 1) c.put(x, y, z, n > 0.965 ? "barrel" : "wooden_crate");
+      }
+    }
+  FILLED.colosseum = c.fillEnclosed(() => "stone");
   // torches round the square, a fountain and an obelisk at the ends of the island, flowers in the grass
   for (let x = cx - span - 8; x <= cx + span + 8; x++)
     for (let z = cz - span; z <= cz + span; z++) {
@@ -153,4 +176,16 @@ export function colosseum(): MonumentCell[] {
     }
   for (const [x, type] of [[cx - A - 7, "fountain"], [cx + A + 7, "obelisk"]] as const) if (c.top(x, cz) <= 1) c.dress(x, cz, type);
   return c.list(cx, cz);
+}
+
+const A = 33;
+const B = 27;
+/** the bottom row of the storey of the arcades a level belongs to (floors at 8, 15 and 22) */
+const level = (y: number): number => (y < 8 ? 1 : y < 15 ? 9 : y < 22 ? 16 : 23);
+/** where a cell under the seats of ring k stands: on a radial wall (40 round the building), on the annular wall (ring 8) and its doorways */
+function substructure(dx: number, dz: number, k: number): { radial: boolean; annular: boolean; door: boolean } {
+  const n = 40;
+  const s = ((Math.atan2(dz / B, dx / A) + Math.PI) / (2 * Math.PI)) * n + 0.5;
+  const arc = (2 * Math.PI * Math.hypot(dx, dz)) / n;
+  return { radial: k <= 11 && Math.abs(s - Math.round(s)) * arc < 0.72, annular: k === 8, door: Math.abs(s - Math.floor(s) - 0.5) * arc < 1.05 };
 }

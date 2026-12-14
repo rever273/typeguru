@@ -140,6 +140,20 @@ describe("shared monuments (D168)", () => {
     expect(await runCommunity(store(), new Date(clock.ms), babelOnly)).toEqual({ placed: 0, lessons: 0 });
   });
 
+  it("a release that redraws the part not built yet moves the total (and so the price); one that leaves no cell to place finishes it", async () => {
+    const clock = start();
+    expect((await runCommunity(store(), new Date(clock.ms), babelOnly)).started).toBe("babel");
+    const total = monumentCells("babel").length;
+    await db.prepare("UPDATE community_builds SET total = ?1 WHERE slug = 'babel'").bind(total + 1000).run();
+    expect(await runCommunity(store(), new Date(clock.ms), babelOnly)).toEqual({ placed: 0, lessons: 0 });
+    expect((await builds("babel"))!.total).toBe(total);
+    await db.prepare("UPDATE community_builds SET total = ?1, placed = ?2 WHERE slug = 'babel'").bind(total + 5, total).run();
+    expect((await runCommunity(store(), new Date(clock.ms), babelOnly)).finished).toBe("babel");
+    expect((await builds("babel"))!).toMatchObject({ total, placed: total });
+    expect((await builds("babel"))!.finished_at).not.toBeNull();
+    expect((await db.prepare("SELECT community FROM world_meta WHERE id = 1").first<{ community: string | null }>())!.community).toBeNull();
+  });
+
   it("a repeated completion queues once; a guest's queue and share move to the account on sign-in; deleting the account removes them", async () => {
     const clock = start();
     const app = makeApp(clock);

@@ -1,10 +1,12 @@
 import type { MonumentCell } from "./index.js";
-import { hash, Cells, island } from "./cells.js";
+import { FILLED, hash, Cells, island } from "./cells.js";
 
 /**
  * The Colossus of Rhodes: a bronze sun god about 50 blocks tall, a radiant golden crown, a torch raised in his right hand, a spear in his left, astride the mouth
  * of a walled harbour, each foot on a marble pedestal at the end of a mole. Around the basin: quays with piers and ships, a town of white
- * houses under tiled roofs and the temple of Helios, on an island with a natural coastline.
+ * houses under tiled roofs and the temple of Helios, on an island with a natural coastline. Inside (D168, 2026-12-15): the statue is a bronze
+ * shell on an iron frame, as the ancients built it, entered by a doorway in each pedestal and a shaft up each leg; the temple's cella holds a
+ * golden Helios behind its open door; the houses are rooms behind their doors.
  */
 export function colossus(): MonumentCell[] {
   const c = new Cells();
@@ -44,13 +46,23 @@ export function colossus(): MonumentCell[] {
       const edge = Math.abs(x - tx) === 7 || Math.abs(z - tz) === 4;
       const inner = Math.abs(x - tx) <= 5 && Math.abs(z - tz) <= 2;
       if (edge && Math.abs(x - tx) <= 7 && Math.abs(z - tz) <= 4 && (x + z) % 2 === 0) for (let y = 3; y <= 8; y++) c.put(x, y, z, "column_white");
-      if (inner) for (let y = 3; y <= 8; y++) c.put(x, y, z, "marble");
+      // the cella: marble walls round a hall, open to the harbour through its door
+      const wall = Math.abs(x - tx) === 5 || Math.abs(z - tz) === 2;
+      const doorway = z === tz + 2 && Math.abs(x - tx) <= 1;
+      if (inner && wall) for (let y = 3; y <= 8; y++) if (!(doorway && y <= 6)) c.put(x, y, z, "marble");
+      if (inner && !wall) c.put(x, 8, z, "marble");
       if (Math.abs(x - tx) <= 7 && Math.abs(z - tz) <= 4) c.put(x, 9, z, "marble");
       if (Math.abs(x - tx) <= 7 && Math.abs(z - tz) <= 2) c.put(x, 10, z, "marble");
       if (Math.abs(x - tx) <= 7 && Math.abs(z - tz) === 0) c.put(x, 11, z, "marble");
     }
   c.put(tx, 12, tz, "gold_block");
+  // Helios in the cella, a torch at each side of him
+  for (let y = 3; y <= 4; y++) c.put(tx, y, tz - 1, "gold_block");
+  c.put(tx, 5, tz - 1, "dome_gold");
+  for (const dx of [-3, 3]) c.put(tx + dx, 3, tz - 1, "torch");
 
+  // the empty rooms of the houses, behind their closed doors
+  const rooms = new Set<string>();
   // the town: white and cream houses with tiled, stepped roofs, on the land away from the shore, the quays and the temple
   for (let hx = cx - 52; hx <= cx + 48; hx += 7)
     for (let hz0 = 152; hz0 <= 212; hz0 += 6) {
@@ -67,7 +79,12 @@ export function colossus(): MonumentCell[] {
       for (let x = hx; x < hx + w; x++)
         for (let z = hz0; z < hz0 + d; z++) {
           const side = x === hx || x === hx + w - 1 || z === hz0 || z === hz0 + d - 1;
-          for (let y = 1; y <= h; y++) c.put(x, y, z, side && y === 2 && (x + z) % 3 === 0 ? "window_white" : side && y === 1 && x === hx + 1 && z === hz0 + d - 1 ? "door_wood" : wall);
+          // a room behind the door, under a ceiling, with a barrel or a crate in its back corner
+          if (!side) {
+            for (let y = 1; y < h; y++) rooms.add(`${x},${y},${z}`);
+            c.put(x, h, z, wall);
+            if (x === hx + w - 2 && z === hz0 + 1) c.put(x, 1, z, hash(hx, hz0, 46) < 0.5 ? "barrel" : "wooden_crate");
+          } else for (let y = 1; y <= h; y++) c.put(x, y, z, side && y === 2 && (x + z) % 3 === 0 ? "window_white" : side && y === 1 && x === hx + 1 && z === hz0 + d - 1 ? "door_wood" : wall);
           c.put(x, h + 1, z, "roof_tiles");
           if (x > hx && x < hx + w - 1 && z > hz0 && z < hz0 + d - 1) c.put(x, h + 2, z, "roof_tiles");
         }
@@ -108,7 +125,8 @@ export function colossus(): MonumentCell[] {
   for (let y = 7; y <= 46; y++) c.put(cx + 11, y, fz + 1, "iron_block");
   for (let y = 47; y <= 48; y++) c.put(cx + 11, y, fz + 1, "gold_block");
   c.put(cx + 11, 49, fz + 1, "spire_slate");
-  c.fillEnclosed(() => "stone");
+  hollow(c, cx, fz);
+  FILLED.colossus = c.fillEnclosed(() => "stone", (x, y, z) => rooms.has(`${x},${y},${z}`));
   // buoys marking the channel, an anchor, barrels, crates and torches on the quays, a fountain in the town, flowers, bushes and palms
   for (const [dx, dz] of [[-5, 30], [5, 30], [-5, 38], [5, 38]] as const) c.put(cx + dx, 0, hz + dz, "buoy");
   for (let x = cx - 40; x <= cx + 40; x++)
@@ -129,4 +147,39 @@ export function colossus(): MonumentCell[] {
   for (const [dx, dz] of [[-8, 5], [8, 5]] as const) c.dress(tx + dx, tz + dz, "torch");
   if (c.top(cx, 179) <= 1) c.dress(cx, 179, "fountain");
   return c.list(cx, hz);
+}
+
+/**
+ * The statue's inside: every bronze cell with bronze all round it (corners too) is taken out, leaving a shell closed through its faces; an iron frame stands up the torso with
+ * beams across it; each pedestal is a chamber with a doorway along its mole and a shaft from its ceiling up through the foot and the leg.
+ */
+function hollow(c: Cells, cx: number, fz: number): void {
+  const bronze = (x: number, y: number, z: number) => c.typeAt(x, y, z) === "copper";
+  const inside: Array<[number, number, number]> = [];
+  for (let x = cx - 14; x <= cx + 14; x++)
+    for (let y = 7; y <= 56; y++)
+      for (let z = fz - 8; z <= fz + 8; z++)
+        if (bronze(x, y, z) && [-1, 0, 1].every((i) => [-1, 0, 1].every((j) => [-1, 0, 1].every((k) => bronze(x + i, y + j, z + k))))) inside.push([x, y, z]);
+  for (const [x, y, z] of inside) c.remove(x, y, z);
+  for (const side of [-1, 1]) {
+    const px = cx + side * 9;
+    // the shaft: the cell nearest the leg's axis at every level, and the one below it so each step joins through a face
+    let last = px;
+    for (let y = 6; y <= 29; y++) {
+      const ax = Math.round(px + ((cx + side * 2.5 - px) * Math.max(0, y - 8)) / 21);
+      c.remove(ax, y, fz);
+      if (ax !== last) c.remove(ax, y - 1, fz);
+      last = ax;
+    }
+    // the chamber in the pedestal and its doorway, two high, on the outer face
+    for (let x = px - 2; x <= px + 2; x++) for (let z = fz - 2; z <= fz + 2; z++) for (let y = 2; y <= 5; y++) c.remove(x, y, z);
+    for (let y = 2; y <= 3; y++) c.remove(px + side * 3, y, fz);
+  }
+  // the iron frame: a post up the middle of the body, beams across the chest and the hips
+  for (let y = 28; y <= 47; y++) if (!c.has(cx, y, fz)) c.put(cx, y, fz, "iron_lattice");
+  for (const y of [31, 36, 41])
+    for (let x = cx - 6; x <= cx + 6; x++) {
+      const shell = (dir: number) => [1, 2, 3, 4, 5, 6].some((i) => c.has(x + dir * i, y, fz));
+      if (!c.has(x, y, fz) && shell(-1) && shell(1)) c.put(x, y, fz, "iron_lattice");
+    }
 }
