@@ -1017,25 +1017,48 @@ export class WorldEngine {
     if (wait !== null && wait > 33) this.machineAt = 0;
   };
 
-  /** where a machine stands by a block: the nearest neighbouring column with room on top, close to the block's height; else on the block */
-  private standBeside(block: Cell): Cell {
+  /**
+   * where a machine stands by a block, or null when there is no room: a column near the block, close to its height, with the machine's whole
+   * volume free of blocks (2026-12-15, owner: a crane inside the rooms of a monument was cut through by the walls). A crane needs the
+   * strip from its back one cell behind it to the hook above the block, up to the block's height; a cart a cell of room on each side.
+   */
+  private standBeside(block: Cell): Cell | null {
+    const crane = block.y > 1;
     let best: Cell | null = null;
     let bestScore = Infinity;
-    for (let dz = -2; dz <= 2; dz++)
-      for (let dx = -2; dx <= 2; dx++) {
+    const R = 5;
+    for (let dz = -R; dz <= R; dz++)
+      for (let dx = -R; dx <= R; dx++) {
         if (!dx && !dz) continue;
         const x = block.x + dx, z = block.z + dz;
         for (let y = block.y + 1; y >= Math.max(0, block.y - 2); y--) {
-          if (!this.has(x, y, z) || this.has(x, y + 1, z) || this.has(x, y + 2, z)) continue;
-          const score = Math.hypot(dx, dz) + Math.abs(y + 1 - block.y) * 0.7;
-          if (score < bestScore) {
+          if (!this.has(x, y, z)) continue;
+          const at = { x, y: y + 1, z };
+          const score = Math.hypot(dx, dz) + Math.abs(at.y - block.y) * 0.7;
+          if (score < bestScore && this.roomFor(at, block, crane)) {
             bestScore = score;
-            best = { x, y: y + 1, z };
+            best = at;
           }
           break;
         }
       }
-    return best ?? { x: block.x, y: block.y + 1, z: block.z };
+    return best;
+  }
+
+  /** the volume of a machine standing at `at` and working on `block` holds no block */
+  private roomFor(at: Cell, block: Cell, crane: boolean): boolean {
+    const dx = block.x - at.x, dz = block.z - at.z;
+    const len = Math.max(Math.abs(dx), Math.abs(dz));
+    const top = crane ? Math.max(at.y + 1, block.y + 1) : at.y + 1;
+    // the cells under the crane's frame and rope, from its back (one behind) to the cell over the block, and a cell either side of a cart
+    const sx = Math.sign(dx) || 0, sz = Math.sign(dz) || 0;
+    for (let i = -1; i <= len; i++) {
+      const x = at.x + Math.round((dx * i) / Math.max(1, len)), z = at.z + Math.round((dz * i) / Math.max(1, len));
+      const over = i === len;
+      for (let y = over ? block.y + 1 : at.y; y <= top; y++) if (this.has(x, y, z)) return false;
+      if (!crane && i >= 0 && i <= 1) for (let y = at.y; y <= at.y + 1; y++) if (this.has(x + sz, y, z - sx) || this.has(x - sz, y, z + sx)) return false;
+    }
+    return true;
   }
 
   /** another person's new block: a light-blue frame, seen through other blocks, fading out in a few seconds */

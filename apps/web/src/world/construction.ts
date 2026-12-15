@@ -52,8 +52,8 @@ export class Construction {
   private readonly slots: Slot[] = [];
   private last = 0;
 
-  /** `stand`: where a machine can stand beside a block (the cell its base sits in) */
-  constructor(private readonly stand: (block: Cell) => Cell) {
+  /** `stand`: where a machine can stand beside a block (the cell its base sits in), null when there is no room for one */
+  constructor(private readonly stand: (block: Cell) => Cell | null) {
     this.group.name = "construction";
     for (let i = 0; i < MACHINES; i++)
       this.slots.push({ kind: null, body: null, target: null, next: null, opacity: 0, fading: null, since: 0, phase: i * 2.1, swing: null, arm: null, hook: null, baseYaw: 0 });
@@ -73,6 +73,9 @@ export class Construction {
     }
     const taken = new Set<Slot>();
     for (const site of sites) {
+      // no room for a machine beside this block (inside a room, between walls): it works unseen
+      const spot = this.stand(site);
+      if (!spot) continue;
       const near = (s: Slot) => {
         const t = s.next?.target ?? s.target;
         return t ? Math.hypot(t.x - site.x, t.z - site.z) + Math.abs(t.y - site.y) : Infinity;
@@ -92,7 +95,7 @@ export class Construction {
         this.aim(close);
         continue;
       }
-      slot.next = { kind, at: this.stand(site), target: site };
+      slot.next = { kind, at: spot, target: site };
       if (slot.body) slot.fading = "out";
       else this.place(slot);
     }

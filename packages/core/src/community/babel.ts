@@ -1,21 +1,25 @@
 import type { MonumentCell } from "./index.js";
 import { FILLED, hash, onWall, riseRot, Cells, island, SIDES } from "./cells.js";
-import { babelFirst } from "./babel-first.js";
+import { babelV2 } from "./babel-v2.js";
 
-/** the levels production built from the first, solid design (D168, 2026-12-15): they are taken from it unchanged */
-export const BABEL_FROZEN_LEVELS = 3;
+/**
+ * the levels production had built (D168, 2026-12-15) before the furnishing was corrected: they are taken from the deployed design
+ * (babel-v2.ts, whose levels up to 3 are the first solid one) unchanged. Level 6 holds only the ceiling of the first hall, so nothing of the
+ * corrected furnishing is lost; the margin keeps the cells already placed, and those placed until the release is live, where they were.
+ */
+export const BABEL_FROZEN_LEVELS = 6;
 
 /**
  * The Tower of Babel: a round, stepped tower of nine tiers rising to the build limit, a stair ramp winding up around every tier, rows of
  * windows, battlements on each terrace and a golden-domed temple on top, on its own island with a paved square around it. Inside (D168,
  * 2026-12-15) every tier is a storey of rooms round an open well: a spiral stair climbs round a central pillar from the first hall to the
  * temple, an iron rail guards the well on every floor, ring and radial walls with doorways divide the floor into libraries with shelves up the
- * walls, scriptoria of desks and stools, storerooms of barrels and crates and halls of letters, lit by wall lanterns. A door from
- * the ramp opens into every storey. The plinth under the first hall (levels 1-3) is solid: production built it from the first design.
+ * walls, scriptoria of desks and stools, storerooms of barrels and crates, lit by wall lanterns. A door from
+ * the ramp opens into every storey. The plinth under the first hall (levels 1-3) is solid and the first hall (levels 4-5) keeps its first furnishing: production built them before.
  */
 export function babel(): MonumentCell[] {
   const c = new Cells();
-  for (const p of babelFirst()) if (p.y <= BABEL_FROZEN_LEVELS) c.put(p.x, p.y, p.z, p.type, p.rot);
+  for (const p of babelV2()) if (p.y <= BABEL_FROZEN_LEVELS) c.put(p.x, p.y, p.z, p.type, p.rot);
   for (const p of tower()) if (p.y > BABEL_FROZEN_LEVELS) c.put(p.x, p.y, p.z, p.type, p.rot);
   return c.list(CX, CZ);
 }
@@ -107,11 +111,11 @@ function door(k: number): { th: number; rows: [number, number] } {
 }
 const angleGap = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 
-/** the room themes: libraries, storerooms, scriptoria and halls of letters */
-type Theme = "library" | "store" | "scriptorium" | "letters";
+/** the room themes: libraries, storerooms and scriptoria */
+type Theme = "library" | "store" | "scriptorium";
 const theme = (k: number, band: number, sector: number): Theme => {
   const t = hash(k * 7 + band, sector, 77);
-  return t < 0.42 ? "library" : t < 0.66 ? "store" : t < 0.84 ? "scriptorium" : "letters";
+  return t < 0.5 ? "library" : t < 0.75 ? "store" : "scriptorium";
 };
 
 /** the whole tower as designed now, from the ground: babel() takes only the levels above the frozen plinth */
@@ -243,11 +247,10 @@ function tower(): MonumentCell[] {
   return c.list(cx, cz);
 }
 
-const LETTERS = "abcdefghijklmnopqrstuvwxyz";
 const SOLID = new Set(["stone_bricks", "limestone", "sandstone", "window_wood"]);
 
 /**
- * the rooms' furniture: shelves and lanterns on the walls, barrels and crates, desks, stools and letters on the floors (never an
+ * the rooms' furniture: shelves and lanterns on the walls, barrels and crates, desks and stools on the floors (never an
  * achievement's piece: those are earned)
  */
 function furnish(c: Cells): void {
@@ -258,7 +261,6 @@ function furnish(c: Cells): void {
     const low = floor + 1;
     const inner = radius(k) - 1;
     const span = Math.ceil(inner);
-    let letter = 0;
     for (let x = cx - span; x <= cx + span; x++)
       for (let z = cz - span; z <= cz + span; z++) {
         const d = Math.hypot(x - cx, z - cz);
@@ -273,9 +275,13 @@ function furnish(c: Cells): void {
           const [dx, dz] = wall;
           const rot = onWall(dx, dz);
           // never in front of a doorway: the cell across the wall line is a wall too
-          if (kind === "library") for (let y = low; y < low + Math.min(3, rows); y++) if (SOLID.has(c.typeAt(x + dx, y, z + dz) ?? "")) c.put(x, y, z, "bookshelf", rot);
+          // a bookcase: a wooden cabinet on the floor with the shelves of books above it on the wall (a shelf alone hangs on its wall like a
+          // board, so every stack stands on a cabinet)
+          if (kind === "library" && SOLID.has(c.typeAt(x + dx, low, z + dz) ?? "") && SOLID.has(c.typeAt(x + dx, low + 1, z + dz) ?? "")) {
+            c.put(x, low, z, "oak_planks");
+            for (let y = low + 1; y < low + Math.min(3, rows); y++) if (SOLID.has(c.typeAt(x + dx, y, z + dz) ?? "")) c.put(x, y, z, "bookshelf", rot);
+          }
           if (kind === "store" && n < 0.45) c.put(x, low, z, n < 0.25 ? "barrel" : "wooden_crate");
-          if (kind === "letters" && n < 0.5) c.put(x, low, z, `letter_${LETTERS[letter++ % 26]}`, (rot + 2) % 4);
           if (rows > 3 && n > 0.88 && SOLID.has(c.typeAt(x + dx, low + 3, z + dz) ?? "")) c.put(x, low + 3, z, "wall_lantern", rot);
         } else if (kind === "scriptorium" && n < 0.14) c.put(x, low, z, n < 0.08 ? "slab_wood" : "stairs_wood", Math.floor(n * 100) % 4);
         else if (kind === "library" && n < 0.04) c.put(x, low, z, "slab_wood");
