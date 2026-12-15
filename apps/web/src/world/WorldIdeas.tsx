@@ -1,52 +1,53 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { HomeRecipe } from '@typeguru/core';
 import type { WorldEngine } from './engine';
-import { IDEAS, INITIAL_IDEA_COUNT, ideaSize, type Idea } from './ideas';
+import { WorldHome } from './WorldHome';
+import { INITIAL_IDEA_COUNT, ideaSize, ideasOfTab, type Idea, type IdeaTab } from './ideas';
+
+const TABS: IdeaTab[] = ['home', 'simple', 'complex'];
 
 /** pictures already drawn (the plans never change while the page is open) */
 const small = new Map<string, string>();
-const large = new Map<string, string>();
+
 const LOAD_BATCH = 3;
 
-/**
- * D155: ideas for building: a list of plans drawn with the world's own blocks, each with the size of its base and its height. Only to look
- * at; a click shows a plan larger.
- */
-export function WorldIdeas({ engine, onClose }: { engine: WorldEngine; onClose: () => void }) {
+export function WorldIdeas({ engine, initialTab = 'home', recipe, onRecipe, onTry, onClose, homeCard, cancelChoice, projects }: { projects?: ReactNode; cancelChoice?: ReactNode; homeCard?: ReactNode; engine: WorldEngine; initialTab?: IdeaTab; recipe: HomeRecipe; onRecipe: (r: HomeRecipe) => void; onTry: (target: { kind: 'home' } | { kind: 'idea'; id: string }) => void; onClose: () => void }) {
     const { t } = useTranslation();
     const [, setDrawn] = useState(0);
-    const [open, setOpen] = useState<Idea | null>(null);
+
+    const [tab, setTab] = useState<IdeaTab>(initialTab);
     const [visibleCount, setVisibleCount] = useState(INITIAL_IDEA_COUNT);
+    const tabIdeas = ideasOfTab(tab);
     const box = useRef<HTMLDivElement | null>(null);
     const listEnd = useRef<HTMLDivElement | null>(null);
-    /** where the list was scrolled when a picture opened: back there when it closes */
-    const listTop = useRef(0);
     useLayoutEffect(() => {
-        if (box.current) box.current.scrollTop = open ? 0 : listTop.current;
-    }, [open]);
+        if (box.current) box.current.scrollTop = 0;
+        setVisibleCount(INITIAL_IDEA_COUNT);
+    }, [tab]);
 
     useEffect(() => {
         const root = box.current;
         const end = listEnd.current;
-        if (open || !root || !end) return;
+        if (tab === 'home' || !root || !end) return;
         const observer = new IntersectionObserver(([entry]) => {
             if (!entry?.isIntersecting) return;
             observer.disconnect();
-            setVisibleCount((count) => Math.min(count + LOAD_BATCH, IDEAS.length));
+            setVisibleCount((count) => Math.min(count + LOAD_BATCH, tabIdeas.length));
         }, { root, rootMargin: '0px 0px 120px 0px' });
         observer.observe(end);
         return () => observer.disconnect();
-    }, [open, visibleCount]);
+    }, [tab, visibleCount, tabIdeas.length]);
 
     // the pictures, one at a time so the page stays responsive
     useEffect(() => {
-        if (open) return;
-        const visible = IDEAS.slice(0, visibleCount);
+        if (tab === 'home') return;
+        const visible = tabIdeas.slice(0, visibleCount);
         let timer: ReturnType<typeof setTimeout> | null = null;
         const next = () => {
             const idea = visible.find((i) => !small.has(i.id));
             if (!idea) return;
-            small.set(idea.id, engine.preview(idea.blocks, 300, 210));
+            small.set(idea.id, engine.preview(idea.blocks, 500, 350));
             setDrawn((n) => n + 1);
             timer = setTimeout(next, 16);
         };
@@ -54,42 +55,58 @@ export function WorldIdeas({ engine, onClose }: { engine: WorldEngine; onClose: 
         return () => {
             if (timer) clearTimeout(timer);
         };
-    }, [engine, open, visibleCount]);
+    }, [engine, visibleCount, tabIdeas, tab]);
 
-    const show = (idea: Idea) => {
-        if (!large.has(idea.id)) large.set(idea.id, engine.preview(idea.blocks, 720, 480));
-        listTop.current = box.current?.scrollTop ?? 0;
-        setOpen(idea);
-    };
     const sizeOf = (idea: Idea) => {
         const s = ideaSize(idea);
         return t('world.ideas.size', { w: s.width, d: s.depth, h: s.height });
     };
 
     return (
-        <div className="world-ideas" ref={box} role="dialog" aria-label={t('world.ideas.title')}>
+        <div className="world-ideas world-designer" role="dialog" aria-label={t('world.ideas.title')}>
             <div className="world-admin-head">
                 <strong>
                     <i className="pi pi-lightbulb" aria-hidden="true" /> {t('world.ideas.title')}
                 </strong>
-                <button type="button" className="world-notice-close" onClick={open ? () => setOpen(null) : onClose} aria-label={t('world.close')}>
+                {projects}
+                <button type="button" className="world-notice-close" onClick={onClose} aria-label={t('world.close')}>
                     ×
                 </button>
             </div>
-            {open ? (
-                <div className="world-idea-large">
-                    <img src={large.get(open.id)} alt="" onClick={() => setOpen(null)} />
-                    <strong>{t(`world.ideas.items.${open.id}.name`)}</strong>
-                    <span className="muted">{sizeOf(open)}</span>
-                    <p>{t(`world.ideas.items.${open.id}.desc`)}</p>
-                </div>
-            ) : (
-                <>
-                    <p className="muted">{t('world.ideas.lead')}</p>
+                    <div className="world-ideas-tabs" role="tablist" aria-label={t('world.ideas.title')}>
+                        {TABS.map((id) => (
+                            <button
+                                key={id}
+                                type="button"
+                                role="tab"
+                                id={`world-ideas-tab-${id}`}
+                                aria-selected={tab === id}
+                                aria-controls="world-ideas-panel"
+                                tabIndex={tab === id ? 0 : -1}
+                                className={`world-ideas-tab${tab === id ? ' active' : ''}`}
+                                onClick={() => setTab(id)}
+                                onKeyDown={(e) => {
+                                    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+                                    e.preventDefault();
+                                    const next = TABS[(TABS.indexOf(id) + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length]!;
+                                    setTab(next);
+                                    requestAnimationFrame(() => document.getElementById(`world-ideas-tab-${next}`)?.focus());
+                                }}
+                            >
+                                {t(`world.ideas.tabs.${id}`)}
+                            </button>
+                        ))}
+                    </div>
+                    <div ref={box} id="world-ideas-panel" role="tabpanel" aria-labelledby={`world-ideas-tab-${tab}`} className="world-ideas-panel">
+                    {tab === 'home' ? (
+                        homeCard ?? <WorldHome cancelChoice={cancelChoice} engine={engine} recipe={recipe} onChange={onRecipe} onTry={() => onTry({ kind: 'home' })} />
+                    ) : (
+                    <>
+                    <p className="muted">{t(`world.ideas.tabLead.${tab}`)}</p>
                     <ul className="world-ideas-list">
-                        {IDEAS.slice(0, visibleCount).map((idea) => (
+                        {tabIdeas.slice(0, visibleCount).map((idea) => (
                             <li key={idea.id}>
-                                <button type="button" className="world-idea" onClick={() => show(idea)}>
+                                <button type="button" className="world-idea" onClick={() => onTry({ kind: 'idea', id: idea.id })}>
                                     {small.has(idea.id) ? <img src={small.get(idea.id)} alt="" /> : <span className="world-idea-wait" />}
                                     <span className="world-idea-text">
                                         <strong>{t(`world.ideas.items.${idea.id}.name`)}</strong>
@@ -100,9 +117,10 @@ export function WorldIdeas({ engine, onClose }: { engine: WorldEngine; onClose: 
                             </li>
                         ))}
                     </ul>
-                    {visibleCount < IDEAS.length && <div ref={listEnd} aria-hidden="true" />}
-                </>
-            )}
+                    {visibleCount < tabIdeas.length && <div ref={listEnd} aria-hidden="true" />}
+                    </>
+                    )}
+                    </div>
         </div>
     );
 }

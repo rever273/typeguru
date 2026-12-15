@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { Walkers } from "./walkers";
+import { Walkers, type HomeResident } from "./walkers";
 import { WorldLife } from "./worldLife";
 import type { WorldCrowd } from "../api";
 import { Butterflies } from "./butterflies";
@@ -7,6 +7,9 @@ import { perchOf, Pigeon, type Perch } from "./pigeon";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { blockType, cellKey, chunkKey, chunkOf, FLOOR_HEIGHT, restsOnFloor, slotOf, slotsClash, wallBehind, WORLD, type BlockType } from "@typeguru/core";
 import { cornerGeometry, disposeShapes, plainCubeGeometry, shapeGeometry } from "./shapes";
+import { HomeLife, type LitHome } from "./homeLife";
+import { buildTower, type TowerHandle, type TowerScreen } from "./tower";
+import { buildPlaque, buildTree, disposeTreeShapes, type PlaqueStyleId, type TreeSpecies } from "./trees";
 import { cornerOf, turnsCorners, type Corner } from "./corners";
 import { portalRects, type Portal } from "./portals";
 import { cubeMaterial, disposeTextures, worldFade, faceMaterial, layeredSurface, setSurfaceDetail, surfaceLayer, waterTexture } from "./textures";
@@ -60,7 +63,7 @@ export interface CameraView {
 interface Events {
   /** `at`: where the pointer is on the screen (absent when it left) */
   onHover(h: Hover, at?: { x: number; y: number }): void;
-  onClick(h: Hover, touch: boolean): void;
+  onClick(h: Hover, touch: boolean, tree?: { x: number; z: number }): void;
   canGreet?(): boolean;
   onGreet?(voice: number): void;
   onView(): void;
@@ -74,7 +77,7 @@ const VIEW_HEIGHT = 30;
 const MAX_CHUNKS_SIDE = 20;
 /** grass tufts are drawn from this zoom in */
 const TUFT_ZOOM = 0.45;
-const TONES = { ok: 0x47d16c, bad: 0xff5a4f, destroy: 0xff3b30 } as const;
+const TONES = { ok: 0x47d16c, bad: 0xff1919, destroy: 0xff3b30 } as const;
 const SUN_DISTANCE = 120;
 /** half the side of the sun's shadow area at zoom 1 (it shrinks as the camera zooms in: sharper shadows near) */
 const SHADOW_HALF = 48;
@@ -208,6 +211,25 @@ export class WorldEngine {
     this.costumes = crowd.costumes;
     this.requestRender();
   }
+  /** TG_013 stage 9: people at their homes and the signs of a lesson just finished; both come with the plots in view and change only with them */
+  private readonly homeLife = new HomeLife();
+  private residents: readonly HomeResident[] = [];
+  private lit: readonly LitHome[] = [];
+  private homesSig = "";
+  setHomeLife(homes: ReadonlyArray<{ key: string; plot: readonly [number, number, number, number]; residents?: number; practisedAgo?: number; plaque?: { x: number; y: number; z: number } }>): void {
+    const residents = homes.filter((h) => (h.residents ?? 0) > 0).map((h) => ({ key: h.key, plot: h.plot, pages: h.residents! }));
+    const lit = homes.filter((h) => h.practisedAgo !== undefined).map((h) => ({ key: h.key, plot: h.plot, ago: h.practisedAgo!, plaque: h.plaque ? { x: h.plaque.x, y: h.plaque.y, z: h.plaque.z } : undefined }));
+    const sig = JSON.stringify([residents, lit]);
+    if (sig === this.homesSig) return;
+    this.homesSig = sig;
+    this.residents = residents;
+    this.lit = lit;
+    this.applyHomeLife();
+    this.requestRender();
+  }
+  private applyHomeLife(): void {
+    this.homeLife.set(this.lit, this.blockAt, !this.reducedMotion, this.quality === "beautiful");
+  }
   private readonly seaLife = new SeaLife(WATER_Y);
   /** 2026-12-14: butterflies about the flowers in view (butterflies.ts) */
   private readonly butterflies = new Butterflies();
@@ -335,6 +357,7 @@ export class WorldEngine {
     this.scene.add(this.birds.group);
     this.walkers.group.visible = false;
     this.scene.add(this.walkers.group);
+    this.scene.add(this.homeLife.group);
     this.seaLife.group.visible = false;
     this.scene.add(this.seaLife.group);
     this.butterflies.group.visible = false;
@@ -1143,11 +1166,203 @@ export class WorldEngine {
     this.requestRender();
   }
 
+  // ---------- a design tried on the map (TG_013 stage 3) ----------
+
+  // A depth pass keeps only the nearest surface of a translucent plan at every pixel.
+  private readonly planDepth = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, transparent: true });
+  private planGhost: { group: THREE.Group; meshes: THREE.InstancedMesh[] } | null = null;
+  private static readonly PLAN_TONES = { ok: 0x47d16c, warn: 0xf2c230, bad: 0xff1919, unknown: 0x9aa5b1, yard: 0x7fb8ff } as const;
+
+  /**
+   * A temporary picture of a design: one instanced mesh per block type, and one for the ground markers. It is not in `cells`, so it is
+   * never picked, never counts as occupied and is never synced; `null` (or a new design) frees it. Block shapes and ghost materials
+   * are the shared cached ones: only the instance buffers belong to the ghost.
+   */
+  setPlanGhost(spec: { blocks: ReadonlyArray<{ x: number; y: number; z: number; type: string; rot: number }>; marks: ReadonlyArray<{ x: number; z: number; tone: keyof typeof WorldEngine.PLAN_TONES }>; tone: keyof typeof WorldEngine.PLAN_TONES } | null): void {
+    if (this.planGhost) {
+      this.scene.remove(this.planGhost.group);
+      for (const m of this.planGhost.meshes) m.dispose();
+      this.planGhost = null;
+    }
+    if (!spec) {
+      this.requestRender();
+      return;
+    }
+    const group = new THREE.Group();
+    const meshes: THREE.InstancedMesh[] = [];
+    const matrix = new THREE.Matrix4();
+    const quat = new THREE.Quaternion();
+    const tint = new THREE.Color(WorldEngine.PLAN_TONES[spec.tone]).lerp(new THREE.Color(0xffffff), spec.tone === "bad" ? 0 : 0.35);
+    const byType = new Map<string, Array<{ x: number; y: number; z: number; rot: number }>>();
+    for (const b of spec.blocks) {
+      const list = byType.get(b.type);
+      if (list) list.push(b);
+      else byType.set(b.type, [b]);
+    }
+    for (const [typeId, list] of byType) {
+      const t = blockType(typeId);
+      if (!t) continue;
+      let mats = this.ghostMaterials.get(t.id);
+      if (!mats) {
+        mats = this.materialsOf(t).map((m) => {
+          const c = m.clone();
+          c.transparent = true;
+          c.opacity = 0.62;
+          c.depthWrite = false;
+          return c;
+        });
+        this.ghostMaterials.set(t.id, mats);
+      }
+      const mesh = new THREE.InstancedMesh(shapeGeometry(t), mats, list.length);
+      list.forEach((b, i) => {
+        quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (b.rot * Math.PI) / 2);
+        matrix.compose(new THREE.Vector3(b.x, b.y, b.z), quat, new THREE.Vector3(1, 1, 1));
+        mesh.setMatrixAt(i, matrix);
+        mesh.setColorAt(i, tint);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.frustumCulled = false;
+      const depth = new THREE.InstancedMesh(mesh.geometry, this.planDepth, list.length);
+      depth.instanceMatrix = mesh.instanceMatrix;
+      depth.frustumCulled = false;
+      depth.renderOrder = 10;
+      mesh.renderOrder = 11;
+      group.add(depth);
+      meshes.push(depth);
+      group.add(mesh);
+      meshes.push(mesh);
+    }
+    if (spec.marks.length) {
+      this.planMarkGeometry ??= new THREE.BoxGeometry(0.94, 0.04, 0.94);
+      this.planMarkMaterial ??= new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.5, depthWrite: false });
+      const marks = new THREE.InstancedMesh(this.planMarkGeometry, this.planMarkMaterial, spec.marks.length);
+      const colour = new THREE.Color();
+      spec.marks.forEach((m, i) => {
+        matrix.makeTranslation(m.x, 1.03, m.z);
+        marks.setMatrixAt(i, matrix);
+        marks.setColorAt(i, colour.setHex(WorldEngine.PLAN_TONES[m.tone]));
+      });
+      marks.instanceMatrix.needsUpdate = true;
+      marks.frustumCulled = false;
+      group.add(marks);
+      meshes.push(marks);
+    }
+    this.scene.add(group);
+    this.planGhost = { group, meshes };
+    this.requestRender();
+  }
+  /** TG_013 stage 4: the outlines of protected home plots in view (own: gold, others: pale); one line mesh, replaced as a whole */
+  private plotLines: THREE.LineSegments | null = null;
+  setPlotOutlines(plots: ReadonlyArray<{ x0: number; z0: number; x1: number; z1: number; own: boolean }>): void {
+    if (this.plotLines) {
+      this.scene.remove(this.plotLines);
+      this.plotLines.geometry.dispose();
+      (this.plotLines.material as THREE.Material).dispose();
+      this.plotLines = null;
+    }
+    if (plots.length) {
+      const pos: number[] = [];
+      const col: number[] = [];
+      const gold = new THREE.Color(0xffd54a);
+      const pale = new THREE.Color(0xcfe3ff);
+      for (const p of plots) {
+        const [a, b, c, d] = [p.x0 - 0.5, p.z0 - 0.5, p.x1 + 0.5, p.z1 + 0.5];
+        const y = 1.06;
+        pos.push(a, y, b, c, y, b, c, y, b, c, y, d, c, y, d, a, y, d, a, y, d, a, y, b);
+        const colour = p.own ? gold : pale;
+        for (let i = 0; i < 8; i++) col.push(colour.r, colour.g, colour.b);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+      this.plotLines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85 }));
+      this.plotLines.frustumCulled = false;
+      this.scene.add(this.plotLines);
+    }
+    this.requestRender();
+  }
+  /** TG_013 stage 6: planted trees in view, the tree being chosen, and the cells it may be planted in; each set is replaced as a whole */
+  private treeGroup: THREE.Group | null = null;
+  private spotGroup: THREE.Group | null = null;
+  setTrees(trees: ReadonlyArray<{ species: TreeSpecies; stage: number; x: number; z: number; ghost?: boolean }>): void {
+    if (this.treeGroup) this.scene.remove(this.treeGroup);
+    this.treeGroup = null;
+    if (trees.length) {
+      const group = new THREE.Group();
+      for (const t of trees) {
+        const tree = buildTree(t.species, t.stage, t.x, t.z, !!t.ghost, type => this.materialsOf(type));
+        if (!t.ghost) tree.traverse(node => { node.userData.homeTree = { x: t.x, z: t.z }; });
+        group.add(tree);
+      }
+      this.treeGroup = group;
+      this.scene.add(group);
+    }
+    this.requestRender();
+  }
+  setTreeSpots(spots: ReadonlyArray<{ x: number; z: number; chosen: boolean }>): void {
+    if (this.spotGroup) {
+      this.scene.remove(this.spotGroup);
+      for (const m of this.spotGroup.children as THREE.Mesh[]) (m.material as THREE.Material).dispose();
+    }
+    this.spotGroup = null;
+    if (spots.length) {
+      const group = new THREE.Group();
+      const ring = (this.spotRing ??= new THREE.RingGeometry(0.28, 0.42, 20).rotateX(-Math.PI / 2));
+      for (const p of spots) {
+        const m = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ color: p.chosen ? 0xffd54a : 0x7fe08a, transparent: true, opacity: 0.9, depthTest: false }));
+        m.position.set(p.x, 1.08, p.z);
+        m.renderOrder = 5;
+        group.add(m);
+      }
+      this.spotGroup = group;
+      this.scene.add(group);
+    }
+    this.requestRender();
+  }
+  private spotRing: THREE.BufferGeometry | null = null;
+  /** TG_013 stage 7: the name plaques of completed homes in view, replaced as a whole */
+  private plaqueGroup: THREE.Group | null = null;
+  setPlaques(plaques: ReadonlyArray<{ x: number; y: number; z: number; rot: number; style: PlaqueStyleId }>): void {
+    if (this.plaqueGroup) this.scene.remove(this.plaqueGroup);
+    this.plaqueGroup = null;
+    if (plaques.length) {
+      const group = new THREE.Group();
+      for (const p of plaques) group.add(buildPlaque(p.style, p.x, p.y, p.z, p.rot));
+      this.plaqueGroup = group;
+      this.scene.add(group);
+    }
+    this.requestRender();
+  }
+  /** TG_013 stage 11: the statistics tower; set once when the site is known, its screens are redrawn only when the shown figure changes */
+  private tower: (TowerHandle & { key: string }) | null = null;
+  setTower(site: { x0: number; z0: number } | null): void {
+    const key = site ? `${site.x0},${site.z0}` : "";
+    if ((this.tower?.key ?? "") === key) return;
+    if (this.tower) {
+      this.scene.remove(this.tower.group);
+      this.tower.dispose();
+      this.tower = null;
+    }
+    if (site) {
+      this.tower = Object.assign(buildTower(site), { key });
+      this.scene.add(this.tower.group);
+    }
+    this.requestRender();
+  }
+  setTowerScreen(s: TowerScreen): void {
+    if (!this.tower) return;
+    this.tower.show(s);
+    this.requestRender();
+  }
+  private planMarkGeometry: THREE.BufferGeometry | null = null;
+  private planMarkMaterial: THREE.Material | null = null;
+
   // ---------- graphics quality (D130) ----------
 
   setQuality(q: "beautiful" | "simple"): void {
     if (this.quality === q) return;
     this.quality = q;
+    if (this.lit.length) this.applyHomeLife();
     const on = q === "beautiful";
     this.renderer.shadowMap.enabled = on;
     // with shadows the light is split differently: less sky, a stronger warm sun, and a tone curve that keeps colours rich
@@ -1575,6 +1790,7 @@ export class WorldEngine {
       this.waterLook.setTime(t);
       this.birds.update(dt, t, this.flightPath);
       this.walkers.step(dt);
+      if (this.homeLife.moving) this.homeLife.update(dt, t);
       this.seaLife.update(dt, this.seaPlaces);
       this.butterflies.update(dt, t, this.flowerSpots);
       this.pigeon.update(dt, t, this.letterPerches, this.letterStands);
@@ -1770,7 +1986,7 @@ export class WorldEngine {
     this.shadowDirty = false;
     this.frames++;
     const r0 = performance.now();
-    if (this.walkers.group.visible) this.walkers.sync(this.online, this.blockAt, this.costumes);
+    if (this.walkers.group.visible) this.walkers.sync(this.online, this.blockAt, this.costumes, this.residents);
     this.renderer.render(this.scene, this.camera);
     keepLast(this.perf.renders, performance.now() - r0);
   }
@@ -1845,6 +2061,19 @@ export class WorldEngine {
     // a click, not a drag: the pointer stayed within a few pixels and was not held long
     if (!d || d.id !== e.pointerId || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6 || performance.now() - d.t > 700) return;
     const hit = this.pick(e.clientX, e.clientY);
+    if (this.treeGroup && this.events.canGreet?.()) {
+      const first = this.raycaster.intersectObject(this.treeGroup, true)[0];
+      if (first?.object.userData.homeTree) {
+        const b = hit?.kind === "block" ? hit.block : null;
+        const front = b && this.raycaster.ray.intersectBox(new THREE.Box3(
+          new THREE.Vector3(b.x - .5, b.y, b.z - .5), new THREE.Vector3(b.x + .5, b.y + 1, b.z + .5)
+        ), new THREE.Vector3());
+        if (!front || first.distance <= front.distanceTo(this.raycaster.ray.origin) + .01) {
+          this.events.onClick(hit, d.touch, first.object.userData.homeTree);
+          return;
+        }
+      }
+    }
     if (this.events.canGreet?.() && this.ambientOn) {
       const ray = this.raycaster.ray;
       const limit = hit?.kind === "block" ? ray.origin.distanceTo(new THREE.Vector3(hit.block.x, hit.block.y + 0.5, hit.block.z)) + 0.25 : Infinity;
@@ -1864,6 +2093,8 @@ export class WorldEngine {
     if (this.flashTimer) clearTimeout(this.flashTimer);
     if (this.machineTimer) clearTimeout(this.machineTimer);
     this.machines.dispose();
+    this.setTower(null);
+    this.homeLife.dispose();
     for (const { box } of this.flashes) (box.material as THREE.Material).dispose();
     this.flashes = [];
     this.mark(null);
@@ -1901,6 +2132,16 @@ export class WorldEngine {
     this.life.dispose();
     disposeAmbient();
     disposeSky();
+    this.setPlanGhost(null);
+    this.setPlotOutlines([]);
+    this.setTrees([]);
+    this.setPlaques([]);
+    this.setTreeSpots([]);
+    this.spotRing?.dispose();
+    disposeTreeShapes();
+    this.planDepth.dispose();
+    this.planMarkGeometry?.dispose();
+    this.planMarkMaterial?.dispose();
     for (const mats of this.ghostMaterials.values()) for (const m of mats) m.dispose();
     if (this.destroyMesh) {
       this.destroyMesh.geometry.dispose();

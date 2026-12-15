@@ -14,3 +14,7 @@ export * from "./xp.js";
 export * from "./world.js";
 export * from "./typingTest.js";
 export * from "./recommendations.js";
+export * from "./homePlans.js";
+export * from "./homeTree.js";
+export * from "./homeCosmetics.js";
+export * from "./tower.js";

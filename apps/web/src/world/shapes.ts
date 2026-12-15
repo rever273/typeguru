@@ -203,6 +203,10 @@ function make(shape: BlockShape | "canopy" | "portal", glyph: NonNullable<BlockT
       b.profile(0, 10, [[0.38, 0.11], [0.29, 0.19], [0.235, 0.82], [0.38, 0.9]]);
       b.box(-0.4, 0.9, -0.4, 0.4, 1, 0.4, one, -0.04);
       break;
+    case "chimney":
+      b.box(-0.28, 0, -0.28, 0.28, 0.86, 0.28, one);
+      b.box(-0.36, 0.86, -0.36, 0.36, 1, 0.36, () => 1);
+      break;
     case "arch": {
       const opening = new THREE.Shape();
       opening.moveTo(-0.5, 0);

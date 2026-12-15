@@ -1,13 +1,15 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isTouchDevice } from '../components/touchTyping';
-import type { CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldChanges, WorldFigures, WorldState, WorldWallet } from '@typeguru/contracts';
+import type { CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldChanges, WorldFigures, WorldHomeState, WorldState, WorldWallet } from '@typeguru/contracts';
 import {
     BLOCK_CATEGORIES,
     BLOCK_TYPES,
     blockType,
     buildFactor,
     buildPrice,
+    chunkOf,
+    defaultRecipe,
     destroyPrice,
     findShore,
     isSpecial,
@@ -15,26 +17,47 @@ import {
     isWallDecor,
     pickCoastChunk,
     placementError,
+    randomRecipe,
+    plotOf,
+    planHome,
+    treeStage,
+    TREE_STAGE_CHARS,
+    HOME_RECIPE_VERSION,
+    recipeProblem,
+    seededRandom,
     removalError,
     removalKind,
     removalPrice,
     REMOVAL_FACTOR,
+    wallBehind,
     wallRot,
     wallRotAt,
     WORLD,
     type BlockCategory,
+    type HomeRecipe,
     type NeighbourAt,
     type UnlockProgress,
 } from '@typeguru/core';
-import { ApiRequestError, fetchCommunity, fetchCommunityLand, fetchSettings, fetchWorldBlock, fetchWorldChanges, fetchWorldChunks, fetchWorldTile, fetchWorldTileIndex, fetchWorldState, worldBuild, worldPresence, worldDestroy, worldUndo } from '../api';
+import { cancelWorldHome, ApiRequestError, plantWorldTree, fetchHomePlaque, saveWorldHomeSettings, fetchWorldHome, fetchWorldHomes, startWorldHome, fetchCommunity, fetchCommunityLand, fetchSettings, fetchWorldBlock, fetchWorldChanges, fetchWorldChunks, fetchWorldTile, fetchWorldTileIndex, fetchWorldState, worldBuild, worldPresence, worldDestroy, worldUndo } from '../api';
 import { playGreeting } from '../practiceSounds';
 import { placementSound, playBlockSound } from './blockSounds';
 import { currentLocale } from '../i18n';
+import { TOWER, TOWER_METRICS } from '@typeguru/core';
+import { refreshTower, towerSnapshot } from './towerFeed';
 import { WorldEngine, type Block, type CameraView, type Hover } from './engine';
 import { lockShort, lockText } from './locks';
 import { isPendingId, PENDING_BASE, WorldSync, type SyncBlock } from './sync';
 import { WorldAdmin } from './WorldAdmin';
 import { WorldIdeas } from './WorldIdeas';
+import { IDEAS, type IdeaTab } from './ideas';
+import { centreOf, evaluateFit, homeTry, ideaTry, type FitReport, type FitWorld, type TryPlan } from './homeFit';
+import { WorldTryPanel } from './WorldTryPanel';
+import { WorldGuidePanel } from './WorldGuidePanel';
+import { WorldPlantPicker, type PlantSpot } from './WorldPlantPicker';
+import { WorldHomePanel } from './WorldHomePanel';
+import { WorldPlaquePanel } from './WorldPlaquePanel';
+import { TREE_CLEAR_HEIGHT, type TreeSpecies } from '@typeguru/core';
+import { applyPalette, guideView, type GuideMode, type GuideProject, type GuideView } from './guide';
 import { WorldMiniMap } from './WorldMiniMap';
 import { buildReport, RequestLog } from './perfReport';
 import { WorldReport } from './WorldReport';
@@ -73,6 +96,18 @@ const sameValue = (a: unknown, b: unknown): boolean => a === b || JSON.stringify
 // D151: an administrator's switch between admin mode and ordinary play, and the one-time note after a person's first block
 const ADMIN_KEY = 'tg_world_admin_mode';
 const FIRST_KEY = 'tg_world_first_block';
+/** TG_013: the one-time invitation to design a home is dismissed for good on this device */
+const INVITE_KEY = 'tg_world_home_invite';
+/** TG_013 stage 2/3: the home design being tried (kept so it survives closing the panel), and a try kept through signing in */
+const DRAFT_KEY = 'tg_world_home_draft';
+const TRY_KEY = 'tg_world_try_resume';
+/** TG_013 stage 5: the ordinary building guide kept on this device (by account context), the home guide's view settings, and the mark left when going to practise */
+const GUIDE_KEY = 'tg_world_guide';
+const GUIDE_HOME_KEY = 'tg_world_guide_home';
+const GUIDE_BACK_KEY = 'tg_world_guide_back';
+/** TG_013 stage 7: open the world at the account's own home (an explicit shared link always wins) */
+const ENTRY_KEY = 'tg_world_entry_home';
+type TryTarget = { kind: 'home' } | { kind: 'idea'; id: string };
 /** D153: whether the small map is shown */
 const MAP_KEY = 'tg_world_map';
 const UNDO_SECONDS = 5;
@@ -254,6 +289,305 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const adminOn = Boolean(state?.admin && adminMode);
     const [adminOpen, setAdminOpen] = useState(false);
     const [ideasOpen, setIdeasOpen] = useState(false);
+    const [ideasTab, setIdeasTab] = useState<IdeaTab>('home');
+    // TG_013 stage 1: a compact, non-modal invitation once the map is usable; never over a direct link, a notice or another prompt
+    const [inviteDismissed, setInviteDismissed] = useState(() => store.get<boolean>(INVITE_KEY, false));
+    const directLink = useRef(false);
+    // TG_013 stage 2: the design in the My Home tab, kept across closing the panel and reloads
+    const [draft, setDraftState] = useState<HomeRecipe>(() => {
+        const saved = store.get<HomeRecipe | null>(DRAFT_KEY, null);
+        try {
+            if (saved && recipeProblem(saved) === null) return { ...saved, v: HOME_RECIPE_VERSION };
+        } catch {
+            /* a stale or damaged draft: start again */
+        }
+        return randomRecipe('cottage', seededRandom(seedOf()));
+    });
+    const setDraft = (r: HomeRecipe) => {
+        store.set(DRAFT_KEY, r);
+        setDraftState(r);
+    };
+    // TG_013 stage 3: a design tried on the map: local only, never a write
+    const [tryTarget, setTryTarget] = useState<TryTarget | null>(null);
+    const [tryRot, setTryRot] = useState(0);
+    const [tryAnchor, setTryAnchor] = useState<{ x: number; z: number } | null>(null);
+    const [tryReport, setTryReport] = useState<FitReport | null>(null);
+    const [pinned, setPinned] = useState(false);
+    const tryingRef = useRef(false);
+    tryingRef.current = tryTarget !== null;
+    const tryPlan = useMemo<TryPlan | null>(() => {
+        if (!tryTarget) return null;
+        if (tryTarget.kind === 'home') return homeTry(draft);
+        const idea = IDEAS.find((i) => i.id === tryTarget.id);
+        return idea ? ideaTry(idea, tryRot) : null;
+    }, [tryTarget, draft, tryRot]);
+    const startTry = (target: TryTarget, at?: { x: number; z: number }, rot?: number) => {
+        const engine = engineRef.current;
+        setPending(null);
+        engine?.setGhost(null);
+        setPriceTag(null);
+        setHoverLine(null);
+        if (rot !== undefined) setTryRot(rot);
+        setTryAnchor(at ?? (engine ? { x: Math.round(engine.view.x), z: Math.round(engine.view.z) } : { x: 0, z: 0 }));
+        setPinned(false);
+        setTryTarget(target);
+        setIdeasOpen(false);
+    };
+    const cancelTry = () => {
+        setTryTarget(null);
+        setTryReport(null);
+        engineRef.current?.setPlanGhost(null);
+        onHover.current(lastHover.current);
+    };
+    const returnToIdeas = () => {
+        if (starting) return;
+        setIdeasTab(tryTarget?.kind === 'idea' ? IDEAS.find(i => i.id === tryTarget.id)?.effort ?? 'simple' : 'home');
+        cancelTry();
+        setIdeasOpen(true);
+    };
+    const rotateTry = () => {
+        if (starting) return;
+        if (tryTarget?.kind === 'home') setDraft({ ...draft, rot: ((draft.rot + 1) & 3) as HomeRecipe['rot'] });
+        else setTryRot((v) => (v + 1) & 3);
+    };
+    const nudgeTry = (dx: number, dz: number) => {
+        if (starting) return;
+        if (!tryAnchor) return;
+        const next = { x: tryAnchor.x + dx, z: tryAnchor.z + dz };
+        setPinned(fitAt(next)?.tone === 'ok');
+        setTryAnchor(next);
+    };
+    // an ordinary plan becomes a guide where it was tried: it claims nothing and costs nothing
+    const guideFromTry = () => {
+        if (tryTarget?.kind !== 'idea' || !tryAnchor || !pinned || fitAt(tryAnchor)?.tone !== 'ok') return;
+        if (full) return;
+        const project: GuideProject = { id: tryTarget.id, rot: tryRot, anchor: tryAnchor, palette: {}, mode: 'missing', layer: null, collapsed: false };
+        saveProjects({ items: [...projects.items, project], active: projects.items.length });
+        setHomeGuide({ ...homeGuide, hidden: true });
+        cancelTry();
+    };
+    const anchorOf = (h: Hover): { x: number; z: number } | null => (h?.kind === 'block' ? { x: h.block.x, z: h.block.z } : h?.kind === 'water' ? { x: h.x, z: h.z } : null);
+    // TG_013 stage 4: the account's own home (from the server) and the protected plots in view
+    const [home, setHome] = useState<WorldHomeState | null>(null);
+    // TG_013 stage 5: the guide. An ordinary one is kept here (never a protection); the home's is rebuilt from the server recipe
+    const guideCtx = state?.signedIn ? 'acct' : 'guest';
+    type Projects = { items: GuideProject[]; active: number | null };
+    const [books, setBooks] = useState(() => {
+        const old = store.get<(GuideProject & { ctx: string }) | null>(GUIDE_KEY, null);
+        const load = (ctx: string): Projects => {
+            const items = old?.ctx === ctx ? [old] : [];
+            const saved = store.get<Projects>(GUIDE_KEY + '_' + ctx, { items, active: items.length ? 0 : null });
+            return { ...saved, items: saved.items.filter(g => IDEAS.some(i => i.id === g.id)) };
+        };
+        return { acct: load('acct'), guest: load('guest') };
+    });
+    const projects = books[guideCtx];
+    const saveProjects = (next: Projects) => {
+        store.set(GUIDE_KEY + '_' + guideCtx, next);
+        setBooks(prev => ({ ...prev, [guideCtx]: next }));
+    };
+    const unfinishedHome = !!home && !home.expired && (home.status === 'pending' || home.status === 'building');
+    const full = projects.items.length + Number(unfinishedHome) >= 2;
+    const setGuide = (g: GuideProject) => {
+        saveProjects({ ...projects, items: projects.items.map((item, i) => i === projects.active ? g : item) });
+    };
+    const removeProject = (index: number) => {
+        const active = projects.active;
+        saveProjects({
+            items: projects.items.filter((_, i) => i !== index),
+            active: active === null || active === index ? null : active > index ? active - 1 : active,
+        });
+    };
+    const [homeGuide, setHomeGuideState] = useState(() => store.get<{ mode: GuideMode; layer: number | null; collapsed: boolean; hidden: boolean }>(GUIDE_HOME_KEY, { mode: 'missing', layer: null, collapsed: false, hidden: false }));
+    const setHomeGuide = (g: typeof homeGuide) => {
+        store.set(GUIDE_HOME_KEY, g);
+        setHomeGuideState(g);
+    };
+    const [guideSeen, setGuideSeen] = useState<GuideView | null>(null);
+    const [milestone, setMilestone] = useState(false);
+    const ordinaryGuide = projects.active === null ? null : projects.items[projects.active] ?? null;
+    const guidedHome = home && (home.status === 'pending' || home.status === 'building') && home.recipe && !home.expired && !ordinaryGuide && !homeGuide.hidden ? home : null;
+    const guidePlan = useMemo<TryPlan | null>(() => {
+        if (ordinaryGuide) {
+            const idea = IDEAS.find((i) => i.id === ordinaryGuide.id);
+            return idea ? applyPalette(ideaTry(idea, ordinaryGuide.rot), ordinaryGuide.palette) : null;
+        }
+        if (guidedHome?.recipe) {
+            try {
+                return homeTry(guidedHome.recipe as HomeRecipe);
+            } catch {
+                return null; // a recipe of a retired version: the plot still stands, no guide
+            }
+        }
+        return null;
+    }, [ordinaryGuide, guidedHome?.recipe]);
+    const guideAnchor = useMemo<{ x: number; z: number } | null>(() => {
+        if (ordinaryGuide) return ordinaryGuide.anchor;
+        if (!guidedHome?.recipe || !guidePlan || !guidedHome.core) return null;
+        // the plan's origin is where its core starts: the server keeps the core, the recipe gives the offset
+        const core0 = plotOf(planHome(guidedHome.recipe as HomeRecipe), 0, 0).core;
+        const [cx, cz] = centreOf(guidePlan);
+        return { x: guidedHome.core[0] - core0[0] + cx, z: guidedHome.core[1] - core0[1] + cz };
+    }, [ordinaryGuide, guidedHome, guidePlan]);
+    const guideSettings = ordinaryGuide ?? homeGuide;
+    const setGuideSettings = (patch: Partial<{ mode: GuideMode; layer: number | null; collapsed: boolean }>) => {
+        if (ordinaryGuide) setGuide({ ...ordinaryGuide, ...patch });
+        else setHomeGuide({ ...homeGuide, ...patch });
+    };
+    const homeKey = home?.key;
+    const hasHome = !!home && !home.expired && (home.status === 'building' || home.status === 'completed');
+    const [cancelling, setCancelling] = useState(false);
+    const cancelChoice = async () => {
+        if (!homeKey || home?.status !== 'pending' || cancelling) return;
+        if (!window.confirm(t('world.home.confirmCancelChoice'))) return;
+        setCancelling(true);
+        try {
+            const current = await cancelWorldHome(homeKey);
+            setHome(previous => previous?.status === 'pending' && previous.key === homeKey ? current : previous);
+            if (current.status !== 'none') show({ key: 'world.plant.errors.HOME_CHANGED', tone: 'bad' });
+        } catch {
+            show({ key: 'world.errors.generic', tone: 'bad' });
+        } finally {
+            setCancelling(false);
+        }
+    };
+    const cancelButton = home?.status === 'pending' && !home.expired ? (
+                            <button className="btn" type="button" disabled={cancelling} onClick={() => void cancelChoice()}>
+                                <i className="pi pi-times" aria-hidden="true" /> {t('world.home.cancelChoice')}
+                            </button>
+                        ) : undefined;
+    const protectedPlots = useRef<Array<[number, number, number, number]>>([]);
+    const refreshPlots = useRef<() => void>(() => {});
+    refreshPlots.current = () => {
+        const engine = engineRef.current;
+        if (!engine || !state) return;
+        const keys = engine.visibleChunks().slice(0, 64);
+        if (!keys.length) return;
+        fetchWorldHomes(keys)
+            .then((r) => {
+                protectedPlots.current = r.plots.filter(p => p.key !== homeKey).map(p => p.plot);
+                engine.setPlotOutlines(r.plots.map((p) => ({ x0: p.plot[0], z0: p.plot[1], x1: p.plot[2], z1: p.plot[3], own: p.key === homeKey })));
+                const trees = r.plots.flatMap((p) => (p.tree ? [p.tree] : []));
+                setPlotTrees((prev) => (sameValue(prev, trees) ? prev : trees));
+                const plaques = r.plots.flatMap((p) => (p.plaque ? [{ key: p.key, ...p.plaque }] : []));
+                engine.setHomeLife(r.plots.map((p) => ({ key: p.key, plot: p.plot, residents: p.residents, practisedAgo: p.practisedAgo, plaque: p.plaque })));
+                setPlotPlaques((prev) => (sameValue(prev, plaques) ? prev : plaques));
+            })
+            .catch(() => {});
+    };
+    // TG_013 stage 7: the home panel, the plaque being read, the plaques in view and the entry preference
+    const [homePanel, setHomePanel] = useState(false);
+    const [plaqueKey, setPlaqueKey] = useState<string | null>(null);
+    const [plotPlaques, setPlotPlaques] = useState<Array<{ key: string; x: number; y: number; z: number; rot: number; style: 'starter' | 'keyboard' | 'speed' | 'accuracy' }>>([]);
+    const plotPlaquesRef = useRef(plotPlaques);
+    plotPlaquesRef.current = plotPlaques;
+    const [entryHome, setEntryHomeState] = useState(() => store.get<boolean>(ENTRY_KEY, false));
+    const setEntryHome = (on: boolean) => {
+        store.set(ENTRY_KEY, on);
+        setEntryHomeState(on);
+    };
+    // TG_013 stage 6: planted trees in view, and the planting step (species, cell, preview size)
+    const [plotTrees, setPlotTrees] = useState<Array<{ species: TreeSpecies; stage: number; x: number; z: number }>>([]);
+    const [plantSpecies, setPlantSpecies] = useState<TreeSpecies | null>(null);
+    const [plantCell, setPlantCell] = useState<PlantSpot | null>(null);
+    const plantStage = treeStage(state?.progress.chars ?? 0);
+    const [plantSpots, setPlantSpots] = useState<PlantSpot[]>([]);
+    const [planting, setPlanting] = useState(false);
+    const plantSpotsRef = useRef<PlantSpot[]>([]);
+    plantSpotsRef.current = plantSpots;
+    useEffect(() => {
+        setPlantCell(null);
+        setPlantSpecies(null);
+    }, [homeKey]);
+    const plantReq = useRef<{ sig: string; id: string } | null>(null);
+    const [starting, setStarting] = useState(false);
+    const startHere = async () => {
+        if (projects.items.length >= 2 || !tryPlan || tryTarget?.kind !== 'home' || !tryAnchor || starting || !pinned || fitAt(tryAnchor)?.tone !== 'ok') return;
+        const [cx, cz] = centreOf(tryPlan);
+        setStarting(true);
+        try {
+            const h = await startWorldHome({ requestId: requestId(), recipe: draft, x: tryAnchor.x - cx, z: tryAnchor.z - cz });
+            setHome(h);
+            saveProjects({ ...projects, active: null });
+            setHomeGuide({ mode: 'missing', hidden: false, collapsed: false, layer: null });
+            cancelTry();
+            show({ key: 'world.home.started', tone: 'info' });
+            refreshPlots.current();
+        } catch (e) {
+            const d = e instanceof ApiRequestError ? (e.details as { kind?: string } | undefined) : undefined;
+            const code = e instanceof ApiRequestError ? e.code : 'NETWORK';
+            const key = code === 'PLOT_CONFLICT' ? `world.home.errors.${d?.kind ?? 'plot'}` : `world.home.errors.${code}`;
+            show({ key: t(key, { defaultValue: '' }) ? key : 'world.errors.generic', tone: 'bad' });
+        } finally {
+            setStarting(false);
+        }
+    };
+    const plantHere = async () => {
+        if (!home?.key || (home.status !== 'building' && !(home.status === 'pending' && state?.admin)) || !home.revision || !plantSpecies || !plantCell || planting) return;
+        const sig = `${home.key}:${home.revision}:${plantSpecies}:${plantCell.x},${plantCell.z}`;
+        if (plantReq.current?.sig !== sig) plantReq.current = { sig, id: requestId() };
+        setPlanting(true);
+        try {
+            const h = await plantWorldTree({ requestId: plantReq.current.id, species: plantSpecies, x: plantCell.x, z: plantCell.z, expectedKey: home.key, expectedRevision: home.revision });
+            setHome(h);
+            setPlantCell(null);
+            setPlantSpecies(null);
+            show({ key: 'world.plant.done', tone: 'info' });
+            refreshPlots.current();
+        } catch (e) {
+            const code = e instanceof ApiRequestError ? e.code : 'NETWORK';
+            const d = e instanceof ApiRequestError ? (e.details as { kind?: string } | undefined) : undefined;
+            if (code === 'HOME_CHANGED' || code === 'STRUCTURE_INCOMPLETE' || code === 'HOME_COMPLETE') fetchWorldHome().then(setHome).catch(() => {});
+            const key = code === 'TREE_BLOCKED' ? `world.plant.errors.${d?.kind ?? 'obstruction'}` : `world.plant.errors.${code}`;
+            show({ key: t(key, { defaultValue: '' }) ? key : t(`world.errors.${code}`, { defaultValue: '' }) ? `world.errors.${code}` : 'world.errors.generic', tone: 'bad' });
+        } finally {
+            setPlanting(false);
+        }
+    };
+    const plotCentre = (p: [number, number, number, number]): [number, number] => [Math.round((p[0] + p[2]) / 2), Math.round((p[1] + p[3]) / 2)];
+    const goToPlot = (p: [number, number, number, number]) => {
+        const engine = engineRef.current;
+        const sync = syncRef.current;
+        if (engine && sync) void goHome(engine, sync, plotCentre(p));
+    };
+    const resumeProject = (index: number | null) => {
+        const items = projects.items.map((item, i): GuideProject => i === index
+            ? { ...item, collapsed: false, mode: item.mode === 'hidden' ? 'missing' : item.mode } : item);
+        saveProjects({ items, active: index });
+        setHomeGuide({ ...homeGuide, hidden: index !== null, collapsed: false, mode: homeGuide.mode === 'hidden' ? 'missing' : homeGuide.mode });
+        if (index === null && home?.plot) goToPlot(home.plot);
+        if (index !== null) {
+            const { x, z } = items[index]!.anchor;
+            goToPlot([x, z, x, z]);
+        }
+        setIdeasOpen(false);
+        setHomePanel(false);
+    };
+    const copyHomeLink = (key: string) => {
+        const url = `${window.location.origin}/world?home=${key}`;
+        void navigator.clipboard?.writeText(url).then(
+            () => show({ key: 'world.myHome.copied', tone: 'info' }),
+            () => show({ key: 'world.errors.generic', tone: 'bad' }),
+        );
+    };
+    const saveHomeSettings = async (patch: { showStats?: boolean; plaqueStyle?: string; mailboxFinish?: string }) => {
+        try {
+            const h = await saveWorldHomeSettings(patch as Parameters<typeof saveWorldHomeSettings>[0]);
+            setHome(h);
+            refreshPlots.current();
+        } catch (e) {
+            const code = e instanceof ApiRequestError ? e.code : 'NETWORK';
+            show({ key: t(`world.errors.${code}`, { defaultValue: '' }) ? `world.errors.${code}` : 'world.errors.generic', tone: 'bad' });
+        }
+    };
+    const signInFromTry = () => {
+        if (tryTarget) store.set(TRY_KEY, { target: tryTarget, at: tryAnchor, rot: tryRot, when: Date.now() });
+        onNavigate('/login');
+    };
+    const dismissInvite = () => {
+        store.set(INVITE_KEY, true);
+        setInviteDismissed(true);
+    };
     const [reportOpen, setReportOpen] = useState(false);
     // D153: the small map of the world; it redraws its frame when the view moves
     const [mapOpen, setMapOpenState] = useState(() => store.get<boolean>(MAP_KEY, false));
@@ -295,8 +629,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const fmt = useCallback((n: number) => n.toLocaleString(currentLocale()), []);
 
     const show = useCallback((n: Notice | null) => {
-        if (noticeTimer.current) clearTimeout(noticeTimer.current);
         if (!n) {
+            if (noticeTimer.current) clearTimeout(noticeTimer.current);
             setNotice(null);
             return;
         }
@@ -304,10 +638,13 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const text = `${n.key}|${JSON.stringify(n.values ?? {})}`;
         const now = Date.now();
         if (lastNotice.current.text === text && now - lastNotice.current.at < 2000) return;
+        if (noticeTimer.current) clearTimeout(noticeTimer.current);
         lastNotice.current = { text, at: now };
         setNotice(n);
         noticeTimer.current = setTimeout(() => setNotice(null), n.practice || n.login ? 9000 : 4500);
     }, []);
+    const noticeRef = useRef<(n: Notice | null) => void>(() => {});
+    noticeRef.current = show;
 
     const applyServer = useCallback((stamp: number, wallet: WorldWallet, figures: WorldFigures) => {
         if (stamp < seq.current.applied) return;
@@ -332,7 +669,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     playGreeting(voice, soundEnabled);
                 },
                 onHover: (h, at) => onHover.current(h, at),
-                onClick: (h, touch) => onClick.current(h, touch),
+                onClick: (h, touch, tree) => onClick.current(h, touch, tree),
                 canGreet: () => live.current.mode === 'build' && !live.current.typeId,
                 onView: () => onView.current(),
             });
@@ -446,12 +783,26 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 const ay = Number(asked.get('y'));
                 const inWorld = (v: number) => Number.isSafeInteger(v) && Math.abs(v) <= WORLD.maxXZ;
                 // the place is used once: a reload opens the saved view again
-                if (asked.has('x') || asked.has('z')) window.history.replaceState(window.history.state, '', window.location.pathname);
+                const linkKey = asked.get('home');
+                directLink.current = asked.has('x') || asked.has('z') || linkKey !== null;
+                if (directLink.current) window.history.replaceState(window.history.state, '', window.location.pathname);
+                // TG_013 stage 7: a home link (its opaque key) or, with the preference on, the account's own home; a link that no longer leads anywhere says so
+                const centreOfPlot = (p: number[]): [number, number] => [Math.round((p[0]! + p[2]!) / 2), Math.round((p[1]! + p[3]!) / 2)];
+                let homeTarget: [number, number] | null = null;
+                if (linkKey !== null && !(asked.has('x') && asked.has('z'))) {
+                    if (/^[0-9a-f]{24}$/.test(linkKey)) homeTarget = await fetchHomePlaque(linkKey).then((p) => centreOfPlot(p.plot)).catch(() => null);
+                    if (!homeTarget) noticeRef.current({ key: 'world.myHome.gone', tone: 'info' });
+                } else if (!directLink.current && s.signedIn && store.get<boolean>(ENTRY_KEY, false)) {
+                    const own = await fetchWorldHome().catch(() => null);
+                    if (own && own.status !== 'none' && own.plot && !own.expired) homeTarget = centreOfPlot(own.plot);
+                }
+                if (closed) return;
                 if (asked.has('x') && asked.has('z') && inWorld(ax) && inWorld(az)) {
                     await goHome(engine, sync, [ax, az]);
                     // the person's own block: framed in gold until the page closes
                     if (asked.has('y') && Number.isSafeInteger(ay) && ay >= 0 && ay <= WORLD.maxY) engine.mark({ x: ax, y: ay, z: az });
                 }
+                else if (homeTarget) await goHome(engine, sync, homeTarget);
                 else if (saved && Number.isFinite(saved.x)) engine.setView(saved);
                 // D151: a builder's first view opens at their newest block, wherever the world has grown since
                 else if (s.home) await goHome(engine, sync, s.home);
@@ -612,6 +963,11 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const { typeId: id, state: s } = live.current;
         if (!engine || !s) return 'LOADING';
         if (target.kind === 'build' && !id) return 'LOADING';
+        const cell = target.kind === 'build' ? target : target.block;
+        if (target.kind === 'build' || cell.y === 0) {
+            const atTree = (tree: { x: number; z: number }) => tree.x === cell.x && tree.z === cell.z;
+            if ((home?.tree && atTree(home.tree)) || plotTrees.some(atTree)) return 'HOME_FIXTURE';
+        }
         // D168: a monument's land is kept for it (the administrator included)
         if (target.kind === 'build' ? engine.isReserved(target.x, target.z) : engine.isReserved(target.block.x, target.block.z)) return 'ZONE_RESERVED';
         const map = {
@@ -930,6 +1286,13 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     if (!res.replayed && refund > 0) show({ key: 'world.freeRemoved', values: { points: fmt(refund) }, tone: 'info' });
                 }
                 if (target.kind === 'build') {
+                    const core = home?.core;
+                    if (!admin && home?.status === 'pending' && core && target.x >= core[0] && target.x <= core[2] && target.z >= core[1] && target.z <= core[3]) {
+                        void fetchWorldHome().then(updated => {
+                            setHome(current => current?.status === 'pending' && current.key === home.key ? updated : current);
+                            refreshPlots.current();
+                        }).catch(() => {});
+                    }
                     setRecent((list) => {
                         const next = [tid!, ...list.filter((x) => x !== tid)].slice(0, 8);
                         store.set(RECENT_KEY, next);
@@ -984,6 +1347,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     void sync.poll().catch(() => {});
                 // D151: the price depends on whose blocks are around; a mismatch means this page missed something: learn the map again
                 if (code === 'PRICE_CHANGED') void sync.poll().catch(() => {});
+                if (code === 'PLOT_TAKEN') { fetchWorldHome().then(setHome).catch(() => {}); refreshPlots.current(); }
                 if (code === 'PRICE_CHANGED' || code === 'NOT_ENOUGH_POINTS') {
                     const again = ++seq.current.sent;
                     void fetchWorldState()
@@ -1013,11 +1377,12 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     };
 
     const lastHover = useRef<Hover>(null);
+    const tryKeys = useRef({ rotate: () => {}, cancel: () => {}, nudge: (_dx: number, _dz: number) => {} });
     const shiftRef = useRef(false);
     const toDestroyRef = useRef<() => void>(() => {});
     const releaseRef = useRef<() => void>(() => {});
     const onHover = useRef<(h: Hover, at?: { x: number; y: number }) => void>(() => {});
-    const onClick = useRef<(h: Hover, touch: boolean) => void>(() => {});
+    const onClick = useRef<(h: Hover, touch: boolean, tree?: { x: number; z: number }) => void>(() => {});
     const onView = useRef<() => void>(() => {});
     // D168: the shared monument being built, with its progress in a floating frame above it (refreshed every minute while open)
     const [monumentNow, setMonumentNow] = useState<CommunityStatus['active']>(null);
@@ -1104,6 +1469,12 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     useEffect(() => placeMonument.current(), [monumentNow]);
     onHover.current = (h, at) => {
         lastHover.current = h;
+        // a design tried on the map follows the pointer; building is paused while it is shown
+        if (tryingRef.current) {
+            const a = anchorOf(h);
+            if (a && !pinned && !starting) setTryAnchor((v) => (v && v.x === a.x && v.z === a.z ? v : a));
+            return;
+        }
         if (at) {
             const rect = stage.current?.getBoundingClientRect();
             cursor.current = { x: at.x - (rect?.left ?? 0), y: at.y - (rect?.top ?? 0) };
@@ -1137,7 +1508,54 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const wide = (stage.current?.clientWidth ?? 0) - x < 260;
         el.style.transform = `translate(${wide ? x - 250 : x + 16}px, ${y + 18}px)`;
     };
-    onClick.current = (h, touch) => {
+    onClick.current = (h, touch, cell) => {
+        if (cell && !tryingRef.current && !plantOpenRef.current) {
+            const tree = plotTrees.find(p => p.x === cell.x && p.z === cell.z);
+            if (tree) {
+                const mine = home?.tree?.x === cell.x && home.tree.z === cell.z;
+                const chars = mine ? state?.progress.chars : undefined;
+                const stage = Math.max(tree.stage, treeStage(chars ?? 0));
+                const next = TREE_STAGE_CHARS[stage + 1];
+                const remaining = next !== undefined && chars !== undefined && treeStage(chars) === stage ? next - chars : undefined;
+                show({
+                    key: next === undefined ? 'world.plant.full' : remaining === undefined ? 'world.plant.threshold' : 'world.plant.remaining',
+                    values: {
+                        species: t(`world.plant.sp.${tree.species}`), stage: stage + 1, total: TREE_STAGE_CHARS.length,
+                        next: next?.toLocaleString(), left: remaining?.toLocaleString(),
+                    },
+                    tone: 'info',
+                });
+                return;
+            }
+        }
+        // a click on the wall a name plaque hangs on (with no block chosen) reads the plaque: public and read-only
+        if (h?.kind === 'block' && !live.current.typeId && !tryingRef.current) {
+            const hit = plotPlaquesRef.current.find((p) => {
+                const [dx, dz] = wallBehind(p.rot);
+                return h.block.x === p.x + dx && h.block.y === p.y && h.block.z === p.z + dz;
+            });
+            if (hit) {
+                setPlaqueKey(hit.key);
+                return;
+            }
+        }
+        if (plantOpenRef.current) {
+            // a click on one of the highlighted yard cells chooses it as the tree's place (anything else is an ordinary click)
+            const a = anchorOf(h);
+            const spot = a ? plantSpotsRef.current.find((p) => p.x === a.x && p.z === a.z) : undefined;
+            if (spot) {
+                setPlantCell(spot);
+                return;
+            }
+        }
+        if (tryingRef.current) {
+            const a = anchorOf(h);
+            if (a && !starting) {
+                setTryAnchor(a);
+                setPinned(fitAt(a)?.tone === 'ok');
+            }
+            return;
+        }
         // a tap with nothing chosen looks at the block (touch has no pointer to hover with)
         if (touch && live.current.mode === 'build' && !live.current.typeId) {
             setTipId(h?.kind === 'block' ? h.block.id : null);
@@ -1168,6 +1586,179 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         }, 220);
         return () => clearTimeout(timer);
     }, [tipId, infos]);
+
+    const fitAt = (anchor: { x: number; z: number }) => {
+        const engine = engineRef.current;
+        if (!engine || !tryPlan) return null;
+        const world: FitWorld = {
+            at: (x, y, z) => {
+                const b = engine.blockAt(x, y, z);
+                return b ? { type: b.type, mine: isMine(b.id) } : undefined;
+            },
+            ground: (x, z) => Boolean(blockType(engine.blockAt(x, 0, z)?.type ?? '')?.terrain),
+            protectedPlot: (x, z) => protectedPlots.current.some(([l, t, r, b]) => x >= l && x <= r && z >= t && z <= b),
+            reserved: (x, z) => engine.isReserved(x, z),
+            known: (x, z) => syncRef.current?.isLoaded(chunkOf(x), chunkOf(z)) ?? false,
+        };
+        return evaluateFit(tryPlan, anchor, world, balanceNow);
+    };
+    tryKeys.current = { rotate: rotateTry, cancel: returnToIdeas, nudge: nudgeTry };
+    // the design tried on the map is checked against the loaded world when it moves, turns or the balance changes, and once a second
+    // while shown (a block placed by somebody else may now be in the way); local reads only
+    const balanceNow = state?.wallet.balance ?? 0;
+    useEffect(() => {
+        const engine = engineRef.current;
+        if (!tryPlan || !tryAnchor || !engine) return;
+        const refit = () => {
+            const report = fitAt(tryAnchor);
+            if (!report) return;
+            if (report.tone !== 'ok') setPinned(false);
+            setTryReport((prev) => (sameValue(prev, report) ? prev : report));
+            engine.setPlanGhost({ blocks: report.ghost, marks: report.marks.map(m => m.tone === 'warn' ? { ...m, tone: 'bad' as const } : m), tone: report.missingLand ? 'bad' : report.tone });
+        };
+        refit();
+        const timer = setInterval(() => document.visibilityState === 'visible' && refit(), 1000);
+        return () => clearInterval(timer);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [tryPlan, tryAnchor, balanceNow]);
+    // TG_013 stage 5: the guide reads the loaded world around its plan (local reads only, never a server call) when the balance changes, the
+    // person edits the guide, and once a second while shown; a block of anybody's, an undo or a rollback is simply what is standing now
+    const guideMode = guideSettings.mode;
+    const guideLayer = guideSettings.layer;
+    const guideActive = guidePlan !== null && guideAnchor !== null && !tryTarget;
+    useEffect(() => {
+        const engine = engineRef.current;
+        if (!engine) return;
+        if (!guideActive || !guidePlan || !guideAnchor) {
+            if (!tryingRef.current) engine.setPlanGhost(null);
+            setGuideSeen(null);
+            return;
+        }
+        const read = () => {
+            const world: FitWorld = {
+                at: (x, y, z) => {
+                    const b = engine.blockAt(x, y, z);
+                    return b ? { type: b.type, mine: isMine(b.id) } : undefined;
+                },
+                ground: (x, z) => Boolean(blockType(engine.blockAt(x, 0, z)?.type ?? '')?.terrain),
+                reserved: (x, z) => engine.isReserved(x, z),
+                known: (x, z) => syncRef.current?.isLoaded(chunkOf(x), chunkOf(z)) ?? false,
+            };
+            const view = guideView(guidePlan, guideAnchor, world, balanceNow, guideMode, guideLayer);
+            setGuideSeen((prev) => (sameValue(prev, view) ? prev : view));
+            engine.setPlanGhost({ blocks: view.ghost, marks: [], tone: 'ok' });
+            // the yard cells a tree could stand in: ground, nothing in the reserved column (read from the loaded chunks)
+            if (!ordinaryGuide && guidePlan.treeCells.length) {
+                const [pcx, pcz] = centreOf(guidePlan);
+                const spots = guidePlan.treeCells
+                    .map(([x, z]) => ({ x: x + guideAnchor.x - pcx, z: z + guideAnchor.z - pcz }))
+                    .filter((p) => world.known(p.x, p.z) && world.ground(p.x, p.z) && !world.reserved(p.x, p.z) && !Array.from({ length: TREE_CLEAR_HEIGHT }, (_, i) => world.at(p.x, i + 1, p.z)).some(Boolean));
+                setPlantSpots((prev) => (sameValue(prev, spots) ? prev : spots));
+            }
+        };
+        read();
+        const timer = setInterval(() => document.visibilityState === 'visible' && read(), 1000);
+        return () => clearInterval(timer);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [guideActive, guidePlan, guideAnchor, balanceNow, guideMode, guideLayer]);
+    // coming back from practising: one dismissible note when the whole remaining cost has become affordable since leaving
+    useEffect(() => {
+        if (!guideSeen) return;
+        const back = store.get<{ balance: number; remaining: number } | null>(GUIDE_BACK_KEY, null);
+        if (!back) return;
+        store.set(GUIDE_BACK_KEY, null);
+        if (back.balance < back.remaining && balanceNow >= guideSeen.report.cost.total && guideSeen.report.cost.total > 0) setMilestone(true);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [guideSeen !== null]);
+    // the planting step is open while the structure stands (the guide's last step): the map shows the valid cells and the chosen tree
+    const plantOpen = guideActive && !ordinaryGuide && guideSeen?.next.kind === 'tree' && !!guidedHome;
+    useEffect(() => {
+        const engine = engineRef.current;
+        if (!engine) return;
+        const preview = plantOpen && plantSpecies && plantCell && plantSpots.some(p => p.x === plantCell.x && p.z === plantCell.z) ? [{ species: plantSpecies, stage: plantStage, x: plantCell.x, z: plantCell.z, ghost: true }] : [];
+        engine.setTrees([...plotTrees, ...preview]);
+        engine.setTreeSpots(plantOpen ? plantSpots.map((p) => ({ x: p.x, z: p.z, chosen: !!plantCell && p.x === plantCell.x && p.z === plantCell.z })) : []);
+    }, [plotTrees, plantOpen, plantSpecies, plantCell, plantStage, plantSpots]);
+    useEffect(() => {
+        engineRef.current?.setPlaques(plotPlaques);
+    }, [plotPlaques]);
+    // TG_013 stage 11: the statistics tower. The site comes from the server; the screens rotate through the figures every few seconds and are
+    // redrawn only when the shown text changes. A hidden tab neither polls nor redraws; stale figures show a dash.
+    useEffect(() => {
+        if (!state || loading || failed) return;
+        let metric = 0;
+        let alive = true;
+        const draw = () => {
+            const engine = engineRef.current;
+            const snap = towerSnapshot();
+            if (!engine || !snap.data?.site) return;
+            engine.setTower(snap.data.site);
+            const sum = snap.data.summary;
+            const m = TOWER_METRICS[metric % TOWER_METRICS.length]!;
+            const ok = !!sum && !snap.stale;
+            engine.setTowerScreen({
+                title: t(ok ? `world.tower.${m}` : 'world.tower.unavailable'),
+                value: ok ? sum[m] : null,
+                footer: t(m === 'charsTotal' ? 'world.tower.footerTotal' : 'world.tower.footerDay'),
+            });
+        };
+        const poll = () => {
+            if (document.hidden) return;
+            void refreshTower().then(() => alive && draw());
+        };
+        poll();
+        const fetchTimer = window.setInterval(poll, TOWER.refreshMs);
+        const turnTimer = window.setInterval(() => {
+            if (document.hidden) return;
+            metric += 1;
+            draw();
+        }, 6000);
+        return () => {
+            alive = false;
+            window.clearInterval(fetchTimer);
+            window.clearInterval(turnTimer);
+        };
+    }, [state === null, loading, failed, t]);
+    const plantOpenRef = useRef(false);
+    plantOpenRef.current = plantOpen;
+    const practiseFromGuide = () => {
+        if (guideSeen) store.set(GUIDE_BACK_KEY, { balance: balanceNow, remaining: guideSeen.report.cost.total });
+        onNavigate('/');
+    };
+    const showNext = () => {
+        const nx = guideSeen?.next;
+        if (!nx || !('x' in nx)) return;
+        const engine = engineRef.current;
+        engine?.setView({ x: nx.x, z: nx.z });
+        if (nx.kind === 'loading') return;
+        engine?.flash({ x: nx.x, y: nx.kind === 'land' ? 0 : nx.y, z: nx.z });
+        if (nx.kind === 'block') {
+            if (typeId !== nx.type || mode !== 'build') choose(nx.type);
+            if (blockType(nx.type)?.rotatable && !lockOf(nx.type)) setRot(nx.rot);
+        }
+    };
+    useEffect(() => {
+        if (!state?.signedIn) return;
+        fetchWorldHome().then(setHome).catch(() => {});
+    }, [state?.signedIn]);
+    // the plots in view: read when the world is ready, after a start and once a minute while the tab is visible
+    useEffect(() => {
+        if (!state || loading || failed) return;
+        refreshPlots.current();
+        const timer = setInterval(() => document.visibilityState === 'visible' && refreshPlots.current(), 60_000);
+        return () => clearInterval(timer);
+    }, [state === null, loading, failed, homeKey]);
+    // leaving the page or cancelling frees the temporary picture
+    useEffect(() => () => engineRef.current?.setPlanGhost(null), []);
+    // a design kept through signing in comes back, rechecked against the world as it is now (a day at most)
+    useEffect(() => {
+        if (!state || loading || failed) return;
+        const kept = store.get<{ target: TryTarget; at: { x: number; z: number } | null; rot: number; when: number } | null>(TRY_KEY, null);
+        if (!kept) return;
+        store.set(TRY_KEY, null);
+        if (Date.now() - kept.when < 24 * 3600_000 && kept.target && (kept.target.kind === 'home' || IDEAS.some((i) => i.id === (kept.target as { id: string }).id))) startTry(kept.target, kept.at ?? undefined, kept.rot);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [state?.signedIn, loading, failed, state === null]);
 
     // the preview follows a change of tool, block or rotation
     useEffect(() => {
@@ -1281,6 +1872,15 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             }
             if (e.ctrlKey || e.metaKey || e.altKey) return;
             const k = e.key.toLowerCase();
+            if (tryingRef.current) {
+                const arrows: Record<string, [number, number]> = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
+                if (k === 'r') tryKeys.current.rotate();
+                else if (k === 'escape') tryKeys.current.cancel();
+                else if (arrows[k]) tryKeys.current.nudge(...arrows[k]!);
+                else return;
+                e.preventDefault();
+                return;
+            }
             if (k === 'r' && live.current.typeId && blockType(live.current.typeId)?.rotatable) setRot((v) => (v + 1) % 4);
             else if (k === 'b') setMode('build');
             else if (k === 'x') toDestroyRef.current();
@@ -1612,7 +2212,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         aria-label={t('world.viewLabel')}
                     />
                     {ideasOpen && engineRef.current && <div className="world-ideas-backdrop" aria-hidden="true" onClick={() => setIdeasOpen(false)} />}
-                    {mapOpen && state && engineRef.current && <WorldMiniMap engine={engineRef.current} subscribe={subscribeMap} onClose={() => setMapOpen(false)} />}
+                    {mapOpen && state && engineRef.current && <WorldMiniMap engine={engineRef.current} subscribe={subscribeMap} onClose={() => setMapOpen(false)} homeAt={home && hasHome && home.plot ? plotCentre(home.plot) : null} />}
                     {tipId !== null && (
                         <div
                             className="world-tip"
@@ -1694,7 +2294,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             <i className="pi pi-ban" aria-hidden="true" /> <span>{t('world.banned')}</span>
                         </div>
                     )}
-                    <div className="world-tools">
+                    <div className="world-admin-tools">
                         {state?.admin && (
                             <>
                                 <button
@@ -1702,7 +2302,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                                     className={`btn world-toggle${adminMode ? ' on' : ''}`}
                                     aria-pressed={adminMode}
                                     onClick={() => setAdminMode(!adminMode)}
-                                    title={t('world.adminModeHint')}
+                                    aria-label={t('world.adminMode')}
+                                    title={t(adminMode ? 'world.adminModeHint' : 'world.adminEnable')}
                                 >
                                     <i className="pi pi-shield" aria-hidden="true" /> <span className="world-tool-label">{t('world.adminMode')}</span>
                                 </button>
@@ -1711,6 +2312,39 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                                 </button>
                             </>
                         )}
+                    </div>
+                    <div className="world-tools">
+                    {undo && (
+                        <div className="world-undo" role="status">
+                            <button type="button" className="btn" onClick={() => void takeBack()} title="Ctrl+Z">
+                                <i className="pi pi-undo" aria-hidden="true" />{' '}
+                                {undo.kind === 'destroy'
+                                    ? t('world.undoDestroy', { seconds: undo.left })
+                                    : (undo.count ?? 1) > 1
+                                      ? t('world.undoMany', { seconds: undo.left, count: undo.count })
+                                      : t('world.undo', { seconds: undo.left })}
+                            </button>
+                        </div>
+                    )}
+                    <div className="world-tool-group">
+                        <button type="button" className="btn world-ideas-main" onClick={() => {
+                                if (!ideasOpen) setIdeasTab(hasHome ? 'simple' : 'home');
+                                setIdeasOpen((v) => !v);
+                            }} aria-expanded={ideasOpen} title={t('world.ideas.title')}>
+                            <i className="pi pi-lightbulb" aria-hidden="true" /> <span className="world-tool-label">{t('world.ideas.button')}</span>
+                        </button>
+                        {home && hasHome && (
+                            <button type="button" className="btn" onClick={() => setHomePanel((v) => !v)} aria-expanded={homePanel} title={t('world.myHome.title')}>
+                                <i className="pi pi-home" aria-hidden="true" /> <span className="world-tool-label">{t('world.myHome.button')}</span>
+                            </button>
+                        )}
+                        {mode === 'build' && selected?.rotatable && (
+                            <button type="button" className="btn" onClick={() => setRot((v) => (v + 1) % 4)} title={t('world.rotateHint')}>
+                                <i className="pi pi-replay" aria-hidden="true" /> <span className="world-tool-label">{t('world.rotate')}</span>
+                            </button>
+                        )}
+                    </div>
+                    <div className="world-tool-group">
                         <button
                             type="button"
                             className={`btn world-toggle${dragRotate ? ' on' : ''}`}
@@ -1721,11 +2355,17 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             <i className={`pi ${dragRotate ? 'pi-sync' : 'pi-arrows-alt'}`} aria-hidden="true" />{' '}
                             <span className="world-tool-label">{t(dragRotate ? 'world.dragRotate' : 'world.dragPan')}</span>
                         </button>
-                        {mode === 'build' && selected?.rotatable && (
-                            <button type="button" className="btn" onClick={() => setRot((v) => (v + 1) % 4)} title={t('world.rotateHint')}>
-                                <i className="pi pi-replay" aria-hidden="true" /> <span className="world-tool-label">{t('world.rotate')}</span>
-                            </button>
-                        )}
+                        <button type="button" className="btn" onClick={centre} title={t('world.centre')}>
+                            <i className="pi pi-compass" aria-hidden="true" /> <span className="world-tool-label">{t('world.centre')}</span>
+                        </button>
+                        <button type="button" className="btn" onClick={() => void coast()} title={t('world.coast')}>
+                            <i className="pi pi-ocean" aria-hidden="true" /> <span className="world-tool-label">{t('world.coast')}</span>
+                        </button>
+                        <button type="button" className="btn" onClick={() => setMapOpen(!mapOpen)} aria-pressed={mapOpen} title={t(mapOpen ? 'world.map.hide' : 'world.map.show')}>
+                            <i className="pi pi-map" aria-hidden="true" /> <span className="world-tool-label">{t(mapOpen ? 'world.map.hide' : 'world.map.show')}</span>
+                        </button>
+                    </div>
+                    <div className="world-tool-group">
                         {/* D145: the button names the look a click switches to */}
                         <button
                             type="button"
@@ -1736,18 +2376,6 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             <i className={`pi ${quality === 'beautiful' ? 'pi-image' : 'pi-sparkles'}`} aria-hidden="true" />{' '}
                             <span className="world-tool-label">{t(quality === 'beautiful' ? 'world.qualitySimple' : 'world.qualityBeautiful')}</span>
                         </button>
-                        <button type="button" className="btn" onClick={centre} title={t('world.centre')}>
-                            <i className="pi pi-compass" aria-hidden="true" /> <span className="world-tool-label">{t('world.centre')}</span>
-                        </button>
-                        <button type="button" className="btn" onClick={() => void coast()} title={t('world.coast')}>
-                            <i className="pi pi-ocean" aria-hidden="true" /> <span className="world-tool-label">{t('world.coast')}</span>
-                        </button>
-                        <button type="button" className="btn" onClick={() => setIdeasOpen((v) => !v)} aria-expanded={ideasOpen} title={t('world.ideas.title')}>
-                            <i className="pi pi-lightbulb" aria-hidden="true" /> <span className="world-tool-label">{t('world.ideas.button')}</span>
-                        </button>
-                        <button type="button" className="btn" onClick={() => setMapOpen(!mapOpen)} aria-pressed={mapOpen} title={t(mapOpen ? 'world.map.hide' : 'world.map.show')}>
-                            <i className="pi pi-map" aria-hidden="true" /> <span className="world-tool-label">{t(mapOpen ? 'world.map.hide' : 'world.map.show')}</span>
-                        </button>
                         <button type="button" className="btn" onClick={toggleSound} aria-pressed={soundOn} title={t('world.sound')} aria-label={t('world.sound')}>
                             <i className={soundOn ? 'pi pi-volume-up' : 'pi pi-volume-off'} aria-hidden="true" />
                         </button>
@@ -1757,6 +2385,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         <button type="button" className="btn" onClick={() => setHelp((v) => !v)} aria-expanded={help} title={t('world.help')}>
                             <i className="pi pi-question-circle" aria-hidden="true" /> <span className="world-tool-label">{t('world.help')}</span>
                         </button>
+                    </div>
                     </div>
                     {help && (
                         <div className="world-help" role="note">
@@ -1800,7 +2429,68 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     )}
                     {adminOpen && state?.admin && <WorldAdmin onClose={() => setAdminOpen(false)} />}
                     {reportOpen && <WorldReport collect={collectReport} onClose={() => setReportOpen(false)} />}
-                    {ideasOpen && engineRef.current && <WorldIdeas engine={engineRef.current} onClose={() => setIdeasOpen(false)} />}
+                    {ideasOpen && engineRef.current && <WorldIdeas
+                        projects={(projects.items.length > 0 || unfinishedHome) && (
+                            <div className="world-projects">
+                                <strong>{t('world.guide.projects')} {projects.items.length + Number(unfinishedHome)}/2</strong>
+                                {unfinishedHome && <button type="button" className="btn" onClick={() => resumeProject(null)}>
+                                    <i className="pi pi-home" aria-hidden="true" /> {t('world.myHome.button')}
+                                </button>}
+                                {projects.items.map((g, i) => {
+                                    const name = t(`world.ideas.items.${g.id}.name`);
+                                    return <span key={i} className="world-project">
+                                        <button type="button" className="btn" onClick={() => resumeProject(i)} title={t('world.guide.show')}>
+                                            <i className="pi pi-compass" aria-hidden="true" /> {name} ({g.anchor.x}, {g.anchor.z})
+                                        </button>
+                                        <button type="button" className="btn" onClick={() => removeProject(i)} aria-label={t('world.guide.stop') + ' ' + name} title={t('world.guide.stop')}>
+                                            <i className="pi pi-times" aria-hidden="true" />
+                                        </button>
+                                    </span>;
+                                })}
+                            </div>
+                        )}
+                        cancelChoice={cancelButton}
+                        homeCard={
+                            home && hasHome && home.plot ? (
+                                <div className="world-home-card" role="region" aria-label={t('world.myHome.title')}>
+                                    <strong>{t('world.myHome.title')}</strong>
+                                    <p className="muted">{t(`world.myHome.status.${home.status}`)}</p>
+                                    <div className="world-try-actions">
+                                        <button type="button" className="btn btn-primary" onClick={() => { goToPlot(home.plot!); setIdeasOpen(false); }}>
+                                            <i className="pi pi-home" aria-hidden="true" /> {t('world.myHome.go')}
+                                        </button>
+                                        {home.status !== 'completed' && (
+                                            <button type="button" className="btn" onClick={() => { resumeProject(null); }}>
+                                                {t('world.myHome.continue')}
+                                            </button>
+                                        )}
+                                        <button type="button" className="btn" onClick={() => { setHomePanel(true); setIdeasOpen(false); }}>
+                                            {t('world.myHome.settings')}
+                                        </button>
+                                    </div>
+                                </div>
+                            ) : undefined
+                        }
+                        key={ideasTab} engine={engineRef.current} initialTab={ideasTab} recipe={draft} onRecipe={setDraft} onTry={(target) => startTry(target)} onClose={() => setIdeasOpen(false)} />}
+                    {state && !loading && !failed && !inviteDismissed && !directLink.current && !firstBlock && !notice && !ideasOpen && !warnDestroy && !tryTarget && (
+                        <div className="world-invite" role="region" aria-label={t('world.invite.label')}>
+                            <span>{t('world.invite.text')}</span>
+                            <button
+                                type="button"
+                                className="btn btn-primary"
+                                onClick={() => {
+                                    dismissInvite();
+                                    setIdeasTab('home');
+                                    setIdeasOpen(true);
+                                }}
+                            >
+                                {t('world.invite.choose')}
+                            </button>
+                            <button type="button" className="btn" onClick={dismissInvite}>
+                                {t('world.invite.explore')}
+                            </button>
+                        </div>
+                    )}
                     {firstBlock && (
                         <div className="world-warn world-first" role="alertdialog" aria-label={t('world.firstBlock.title')}>
                             <strong>{t('world.firstBlock.title')}</strong>
@@ -1813,17 +2503,80 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             </div>
                         </div>
                     )}
-                    {undo && (
-                        <div className="world-undo" role="status">
-                            <button type="button" className="btn" onClick={() => void takeBack()} title="Ctrl+Z">
-                                <i className="pi pi-undo" aria-hidden="true" />{' '}
-                                {undo.kind === 'destroy'
-                                    ? t('world.undoDestroy', { seconds: undo.left })
-                                    : (undo.count ?? 1) > 1
-                                      ? t('world.undoMany', { seconds: undo.left, count: undo.count })
-                                      : t('world.undo', { seconds: undo.left })}
-                            </button>
-                        </div>
+                    {homePanel && home && hasHome && home.plot && (
+                        <WorldHomePanel
+                            home={home}
+                            entryHome={entryHome}
+                            guideHidden={homeGuide.hidden || Boolean(ordinaryGuide)}
+                            onGo={() => {
+                                goToPlot(home.plot!);
+                                setHomePanel(false);
+                            }}
+                            onContinue={() => {
+                                resumeProject(null);
+                            }}
+                            onEntry={setEntryHome}
+                            onSave={saveHomeSettings}
+                            onCopy={() => home.key && copyHomeLink(home.key)}
+                            onClose={() => setHomePanel(false)}
+                        />
+                    )}
+                    {plaqueKey && <WorldPlaquePanel homeKey={plaqueKey} onGo={(p) => goToPlot(p.plot)} onCopy={copyHomeLink} onClose={() => setPlaqueKey(null)} />}
+                    {guideActive && guidePlan && guideSeen && (
+                        <WorldGuidePanel
+                            plan={guidePlan}
+                            view={guideSeen}
+                            mode={guideSettings.mode}
+                            collapsed={guideSettings.collapsed}
+                            home={!ordinaryGuide}
+                            balance={balanceNow}
+                            palette={ordinaryGuide?.palette ?? {}}
+                            milestone={milestone}
+                            name={(id) => t(`worldBlocks.${id}`)}
+                            onMode={(mode) => setGuideSettings({ mode })}
+                            onLayer={(layer) => setGuideSettings({ layer })}
+                            onCollapse={() => setGuideSettings({ collapsed: !guideSettings.collapsed })}
+                            onClose={() => {
+                                if (ordinaryGuide) saveProjects({ ...projects, active: null });
+                                setHomeGuide({ ...homeGuide, hidden: true });
+                            }}
+                            onShow={showNext}
+                            onPalette={ordinaryGuide ? (from, to) => setGuide({ ...ordinaryGuide, palette: { ...ordinaryGuide.palette, [from]: to } }) : undefined}
+                            onPractise={practiseFromGuide}
+                            onDismissMilestone={() => setMilestone(false)}
+                            extra={
+                                plantOpen ? (
+                                    <WorldPlantPicker
+                                        pending={home?.status === 'pending' && !state?.admin}
+                                        species={plantSpecies}
+                                        cell={plantCell}
+                                        spots={plantSpots}
+                                        busy={planting}
+                                        onSpecies={setPlantSpecies}
+                                        onCell={setPlantCell}
+                                        onPlant={() => void plantHere()}
+                                    />
+                                ) : !ordinaryGuide ? cancelButton : undefined
+                            }
+                        />
+                    )}
+                    {tryTarget && tryPlan && (
+                        <WorldTryPanel
+                            plan={tryPlan}
+                            report={tryReport}
+                            balance={balanceNow}
+                            signedIn={Boolean(state?.signedIn)}
+                            name={(id) => t(`worldBlocks.${id}`)}
+                            onRotate={rotateTry}
+                            pinned={pinned}
+                            onCancel={returnToIdeas}
+                            onNudge={nudgeTry}
+                            onSignIn={signInFromTry}
+                            onStart={tryTarget.kind === 'home' && (home?.expired || (home?.status !== 'building' && home?.status !== 'completed')) ? startHere : undefined}
+                            starting={starting}
+                            full={tryTarget.kind === 'home' ? projects.items.length >= 2 : full}
+                            onGuide={tryTarget.kind === 'idea' ? guideFromTry : undefined}
+                        />
                     )}
                     {notice && (
                         <div className={`world-notice ${notice.tone}`} role="status" aria-live="polite">

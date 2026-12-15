@@ -50,6 +50,42 @@ export function walkways(tiles: Iterable<Tile>, occupied: (x: number, y: number,
   return nodes;
 }
 
+/** TG_013 stage 9: a home keeps a person of its own only when a real sidewalk runs by it: at least this many walkway tiles within two cells of its plot */
+export const HOME_FRONT_MIN = 4;
+/** the person stays within this many cells (each way) of the sidewalk tile nearest the home */
+export const HOME_WALK_RADIUS = 8;
+export interface HomeResident {
+  key: string;
+  plot: readonly [number, number, number, number];
+  /** open pages of the owner: all of them are one person, shown once */
+  pages: number;
+}
+/**
+ * The walkway a home's person uses, or null when the home has no suitable sidewalk (then nobody is anchored and the crowd is untouched).
+ * `paths` holds only joined pavement of at least MIN_WALKWAY tiles, so a porch or a lone paving stone never qualifies.
+ */
+export function homeSidewalk(plot: readonly [number, number, number, number], paths: ReadonlyMap<string, Path>): { anchor: Path; radius: number } | null {
+  const [x0, z0, x1, z1] = plot;
+  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+  let anchor: Path | null = null;
+  let best = Infinity;
+  let front = 0;
+  for (const t of paths.values()) {
+    if (t.x < x0 - 2 || t.x > x1 + 2 || t.z < z0 - 2 || t.z > z1 + 2) continue;
+    // the owner's own paving inside the plot is a yard path, not the street: only pavement outside the plot counts
+    if (t.x >= x0 && t.x <= x1 && t.z >= z0 && t.z <= z1) continue;
+    front++;
+    const d = (t.x - cx) ** 2 + (t.z - cz) ** 2;
+    if (d < best) {
+      best = d;
+      anchor = t;
+    }
+  }
+  return anchor && front >= HOME_FRONT_MIN ? { anchor, radius: HOME_WALK_RADIUS } : null;
+}
+/** the look of a home's person: from the home's public key, never from the owner's own costume */
+export const residentCode = (key: string): number => parseInt(key.slice(-2), 16) % 100;
+
 const pick = <T>(items: readonly T[]): T => items[Math.floor(Math.random() * items.length)]!;
 const keyOf = (p: Tile) => cellKey(p.x, p.y, p.z);
 const outfits = [
@@ -69,6 +105,8 @@ const hair = [0x352732, 0x79442c, 0xd99747, 0x413b3b];
 const parts = 12;
 /** D173: at most this many walkers however many pages are online (each one is ~20 boxes a frame) */
 export const MAX_WALKERS = 40;
+/** TG_013 stage 9: at most this many of them are anchored to a home (they count inside MAX_WALKERS) */
+export const MAX_RESIDENTS = 12;
 const accessories = 8;
 function spawn(from: Path, code: number) {
   const outfit = outfits[code % 10]!;
@@ -86,7 +124,7 @@ function spawn(from: Path, code: number) {
   };
 }
 
-type Person = ReturnType<typeof spawn> & { partner?: Person | null };
+type Person = ReturnType<typeof spawn> & { partner?: Person | null; home?: { key: string; x: number; z: number; radius: number } };
 const laneX = (p: Person) => (p.to.z - p.from.z) * p.lane;
 const laneZ = (p: Person) => (p.from.x - p.to.x) * p.lane;
 const worldX = (p: Person) => p.from.x + (p.to.x - p.from.x) * p.progress +
@@ -121,6 +159,7 @@ export class Walkers {
   private dirty = false;
   private count = 0;
   private codes?: readonly number[];
+  private homes?: readonly HomeResident[];
   private readonly magic = new THREE.MeshBasicMaterial({ color: 0xffdc71 });
   private readonly glyphs: THREE.Mesh[] = [];
   private mesh?: THREE.InstancedMesh;
@@ -138,23 +177,47 @@ export class Walkers {
     this.dirty = true;
   }
 
-  sync(count: number, occupied: Lookup, codes?: readonly number[]) {
+  sync(count: number, occupied: Lookup, codes?: readonly number[], homes?: readonly HomeResident[]) {
     this.at = occupied;
-    if (!this.dirty && this.count === count && this.codes === codes) return;
+    if (!this.dirty && this.count === count && this.codes === codes && this.homes === homes) return;
     this.codes = codes;
+    this.homes = homes;
     if (this.dirty) this.paths = walkways(this.tiles, occupied);
     this.dirty = false;
     this.count = count;
     const available = [...this.paths.values()];
-    const target = available.length ? Math.min(count, MAX_WALKERS) : 0;
+    // the homes of people who are here, with a real sidewalk: each one's open pages become a single person at the home
+    const anchors: Array<{ key: string; anchor: Path; radius: number; pages: number }> = [];
+    if (available.length) for (const h of homes ?? []) {
+      if (anchors.length >= MAX_RESIDENTS || h.pages < 1) continue;
+      const walk = homeSidewalk(h.plot, this.paths);
+      if (walk) anchors.push({ key: h.key, ...walk, pages: h.pages });
+    }
+    let pool = codes ? [...codes] : undefined;
+    let poolCount = count;
+    for (const a of anchors) {
+      poolCount = Math.max(0, poolCount - a.pages);
+      for (let i = 0; i < a.pages && pool?.length; i++) {
+        const at = pool.indexOf(residentCode(a.key));
+        pool.splice(at < 0 ? pool.length - 1 : at, 1);
+      }
+    }
+    if (!anchors.length) pool = codes ? [...codes] : undefined;
+    const target = available.length ? Math.min(poolCount, MAX_WALKERS - anchors.length) : 0;
     // a crowd larger than the cap: an even sample of the codes ordered by kind, so every kind keeps its share
-    const ordered = codes && codes.length > target ? [...codes].sort((a, b) => a % 10 - b % 10 || a - b) : codes;
+    const ordered = pool && pool.length > target ? pool.sort((a, b) => a % 10 - b % 10 || a - b) : pool;
     const needed = new Map<number, number>();
     for (let i = 0; i < target; i++) {
       const code = ordered?.length ? ordered[Math.floor(i * ordered.length / target)]! : i % 100;
       needed.set(code, (needed.get(code) ?? 0) + 1);
     }
+    const wanted = new Map(anchors.map(a => [a.key, a]));
     this.people = this.people.filter(p => {
+      if (p.home) {
+        const keep = wanted.has(p.home.key);
+        if (!keep) resume(p);
+        return keep;
+      }
       const left = needed.get(p.code) ?? 0;
       if (!left) resume(p);
       else needed.set(p.code, left - 1);
@@ -166,16 +229,29 @@ export class Walkers {
       if (f && occupied(f.x, f.y, f.z) !== f) resume(person);
       const from = this.paths.get(keyOf(person.from));
       const to = this.paths.get(keyOf(person.to));
+      const a = person.home ? wanted.get(person.home.key) : undefined;
+      if (a) {
+        person.home = { key: a.key, x: a.anchor.x, z: a.anchor.z, radius: a.radius };
+        wanted.delete(a.key);
+      }
       if (from && to) {
         person.from = from;
         person.to = to;
         used.add(from);
       } else {
         resume(person);
-        person.from = pick(available);
+        person.from = a ? a.anchor : pick(available);
         person.to = pick(person.from.neighbours);
         used.add(person.from);
       }
+    }
+    for (const a of wanted.values()) {
+      const p: Person = spawn(a.anchor, residentCode(a.key));
+      p.home = { key: a.key, x: a.anchor.x, z: a.anchor.z, radius: a.radius };
+      p.offsetX = laneX(p);
+      p.offsetZ = laneZ(p);
+      this.people.push(p);
+      used.add(a.anchor);
     }
     const free = available.filter(p => !used.has(p));
     for (const [code, missing] of needed) for (let n = 0; n < missing; n++) {
@@ -190,11 +266,12 @@ export class Walkers {
       p.offsetZ = laneZ(p);
       this.people.push(p);
     }
-    if (!target) {
+    const total = target + anchors.length;
+    if (!total) {
       if (this.mesh) this.mesh.count = 0;
       return;
     }
-    const capacity = target * (parts + accessories);
+    const capacity = total * (parts + accessories);
     if (!this.mesh || this.mesh.instanceMatrix.count < capacity) {
       this.dispose();
       this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshLambertMaterial(), capacity);
@@ -202,7 +279,7 @@ export class Walkers {
       this.mesh.frustumCulled = false;
       this.group.add(this.mesh);
     }
-    this.mesh.count = target * parts;
+    this.mesh.count = total * parts;
     this.step(0, true);
   }
 
@@ -324,7 +401,9 @@ export class Walkers {
       }
       if (p.progress >= 1) {
         p.progress--;
-        const options = p.to.neighbours.filter(n => n !== p.from);
+        let options = p.to.neighbours.filter(n => n !== p.from);
+        const home = p.home;
+        if (home) options = options.filter(n => Math.abs(n.x - home.x) <= home.radius && Math.abs(n.z - home.z) <= home.radius);
         const next = options.length ? pick(options) : p.from;
         p.offsetX = laneX(p);
         p.offsetZ = laneZ(p);

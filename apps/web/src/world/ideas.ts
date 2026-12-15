@@ -15,9 +15,15 @@ export interface IdeaBlock {
   rot: number;
 }
 
+/** TG_013 stage 1: how much work a plan is (explicit; the simple ones are all well under the complex ones in blocks) */
+export type IdeaEffort = "simple" | "complex";
+
 export interface Idea {
   id: string;
   blocks: IdeaBlock[];
+  effort: IdeaEffort;
+  /** a plan that can be a person's home (the "My Home" tab lists these; later stages add the protected-plot flow) */
+  home?: boolean;
 }
 
 class Plan {
@@ -389,31 +395,39 @@ const observatory = (): Plan => {
 
 export const INITIAL_IDEA_COUNT = 13;
 
-export const IDEAS: Idea[] = [
-  { id: "cottage", blocks: cottage().blocks() },
-  { id: "shop", blocks: shop().blocks() },
-  { id: "modernHouse", blocks: modernHouse().blocks() },
-  { id: "skyscraper", blocks: skyscraper().blocks() },
-  { id: "castleTower", blocks: castleTower().blocks() },
-  { id: "lighthouse", blocks: lighthouse().blocks() },
-  { id: "windmill", blocks: windmill().blocks() },
-  { id: "pagoda", blocks: pagoda().blocks() },
-  { id: "temple", blocks: temple().blocks() },
-  { id: "pyramid", blocks: pyramid().blocks() },
-  { id: "fountain", blocks: fountain().blocks() },
-  { id: "park", blocks: park().blocks() },
-  { id: "stadium", blocks: stadium().blocks() },
-  { id: "noodleKiosk", blocks: noodleKiosk().blocks() },
-  { id: "skatePark", blocks: skatePark().blocks() },
-  { id: "greenhouse", blocks: greenhouse().blocks() },
-  { id: "driveIn", blocks: driveIn().blocks() },
-  { id: "helipad", blocks: helipad().blocks() },
-  { id: "arcade", blocks: arcade().blocks() },
-  { id: "aquarium", blocks: aquarium().blocks() },
-  { id: "launchPad", blocks: launchPad().blocks() },
-  { id: "robot", blocks: robot().blocks() },
-  { id: "observatory", blocks: observatory().blocks() },
-].map((i) => ({ ...i, blocks: i.blocks.filter((b) => b.type) }));
+export const IDEAS: Idea[] = ([
+  { id: "cottage", blocks: cottage().blocks(), effort: "simple", home: true },
+  { id: "shop", blocks: shop().blocks(), effort: "simple" },
+  { id: "modernHouse", blocks: modernHouse().blocks(), effort: "complex", home: true },
+  { id: "skyscraper", blocks: skyscraper().blocks(), effort: "complex" },
+  { id: "castleTower", blocks: castleTower().blocks(), effort: "complex" },
+  { id: "lighthouse", blocks: lighthouse().blocks(), effort: "complex" },
+  { id: "windmill", blocks: windmill().blocks(), effort: "simple" },
+  { id: "pagoda", blocks: pagoda().blocks(), effort: "complex" },
+  { id: "temple", blocks: temple().blocks(), effort: "complex" },
+  { id: "pyramid", blocks: pyramid().blocks(), effort: "complex" },
+  { id: "fountain", blocks: fountain().blocks(), effort: "simple" },
+  { id: "park", blocks: park().blocks(), effort: "simple" },
+  { id: "stadium", blocks: stadium().blocks(), effort: "complex" },
+  { id: "noodleKiosk", blocks: noodleKiosk().blocks(), effort: "simple" },
+  { id: "skatePark", blocks: skatePark().blocks(), effort: "simple" },
+  { id: "greenhouse", blocks: greenhouse().blocks(), effort: "simple" },
+  { id: "driveIn", blocks: driveIn().blocks(), effort: "complex" },
+  { id: "helipad", blocks: helipad().blocks(), effort: "complex" },
+  { id: "arcade", blocks: arcade().blocks(), effort: "simple" },
+  { id: "aquarium", blocks: aquarium().blocks(), effort: "complex" },
+  { id: "launchPad", blocks: launchPad().blocks(), effort: "complex" },
+  { id: "robot", blocks: robot().blocks(), effort: "complex" },
+  { id: "observatory", blocks: observatory().blocks(), effort: "complex" },
+] as Idea[]).map((i) => ({ ...i, blocks: i.blocks.filter((b) => b.type) }));
+
+/** TG_013 stage 1: the tabs of the Ideas panel */
+export type IdeaTab = "home" | "simple" | "complex";
+
+/** the plans of one tab: home candidates, then the rest by effort (a home candidate also stays in its effort tab, so ordinary projects remain discoverable) */
+export function ideasOfTab(tab: IdeaTab): Idea[] {
+  return IDEAS.filter((i) => (tab === "home" ? i.home : i.effort === tab));
+}
 
 /** the base (the land under the plan) and the height, in blocks */
 export function ideaSize(idea: Idea): { width: number; depth: number; height: number } {

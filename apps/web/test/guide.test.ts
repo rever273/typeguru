@@ -1,0 +1,128 @@
+import { describe, expect, it } from "vitest";
+import { defaultRecipe, planHome, compatibleTypes } from "@typeguru/core";
+import { IDEAS } from "../src/world/ideas";
+import { ideaTry, homeTry, centreOf, type FitWorld } from "../src/world/homeFit";
+import { applyPalette, guideView, paletteChoices } from "../src/world/guide";
+
+type Cells = Record<string, { type: string; mine: boolean }>;
+const world = (cells: Cells, ground: (x: number, z: number) => boolean = () => true): FitWorld => ({
+  at: (x, y, z) => cells[`${x},${y},${z}`],
+  ground,
+  reserved: () => false,
+  known: () => true,
+});
+const at = { x: 40, z: 40 };
+const lighthouse = () => ideaTry(IDEAS.find((i) => i.id === "lighthouse")!, 0);
+/** the plan's required elements standing as the person's own blocks */
+const stand = (plan: ReturnType<typeof lighthouse>, anchor: { x: number; z: number }, upTo = Infinity): Cells => {
+  const [cx, cz] = centreOf(plan);
+  const cells: Cells = {};
+  for (const e of plan.elements) if (e.required && e.y <= upTo) cells[`${e.x + anchor.x - cx},${e.y},${e.z + anchor.z - cz}`] = { type: e.type, mine: true };
+  return cells;
+};
+
+describe("TG_013 stage 5: the building guide", () => {
+  it("an empty site: land first, then the lowest layer; phases and picture follow the mode", () => {
+    const plan = lighthouse();
+    const empty = guideView(plan, at, world({}), 0, "missing", null);
+    expect(empty.phases.structure.done).toBe(0);
+    expect(empty.phases.land.total).toBe(plan.land.length);
+    expect(empty.next.kind).toBe("block");
+    if (empty.next.kind === "block") expect(empty.next.y).toBe(1);
+    expect(empty.ghost.length).toBe(empty.report.ghost.filter((g) => g.required).length);
+    expect(guideView(plan, at, world({}), 0, "hidden", null).ghost).toEqual([]);
+    const layer = guideView(plan, at, world({}), 0, "layer", 3);
+    expect(layer.ghost.every((g) => g.y === 3)).toBe(true);
+    expect(layer.layer).toBe(3);
+    // a layer with nothing left falls back to the lowest layer that still has something
+    expect(guideView(plan, at, world({}), 0, "layer", 999).layer).toBe(empty.layers[0]);
+  });
+
+  it("missing ground: the guide points at land that touches ground, and says when nothing does", () => {
+    const plan = lighthouse();
+    const [cx] = centreOf(plan);
+    const shore = guideView(plan, at, world({}, (x) => x < at.x - cx + 1), 0, "missing", null);
+    expect(shore.phases.land.done).toBeLessThan(shore.phases.land.total);
+    expect(shore.next.kind).toBe("land");
+    const sea = guideView(plan, at, world({}, () => false), 0, "missing", null);
+    expect(sea.next.kind).toBe("reach");
+  });
+
+  it("only confirmed standing blocks count; an undo or a rollback takes the progress back", () => {
+    const plan = lighthouse();
+    const half = stand(plan, at, 4);
+    const some = guideView(plan, at, world(half), 0, "missing", null);
+    expect(some.phases.structure.done).toBeGreaterThan(0);
+    expect(some.phases.structure.done).toBeLessThan(some.phases.structure.total);
+    const all = guideView(plan, at, world(stand(plan, at)), 0, "missing", null);
+    expect(all.phases.structure.done).toBe(all.phases.structure.total);
+    expect(all.next.kind).toBe("done");
+    // the last block is undone: the guide is back to one thing to place
+    const key = Object.keys(stand(plan, at)).pop()!;
+    const undone = { ...stand(plan, at) };
+    delete undone[key];
+    const back = guideView(plan, at, world(undone), 0, "missing", null);
+    expect(back.phases.structure.done).toBe(all.phases.structure.total - 1);
+    expect(back.next.kind).toBe("block");
+  });
+
+  it("a block of the wrong kind or somebody else's leaves the piece unmet and says why, and nothing is replaced", () => {
+    const plan = lighthouse();
+    const cells = stand(plan, at);
+    const key = Object.keys(cells)[0]!;
+    cells[key] = { type: "water", mine: true };
+    const wrong = guideView(plan, at, world(cells), 0, "missing", null);
+    expect(wrong.phases.structure.done).toBe(wrong.phases.structure.total - 1);
+    expect(wrong.report.obstructions.length).toBeGreaterThan(0);
+    cells[key] = { type: cells[key]!.type, mine: false };
+    const foreign = guideView(plan, at, world(cells), 0, "missing", null);
+    expect(foreign.phases.structure.done).toBe(foreign.phases.structure.total - 1);
+  });
+
+  it("a different palette keeps the shape and claims no land; an incompatible swap is ignored", () => {
+    const plan = lighthouse();
+    expect(plan.yard).toEqual([]);
+    const choice = paletteChoices(plan).find((c) => c.options.length > 1)!;
+    expect(choice).toBeTruthy();
+    const to = choice.options.find((o) => o !== choice.type)!;
+    const swapped = applyPalette(plan, { [choice.type]: to });
+    expect(swapped.elements.map((e) => [e.x, e.y, e.z, e.rot])).toEqual(plan.elements.map((e) => [e.x, e.y, e.z, e.rot]));
+    expect(swapped.land).toEqual(plan.land);
+    expect(swapped.elements.some((e) => e.type === to)).toBe(true);
+    expect(applyPalette(plan, { [choice.type]: "water" })).toBe(plan);
+    // a block of the original material still counts for the swapped plan
+    const standing = guideView(swapped, at, world(stand(plan, at)), 0, "missing", null);
+    expect(standing.phases.structure.done).toBe(standing.phases.structure.total);
+    for (const o of compatibleTypes(plan.elements.find((e) => e.type === choice.type)!)) expect(typeof o).toBe("string");
+  });
+
+  it("a home guide separates land, structure and the tree; the cost is shown after the balance", () => {
+    const recipe = defaultRecipe("cottage");
+    const plan = homeTry(recipe);
+    expect(planHome(recipe).treeCells.length).toBeGreaterThan(0);
+    const done = guideView(plan, at, world(stand(plan as never, at)), 0, "missing", null);
+    expect(done.phases.planting).toEqual({ done: 0, total: 1 });
+    expect(done.next.kind).toBe("tree");
+    const rich = guideView(plan, at, world({}), 1_000_000, "missing", null);
+    expect(rich.report.missingCharacters).toBe(0);
+    const poor = guideView(plan, at, world({}), 0, "missing", null);
+    expect(poor.report.missingCharacters).toBe(poor.report.cost.total);
+  });
+
+  it("an unloaded map is not 'done'", () => {
+    const plan = lighthouse();
+    const dark: FitWorld = { ...world({}), known: () => false };
+    const v = guideView(plan, at, dark, 0, "missing", null);
+    expect(v.next.kind).not.toBe("done");
+    expect(v.phases.structure.done).toBe(0);
+  });
+});
+
+it("guides a roof across a gap using side contact and distinguishes missing support from unloaded cells", () => {
+  const plan = { ...lighthouse(), land: [[0, 0] as [number, number]], optionalLand: [],
+    elements: [{ x: 0, y: 3, z: 0, type: "red_brick", rot: 0, role: "wall" as const, required: true }] };
+  const next = (w: FitWorld) => guideView(plan, at, w, 0, "missing", null).next;
+  expect(next(world({}))).toMatchObject({ kind: "blocked", type: "red_brick", reason: "NO_SUPPORT", y: 3 });
+  expect(next(world({ "41,3,40": { type: "red_brick", mine: true } }))).toMatchObject({ kind: "block", x: 40, y: 3, z: 40 });
+  expect(next({ ...world({}), known: () => false }).kind).toBe("loading");
+});

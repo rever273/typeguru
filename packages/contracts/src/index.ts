@@ -653,6 +653,122 @@ export const WorldBuildRequestSchema = z.object({ requestId: RequestId, x: Coord
 export type WorldBuildRequest = z.infer<typeof WorldBuildRequestSchema>;
 export const WorldDestroyRequestSchema = z.object({ requestId: RequestId, blockId: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER), x: Coord, y: Level, z: Coord, price: z.number().int().min(1).max(1_000_000), admin: z.boolean().optional() }).strict();
 export type WorldDestroyRequest = z.infer<typeof WorldDestroyRequestSchema>;
+/** TG_013 stage 4: a home recipe as the page sends it (the Worker validates it against the family and material rules and rebuilds the plan itself) */
+export const HomeRecipeSchema = z
+  .object({
+    v: z.number().int().min(1).max(100),
+    family: z.enum(["cottage", "modern", "nordic", "townhouse", "mediterranean", "japanese", "castle", "beach"]),
+    w: z.number().int().min(1).max(30),
+    d: z.number().int().min(1).max(30),
+    floors: z.number().int().min(1).max(10),
+    roofKind: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
+    porch: z.boolean(),
+    wing: z.boolean(),
+    chimney: z.boolean(),
+    entry: z.union([z.literal(0), z.literal(1), z.literal(2)]),
+    spacing: z.union([z.literal(2), z.literal(3)]),
+    rot: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
+    wall: z.string().regex(/^[a-z0-9_]{1,40}$/),
+    trim: z.string().regex(/^[a-z0-9_]{1,40}$/),
+    roof: z.string().regex(/^[a-z0-9_]{1,40}$/),
+    window: z.string().regex(/^[a-z0-9_]{1,40}$/),
+    door: z.string().regex(/^[a-z0-9_]{1,40}$/),
+    chim: z.string().regex(/^[a-z0-9_]{1,40}$/),
+  })
+  .strict();
+export type HomeRecipeDto = z.infer<typeof HomeRecipeSchema>;
+/** chooses a design and a place (x, z: the world cell of the plan's own corner); protection starts with the first paid build in its footprint, not here */
+export const WorldHomeCancelSchema = z.object({ key: z.string().regex(/^[a-f0-9]{24}$/) }).strict();
+export const WorldHomeStartSchema = z.object({ requestId: RequestId, recipe: HomeRecipeSchema, x: Coord, z: Coord }).strict();
+export type WorldHomeStart = z.infer<typeof WorldHomeStartSchema>;
+/** TG_013 stage 6: plant the personal tree (completes the home); the cell is a world cell inside the yard, the revision the one the client saw */
+export const WorldHomePlantSchema = z
+  .object({ requestId: RequestId, expectedKey: z.string().regex(/^[a-f0-9]{24}$/).optional(), species: z.enum(["oak", "cherry", "maple", "pine"]), x: Coord, z: Coord, expectedRevision: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER) })
+  .strict();
+export type WorldHomePlant = z.infer<typeof WorldHomePlantSchema>;
+/** TG_013 stage 7: the owner's home settings (each field optional, at least one); cosmetics are validated against the owner's progress */
+export const WorldHomeSettingsSchema = z
+  .object({
+    showStats: z.boolean().optional(),
+    plaqueStyle: z.enum(["starter", "keyboard", "speed", "accuracy"]).optional(),
+    mailboxFinish: z.enum(["plain", "bronze", "silver", "gold", "crystal"]).optional(),
+  })
+  .strict()
+  .refine((v) => Object.keys(v).length > 0, "Nothing to change");
+export type WorldHomeSettings = z.infer<typeof WorldHomeSettingsSchema>;
+export interface WorldHomeCosmeticOption {
+  id: string;
+  earned: boolean;
+  have: number;
+  need: number;
+}
+/** the owner's saved choices and what each cosmetic asks for */
+export interface WorldHomeOwnSettings {
+  showStats: boolean;
+  plaqueStyle: "starter" | "keyboard" | "speed" | "accuracy";
+  mailboxFinish: "plain" | "bronze" | "silver" | "gold" | "crystal";
+  plaqueOptions: WorldHomeCosmeticOption[];
+  mailboxOptions: WorldHomeCosmeticOption[];
+}
+/** a home's public plaque: a display name only when the leaderboard would show it, never an id or e-mail; highlights only with the owner's consent */
+export interface WorldHomePlaque {
+  key: string;
+  /** null = anonymous or unavailable: the page shows a generic plaque */
+  name: string | null;
+  completedAt: string;
+  style: "starter" | "keyboard" | "speed" | "accuracy";
+  plot: [number, number, number, number];
+  tree?: WorldHomeTree;
+  stats?: { chars: number; wpm: number | null; accuracy: number | null; level: number | null };
+}
+/** TG_013 stage 11: the typing tower: its fixed footprint (null = not shown) and the site-wide practice figures (UTC day), both public */
+export interface WorldTower {
+  site: { x0: number; z0: number; x1: number; z1: number } | null;
+  summary: { day: string; charsToday: number; charsTotal: number; lessonsToday: number; asOf: string } | null;
+}
+/** a planted tree as everybody sees it: species, cell and growth stage 0..4, nothing about its owner */
+export interface WorldHomeTree {
+  species: "oak" | "cherry" | "maple" | "pine";
+  x: number;
+  z: number;
+  stage: 0 | 1 | 2 | 3 | 4;
+}
+/** the caller's own home: state, plot and progress derived by the server from the blocks that stand */
+export interface WorldHomeState {
+  status: "none" | "pending" | "building" | "completed";
+  /** the choice or the protection has lapsed (the row stays; a new start may resume the same place after a recheck) */
+  expired: boolean;
+  key?: string;
+  recipe?: HomeRecipeDto;
+  /** the protected rectangle [x0, z0, x1, z1] and the footprint inside it */
+  plot?: [number, number, number, number];
+  core?: [number, number, number, number];
+  expiresAt?: string | null;
+  revision?: number;
+  /** columns of land and blocks of the structure that stand, of what the design needs (only the owner's own blocks count) */
+  progress?: { land: { done: number; total: number }; structure: { done: number; total: number } };
+  /** the planted tree (a completed home has exactly one) */
+  tree?: WorldHomeTree;
+  /** the name plaque's cell and turn (a completed home) */
+  plaque?: { x: number; y: number; z: number; rot: number } | null;
+  /** a completed home: the saved choices and what each cosmetic asks for */
+  settings?: WorldHomeOwnSettings;
+}
+/** a plot as everybody sees it: a key and a rectangle, nothing about its owner */
+export interface WorldHomePlot {
+  key: string;
+  plot: [number, number, number, number];
+  status: "building" | "completed";
+  tree?: WorldHomeTree;
+  plaque?: { x: number; y: number; z: number; rot: number; style: "starter" | "keyboard" | "speed" | "accuracy" };
+  /** TG_013 stage 9, only for a finished home whose owner is visible: open pages of the owner (people at home) */
+  residents?: number;
+  /** seconds since the owner's last finished lesson, only when it was within 15 minutes (warm windows, chimney smoke, plaque glow) */
+  practisedAgo?: number;
+}
+export interface WorldHomePlots {
+  plots: WorldHomePlot[];
+}
 /** takes back one's own build of the last seconds (D127), refunded; actionId is the build's revision (= its block id) */
 export const WorldUndoRequestSchema = z.object({ requestId: RequestId, actionId: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER) }).strict();
 export type WorldUndoRequest = z.infer<typeof WorldUndoRequestSchema>;

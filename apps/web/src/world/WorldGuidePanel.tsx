@@ -1,0 +1,183 @@
+import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { GUIDE_MODES, paletteChoices, type GuideMode, type GuideView } from './guide';
+import type { TryPlan } from './homeFit';
+
+/**
+ * TG_013 stage 5: the building guide's panel. One collapsible, dismissible box: progress by phase, what to place next and why something
+ * is unmet, the cost left after the balance, and the way to practise and come back. It only describes; it never places or buys anything.
+ */
+export function WorldGuidePanel({
+    plan,
+    view,
+    mode,
+    collapsed,
+    home,
+    balance,
+    palette,
+    milestone,
+    name,
+    onMode,
+    onLayer,
+    onCollapse,
+    onClose,
+    onShow,
+    onPalette,
+    onPractise,
+    onDismissMilestone,
+    extra,
+}: {
+    plan: TryPlan;
+    view: GuideView;
+    mode: GuideMode;
+    collapsed: boolean;
+    /** the guide of the account's own home: it cannot be closed (it is hidden instead) and the server holds the count */
+    home: boolean;
+    balance: number;
+    palette: Record<string, string>;
+    milestone: boolean;
+    name: (id: string) => string;
+    onMode: (m: GuideMode) => void;
+    onLayer: (y: number) => void;
+    onCollapse: () => void;
+    onClose: () => void;
+    onShow: () => void;
+    onPalette?: (from: string, to: string) => void;
+    onPractise: () => void;
+    onDismissMilestone: () => void;
+    /** the planting step, shown once the structure stands */
+    extra?: ReactNode;
+}) {
+    const { t } = useTranslation();
+    const n = (v: number) => v.toLocaleString();
+    const { phases, report, next } = view;
+    const phaseRow = (key: 'land' | 'structure' | 'planting') => {
+        const p = phases[key];
+        if (!p.total) return null;
+        const pct = Math.round((p.done / p.total) * 100);
+        return (
+            <li key={key}>
+                <span>{t(`world.guide.phase.${key}`)}</span>
+                <span className="world-guide-bar" role="progressbar" aria-valuemin={0} aria-valuemax={p.total} aria-valuenow={p.done} aria-label={t(`world.guide.phase.${key}`)}>
+                    <i style={{ width: `${pct}%` }} />
+                </span>
+                <span className="muted">
+                    {p.done}/{p.total}
+                </span>
+            </li>
+        );
+    };
+    const choices = onPalette && !home ? paletteChoices(plan) : [];
+    const remaining = report.cost.total;
+    return (
+        <div className={`world-guide ${collapsed ? 'collapsed' : ''}`} role="region" aria-label={t('world.guide.label')}>
+            <div className="world-guide-head">
+                <strong>{home ? t('world.guide.titleHome') : t(`world.ideas.items.${plan.id}.name`)}</strong>
+                <span className="world-guide-head-actions">
+                    <button type="button" className="btn" onClick={onCollapse} aria-expanded={!collapsed} aria-label={t(collapsed ? 'world.guide.expand' : 'world.guide.collapse')} title={t(collapsed ? 'world.guide.expand' : 'world.guide.collapse')}>
+                        <i className={`pi ${collapsed ? 'pi-chevron-up' : 'pi-chevron-down'}`} aria-hidden="true" />
+                    </button>
+                    <button type="button" className="btn" onClick={onClose} aria-label={t('world.guide.hide')} title={t('world.guide.hide')}>
+                        <i className="pi pi-times" aria-hidden="true" />
+                    </button>
+                </span>
+            </div>
+            {!collapsed && (
+                <>
+                    {milestone && (
+                        <p className="world-guide-milestone" role="status">
+                            {t('world.guide.milestone')}{' '}
+                            <button type="button" className="btn" onClick={onDismissMilestone}>
+                                {t('world.guide.dismiss')}
+                            </button>
+                        </p>
+                    )}
+                    <ul className="world-guide-phases">
+                        {phases.land.done < phases.land.total && phaseRow('land')}
+                        {phaseRow('structure')}
+                        {phaseRow('planting')}
+                    </ul>
+                    {home && <p className="muted world-guide-note">{t('world.guide.serverCounts')}</p>}
+                    <p className="world-guide-next" role="status" aria-live="polite">
+                        <strong>{t('world.guide.next')}</strong>{' '}
+                        {next.kind === 'land' && t('world.guide.nextLand', { x: next.x, z: next.z })}
+                        {next.kind === 'reach' && t('world.guide.nextReach')}
+                        {next.kind === 'block' && t('world.guide.nextBlock', { name: name(next.type), x: next.x, y: next.y, z: next.z })}
+                        {next.kind === 'loading' && t('world.try.unknownText')}
+                        {next.kind === 'blocked' && <>
+                            {t('world.guide.nextBlocked', { name: name(next.type), x: next.x, y: next.y, z: next.z })}{' '}
+                            {t(`world.errors.${next.reason}`)}
+                        </>}
+                        {next.kind === 'tree' && t('world.guide.nextTree')}
+                        {next.kind === 'done' && t('world.guide.nextDone')}
+                        {('x' in next) && (
+                            <>
+                                {' '}
+                                <button type="button" className="btn" onClick={onShow}>
+                                    {t('world.guide.show')}
+                                </button>
+                            </>
+                        )}
+                    </p>
+                    {next.kind === 'tree' && extra}
+                    {next.kind === 'block' && next.options.length > 1 && (
+                        <p className="muted world-guide-note">{t('world.guide.options', { list: next.options.slice(0, 6).map(name).join(', ') })}</p>
+                    )}
+                    {report.obstructions.length > 0 && (
+                        <ul className="world-try-lines">
+                            {report.obstructions.map((o, i) => (
+                                <li key={i} className="bad">
+                                    {t(`world.try.in.${o.kind}`, { name: o.type ? name(o.type) : '', x: o.x, y: o.y, z: o.z })} {t('world.guide.unmet')}
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                    <p className="world-guide-cost">
+                        {t('world.guide.remaining', { total: n(remaining), balance: n(balance) })}{' '}
+                        {report.missingCharacters > 0 ? t('world.guide.short', { n: n(report.missingCharacters) }) : t('world.guide.afford')}
+                    </p>
+                    {home && report.tree !== 'none' && <p className="muted world-guide-note">{t(`world.try.tree.${report.tree}`)}</p>}
+                    {next.kind !== 'tree' && extra}
+                    <div className="world-guide-modes" role="group" aria-label={t('world.guide.modes')}>
+                        {GUIDE_MODES.map((m) => (
+                            <button key={m} type="button" className={`btn ${mode === m ? 'btn-primary' : ''}`} aria-pressed={mode === m} onClick={() => onMode(m)}>
+                                {t(`world.guide.mode.${m}`)}
+                            </button>
+                        ))}
+                        {mode === 'layer' && view.layers.length > 0 && (
+                            <select value={view.layer ?? ''} onChange={(e) => onLayer(Number(e.target.value))} aria-label={t('world.guide.layer')}>
+                                {view.layers.map((y) => (
+                                    <option key={y} value={y}>
+                                        {t('world.guide.layerN', { n: y })}
+                                    </option>
+                                ))}
+                            </select>
+                        )}
+                    </div>
+                    {choices.length > 0 && (
+                        <details className="world-guide-palette">
+                            <summary>{t('world.guide.materials')}</summary>
+                            {choices.slice(0, 6).map((c) => (
+                                <label key={c.type}>
+                                    <span>{name(c.type)}</span>
+                                    <select value={palette[c.type] ?? c.type} onChange={(e) => onPalette!(c.type, e.target.value)}>
+                                        {c.options.map((o) => (
+                                            <option key={o} value={o}>
+                                                {name(o)}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </label>
+                            ))}
+                        </details>
+                    )}
+                    <div className="world-try-actions">
+                        <button type="button" className="btn btn-primary" onClick={onPractise}>
+                            <i className="pi pi-play-circle" aria-hidden="true" /> {t('world.guide.practise')}
+                        </button>
+                    </div>
+                </>
+            )}
+        </div>
+    );
+}

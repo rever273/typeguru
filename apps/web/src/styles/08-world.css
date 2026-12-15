@@ -566,7 +566,11 @@
     white-space: nowrap;
 }
 
-.world-figures, .world-details, .world-cats, .world-about-ideas, .world-modes {
+.world-figures,
+.world-details,
+.world-cats,
+.world-about-ideas,
+.world-modes {
     --icon-detail: #57f1dc;
 }
 .world-mode.on {
@@ -586,7 +590,10 @@
 
 /* looking around (no block chosen): a small game cursor, a cube with a marker */
 .world-view.looking {
-    cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><path d='M11 4l11 6v12l-11 6L0 22V10z' transform='translate(5 0)' fill='%23fff' stroke='%231b2a41' stroke-width='2' stroke-linejoin='round'/><path d='M16 4v12M16 16L5 10M16 16l11-6' fill='none' stroke='%231b2a41' stroke-width='1.6' transform='translate(0 2)'/><circle cx='16' cy='17' r='3' fill='%23ffd666' stroke='%231b2a41' stroke-width='1.5'/></svg>") 16 16, pointer;
+    cursor:
+        url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><path d='M11 4l11 6v12l-11 6L0 22V10z' transform='translate(5 0)' fill='%23fff' stroke='%231b2a41' stroke-width='2' stroke-linejoin='round'/><path d='M16 4v12M16 16L5 10M16 16l11-6' fill='none' stroke='%231b2a41' stroke-width='1.6' transform='translate(0 2)'/><circle cx='16' cy='17' r='3' fill='%23ffd666' stroke='%231b2a41' stroke-width='1.5'/></svg>")
+            16 16,
+        pointer;
 }
 .world-tip {
     position: absolute;
@@ -804,7 +811,7 @@
     color: inherit;
     font: inherit;
     text-align: left;
-    cursor: zoom-in;
+    cursor: pointer;
     border-radius: 0.5rem;
 }
 .world-idea:hover {
@@ -844,19 +851,22 @@
 
 /* ?worldDebug: the measurements panel (technical, see WorldPage) */
 .world-debug {
-  position: absolute;
-  left: 8px;
-  top: 8px;
-  z-index: 5;
-  margin: 0;
-  padding: 6px 8px;
-  max-width: min(92%, 640px);
-  font: 11px/1.35 ui-monospace, Consolas, monospace;
-  white-space: pre-wrap;
-  color: #e8f6ff;
-  background: rgba(10, 20, 30, 0.72);
-  border-radius: 6px;
-  pointer-events: none;
+    position: absolute;
+    left: 8px;
+    top: 8px;
+    z-index: 5;
+    margin: 0;
+    padding: 6px 8px;
+    max-width: min(92%, 640px);
+    font:
+        11px/1.35 ui-monospace,
+        Consolas,
+        monospace;
+    white-space: pre-wrap;
+    color: #e8f6ff;
+    background: rgba(10, 20, 30, 0.72);
+    border-radius: 6px;
+    pointer-events: none;
 }
 
 .world-online-dot {
@@ -883,9 +893,19 @@
     padding: 0.35rem 0.6rem;
     background: rgba(24, 22, 18, 0.82);
     color: #fbe9b0;
-    font: 600 0.75rem/1.1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font:
+        600 0.75rem/1.1 ui-monospace,
+        SFMono-Regular,
+        Menlo,
+        Consolas,
+        monospace;
     image-rendering: pixelated;
-    box-shadow: 0 -3px 0 0 #e0b04a, 0 3px 0 0 #e0b04a, -3px 0 0 0 #e0b04a, 3px 0 0 0 #e0b04a, 0 6px 0 0 rgba(0, 0, 0, 0.35);
+    box-shadow:
+        0 -3px 0 0 #e0b04a,
+        0 3px 0 0 #e0b04a,
+        -3px 0 0 0 #e0b04a,
+        3px 0 0 0 #e0b04a,
+        0 6px 0 0 rgba(0, 0, 0, 0.35);
 }
 .world-monument-bar {
     display: block;
@@ -924,11 +944,769 @@
     animation: world-activity-life 7s linear forwards;
 }
 @keyframes world-activity-life {
-    0% { opacity: 0; }
-    4% { opacity: 1; }
-    80% { opacity: 1; }
-    100% { opacity: 0; }
+    0% {
+        opacity: 0;
+    }
+    4% {
+        opacity: 1;
+    }
+    80% {
+        opacity: 1;
+    }
+    100% {
+        opacity: 0;
+    }
 }
 @media (prefers-reduced-motion: reduce) {
-    .world-activity-name { animation-timing-function: steps(1, end); }
+    .world-activity-name {
+        animation-timing-function: steps(1, end);
+    }
+}
+
+/* TG_013 stage 1: the Ideas tabs and the home invitation */
+.world-ideas-tabs {
+    display: flex;
+    gap: 0.3rem;
+    flex-wrap: wrap;
+}
+.world-ideas-tab {
+    padding: 0.3rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+.world-ideas-tab.active {
+    border-color: var(--accent);
+    background: var(--info-bg);
+    color: var(--info-fg);
+}
+.world-ideas-panel {
+    display: grid;
+    gap: 0.5rem;
+}
+.world-invite {
+    position: absolute;
+    left: 0.6rem;
+    bottom: 4rem;
+    z-index: 5;
+    max-width: min(26rem, calc(100% - 1.2rem));
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    padding: 0.55rem 0.8rem;
+    border-radius: 0.6rem;
+    background: rgba(15, 18, 24, 0.92);
+    border: 1px solid var(--border);
+    font-size: 0.88rem;
+}
+.world-invite span {
+    flex: 1 1 100%;
+}
+@media (max-width: 640px) {
+    .world-invite {
+        bottom: 2.8rem;
+    }
+}
+
+/* TG_013 stages 2 and 3: the home designer and the design tried on the map */
+.world-home {
+    display: grid;
+    gap: 0.6rem;
+}
+.world-home-families {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+}
+.world-home-picture {
+    width: 100%;
+    height: auto;
+    border-radius: 0.5rem;
+    background: rgba(120, 170, 210, 0.12);
+}
+.world-home-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    align-items: center;
+}
+.world-home-field,
+.world-home-check {
+    display: inline-flex;
+    gap: 0.4rem;
+    align-items: center;
+}
+.world-home-field select {
+    background: var(--bg-input, rgba(255, 255, 255, 0.06));
+    color: inherit;
+    border: 1px solid var(--border);
+    border-radius: 0.4rem;
+    padding: 0.2rem 0.35rem;
+    font: inherit;
+}
+.world-home-materials {
+    display: grid;
+    gap: 0.35rem;
+}
+.world-home-swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    align-items: center;
+}
+.world-home-swatches > span {
+    min-width: 5.5rem;
+}
+.world-home-swatches button {
+    padding: 2px;
+    border: 2px solid transparent;
+    border-radius: 0.4rem;
+    background: rgba(255, 255, 255, 0.05);
+    cursor: pointer;
+    line-height: 0;
+}
+.world-home-swatches button.active {
+    border-color: var(--accent);
+}
+.world-home-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+.world-try {
+    position: absolute;
+    left: 50%;
+    bottom: 3.4rem;
+    transform: translateX(-50%);
+    z-index: 6;
+    width: min(32rem, calc(100% - 1.2rem));
+    max-height: 55%;
+    overflow: auto;
+    display: grid;
+    gap: 0.4rem;
+    padding: 0.6rem 0.9rem;
+    border-radius: 0.6rem;
+    background: rgba(15, 18, 24, 0.94);
+    border: 2px solid var(--border);
+    font-size: 0.88rem;
+}
+.world-try.ok {
+    border-color: #47d16c;
+}
+.world-try.warn {
+    border-color: #f2c230;
+}
+.world-try.bad {
+    border-color: #ff5a4f;
+}
+.world-try-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem 0.8rem;
+    align-items: baseline;
+}
+.world-try-symbol {
+    display: inline-block;
+    width: 1.3em;
+    text-align: center;
+    font-weight: 700;
+}
+.world-try-lines {
+    margin: 0;
+    padding-left: 1.1rem;
+    display: grid;
+    gap: 0.15rem;
+}
+.world-try-lines .bad {
+    color: #ff8a80;
+}
+.world-try-hint {
+    margin: 0;
+}
+.world-try-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    align-items: center;
+}
+.world-try-nudge {
+    display: inline-flex;
+    gap: 0.2rem;
+}
+.world-try kbd {
+    font-size: 0.75em;
+    opacity: 0.7;
+}
+@media (max-width: 640px) {
+    .world-try {
+        bottom: 2.8rem;
+    }
+}
+
+/* TG_013 stage 5: the building guide */
+.world-guide {
+    position: absolute;
+    left: 0.6rem;
+    bottom: 4rem;
+    z-index: 5;
+    width: min(21rem, calc(100% - 1.2rem));
+    max-height: 60%;
+    overflow: auto;
+    display: grid;
+    gap: 0.4rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.6rem;
+    background: rgba(15, 18, 24, 0.94);
+    border: 2px solid var(--border);
+    font-size: 0.85rem;
+}
+.world-guide.collapsed {
+    width: auto;
+    padding: 0.3rem 0.5rem;
+}
+.world-guide-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.6rem;
+}
+.world-guide-head-actions {
+    display: inline-flex;
+    gap: 0.2rem;
+}
+.world-guide-phases {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.3rem;
+}
+.world-guide-phases li {
+    display: grid;
+    grid-template-columns: 5.5rem 1fr auto;
+    gap: 0.5rem;
+    align-items: center;
+}
+.world-guide-bar {
+    height: 0.5rem;
+    border-radius: 0.25rem;
+    background: rgba(255, 255, 255, 0.14);
+    overflow: hidden;
+}
+.world-guide-bar i {
+    display: block;
+    height: 100%;
+    background: #47d16c;
+}
+.world-guide p {
+    margin: 0;
+}
+.world-guide-modes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    align-items: center;
+}
+.world-guide-palette label {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-top: 0.25rem;
+}
+.world-guide-milestone {
+    padding: 0.3rem 0.5rem;
+    border-radius: 0.4rem;
+    border: 1px solid #47d16c;
+}
+@media (max-width: 640px) {
+    .world-guide {
+        bottom: 2.8rem;
+        max-height: 45%;
+    }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .world-guide-bar i {
+        transition: width 0.4s;
+    }
+}
+
+.world-plant {
+    display: grid;
+    gap: 0.35rem;
+    padding: 0.4rem 0.5rem;
+    border-radius: 0.5rem;
+    border: 1px solid #47d16c;
+}
+.world-plant p {
+    margin: 0;
+}
+.world-plant .bad {
+    color: #ff8a80;
+}
+.world-plant-cell {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.world-home-field,
+.world-home-check {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    justify-content: space-between;
+}
+.world-home-check {
+    justify-content: flex-start;
+}
+.world-home-card {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    border-radius: 0.6rem;
+    border: 1px solid var(--border);
+}
+.world-home-card p {
+    margin: 0;
+}
+.world-home-panel,
+.world-plaque-panel {
+    z-index: 7;
+}
+
+/* The workspace keeps the model visible while choosing finishes. */
+.world-stage {
+    container-type: inline-size;
+}
+.world-designer {
+    width: min(74rem, 97%);
+    top: 50%;
+    transform: translate(-50%, -50%);
+    max-height: 96%;
+    background: #11171f;
+    padding: 1rem 1.2rem;
+    border-radius: 1rem;
+    box-shadow: 0 14px 48px #0006;
+}
+.world-designer .world-ideas-panel,
+.world-home,
+.world-home-options,
+.world-home-model {
+    min-width: 0;
+}
+.world-home {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+    gap: 0.8rem 1.15rem;
+}
+.world-home > p,
+.world-home-families,
+.world-home-actions {
+    grid-column: 1 / -1;
+}
+.world-home-families {
+    gap: 0.35rem;
+}
+.world-home-model {
+    display: grid;
+    align-content: start;
+    gap: 0.65rem;
+}
+.world-home-picture {
+    object-fit: contain;
+    max-height: 40vh;
+    background: radial-gradient(ellipse at center, #344955, #1c2834);
+}
+.world-home-options {
+    display: grid;
+    gap: 0.75rem;
+    align-content: start;
+}
+.world-home-controls {
+    padding-bottom: 0.7rem;
+    border-bottom: 1px solid var(--border);
+}
+.world-home-field select {
+    max-width: 12rem;
+}
+.world-home-materials {
+    gap: 0.45rem;
+}
+.world-home-swatches {
+    gap: 0.2rem;
+}
+.world-home-swatches button {
+    padding: 1px;
+    border-radius: 0.35rem;
+}
+.world-home-swatches button:hover {
+    background: #ffffff26;
+}
+.world-home-swatches button.active {
+    background: #4485d536;
+}
+.world-home-swatches img {
+    width: 23px;
+    height: 23px;
+}
+.world-home-swatches > span {
+    min-width: 4.6rem;
+}
+.world-home-actions {
+    position: sticky;
+    bottom: -0.1rem;
+    justify-content: flex-end;
+    padding: 0.65rem 0;
+    background: #11171f;
+    border-top: 1px solid var(--border);
+}
+.world-tool-group,
+.world-admin-tools {
+    display: flex;
+    align-items: center;
+    gap: 0.15rem;
+    padding: 0.2rem;
+    border-radius: 0.65rem;
+    background: #101824df;
+}
+.world-admin-tools {
+    position: absolute;
+    left: 0.65rem;
+    top: 0.65rem;
+}
+.world-admin-tools:empty {
+    display: none;
+}
+.world-admin-tools .btn,
+.world-tools .btn {
+    background: transparent;
+    border-color: transparent;
+    padding: 0.48rem 0.58rem;
+}
+.world-admin-tools .btn:hover,
+.world-tools .btn:hover {
+    background: #ffffff22;
+}
+.world-admin-tools .btn[aria-pressed="true"] {
+    background: #116345;
+    border-color: #68e5ae;
+    color: white;
+}
+.world-tools {
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+}
+.world-tools .world-ideas-main {
+    background: var(--accent);
+    color: #101824;
+    font-weight: 700;
+}
+.world-tools .world-ideas-main:hover {
+    background: #acd4ff;
+}
+.world-tools .world-undo {
+    bottom: calc(100% + 0.5rem);
+}
+.world-tools .world-undo .btn {
+    background: #101824ee;
+    border-color: var(--warn);
+}
+.world-stage:has(.world-try, .world-ideas) :is(.world-tools, .world-admin-tools) {
+    display: none;
+}
+.world-stage .world-try {
+    bottom: 0.8rem;
+    max-height: calc(100% - 1.6rem);
+    left: 0.8rem;
+    transform: none;
+    width: min(23rem, 95%);
+}
+.world-stage .world-notice {
+    z-index: 8;
+}
+.world-try .world-try-hint {
+    color: #b9dafa;
+}
+@container (max-width: 75rem) {
+    .world-tools .btn:not(.world-ideas-main) .world-tool-label {
+        display: none;
+    }
+}
+@container (max-width: 50rem) {
+    .world-home {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .world-home-picture {
+        max-height: 24vh;
+    }
+    .world-designer {
+        padding: 0.6rem;
+    }
+    .world-tools .world-ideas-main .world-tool-label {
+        display: inline;
+    }
+    .world-tools {
+        gap: 0.2rem;
+    }
+    .world-tool-group {
+        gap: 0;
+    }
+    .world-tools .btn {
+        padding: 0.35rem;
+    }
+    .world-stage .world-try {
+        bottom: 0.4rem;
+        left: 2%;
+        width: 96%;
+        max-height: 48%;
+    }
+}
+
+@container (min-width: 50.01rem) {
+    .world-designer {
+        padding: 0.65rem 0.9rem;
+        gap: 0.35rem;
+    }
+    .world-designer .world-home {
+        row-gap: 0.5rem;
+    }
+    .world-home-model {
+        gap: 0.4rem;
+    }
+    .world-home-picture {
+        max-height: min(33vh, 19rem);
+    }
+    .world-home-options {
+        gap: 0.45rem;
+    }
+    .world-home-controls {
+        padding-bottom: 0.45rem;
+    }
+    .world-home-materials {
+        gap: 0.28rem;
+    }
+    .world-home-actions {
+        padding: 0.45rem 0 0;
+    }
+}
+
+@media (max-height: 820px) {
+    @container (min-width: 50.01rem) {
+        .world-designer .world-home > p {
+            display: none;
+        }
+        .world-designer .world-home {
+            row-gap: 0.35rem;
+        }
+        .world-home-materials {
+            gap: 0.15rem;
+        }
+        .world-home-swatches img {
+            width: 21px;
+            height: 21px;
+        }
+        .world-home-controls {
+            gap: 0.35rem 0.7rem;
+        }
+        .world-home-picture {
+            max-height: 29vh;
+        }
+        .world-designer .world-ideas-tab {
+            padding-block: 0.28rem;
+        }
+    }
+}
+
+/* Shared frame keeps the tabs and close button stationary during browsing. */
+.world-designer {
+    height: min(43rem, 96%);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    overflow: hidden;
+}
+.world-designer .world-ideas-panel {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+}
+.world-grid {
+    scrollbar-width: thin;
+    scrollbar-color: #8496aa80 transparent;
+}
+.world-grid::-webkit-scrollbar {
+    width: 5px;
+}
+.world-grid::-webkit-scrollbar-thumb {
+    background: #8496aa80;
+    border-radius: 5px;
+}
+.world-designer .world-idea {
+    padding: 0.65rem;
+    gap: 1.25rem;
+}
+.world-designer .world-idea :is(img, .world-idea-wait) {
+    width: min(32%, 16rem);
+    height: auto;
+    aspect-ratio: 10 / 7;
+    object-fit: contain;
+}
+.world-idea-text {
+    gap: 0.4rem;
+}
+.world-idea-text strong {
+    font-size: 1rem;
+}
+.world-try > .world-try-actions,
+.world-try-confirm {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
+    flex-wrap: nowrap;
+}
+.world-try-confirm {
+    border-top: 1px solid var(--border);
+    padding-top: 0.5rem;
+}
+.world-try-confirm .btn,
+.world-try .world-try-actions .btn {
+    padding-inline: 0.5rem;
+    white-space: normal;
+    min-width: 0;
+}
+.world-try .world-try-nudge {
+    flex-shrink: 0;
+}
+.world-try .world-try-nudge .btn {
+    width: 2rem;
+    padding-inline: 0;
+}
+@container (max-width: 32rem) {
+    .world-designer .world-idea {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0.5rem;
+    }
+    .world-designer .world-idea :is(img, .world-idea-wait) {
+        width: 100%;
+        max-height: 10rem;
+    }
+    .world-try kbd {
+        display: none;
+    }
+}
+
+.world-home-actions {
+    align-items: center;
+    align-self: end;
+    padding-block: 0.35rem;
+}
+.world-home-actions .btn {
+    min-height: 2rem;
+    height: auto;
+    padding: 0.35rem 0.75rem;
+    line-height: 1.2;
+}
+.world-home-actions .btn:first-child:nth-last-child(3) {
+    margin-right: auto;
+}
+
+.world-home {
+    align-content: start;
+}
+.world-home-families {
+    align-items: center;
+    gap: 0.25rem;
+}
+.world-home-families .world-ideas-tab {
+    flex: 0 0 auto;
+    width: fit-content;
+    padding: 0.24rem 0.53rem;
+    font-size: 0.82rem;
+    line-height: 1.25;
+}
+.world-designer .world-admin-head {
+    gap: 0.6rem;
+    flex-wrap: wrap;
+}
+.world-projects,
+.world-project {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+.world-projects {
+    margin-left: auto;
+    flex-wrap: wrap;
+    font-size: 0.8rem;
+}
+.world-projects strong {
+    margin-right: 0.35rem;
+    color: var(--text-muted);
+}
+.world-projects .btn {
+    padding: 0.3rem 0.5rem;
+    min-height: 1.85rem;
+    font-size: inherit;
+}
+.world-project {
+    gap: 0;
+}
+.world-project .btn:first-child {
+    border-radius: 0.45rem 0 0 0.45rem;
+}
+.world-project .btn:last-child {
+    border-radius: 0 0.45rem 0.45rem 0;
+    border-left: 0;
+}
+@container (max-width: 48rem) {
+    .world-projects {
+        order: 3;
+        width: 100%;
+    }
+}
+
+.world-guide {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #8496aa80 transparent;
+    overflow-wrap: anywhere;
+}
+.world-guide::-webkit-scrollbar {
+    width: 5px;
+}
+.world-guide::-webkit-scrollbar-thumb {
+    background: #8496aa80;
+    border-radius: 5px;
+}
+.world-guide > *,
+.world-plant > *,
+.world-guide select {
+    min-width: 0;
+    max-width: 100%;
+}
+.world-plant {
+    grid-template-columns: minmax(0, 1fr);
+}
+.world-plant-cell {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.2rem;
+}
+.world-plant-cell select {
+    width: 100%;
+}
+.world-guide .btn {
+    white-space: normal;
+    max-width: 100%;
+}
+.world-guide .world-plant .muted {
+    color: #bdc9d6;
 }

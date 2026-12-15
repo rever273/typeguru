@@ -22,12 +22,14 @@ interface Land {
  * (brighter where more of it is land), with the part of the world in view as a frame and the person's newest block as a dot; a click
  * moves the view there. North is up (the view itself can be turned): x grows to the right, z downwards.
  */
-export function WorldMiniMap({ engine, subscribe, onClose }: { engine: WorldEngine; subscribe: (draw: (() => void) | null) => void; onClose: () => void }) {
+export function WorldMiniMap({ engine, subscribe, onClose, homeAt }: { engine: WorldEngine; subscribe: (draw: (() => void) | null) => void; onClose: () => void; homeAt?: [number, number] | null }) {
     const { t } = useTranslation();
     const canvas = useRef<HTMLCanvasElement | null>(null);
     const land = useRef<Land>({ chunks: [] });
     const frame = useRef<{ x0: number; z0: number; cell: number } | null>(null);
     const [error, setError] = useState(false);
+    const homeRef = useRef<[number, number] | null>(null);
+    homeRef.current = homeAt ?? null;
 
     const draw = useCallback(() => {
         const el = canvas.current;
@@ -94,9 +96,27 @@ export function WorldMiniMap({ engine, subscribe, onClose }: { engine: WorldEngi
         };
         const home = land.current.home;
         if (home) dot(home[0], home[1], '#ffd34d', 3);
+        // TG_013 stage 7: the account's own home: a gold diamond with a dark edge
+        const mine = homeRef.current;
+        if (mine) {
+            const px = (mine[0] / WORLD.chunk - x0) * cell;
+            const pz = (mine[1] / WORLD.chunk - z0) * cell;
+            g.save();
+            g.translate(px, pz);
+            g.rotate(Math.PI / 4);
+            g.fillStyle = '#ffd34d';
+            g.strokeStyle = '#3a2a00';
+            g.lineWidth = 1;
+            g.fillRect(-3.5, -3.5, 7, 7);
+            g.strokeRect(-3.5, -3.5, 7, 7);
+            g.restore();
+        }
         dot(v.x, v.z, '#ffffff', 2.5);
     }, [engine]);
 
+    useEffect(() => {
+        draw();
+    }, [draw, homeAt]);
     useEffect(() => {
         let stale = false;
         const read = () =>

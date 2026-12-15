@@ -109,6 +109,8 @@ export type BlockShape =
   // D165: an open iron girder cube (a tower's lattice) and a floodlight
   | "lattice"
   | "floodlight"
+  // TG_013: a chimney stack (stands on a roof ridge or a flat roof; smoke comes later)
+  | "chimney"
   // D167: twenty unique pieces, opened by learned letters
   | "fountain"
   | "windmill"
@@ -487,6 +489,10 @@ arch("arch_brick", "arch", [BRICK]);
 arch("fence_wood", "fence", [f("planks", "#a8794a", "#8a6238")]);
 arch("fence_iron", "fence", [f("metal", "#3a3d42", "#2a2d31")]);
 // D165: a floodlight: a lamp head (a glowing lens) tilted up on a post; turned like any block, so it can be aimed; it stands on any block
+// TG_013: chimney stacks; a narrow shaft with a wider cap, for the roofs of homes (nothing stands on one)
+arch("chimney_brick", "chimney", [f("bricks", "#b5573f", "#d8c8b0"), f("stoneBricks", "#8a8a85", "#6e6e69")], false);
+arch("chimney_stone", "chimney", [f("stoneBricks", "#a5a5a0", "#86867f"), f("stoneBricks", "#8a8a85", "#6e6e69")], false);
+arch("chimney_dark", "chimney", [f("bricks", "#4f4b4a", "#8f8b88"), f("stoneBricks", "#5c5c5c", "#444444")], false);
 arch("floodlight", "floodlight", [f("metal", "#3a3d42", "#2a2d31"), f("light", "#fffbe0", "#ffe9a0")]);
 // D151: bridges (deck on top, beams, posts and rails): built at sea level like land, nothing stands on them
 arch("bridge_wood", "bridge", [f("planks", "#b5895a", "#946d44"), f("planks", "#6e4a32", "#5a3a26")]);
@@ -872,7 +878,7 @@ export const isSeaLevel = (typeId: string | undefined): boolean => SEA_LEVEL.has
  * D148: shapes without a flat top (plants, trees, lamps, spires, pyramid tops, domes, monuments...): nothing stands on them, and they do
  * not go under a block (it would hang above a flower or pierce a tree)
  */
-const TOPLESS = new Set<BlockShape>(["treeOak", "treePine", "treeBirch", "treePalm", "bush", "flowers", "boulder", "lamp", "bench", "letter", "keyboard", "roof", "battlement", "spire", "pyramid", "obelisk", "torch", "crystal", "mushroom", "deadTree", "cactus", "dome", "antenna", "saucer", "floodlight",
+const TOPLESS = new Set<BlockShape>(["treeOak", "treePine", "treeBirch", "treePalm", "bush", "flowers", "boulder", "lamp", "bench", "letter", "keyboard", "roof", "battlement", "spire", "pyramid", "obelisk", "torch", "crystal", "mushroom", "deadTree", "cactus", "dome", "antenna", "saucer", "floodlight", "chimney",
   "bin", "mailbox", "trafficLight", "roadSign", "busStop", "hydrant", "cart", "bicycle", "boat", "sailboat", "buoy", "anchor", "barrel", "snowman", "xmasTree", "gift", "drift", "iceSculpture", "sled", "car", "taxi", "van",
   "fountain", "windmill", "balloon", "ferrisWheel", "beacon", "chest", "sphinx", "dragonEgg", "runeStone", "bell", "rocket", "satellite", "robot", "teleporter", "telescope", "trophy", "globe", "crystalTree", "meteorite", "typewriter", "quill", "alphabetTree", "stopwatch", "raceFlag", "bolt", "comet", "gem", "laurel", "books", "owl", "scroll", "abcBlocks"]);
 export const isTopless = (typeId: string | undefined): boolean => {

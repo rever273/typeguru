@@ -31,6 +31,13 @@ const devPages = (): Plugin => ({
     server.middlewares.use(async (request, response, next) => {
       if (request.url?.startsWith("/") && (request.method === "GET" || request.method === "HEAD")) {
         const { pathname } = new URL(request.url, "http://localhost");
+        // Keep browser navigation on the origin used by dev-vars, auth cookies and chat.
+        if (request.headers.host === "localhost:5173" && (request.headers.accept ?? "").includes("text/html")
+          && !pathname.startsWith("/api/") && !pathname.startsWith("/@") && !pathname.startsWith("/__")) {
+          response.writeHead(302, { Location: "http://127.0.0.1:5173" + request.url });
+          response.end();
+          return;
+        }
         const route = pathname.replace(/\/+$/, "");
         const known = pathname !== "/" && (isHomePath(pathname) || parseBlogPath(pathname) || spaRoutes.includes(route) || PLAIN_PAGES.some((page) => page.path === route));
         // an unknown page address opened in a browser gets the app with status 404, as production does (404.html); API, Vite and file paths go on

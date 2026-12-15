@@ -4,8 +4,11 @@ import { ACHIEVEMENTS, blockType, buildFactor, isSpecial, isUnlocked, unlockNeed
 import type { ZodType } from "zod";
 import { isAdmin } from "./acquisition.js";
 import { communityForgetStatements, communityMergeStatements } from "./community.js";
+import { homeRoutes } from "./worldHomes.js";
 import { ApiError } from "./errors.js";
 import { hit, LIMITS } from "./limits.js";
+import { PROGRESS_SQL, progressOf } from "./worldProgress.js";
+import { towerRoutes } from "./worldTower.js";
 import { accountOf, readBatch, readOwner } from "./owner.js";
 import type { Store } from "./store.js";
 import type { AppEnv, Deps, TileCache } from "./types.js";
@@ -94,6 +97,9 @@ export function worldForgetStatements(s: Store, owner: string): D1PreparedStatem
     s.prepare("UPDATE world_actions SET owner_id = NULL WHERE owner_id = ?1", owner),
     s.prepare("UPDATE world_actions SET block_creator = NULL WHERE block_creator = ?1", owner),
     s.prepare("DELETE FROM world_perf_reports WHERE owner_id = ?1", owner),
+    // TG_013: the account's home plot and its chunk rows go (its blocks stay, anonymised above); a public marker disappears with the row
+    s.prepare("DELETE FROM world_home_chunks WHERE home_id IN (SELECT id FROM world_homes WHERE owner_id = ?1)", owner),
+    s.prepare("DELETE FROM world_homes WHERE owner_id = ?1", owner),
     ...communityForgetStatements(s, owner),
   ];
 }
@@ -127,6 +133,10 @@ const RULE_STATUS: Record<string, 403 | 409 | 422 | 429> = {
   ROTATION_INVALID: 422,
   BLOCK_LOCKED: 403,
   ZONE_RESERVED: 403,
+  HOME_PROTECTED: 403,
+  HOME_FIXTURE: 403,
+  TOWER_SITE: 403,
+  PLOT_TAKEN: 409,
 };
 const RULE_TEXT: Record<string, string> = {
   WORLD_READ_ONLY: "The world is read-only for now",
@@ -147,6 +157,10 @@ const RULE_TEXT: Record<string, string> = {
   ROTATION_INVALID: "This block cannot be turned that way",
   BLOCK_LOCKED: "This piece is not open for this account yet",
   ZONE_RESERVED: "This place is kept for a shared monument",
+  HOME_PROTECTED: "This is somebody's protected home plot",
+  HOME_FIXTURE: "A home's tree and name plaque are permanent",
+  TOWER_SITE: "The typing tower stands here",
+  PLOT_TAKEN: "Another home was protected here first",
 };
 /** the trigger's code inside a D1 error message, or null for any other failure */
 export const ruleCodeOf = (e: unknown): string | null => {
@@ -259,9 +273,9 @@ async function undoCheck(s: Store, owner: string, target: Record<string, unknown
 const neighbourOf = (r: Record<string, unknown> | undefined, owner: string): Neighbour | undefined => (r ? { id: n(r.id), mine: r.creator_id != null && String(r.creator_id) === owner } : undefined);
 const adminOnly = (): ApiError => new ApiError(403, "NOT_ADMIN", RULE_TEXT.NOT_ADMIN!);
 
-const ruleError = (code: string, details?: unknown): ApiError => new ApiError(RULE_STATUS[code] ?? 409, code, RULE_TEXT[code] ?? code, details);
+export const ruleError = (code: string, details?: unknown): ApiError => new ApiError(RULE_STATUS[code] ?? 409, code, RULE_TEXT[code] ?? code, details);
 
-async function smallBody<T>(c: Context<AppEnv>, schema: ZodType<T>, max = MAX_BODY_BYTES): Promise<T> {
+export async function smallBody<T>(c: Context<AppEnv>, schema: ZodType<T>, max = MAX_BODY_BYTES): Promise<T> {
   if (Number(c.req.header("Content-Length") ?? 0) > max) throw new ApiError(413, "PAYLOAD_TOO_LARGE", "The request is too large");
   const text = await c.req.text();
   if (text.length > max) throw new ApiError(413, "PAYLOAD_TOO_LARGE", "The request is too large");
@@ -275,26 +289,6 @@ async function smallBody<T>(c: Context<AppEnv>, schema: ZodType<T>, max = MAX_BO
   if (!r.success) throw new ApiError(400, "VALIDATION_ERROR", "Request body is invalid");
   return r.data;
 }
-
-/**
- * D167: the learned letters (the most open in any layout: the most open in one lesson, or the letters ever opened) and the completed
- * practice lessons of all layouts, from the derived owner state (one row per layout). The Test mode keeps its own table and counts for neither.
- * D172: with the bests and the characters of each layout, for the achievements (unlockProgress folds the rows).
- */
-const PROGRESS_SQL =
-  "SELECT lang, MAX(COALESCE(json_extract(state_json, '$.m'), 0), COALESCE(json_array_length(state_json, '$.o'), 0)) AS letters, lessons_done AS lessons, best_wpm, best_accuracy, best_streak, chars_total FROM owner_state WHERE owner_id = ?1";
-const progressOf = (rows: Array<Record<string, unknown>> | undefined): UnlockProgress =>
-  unlockProgress(
-    (rows ?? []).map((r) => ({
-      lang: String(r.lang ?? ""),
-      letters: n(r.letters),
-      lessons: n(r.lessons),
-      bestWpm: n(r.best_wpm),
-      bestAccuracy: n(r.best_accuracy),
-      bestStreak: n(r.best_streak),
-      chars: n(r.chars_total),
-    })),
-  );
 
 /** the owner reads of a world route, plus the shared ones; the wallet (and with `progress` the learned letters) of nobody is empty */
 async function readWorld(c: Context<AppEnv>, shared: D1PreparedStatement[], progress = false): Promise<{ owner: string | null; shared: Array<D1Result<Record<string, unknown>>>; wallet: WorldWallet; progress: UnlockProgress }> {
@@ -571,6 +565,15 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
       throw over ?? e;
     }
   };
+  /** the account's request limit, awaited before a write of a route that has no `act` (home start, plant and settings) */
+  const gate = async (c: Context<AppEnv>): Promise<void> => {
+    const over = await (gates.get(c.req.raw) ?? Promise.resolve(null));
+    if (over) throw over;
+  };
+  // TG_013 stage 4: protected home plots
+  homeRoutes(app, deps, { actor, limited, smallBody, ruleError, gate });
+  // TG_013 stage 11: the typing tower
+  towerRoutes(app, deps, ruleError);
 
   /**
    * One paid change: the guard, an earlier record of the same request id, the target; then ONE insert (the trigger checks and applies it)
@@ -877,14 +880,18 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const [, , count, events] = await s.batch([
       s.prepare("DELETE FROM world_presence WHERE seen_ms < ?1", now - PRESENCE_KEEP_MS),
       s.prepare(
-        `INSERT INTO world_presence(viewer, seen_ms, costume) SELECT ?1, ?2, ?5 WHERE EXISTS (SELECT 1 FROM world_presence WHERE viewer = ?1)
-           OR (SELECT COUNT(*) FROM world_presence WHERE seen_ms >= ?3) < ?4
-         ON CONFLICT(viewer) DO UPDATE SET seen_ms = excluded.seen_ms, costume = excluded.costume`,
+        // TG_013 stage 9: a signed-in owner with a finished home and a visible board entry also leaves that home's public key (null otherwise)
+        `INSERT INTO world_presence(viewer, seen_ms, costume, home_key)
+           SELECT ?1, ?2, ?5, (SELECT h.home_key FROM world_homes h JOIN leaderboard l ON l.user_id = h.owner_id AND l.hidden = 0
+                               WHERE h.owner_id = ?6 AND h.status = 'completed')
+           WHERE EXISTS (SELECT 1 FROM world_presence WHERE viewer = ?1) OR (SELECT COUNT(*) FROM world_presence WHERE seen_ms >= ?3) < ?4
+         ON CONFLICT(viewer) DO UPDATE SET seen_ms = excluded.seen_ms, costume = excluded.costume, home_key = excluded.home_key`,
         body.viewer,
         now,
         now - PRESENCE_ONLINE_MS,
         PRESENCE_MAX,
         costume,
+        account?.id ?? null,
       ),
       s.prepare(crowd ? "SELECT costume, COUNT(*) AS online FROM world_presence WHERE seen_ms >= ?1 GROUP BY costume"
         : "SELECT COUNT(*) AS online FROM world_presence WHERE seen_ms >= ?1", now - PRESENCE_ONLINE_MS),

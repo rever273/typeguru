@@ -1,7 +1,7 @@
 import { rememberKeys } from "./offline/lastKeys";
 import { sendFirstTouch } from "./attribution";
 import type { RecommendationAction } from "@typeguru/contracts";
-import type { AcquisitionReport, BuildersResponse, CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldChunks, WorldDestroyRequest, WorldTile, WorldTileIndex, WorldState, WorldUndoRequest, WorldAdminUser, WorldPerfReport, WorldPerfReportRow, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, KeysOverview, TopBoard, TopProfile, TopResponse, TypingLanguage, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
+import type { AcquisitionReport, BuildersResponse, CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldHomePlots, WorldHomePlant, WorldHomePlaque, WorldTower, WorldHomeSettings, WorldHomeStart, WorldHomeState, WorldChunks, WorldDestroyRequest, WorldTile, WorldTileIndex, WorldState, WorldUndoRequest, WorldAdminUser, WorldPerfReport, WorldPerfReportRow, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, KeysOverview, TopBoard, TopProfile, TopResponse, TypingLanguage, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
 
 /** The API client: same-origin JSON calls; the guest cookie is sent by the browser and never touched here. */
 
@@ -131,6 +131,15 @@ export const fetchWorldTileIndex = (tiles: ReadonlyArray<readonly [number, numbe
 export const fetchWorldTile = (tx: number, tz: number, key: string) => send<WorldTile>("GET", `/api/v1/world/tile/${tx}/${tz}/${key}`);
 export const fetchWorldChanges = (since: number) => send<WorldChanges>("GET", `/api/v1/world/changes?since=${since}`);
 export const fetchWorldBlock = (id: number) => send<WorldBlockInfo>("GET", `/api/v1/world/block/${id}`);
+// TG_013 stage 4: the caller's own home, the protecting plots of some chunks (public rectangles), and the choice of a design and place
+export const fetchWorldHome = () => send<WorldHomeState>("GET", "/api/v1/world/home");
+export const fetchWorldHomes = (keys: ReadonlyArray<readonly [number, number]>) => send<WorldHomePlots>("GET", `/api/v1/world/homes?keys=${keys.map(([cx, cz]) => `${cx}:${cz}`).join(",")}`);
+export const cancelWorldHome = (key: string) => send<WorldHomeState>("POST", "/api/v1/world/home/cancel", { key });
+export const startWorldHome = (body: WorldHomeStart) => send<WorldHomeState>("POST", "/api/v1/world/home/start", body);
+export const plantWorldTree = (body: WorldHomePlant) => send<WorldHomeState>("POST", "/api/v1/world/home/plant", body);
+export const fetchHomePlaque = (key: string) => send<WorldHomePlaque>("GET", `/api/v1/world/home/${encodeURIComponent(key)}/plaque`);
+export const fetchWorldTower = () => send<WorldTower>("GET", "/api/v1/world/tower");
+export const saveWorldHomeSettings = (body: WorldHomeSettings) => send<WorldHomeState>("PUT", "/api/v1/world/home/settings", body);
 export const worldBuild = (body: WorldBuildRequest) => send<WorldActionResult>("POST", "/api/v1/world/build", body);
 // D144: a removal may be sent as the page closes
 export const worldDestroy = (body: WorldDestroyRequest) => send<WorldActionResult>("POST", "/api/v1/world/destroy", body, {}, true);
