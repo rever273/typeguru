@@ -599,6 +599,25 @@ describe("GET /api/v1/top/profile", () => {
   });
 });
 
+describe("GET /api/v1/top/profile during a rebuild", () => {
+  it("shows the card when only a running lesson holds the rebuild, and not while finished lessons are ahead of its cursor", async () => {
+    const clock = start();
+    const app = makeApp(clock, BIG);
+    const jar = new Jar();
+    const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+    expect((await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: typed(clock, plan, 200) })).status).toBe(200);
+    const seed = (await raw(app, "GET", "/api/v1/top?board=level", { jar })).body.mySeed;
+    const owner = (await sha256Hex(jar.get("tg_guest")!)).slice(0, 32);
+    const last = (await env.DB.prepare("SELECT ended_at, id FROM key_lessons WHERE owner_id = ?1 AND status = 'completed' ORDER BY ended_at DESC, id DESC").bind(owner).first<{ ended_at: string; id: string }>())!;
+    // the rebuild stands at the last finished lesson (a running lesson would only keep it from ending)
+    await env.DB.prepare("UPDATE owner_state SET rebuild_cursor = ?2 WHERE owner_id = ?1").bind(owner, `${last.ended_at}|${last.id}`).run();
+    expect((await raw(app, "GET", `/api/v1/top/profile?seed=${seed}`)).status).toBe(200);
+    // a cursor behind the last finished lesson: not complete yet, no card
+    await env.DB.prepare("UPDATE owner_state SET rebuild_cursor = '2000-01-01T00:00:00.000Z|0' WHERE owner_id = ?1").bind(owner).run();
+    expect((await raw(app, "GET", `/api/v1/top/profile?seed=${seed}`)).status).toBe(404);
+  });
+});
+
 describe("Top and country settings", () => {
   it("records the country of every sign-in from Cloudflare and ignores XX and T1", async () => {
     const clock = start();

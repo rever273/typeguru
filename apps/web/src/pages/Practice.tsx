@@ -423,7 +423,8 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                 )}
             </div>
             {/* D168: the shared monument, under the keyboard */}
-            {(screen.kind === 'overview' || screen.kind === 'keys') && <CommunityStrip onNavigate={onNavigate} />}
+            {/* only once the keyboard stands (or the start failed): while it loads the strip would sit at the top and jump down when the keyboard appears */}
+            {!syncingLayout && (screen.kind === 'keys' || (screen.kind === 'overview' && (error || down))) && <CommunityStrip onNavigate={onNavigate} />}
         </section>
     );
 }

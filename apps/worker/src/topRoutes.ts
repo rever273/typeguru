@@ -153,7 +153,15 @@ export function topRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const row = stateRows!.results[0];
     const resolved = row ? stateOfRow(row, parts) : null;
     // a state of an older format is rebuilt on its owner's own next request; until then there is no card
-    if (!resolved?.current || resolved.rebuildCursor !== null) throw new ApiError(404, "NOT_FOUND", "This person is not on the board");
+    if (!resolved?.current) throw new ApiError(404, "NOT_FOUND", "This person is not on the board");
+    // A rebuild that has folded every finished lesson and waits only for a running (or abandoned) lesson is as complete as the card needs:
+    // the cursor is at the last finished lesson, so nothing finished is missing. Showing it is read-only; the rebuild itself still ends
+    // by its own rule (no active lesson). A rebuild with finished lessons still ahead of its cursor has no card yet.
+    if (resolved.rebuildCursor !== null) {
+      const at = resolved.rebuildCursor.indexOf("|");
+      const ahead = await s.prepare("SELECT 1 AS n FROM key_lessons WHERE owner_id = ?1 AND lang = ?2 AND status <> 'active' AND (ended_at, id) > (?3, ?4) LIMIT 1", owner, language, at < 0 ? "" : resolved.rebuildCursor.slice(0, at), at < 0 ? "" : resolved.rebuildCursor.slice(at + 1)).first();
+      if (ahead || at < 0) throw new ApiError(404, "NOT_FOUND", "This person is not on the board");
+    }
     const settings = settingsForLayout(parseSettings(settingsRows!.results), language);
     const stats = statsFrom(keyData(language), settings, { state: resolved.state, recent: latest!.results.map(recordOf).reverse(), daily: null, rebuilding: false }, { days: null, timezone: "UTC", now: deps.now() });
     const sm = stats.summary;

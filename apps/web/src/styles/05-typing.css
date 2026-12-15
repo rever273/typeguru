@@ -2186,7 +2186,7 @@ button.typing-paused {
         transform: translate(-30%, 40%) scale(0.2);
     }
 }
-.community-strip {
+.community-strip-unfold {
     animation: community-unfold 0.28s ease-out;
 }
 @keyframes community-unfold {
@@ -2231,7 +2231,7 @@ body:has(.consent) .community-pin {
     }
 }
 @media (prefers-reduced-motion: reduce) {
-    .community-strip,
+    .community-strip-unfold,
     .community-strip-leaving,
     .community-pin {
         animation: none;
@@ -2239,10 +2239,17 @@ body:has(.consent) .community-pin {
 }
 .community-strip-hide {
     background: none;
-    border: 0;
-    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 0.4rem;
+    color: var(--text, inherit);
     cursor: pointer;
-    padding: 0.2rem 0.3rem;
+    padding: 0.2rem 0.4rem;
+    font-size: 1rem;
+    line-height: 1;
+}
+.community-strip-hide:hover:not(:disabled),
+.community-strip-hide:focus-visible {
+    border-color: var(--accent);
 }
 
 /* Statistics: every chart and analysis block is a soft panel, like the Settings blocks; a short accent bar marks each title */

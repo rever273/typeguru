@@ -26,6 +26,8 @@ export function CommunityStrip({ onNavigate }: { onNavigate: (path: string) => v
   const [folded, setFolded] = useState(hiddenNow);
   /** the strip is folding away (its animation plays before the corner button takes its place) */
   const [leaving, setLeaving] = useState(false);
+  /** the strip was just opened from the corner button: only then it slides in (not on every page load) */
+  const [opened, setOpened] = useState(false);
   const [now, setNow] = useState<CommunityStatus["active"]>(null);
   useEffect(() => {
     let off = false;
@@ -73,6 +75,7 @@ export function CommunityStrip({ onNavigate }: { onNavigate: (path: string) => v
   };
   const open = () => {
     remember(false);
+    setOpened(true);
     setFolded(false);
   };
   if (folded)
@@ -82,7 +85,7 @@ export function CommunityStrip({ onNavigate }: { onNavigate: (path: string) => v
       </button>
     );
   return (
-    <div className={`community-strip${leaving ? " community-strip-leaving" : ""}`} data-testid="community-strip">
+    <div className={`community-strip${leaving ? " community-strip-leaving" : opened ? " community-strip-unfold" : ""}`} data-testid="community-strip">
       <i className="pi pi-building" aria-hidden="true" />
       <span className="community-strip-text">
         {t("community.strip", { percent: pct(now.placed, now.total) })}
@@ -92,7 +95,7 @@ export function CommunityStrip({ onNavigate }: { onNavigate: (path: string) => v
         <i className="pi pi-eye" aria-hidden="true" /> {t("community.look")}
       </button>
       <button type="button" className="community-strip-hide" onClick={fold} disabled={leaving} aria-label={t("community.hide")} title={t("community.hide")}>
-        <i className="pi pi-window-minimize" aria-hidden="true" />
+        <i className="pi pi-chevron-down" aria-hidden="true" />
       </button>
     </div>
   );
