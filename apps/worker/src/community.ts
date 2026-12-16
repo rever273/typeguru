@@ -2,7 +2,7 @@ import type { Hono } from "hono";
 import type { CommunityLand, CommunityStatus } from "@typeguru/contracts";
 import { chunkOf } from "@typeguru/core";
 // the monuments' data stays out of the web bundle: a subpath of its own
-import { LAND_RUNS, monument, monumentCells, monumentFootprint, monumentPrice, MONUMENTS } from "@typeguru/core/community";
+import { monument, monumentCells, monumentFootprint, monumentOpening, monumentPrice, MONUMENT_RUNS, MONUMENTS } from "@typeguru/core/community";
 import { readBatch } from "./owner.js";
 import type { Store } from "./store.js";
 import type { AppEnv } from "./types.js";
@@ -60,6 +60,24 @@ const haltRun = (s: Store): D1PreparedStatement => s.prepare("UPDATE community_b
 /** account deletion: the queue and the shares of the owner go (the blocks stay, without a name, like other blocks) */
 export function communityForgetStatements(s: Store, owner: string): D1PreparedStatement[] {
   return [haltRun(s), s.prepare("DELETE FROM community_queue WHERE owner_id = ?1", owner), s.prepare("DELETE FROM community_shares WHERE owner_id = ?1", owner)];
+}
+
+/**
+ * D188: a finished monument keeps only its structure: the columns where it has a block above the ground stay reserved (nobody builds,
+ * destroys or undoes there), and the land around it opens, so people may build on it and take it away. Run in the finishing batch.
+ */
+function openingStatements(s: Store, slug: string): D1PreparedStatement[] {
+  const columns = monumentOpening(slug);
+  const out: D1PreparedStatement[] = [];
+  for (let i = 0; i < columns.length; i += RESERVE_CHUNK)
+    out.push(
+      s.prepare(
+        "DELETE FROM community_reserved WHERE slug = ?1 AND (x, z) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?2))",
+        slug,
+        JSON.stringify(columns.slice(i, i + RESERVE_CHUNK)),
+      ),
+    );
+  return out;
 }
 
 export interface CommunityRun {
@@ -127,7 +145,7 @@ export async function runCommunity(s: Store, now: Date, ready: (slug: string) =>
     const done = placed >= total;
     await s.batch([
       s.prepare(`UPDATE community_builds SET total = ?2${done ? ", finished_at = ?3" : ""} WHERE slug = ?1 AND finished_at IS NULL`, slug, total, ...(done ? [now.toISOString()] : [])),
-      ...(done ? [s.prepare("UPDATE world_meta SET community = NULL WHERE id = 1")] : []),
+      ...(done ? [s.prepare("UPDATE world_meta SET community = NULL WHERE id = 1"), ...openingStatements(s, slug)] : []),
     ]);
     if (done) {
       out.finished = slug;
@@ -224,7 +242,7 @@ export async function runCommunity(s: Store, now: Date, ready: (slug: string) =>
   const finished = placed >= total;
   statements.push(s.prepare(`UPDATE community_builds SET placed = ?2, price = ?3${finished ? ", finished_at = ?4" : ""} WHERE slug = ?1`, slug, placed, price, ...(finished ? [iso] : [])));
   // the lessons stop queueing until the next monument starts (the next run)
-  if (finished) statements.push(s.prepare("UPDATE world_meta SET community = NULL WHERE id = 1"));
+  if (finished) statements.push(s.prepare("UPDATE world_meta SET community = NULL WHERE id = 1"), ...openingStatements(s, slug));
   await s.batch(statements);
   out.placed = blocks.length;
   if (finished) out.finished = slug;
@@ -232,14 +250,20 @@ export async function runCommunity(s: Store, now: Date, ready: (slug: string) =>
 }
 
 /** the columns of every approved monument as runs along x: generated with the designs (core land.data.ts), no drawing and no database read */
-export const communityLand = (): CommunityLand["runs"] => LAND_RUNS as CommunityLand["runs"];
+export const communityLand = (finished: ReadonlySet<string> = new Set()): CommunityLand["runs"] =>
+  MONUMENTS.filter((m) => m.ready).flatMap((m) => {
+    const runs = MONUMENT_RUNS[m.slug];
+    return (runs ? (finished.has(m.slug) ? runs.kept : runs.all) : []) as CommunityLand["runs"];
+  }).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
 
 /** the current monument, how far it is and this person's share; null when none is being built (the campaign is over or not started) */
 export function communityRoutes(app: Hono<AppEnv>): void {
   // the land kept for the monuments, outlined in the world so nobody plans a build there; it changes only with a release
-  app.get("/api/v1/community/land", (c) => {
+  app.get("/api/v1/community/land", async (c) => {
+    // a finished monument keeps only the columns of its structure (D188); one tiny read of the campaign table
+    const done = await c.get("store").prepare("SELECT slug FROM community_builds WHERE finished_at IS NOT NULL").all<Record<string, unknown>>();
     c.header("Cache-Control", "public, max-age=600");
-    return c.json({ runs: communityLand() } satisfies CommunityLand);
+    return c.json({ runs: communityLand(new Set(done.results.map((r) => String(r.slug)))) } satisfies CommunityLand);
   });
   app.get("/api/v1/community", async (c) => {
     const s = c.get("store");

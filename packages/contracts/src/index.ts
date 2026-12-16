@@ -730,6 +730,26 @@ export interface WorldHomePlaque {
   plot: [number, number, number, number];
   tree?: WorldHomeTree;
   stats?: { chars: number; wpm: number | null; accuracy: number | null; level: number | null };
+  /** walkers of open pages who knocked and went in: distinct visitors today (UTC) and all visits so far (one per visitor and day) */
+  guests: { today: number; total: number };
+}
+/** TG_014: the caller's letter album. A guest or an account without a finished home has an empty album and no letters around */
+export interface WorldLetters {
+  home: "none" | "building" | "completed";
+  /** every typing language: its lifetime practised characters (pages open at the most practised one) and the picked-up count per letter */
+  pages: Array<{ lang: "en" | "ru" | "es"; practised: number; letters: Record<string, number> }>;
+  total: number;
+  /** the caller's own letters lying around their home: [id, language, letter] */
+  waiting: Array<[number, "en" | "ru" | "es", string]>;
+}
+/** TG_014: a letter picked up (or null when it is gone: already picked up or expired) and the album total */
+export interface WorldLetterCollect {
+  picked: { lang: "en" | "ru" | "es"; letter: string; count: number } | null;
+  total: number;
+}
+/** the answer to a page's report that its own walker went into a home: whether it counted (false: already today, own home, or not allowed) */
+export interface WorldHomeVisitResult {
+  counted: boolean;
 }
 /** TG_013 stage 11: the typing tower: its fixed footprint (null = not shown) and the site-wide practice figures (UTC day), both public */
 /** TG_013 stage 8: "While you were away": surviving hand builds of other people since a revision, as at most five stops */
@@ -785,6 +805,8 @@ export interface WorldHomePlot {
   practisedAgo?: number;
   /** TG_013 stage 10: the finish of the home's mailboxes, when the owner chose an earned one */
   mailbox?: "bronze" | "silver" | "gold" | "crystal";
+  /** TG_014, only for a finished home whose owner is visible: letters lying around it as [id, language, letter] (never who practised) */
+  letters?: Array<[number, "en" | "ru" | "es", string]>;
 }
 export interface WorldHomePlots {
   plots: WorldHomePlot[];

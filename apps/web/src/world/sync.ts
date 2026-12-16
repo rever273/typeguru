@@ -73,7 +73,7 @@ const QUIET_MS = 120_000;
 export class WorldSync {
   /** chunk key -> the revision it is complete up to */
   private readonly chunks = new Map<string, number>();
-  private readonly loading = new Set<string>();
+  private readonly loading = new Map<string, Promise<void>>();
   /** chunks that failed to load (a limit or the network): tried again after a pause, not on every move of the view */
   private readonly failedAt = new Map<string, number>();
   /** blocks destroyed while this page was open: never drawn again */
@@ -196,35 +196,39 @@ export class WorldSync {
   /** loads the chunks of `keys` that are not known yet (nearest first, as given); forgets the farthest when too many are known */
   async ensure(keys: ReadonlyArray<readonly [number, number]>, centre: readonly [number, number] = keys[0] ?? [0, 0]): Promise<void> {
     const now = Date.now();
+    const waiting = new Set<Promise<void>>();
     const missing = keys.filter(([cx, cz]) => {
       const key = chunkKey(cx, cz);
-      return !this.chunks.has(key) && !this.loading.has(key) && now - (this.failedAt.get(key) ?? 0) > 15_000;
+      const pending = this.loading.get(key);
+      if (pending) waiting.add(pending);
+      return !this.chunks.has(key) && !pending && now - (this.failedAt.get(key) ?? 0) > 15_000;
     });
-    if (this.api.tileIndex && this.api.tile) {
-      for (const [cx, cz] of missing) this.loading.add(chunkKey(cx, cz));
-      let failure: unknown;
-      try {
-        failure = await this.loadTiles(missing);
-      } finally {
+    if (missing.length) {
+      const pending = this.loadMissing(missing).finally(() => {
         for (const [cx, cz] of missing) this.loading.delete(chunkKey(cx, cz));
-      }
+      });
+      for (const [cx, cz] of missing) this.loading.set(chunkKey(cx, cz), pending);
+      waiting.add(pending);
+    }
+    await Promise.all(waiting);
+    this.trim(centre);
+  }
+
+  private async loadMissing(missing: ReadonlyArray<readonly [number, number]>): Promise<void> {
+    if (this.api.tileIndex && this.api.tile) {
+      const failure = await this.loadTiles(missing);
       if (failure !== null) throw failure;
-      this.trim(centre);
       return;
     }
     const parts: Array<ReadonlyArray<readonly [number, number]>> = [];
     for (let i = 0; i < missing.length; i += BATCH) parts.push(missing.slice(i, i + BATCH));
-    for (const part of parts) for (const [cx, cz] of part) this.loading.add(chunkKey(cx, cz));
     // a few requests in flight at once (nearest parts first), each drawn as it lands: the view fills several times faster than one by one
     let next = 0;
     let failure: unknown = null;
     const worker = async (): Promise<void> => {
       while (next < parts.length) {
         const part = parts[next++]!;
-        if (failure !== null) {
-          for (const [cx, cz] of part) this.loading.delete(chunkKey(cx, cz));
-          continue;
-        }
+        if (failure !== null) return;
         try {
           this.requests++;
           const res = await this.api.chunks(part);
@@ -232,14 +236,11 @@ export class WorldSync {
         } catch (e) {
           for (const [cx, cz] of part) this.failedAt.set(chunkKey(cx, cz), Date.now());
           failure ??= e;
-        } finally {
-          for (const [cx, cz] of part) this.loading.delete(chunkKey(cx, cz));
         }
       }
     };
     await Promise.all(Array.from({ length: Math.min(PARALLEL, parts.length) }, worker));
     if (failure !== null) throw failure;
-    this.trim(centre);
   }
 
   /**
@@ -322,8 +323,7 @@ export class WorldSync {
       this.requests++;
       const res = await this.api.chunks(keys.slice(i, i + BATCH));
       for (const c of res.chunks) {
-        this.chunks.delete(chunkKey(c.cx, c.cz));
-        this.applySnapshot(c);
+        if (this.isLoaded(c.cx, c.cz)) this.applySnapshot(c);
       }
     }
   }
@@ -340,9 +340,10 @@ export class WorldSync {
       for (const ch of res.changes) this.applyChange(ch);
       if (res.changes.length) this.lastChange = Date.now();
       if (res.more) {
-        // the cursor moves only when every known chunk was read again; a failed reload is tried again at the next poll
         await this.reloadAll();
-        if (!lowered) this.since = Math.max(this.since, res.revision);
+        // A chunk loaded during the reload can still need older actions than the refreshed chunks.
+        this.since = res.revision;
+        for (const revision of this.chunks.values()) this.since = Math.min(this.since, revision);
       } else if (!lowered) this.since = Math.max(this.since, res.revision);
       this.onChanges(res);
     } finally {

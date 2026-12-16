@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { Walkers, type HomeResident } from "./walkers";
+import { LetterDrops, type DropHome } from "./letterDrops";
 import { WorldLife } from "./worldLife";
 import type { WorldCrowd } from "../api";
 import { Butterflies } from "./butterflies";
@@ -18,6 +19,7 @@ import { Birds, cornerLight, RING, disposeAmbient, groundHaze, hasTufts, landSha
 import { CoastMask, isCoastLand } from "./coast";
 import { coastalWater } from "./water";
 import { SeaLife, type SeaPlaces } from "./sealife";
+import { animalOn, GroundLife, wildlifePatch, type GroundLifeSpot } from "./groundLife";
 import { chooseViews, disposeOverview, OVERVIEW_ZOOM, OVERVIEW_ZOOM_OUT, overviewMesh, viewSwitch } from "./overview";
 import { CLOUD_SHADE, cloudStrength, daylight, disposeSky, motionOf, setSkyTime, worldMotion, type Daylight } from "./sky";
 import { Construction, type Cell } from "./construction";
@@ -67,6 +69,8 @@ interface Events {
   onClick(h: Hover, touch: boolean, tree?: { x: number; z: number }): void;
   canGreet?(): boolean;
   onGreet?(voice: number): void;
+  /** TG_014: a click on one of the viewer's own letters around their home */
+  onLetter?(id: number): void;
   onView(): void;
 }
 
@@ -199,6 +203,11 @@ export class WorldEngine {
   private tuftsShown = true;
   private readonly birds = new Birds();
   private readonly walkers = new Walkers();
+  /** TG_014: the letters lying around the homes in view */
+  private readonly drops = new LetterDrops();
+  private dropHomes: readonly DropHome[] = [];
+  private ownDrops: ReadonlySet<number> = new Set();
+  private dropFrame = 0;
   private online = 0;
   /** D173: the look of each walker, one code per page online (0..99: the last digit picks the kind, the tens the colours) */
   private costumes?: readonly number[];
@@ -207,10 +216,49 @@ export class WorldEngine {
 
   setOnline(crowd: WorldCrowd): void {
     this.life.notify(crowd.events);
+    if (crowd.you !== undefined && crowd.you !== this.selfCode) {
+      this.selfCode = crowd.you;
+      this.walkers.setSelf(this.selfCode, this.ownHome);
+      this.requestRender();
+    }
     for (const event of crowd.builds ?? []) this.playBuildCelebration(event);
     if (this.online === crowd.online && sameCodes(this.costumes, crowd.costumes)) return;
     this.online = crowd.online;
     this.costumes = crowd.costumes;
+    this.requestRender();
+  }
+  /** TG_014: the letters around the homes in view, and which of them are the viewer's own (those answer a click) */
+  setLetterDrops(homes: readonly DropHome[], own: ReadonlySet<number>): void {
+    this.dropHomes = homes;
+    this.ownDrops = own;
+    this.drops.set(homes, own, this.blockAt);
+    this.requestRender();
+  }
+  /** a letter was picked up: it rises and fades (frames run until it is gone, whatever the look) */
+  collectLetter(id: number): void {
+    this.drops.collect(id);
+    if (this.dropFrame) return;
+    let last = performance.now();
+    const step = (now: number) => {
+      this.dropFrame = 0;
+      if (this.disposed) return;
+      this.drops.update(Math.min(0.05, (now - last) / 1000));
+      last = now;
+      this.requestRender();
+      if (this.drops.flying) this.dropFrame = requestAnimationFrame(step);
+    };
+    this.dropFrame = requestAnimationFrame(step);
+  }
+  /** guests: this page's own walker (its look code from the heartbeat) and its home, if it lives at one */
+  private selfCode?: number;
+  private ownHome?: string;
+  /** called when this page's own walker goes into a finished home that it happened to pass */
+  set onHomeVisit(fn: ((key: string) => void) | undefined) {
+    this.walkers.onVisit = fn;
+  }
+  setOwnHome(key: string | null | undefined): void {
+    this.ownHome = key ?? undefined;
+    this.walkers.setSelf(this.selfCode, this.ownHome);
     this.requestRender();
   }
   /** TG_013 stage 9: people at their homes and the signs of a lesson just finished; both come with the plots in view and change only with them */
@@ -218,12 +266,14 @@ export class WorldEngine {
   private residents: readonly HomeResident[] = [];
   private lit: readonly LitHome[] = [];
   private homesSig = "";
-  setHomeLife(homes: ReadonlyArray<{ key: string; plot: readonly [number, number, number, number]; residents?: number; practisedAgo?: number; plaque?: { x: number; y: number; z: number }; mailbox?: FinishedHome["finish"] }>): void {
+  setHomeLife(homes: ReadonlyArray<{ key: string; plot: readonly [number, number, number, number]; status?: "building" | "completed"; residents?: number; practisedAgo?: number; plaque?: { x: number; y: number; z: number }; mailbox?: FinishedHome["finish"] }>): void {
     const residents = homes.filter((h) => (h.residents ?? 0) > 0).map((h) => ({ key: h.key, plot: h.plot, pages: h.residents! }));
     const lit = homes.filter((h) => h.practisedAgo !== undefined).map((h) => ({ key: h.key, plot: h.plot, ago: h.practisedAgo!, plaque: h.plaque ? { x: h.plaque.x, y: h.plaque.y, z: h.plaque.z } : undefined }));
     const finishes = homes.filter((h) => h.mailbox).map((h) => ({ plot: h.plot, finish: h.mailbox! }));
-    const sig = JSON.stringify([residents, lit, finishes]);
+    const houses = homes.filter((h) => h.status === "completed").map((h) => ({ key: h.key, plot: h.plot }));
+    const sig = JSON.stringify([residents, lit, finishes, houses]);
     if (sig === this.homesSig) return;
+    this.walkers.setHouses(houses);
     this.homesSig = sig;
     this.residents = residents;
     this.lit = lit;
@@ -305,6 +355,7 @@ export class WorldEngine {
     }
   }
   private readonly seaLife = new SeaLife(WATER_Y);
+  private readonly groundLife = new GroundLife();
   /** 2026-12-14: butterflies about the flowers in view (butterflies.ts) */
   private readonly butterflies = new Butterflies();
   /** 2026-12-14: now and then a pigeon sits on a letter (pigeon.ts) */
@@ -431,10 +482,12 @@ export class WorldEngine {
     this.scene.add(this.birds.group);
     this.walkers.group.visible = false;
     this.scene.add(this.walkers.group);
+    this.scene.add(this.drops.group);
     this.scene.add(this.homeLife.group);
     this.scene.add(this.interactions.group);
     this.seaLife.group.visible = false;
     this.scene.add(this.seaLife.group);
+    this.scene.add(this.groundLife.group);
     this.butterflies.group.visible = false;
     this.scene.add(this.butterflies.group);
     this.pigeon.group.visible = false;
@@ -536,6 +589,7 @@ export class WorldEngine {
   }
   /** neighbours may become hidden or visible: their meshes are rebuilt too */
   private touch(b: Block): void {
+    this.groundLife.invalidate(b.x, b.z);
     // the same neighbours lose their kept look (see Look): these are all the cells a look reads
     this.dirty.add(this.groupOf(b));
     this.overviewDirty.add(`${Math.floor(b.x / REGION)}:${Math.floor(b.z / REGION)}`);
@@ -1366,15 +1420,21 @@ export class WorldEngine {
   }
   /** TG_013 stage 6: planted trees in view, the tree being chosen, and the cells it may be planted in; each set is replaced as a whole */
   private treeGroup: THREE.Group | null = null;
+  private readonly plantedTreeCells = new Set<string>();
   private spotGroup: THREE.Group | null = null;
   setTrees(trees: ReadonlyArray<{ species: TreeSpecies; stage: number; x: number; z: number; ghost?: boolean }>): void {
     if (this.treeGroup) this.scene.remove(this.treeGroup);
     this.treeGroup = null;
+    this.plantedTreeCells.clear();
     if (trees.length) {
       const group = new THREE.Group();
       for (const t of trees) {
         const tree = buildTree(t.species, t.stage, t.x, t.z, !!t.ghost, type => this.materialsOf(type));
-        if (!t.ghost) tree.traverse(node => { node.userData.homeTree = { x: t.x, z: t.z }; });
+        if (!t.ghost) {
+          this.plantedTreeCells.add(cellKey(t.x, 0, t.z));
+          this.groundLife.invalidate(t.x, t.z);
+          tree.traverse(node => { node.userData.homeTree = { x: t.x, z: t.z }; });
+        }
         group.add(tree);
       }
       this.treeGroup = group;
@@ -1550,6 +1610,7 @@ export class WorldEngine {
     this.life.group.visible = on;
     if (!on) {
       this.butterflies.clear();
+      this.groundLife.clear();
       this.pigeon.clear();
       this.life.clear();
     }
@@ -1891,8 +1952,23 @@ export class WorldEngine {
 
   // ---------- frames and input ----------
 
+  /** TG_014: a full-screen book covers the map: no frames and no ambient motion until it is put away (one frame then catches up) */
+  private covered = false;
+  setCovered(on: boolean): void {
+    if (this.covered === on) return;
+    this.covered = on;
+    if (on && this.frame) {
+      cancelAnimationFrame(this.frame);
+      this.frame = 0;
+    }
+    if (!on) {
+      this.requestRender();
+      this.startAmbient();
+    }
+  }
+
   requestRender = (): void => {
-    if (this.frame || this.disposed) return;
+    if (this.frame || this.disposed || this.covered) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
       this.draw();
@@ -1903,7 +1979,7 @@ export class WorldEngine {
 
   /** the birds and the sea move only in the beautiful look, in a visible tab, while somebody used the page lately, without reduced motion */
   private get ambientOn(): boolean {
-    return this.quality === "beautiful" && !this.reducedMotion && !this.disposed && document.visibilityState === "visible" && performance.now() - this.lastInput < IDLE_MS;
+    return this.quality === "beautiful" && !this.reducedMotion && !this.disposed && !this.covered && document.visibilityState === "visible" && performance.now() - this.lastInput < IDLE_MS;
   }
   private wake = (): void => {
     this.lastInput = performance.now();
@@ -1922,7 +1998,8 @@ export class WorldEngine {
     const cost = Math.min(...this.perf.renders.slice(-3), Infinity);
     const wait = Number.isFinite(cost) ? Math.max(AMBIENT_FRAME_MS, 3 * cost) : AMBIENT_FRAME_MS;
     if (now - this.ambientLast >= wait) {
-      const dt = Math.min(0.1, (now - this.ambientLast) / 1000);
+      const elapsed = (now - this.ambientLast) / 1000;
+      const dt = Math.min(0.1, elapsed);
       this.ambientLast = now;
       const t = (this.ambientTime += dt);
       setSkyTime(t);
@@ -1931,8 +2008,11 @@ export class WorldEngine {
       this.waterLook.setTime(t);
       this.birds.update(dt, t, this.flightPath);
       this.walkers.step(dt);
+      if (!this.dropFrame) this.drops.update(dt);
       if (this.homeLife.moving) this.homeLife.update(dt, t);
       this.seaLife.update(dt, this.seaPlaces);
+      if (this.canSeeGroundLife) this.groundLife.update(Math.min(0.5, elapsed), this.groundLifeSpots, this.groundLifeVisible);
+      else this.groundLife.clear();
       this.butterflies.update(dt, t, this.flowerSpots);
       this.pigeon.update(dt, t, this.letterPerches, this.letterStands);
       this.life.update(dt, this.camera, this.blockAt, this.walkers, this.landInView, this.camera.zoom >= 0.7 && !this.shown.overview);
@@ -2036,7 +2116,48 @@ export class WorldEngine {
     },
   };
 
+  private get canSeeGroundLife(): boolean {
+    return this.camera.zoom >= 0.7 && !this.shown.overview && this.ambientOn;
+  }
+
+  private readonly wildlifePoint = new THREE.Vector3();
+  private readonly wildlifeScreen = new THREE.Vector2();
+  private readonly wildlifePlane = new THREE.Plane(UP_Y, -1);
+  private bareGround = (x: number, z: number): string | undefined => {
+    if (!this.coast.isKnown(x, z)) return;
+    const key = cellKey(x, 0, z);
+    const ground = this.cells.get(key);
+    if (!ground || !animalOn(ground.type) || this.plantedTreeCells.has(key)) return;
+    for (let y = 1; y <= WORLD.maxY; y++) if (this.has(x, y, z)) return;
+    return ground.type;
+  };
+
+  private groundLifeSpots = (): GroundLifeSpot[] => {
+    const byTerrain = new Map<string, GroundLifeSpot>();
+    // Sample all parts of the screen and keep one eligible spot per terrain.
+    const start = Math.floor(Math.random() * 64);
+    for (let i = 0; i < 64; i++) {
+      const sample = (start + i) % 64;
+      const col = sample % 8, row = Math.floor(sample / 8);
+      this.wildlifeScreen.set((col + Math.random() - 4) * .23, (row + Math.random() - 4) * .22);
+      this.raycaster.setFromCamera(this.wildlifeScreen, this.camera);
+      if (!this.raycaster.ray.intersectPlane(this.wildlifePlane, this.wildlifePoint)) continue;
+      const x = Math.round(this.wildlifePoint.x), z = Math.round(this.wildlifePoint.z);
+      const terrain = this.cells.get(cellKey(x, 0, z))?.type;
+      if (!terrain || !animalOn(terrain) || byTerrain.has(terrain)) continue;
+      const patch = wildlifePatch(x, z, terrain, this.bareGround);
+      if (patch) byTerrain.set(terrain, { x, z, terrain, patch });
+    }
+    return [...byTerrain.values()];
+  };
+
+  private groundLifeVisible = ({ x, z }: GroundLifeSpot): boolean => {
+    const p = this.wildlifePoint.set(x, 1, z).project(this.camera);
+    return Math.abs(p.x) < .92 && Math.abs(p.y) < .9 && Math.abs(p.z) < 1;
+  };
+
   private draw(): void {
+    this.groundLife.group.visible = this.canSeeGroundLife;
     // grass tufts are below a pixel when zoomed far out: not drawn there (one draw call per region and kind of grass saved)
     const tufts = this.camera.zoom >= TUFT_ZOOM;
     if (tufts !== this.tuftsShown) {
@@ -2127,7 +2248,10 @@ export class WorldEngine {
     this.shadowDirty = false;
     this.frames++;
     const r0 = performance.now();
-    if (this.walkers.group.visible) this.walkers.sync(this.online, this.blockAt, this.costumes, this.residents);
+    if (this.walkers.group.visible) {
+      this.walkers.sync(this.online, this.blockAt, this.costumes, this.residents);
+      this.walkers.turnLetters(this.controls.getAzimuthalAngle());
+    }
     this.renderer.render(this.scene, this.camera);
     keepLast(this.perf.renders, performance.now() - r0);
   }
@@ -2202,6 +2326,14 @@ export class WorldEngine {
     // a click, not a drag: the pointer stayed within a few pixels and was not held long
     if (!d || d.id !== e.pointerId || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6 || performance.now() - d.t > 700) return;
     const hit = this.pick(e.clientX, e.clientY);
+    // TG_014: one's own letter in front of whatever else the click hits is picked up
+    if (this.events.onLetter && this.ownDrops.size) {
+      const letter = this.drops.pick(this.raycaster.ray);
+      if (letter !== null) {
+        this.events.onLetter(letter);
+        return;
+      }
+    }
     if (this.treeGroup && this.events.canGreet?.()) {
       const first = this.raycaster.intersectObject(this.treeGroup, true)[0];
       if (first?.object.userData.homeTree) {
@@ -2270,8 +2402,11 @@ export class WorldEngine {
     this.parts.clear();
     this.birds.dispose();
     this.walkers.dispose();
+    this.drops.dispose();
+    cancelAnimationFrame(this.dropFrame);
     this.seaLife.dispose();
     this.butterflies.dispose();
+    this.groundLife.dispose();
     this.pigeon.dispose();
     this.life.dispose();
     disposeAmbient();

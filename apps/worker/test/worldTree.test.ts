@@ -4,6 +4,8 @@ import { TREE_CLEAR_HEIGHT, acceptedTypes, blockType, defaultRecipe, plotOf, pla
 import { Jar, raw, signInByEmail } from "./authHelpers.js";
 import { MeteredD1 } from "./d1meter.js";
 import { count, makeApp, resetDb, type App, type Clock } from "./helpers.js";
+import { Store } from "../src/store.js";
+import { runLetters } from "../src/worldLetters.js";
 
 const db = env.DB;
 const start = (): Clock => ({ ms: Date.parse("2026-12-02T12:00:00Z") });
@@ -345,6 +347,117 @@ describe("TG_013 stage 6: the tree completes the home", () => {
       expect((await raw(app, "GET", `/api/v1/world/home/${"0".repeat(24)}/plaque`)).status).toBe(404);
       await db.prepare("UPDATE world_homes SET status = 'building', expires_ms = ?1 WHERE owner_id = ?2").bind(clock.ms + DAY, a.id).run();
       expect((await raw(app, "GET", `/api/v1/world/home/${key}/plaque`)).status).toBe(404);
+    });
+
+    it("TG_014 letters: practice after the start makes letters by each letter's own count, at most 15 around the home, picked up only by the owner", async () => {
+      const { clock, app, a } = await done();
+      await board(a.id);
+      const store = new Store(env.DB, env);
+      const run = () => runLetters(store, new Date(clock.ms));
+      let lesson = 0;
+      const practise = async (facts: Array<[string, number, number]>, lang = "en") => {
+        clock.ms += 60_000;
+        const ended = new Date(clock.ms).toISOString();
+        await db.batch([
+          db.prepare("INSERT INTO key_lessons(id, owner_id, status, rules_version, target_cpm, keys_json, text_json, started_at, ended_at, active_ms, chars_typed, errors, best_char_streak, facts_version, facts_json, lang) VALUES (?1, ?2, 'completed', 'keys-guided-v4', 200, '{}', '[]', ?3, ?3, 1000, 10, 0, 1, 1, ?4, ?5)")
+            .bind(`letters-${++lesson}`, a.id, ended, JSON.stringify(facts.map(([l, h, m]) => [l, h, m, 100])), lang),
+          db.prepare("UPDATE owner_state SET last_ended_at = ?2 WHERE owner_id = ?1 AND lang = ?3").bind(a.id, ended, lang),
+        ]);
+      };
+      const album = async (p: Player | null = a) => (await raw(app, "GET", "/api/v1/world/letters", p ? { jar: p.jar } : {})).body;
+      // a lesson before the feature first sees the home never counts: the first run only starts the count
+      await practise([["e", 900, 0]]);
+      expect(await run()).toBe(0);
+      expect(await count("world_letter_progress")).toBe(1);
+      await practise([["e", 450, 5], ["q", 150, 0], ["t", 300, 100]]);
+      expect(await run()).toBe(2);
+      expect(await run()).toBe(0);
+      const first = await album();
+      expect(first.home).toBe("completed");
+      expect(first.waiting.map((w: [number, string, string]) => w[2])).toEqual(["e", "e"]);
+      // two overlapping runs over the same new lesson make its letters once
+      await practise([["e", 200, 0]]);
+      expect((await Promise.all([run(), run()])).reduce((x, y) => x + y, 0)).toBe(1);
+      // q carries 150: 50 more make one q
+      await practise([["q", 50, 0]]);
+      expect(await run()).toBe(1);
+      // at most 15 lie around; the rest is not kept
+      await practise([["a", 200 * 30, 0]]);
+      expect(await run()).toBe(11);
+      expect((await album()).waiting).toHaveLength(15);
+      // everybody sees them with the plots in view (letter and place only)
+      const plots = (await raw(app, "GET", "/api/v1/world/homes?keys=1:1,0:0,1:0,0:1,2:1,1:2,2:2")).body.plots;
+      expect(plots.find((p: { status: string }) => p.status === "completed").letters).toHaveLength(15);
+      // a hidden board entry hides them from everybody else
+      await board(a.id, 1);
+      expect((await raw(app, "GET", "/api/v1/world/homes?keys=1:1,0:0,1:0,0:1,2:1,1:2,2:2")).body.plots.find((p: { status: string }) => p.status === "completed").letters).toBeUndefined();
+      await board(a.id, 0);
+      // another account cannot pick them up; the owner picks one once
+      const b = await player(app, clock, "b@example.test");
+      const id = first.waiting[0][0];
+      expect((await raw(app, "POST", `/api/v1/world/letters/${id}/collect`, { jar: b.jar })).body).toEqual({ picked: null, total: 0 });
+      expect((await raw(app, "POST", `/api/v1/world/letters/${id}/collect`)).status).toBe(401);
+      expect((await raw(app, "POST", `/api/v1/world/letters/${id}/collect`, { jar: a.jar })).body).toEqual({ picked: { lang: "en", letter: "e", count: 1 }, total: 1 });
+      expect((await raw(app, "POST", `/api/v1/world/letters/${id}/collect`, { jar: a.jar })).body).toEqual({ picked: null, total: 1 });
+      const after = await album();
+      expect(after.total).toBe(1);
+      expect(after.pages.find((p: { lang: string }) => p.lang === "en").letters).toEqual({ e: 1 });
+      expect(after.waiting).toHaveLength(14);
+      // a guest's album is empty; letters left for three days disappear
+      expect(await album(null)).toMatchObject({ home: "none", total: 0, waiting: [] });
+      clock.ms += 3 * DAY + 1000;
+      await run();
+      expect((await album()).waiting).toHaveLength(0);
+      // deleting the account forgets the album and the progress
+      for (let i = 0; i < 5; i++) if ((await raw(app, "POST", "/api/v1/account/delete", { jar: a.jar, body: { confirm: "DELETE" } })).body?.done) break;
+      expect(await count("world_letter_album")).toBe(0);
+      expect(await count("world_letter_progress")).toBe(0);
+    }, 20_000);
+
+    it("guests: one visit counts per visitor, home and UTC day, only from an open page, never the owner's own, an anonymous or a blocked visitor", async () => {
+      const { clock, app, a, key } = await done();
+      const b = await player(app, clock, "b@example.test");
+      const c = await player(app, clock, "c@example.test");
+      const viewer = (p: Player) => (p === a ? "a" : p === b ? "b" : "c") + "0123456789abcdef0123456";
+      const beat = (p: Player) => raw(app, "POST", "/api/v1/world/presence", { jar: p.jar, body: { viewer: viewer(p) } });
+      const visit = (p: Player | null, as = viewer(p ?? b)) => {
+        clock.ms += 1000;
+        return raw(app, "POST", `/api/v1/world/home/${key}/visit`, { ...(p ? { jar: p.jar } : {}), body: { viewer: as } });
+      };
+      const guests = async () => (await raw(app, "GET", `/api/v1/world/home/${key}/plaque`)).body.guests;
+      expect(await guests()).toEqual({ today: 0, total: 0 });
+      // no open page yet: nothing counts
+      expect((await visit(b)).body).toEqual({ counted: false });
+      expect((await beat(b)).status).toBe(200);
+      expect((await visit(b)).body).toEqual({ counted: true });
+      expect((await visit(b)).body).toEqual({ counted: false });
+      expect(await guests()).toEqual({ today: 1, total: 1 });
+      // the owner at their own home, an anonymous page and a bad key
+      await beat(a);
+      expect((await visit(a)).body).toEqual({ counted: false });
+      expect((await visit(null)).body).toEqual({ counted: false });
+      expect((await raw(app, "POST", "/api/v1/world/home/not-a-key/visit", { jar: b.jar, body: { viewer: viewer(b) } })).status).toBe(404);
+      // a blocked builder's visit never counts
+      await beat(c);
+      await db.prepare("INSERT INTO world_blocked(owner_id, created_at) VALUES (?1, 'x')").bind(c.id).run();
+      expect((await visit(c)).body).toEqual({ counted: false });
+      await db.prepare("DELETE FROM world_blocked WHERE owner_id = ?1").bind(c.id).run();
+      expect((await visit(c)).body).toEqual({ counted: true });
+      expect(await guests()).toEqual({ today: 2, total: 2 });
+      // a new UTC day: the same visitor counts again and today starts over; rows older than yesterday are dropped
+      clock.ms += DAY;
+      await beat(b);
+      expect((await visit(b)).body).toEqual({ counted: true });
+      expect(await guests()).toEqual({ today: 1, total: 3 });
+      clock.ms += 2 * DAY;
+      await beat(b);
+      expect((await visit(b)).body).toEqual({ counted: true });
+      expect(await count("world_home_visits")).toBe(1);
+      expect(await guests()).toEqual({ today: 1, total: 4 });
+      // deleting the visitor's account forgets their visits; the total stays
+      for (let i = 0; i < 5; i++) if ((await raw(app, "POST", "/api/v1/account/delete", { jar: b.jar, body: { confirm: "DELETE" } })).body?.done) break;
+      expect(await count("world_home_visits")).toBe(0);
+      expect(await guests()).toEqual({ today: 0, total: 4 });
     });
 
     it("highlights need the owner's consent AND a visible leaderboard entry; a hidden entry gives a generic plaque; deleting hides it", async () => {

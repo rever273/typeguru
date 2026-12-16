@@ -62,6 +62,7 @@ const world = {
       "street": "街道与城镇",
       "harbor": "水域与码头",
       "unique": "独特",
+      "rare": "稀有（用字母）",
       "winter": "冬季与节日"
     },
     "viewLabel": "3D 世界",
@@ -351,7 +352,7 @@ const world = {
       "nextReach": "缺少的土地尚未接触陆地：请从海岸或自己的土地向外扩展。",
       "nextBlock": "<material>{{name}}</material> — 放在 {{x}}、{{y}}、{{z}}。",
       "copyMaterial": "复制材料名称",
-      "nextBlocked": "暂时无法在 {{x}}, {{y}}, {{z}} 放置{{name}}。",
+      "nextBlocked": "暂时无法在 {{x}}, {{y}}, {{z}} 放置<material>{{name}}</material>。",
       "nextTree": "在下方选择树种，点选院子里高亮的格子，再点击种植。",
       "nextDone": "这里的一切都已就位。",
       "finished": "做得好！你的建筑已经完成。",
@@ -460,6 +461,21 @@ const world = {
       "footerDay": "TypeGuru · UTC 日",
       "footerTotal": "TypeGuru"
     },
+    "album": {
+      "button": "字母相册",
+      "title": "字母相册",
+      "collected": "已收集字母：{{n}}",
+      "kinds": "本页 {{of}} 个字母中已有 {{n}} 个（共 {{page}} 枚）",
+      "hint": "练习打字：你打得好的字母会出现在你家周围。把它们捡起来，填满相册。",
+      "waiting": "你家周围有 {{n}} 个字母在等你。请在它们消失前捡起（3 天）。",
+      "noHome": "练习时，字母会出现在你家周围，用来填满相册。先建一座房子，才能开始收集。",
+      "buildHome": "建造房子",
+      "prev": "上一种语言",
+      "next": "下一种语言",
+      "letter": "{{letter}}：{{n}}",
+      "picked": "相册 +1 {{letter}}（共 {{n}} 个字母）",
+      "rare": "用字母换稀有物件",
+    },
     "plaque": {
       "title": "名牌",
       "loading": "加载中…",
@@ -471,6 +487,7 @@ const world = {
       "wpm": "最佳速度：{{n}} WPM",
       "accuracy": "准确率：{{n}}%",
       "level": "等级 {{n}}",
+      "guests": "今日访客：{{today}} · 累计：{{total}}",
       "visit": "前往"
     },
     "try": {
@@ -564,6 +581,7 @@ const world = {
     "hintDestroy": "单击方块拆除 · {{drag}} · 滚轮缩放",
     "hover": {
       "build": "{{name}} 位于 {{x}}, {{y}}, {{z}} · 价格 {{price}}",
+      "buildLetters": "{{name}} 位于 {{x}}, {{y}}, {{z}} · {{total}} 个字母，至少 {{kinds}} 种",
       "destroy": "拆除位于 {{x}}, {{y}}, {{z}} 的 {{name}} · 价格 {{price}}",
       "destroyFree": "拆除位于 {{x}}, {{y}}, {{z}} 的 {{name}} · 免费，建造不到一分钟",
       "look": "位于 {{x}}, {{y}}, {{z}} 的 {{name}}",
@@ -599,6 +617,11 @@ const world = {
       "alphabet": "A–Z"
     },
     "notEnough": "积分不足：需要 {{price}}，你有 {{balance}}（还差 {{missing}}）。再练一两课就够了。",
+    "rare": {
+      "tag": "{{total}} 个字母",
+      "price": "花费相册中的 {{total}} 个字母，至少 {{kinds}} 种不同",
+      "notEnough": "这个物件需要 {{total}} 个字母，至少 {{kinds}} 种不同。你的相册里有 {{have}} 个字母，共 {{haveKinds}} 种。练习时字母会出现在你的家旁边；会先用掉数量最多的字母。"
+    },
     "noWebgl": "此浏览器无法显示 3D 图形，因此无法使用 TypeWorld。练习功能照常可用。",
     "errors": {
       "NOT_ADMIN": "只有管理员可以这样做。",
@@ -617,6 +640,7 @@ const world = {
       "WORLD_BLOCKED": "此账户已被停止编辑世界。",
       "WORLD_RATE_LIMITED": "一次改动太多，请放慢一点。",
       "NOT_ENOUGH_POINTS": "积分不足。",
+      "NOT_ENOUGH_LETTERS": "你的相册里字母不够，无法放置这个物件。",
       "CELL_OCCUPIED": "这个格子已被占用。",
       "FIRST_BLOCK_AT_CENTRE": "世界的第一个方块必须是位于中心 (0, 0) 的陆地。",
       "NO_ADJACENT_LAND": "新陆地必须与已有陆地共享一条边，不能只接触一个角。",
@@ -975,6 +999,22 @@ const world = {
     "wise_owl": "智慧猫头鹰",
     "great_scroll": "巨型卷轴",
     "abc_blocks": "字母积木",
+    "manhole_cover": "井盖",
+    "rubber_duck": "巨型橡皮鸭",
+    "kick_scooter": "滑板车",
+    "inkwell": "墨水瓶与羽毛笔",
+    "street_clock": "街钟",
+    "phone_booth": "电话亭",
+    "vending_machine": "自动售货机",
+    "hourglass": "沙漏",
+    "gramophone": "留声机",
+    "golden_key": "金钥匙",
+    "magic_lamp": "神灯",
+    "grand_piano": "三角钢琴",
+    "carousel": "旋转木马",
+    "armillary_sphere": "浑天仪",
+    "royal_crown": "王冠",
+    "golden_ring": "巨大的金戒指",
     "trash_bin": "垃圾桶",
     "mailbox": "邮箱",
     "traffic_light": "红绿灯",

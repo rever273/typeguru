@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { blockType, isFlat, isTopless, lessonText, restsOnFloor, WORLD } from "@typeguru/core";
-import { COMMUNITY, landRuns, MONUMENTS, monumentCells, monumentFootprint, monumentPrice } from "@typeguru/core/community";
+import { COMMUNITY, landRuns, MONUMENTS, monumentCells, monumentFootprint, monumentOpening, monumentPrice, monumentStructure } from "@typeguru/core/community";
 import { guestOwnerId } from "../src/guest.js";
 import { communityForgetStatements, communityLand, runCommunity } from "../src/community.js";
 import { Store } from "../src/store.js";
@@ -153,6 +153,39 @@ describe("shared monuments (D168)", () => {
     expect((await builds("babel"))!).toMatchObject({ total, placed: total });
     expect((await builds("babel"))!.finished_at).not.toBeNull();
     expect((await db.prepare("SELECT community FROM world_meta WHERE id = 1").first<{ community: string | null }>())!.community).toBeNull();
+  });
+
+  it("D188: a finished monument keeps only its structure's columns; the land around it opens for building and removing", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const jar = await signInByEmail(app, clock, "boss2@example.test");
+    const id = (await db.prepare('SELECT id FROM "user" WHERE email = ?1').bind("boss2@example.test").first<{ id: string }>())!.id;
+    await db.prepare("INSERT INTO user_roles(user_id, role) VALUES (?1, 'admin')").bind(id).run();
+    expect((await runCommunity(store(), new Date(clock.ms), babelOnly)).started).toBe("babel");
+    const kept = monumentStructure("babel");
+    const opening = monumentOpening("babel");
+    expect(kept.length).toBeGreaterThan(100);
+    expect(opening.length).toBeGreaterThan(100);
+    expect(kept.length + opening.length).toBe(monumentFootprint("babel").length);
+    const reserved = () => db.prepare("SELECT COUNT(*) AS c FROM community_reserved WHERE slug = 'babel'").first<{ c: number }>().then((r) => r!.c);
+    expect(await reserved()).toBe(monumentFootprint("babel").length);
+    const build = (n: number, [x, z]: [number, number]) => raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: `req-open-${n}`, x, y: 0, z, type: "grass", rot: 0, price: 10, admin: true } });
+    expect((await build(1, opening[0]!)).body.error?.code).toBe("ZONE_RESERVED");
+    const outline = (await raw(app, "GET", "/api/v1/community/land")).body.runs;
+    expect(outline).toEqual(communityLand());
+
+    // the last block is placed: the columns of the structure stay, the others open
+    const total = monumentCells("babel").length;
+    await db.prepare("UPDATE community_builds SET placed = ?1, total = ?2 WHERE slug = 'babel'").bind(total, total + 5).run();
+    expect((await runCommunity(store(), new Date(clock.ms), babelOnly)).finished).toBe("babel");
+    expect(await reserved()).toBe(kept.length);
+    expect((await build(2, kept[0]!)).body.error?.code).toBe("ZONE_RESERVED");
+    expect((await build(3, opening[0]!)).status).toBe(201);
+    // the outline served to the world follows: only the structure's columns are drawn for it now
+    const after = (await raw(app, "GET", "/api/v1/community/land")).body.runs;
+    expect(after).toEqual(communityLand(new Set(["babel"])));
+    const width = (runs: number[][]) => runs.reduce((sum, [, x0, x1]) => sum + x1! - x0! + 1, 0);
+    expect(width(after)).toBe(width(outline) - opening.length);
   });
 
   it("a repeated completion queues once; a guest's queue and share move to the account on sign-in; deleting the account removes them", async () => {

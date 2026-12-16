@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CommunityStatus } from '@typeguru/contracts';
 import { fetchCommunity } from '../api';
@@ -13,6 +13,45 @@ const hiddenNow = (): boolean => {
         return false;
     }
 };
+
+/** how long the strip's place has to hold still before it shows again */
+const SETTLE_MS = 300;
+
+/**
+ * The strip stands in the page under the keyboard, whose size changes: a lesson loads, the person signs out, the layout, the keyboard or
+ * the text changes size. Instead of guessing every such moment, the strip watches its own place on the page: whenever that place moves
+ * it is hidden at once, and it fades in again once the place has held still for SETTLE_MS. So it may move, but it never visibly jumps.
+ * It also starts hidden, so a page load shows it only where it stays.
+ */
+function useSteady(el: HTMLElement | null): boolean {
+    const [steady, setSteady] = useState(false);
+    useLayoutEffect(() => {
+        if (!el) return;
+        let last = Number.NaN;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const check = () => {
+            // the place on the page, not in the window: scrolling does not move it
+            const top = el.getBoundingClientRect().top + window.scrollY;
+            if (Math.abs(top - last) < 1) return;
+            last = top;
+            setSteady(false);
+            clearTimeout(timer);
+            timer = setTimeout(() => setSteady(true), SETTLE_MS);
+        };
+        check();
+        // anything above the strip that changes size changes the size of its section and of the page
+        const watch = new ResizeObserver(check);
+        watch.observe(document.documentElement);
+        if (el.parentElement) watch.observe(el.parentElement);
+        window.addEventListener('resize', check);
+        return () => {
+            clearTimeout(timer);
+            watch.disconnect();
+            window.removeEventListener('resize', check);
+        };
+    }, [el]);
+    return steady;
+}
 
 /** a share of the monument in percent; one lesson is a few thousandths of one, so a person's share shows three decimals */
 const pct = (part: number, total: number, digits = 2): string => ((Math.min(part, total) / Math.max(1, total)) * 100).toFixed(digits);
@@ -30,6 +69,8 @@ export function CommunityStrip({ onNavigate }: { onNavigate: (path: string) => v
     /** the strip was just opened from the corner button: only then it slides in (not on every page load) */
     const [opened, setOpened] = useState(false);
     const [now, setNow] = useState<CommunityStatus['active']>(null);
+    const [strip, setStrip] = useState<HTMLDivElement | null>(null);
+    const steady = useSteady(strip);
     useEffect(() => {
         let off = false;
         let later: ReturnType<typeof setTimeout> | null = null;
@@ -96,7 +137,11 @@ export function CommunityStrip({ onNavigate }: { onNavigate: (path: string) => v
             </button>
         );
     return (
-        <div className={`community-strip${leaving ? ' community-strip-leaving' : opened ? ' community-strip-unfold' : ''}`} data-testid="community-strip">
+        <div
+            ref={setStrip}
+            className={`community-strip${leaving ? ' community-strip-leaving' : opened ? ' community-strip-unfold' : ''}${steady ? '' : ' community-strip-settling'}`}
+            data-testid="community-strip"
+        >
             <div className="community-strip-text">
                 <div>
                     <i className="pi pi-building" aria-hidden="true" /> {t('community.strip', { percent: pct(now.placed, now.total), n: now.ord })}

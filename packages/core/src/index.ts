@@ -18,4 +18,5 @@ export * from "./homePlans.js";
 export * from "./homeTree.js";
 export * from "./homeCosmetics.js";
 export * from "./tower.js";
+export * from "./letters.js";
 export * from "./recap.js";

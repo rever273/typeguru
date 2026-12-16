@@ -74,7 +74,6 @@ export function Login({ onNavigate }: { onNavigate: (path: string) => void }) {
   const needsCheck = Boolean(config?.turnstileSiteKey);
   // a server from before `providers` says only whether Google is on
   const providers: SocialProvider[] = config?.providers ?? (config?.google ? ["google"] : []);
-  const others = providers.filter((p) => p !== "google");
   const cleanEmail = email.trim();
 
   const sendCode = async () => {
@@ -151,31 +150,21 @@ export function Login({ onNavigate }: { onNavigate: (path: string) => void }) {
             <button type="button" className="btn" onClick={() => void guarded(lost.go, true)} disabled={busy} data-testid="login-anyway">{t("login.anyway")}</button>
           </p>
         )}
-        {providers.includes("google") && (
-          <p>
-            <button type="button" className="btn btn-primary login-google" onClick={() => void social("google")} disabled={busy} data-testid="login-google">
-              <i className="pi pi-google" aria-hidden="true" /> {t("login.google")}
-            </button>
-          </p>
-        )}
-        {others.length > 0 && (
-          <div className="login-providers">
-            {others.map((p) => (
-              <button key={p} type="button" className="btn" onClick={() => void social(p)} disabled={busy} aria-label={t("login.continueWith", { provider: PROVIDERS[p].name })} data-testid={`login-${p}`}>
-                <i className={`pi ${PROVIDERS[p].icon}`} aria-hidden="true" /> {PROVIDERS[p].name}
-              </button>
-            ))}
-          </div>
-        )}
-        {providers.length > 0 && <p className="muted small login-or">{t("login.or")}</p>}
         {step === "email" ? (
           <form onSubmit={(e) => { e.preventDefault(); void sendCode(); }} className="login-form">
             <label>
               {t("login.email")}
-              <input className="ym-disable-keys" type="email" autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} required data-testid="login-email" />
+              <span className="login-field">
+                <i className="pi pi-mail" aria-hidden="true" />
+                <input className="ym-disable-keys" type="email" autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} required data-testid="login-email" />
+              </span>
             </label>
             {config?.turnstileSiteKey && <TurnstileBox siteKey={config.turnstileSiteKey} onToken={setToken} resetKey={tokenReset} />}
-            <p><button type="submit" className="btn" disabled={busy || !config} data-testid="login-send">{waiting ? t("login.checking") : t("login.sendCode")}</button></p>
+            <p>
+              <button type="submit" className="btn btn-primary login-wide" disabled={busy || !config} data-testid="login-send">
+                <i className="pi pi-send" aria-hidden="true" /> {waiting ? t("login.checking") : t("login.sendCode")}
+              </button>
+            </p>
             <p className="muted small">{t("login.codeNote")}</p>
           </form>
         ) : (
@@ -183,17 +172,33 @@ export function Login({ onNavigate }: { onNavigate: (path: string) => void }) {
             <p className="small">{import.meta.env.DEV ? <Trans i18nKey="login.devSink" components={{ code: <code /> }} /> : <Trans i18nKey="login.sentTo" values={{ email: cleanEmail }} components={{ b: <b /> }} />}</p>
             <label>
               {t("login.code")}
-              <input ref={codeInput} className="ym-disable-keys" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} data-testid="login-code" />
+              <span className="login-field">
+                <i className="pi pi-key" aria-hidden="true" />
+                <input ref={codeInput} className="ym-disable-keys" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} data-testid="login-code" />
+              </span>
             </label>
             <p>
-              <button type="submit" className="btn btn-primary" disabled={busy || code.length !== 6} data-testid="login-verify">{t("common.logIn")}</button>{" "}
+              <button type="submit" className="btn btn-primary" disabled={busy || code.length !== 6} data-testid="login-verify"><i className="pi pi-sign-in" aria-hidden="true" /> {t("common.logIn")}</button>{" "}
               <button type="button" className="btn" onClick={() => void sendCode()} disabled={busy || wait > 0 || (needsCheck && !token)} data-testid="login-resend">
                 {wait > 0 ? t("login.sendAgainIn", { seconds: wait }) : t("login.sendNew")}
               </button>
             </p>
             {config?.turnstileSiteKey && <TurnstileBox siteKey={config.turnstileSiteKey} onToken={setToken} resetKey={tokenReset} />}
-            <p><button type="button" className="link small" onClick={() => { setStep("email"); setError(null); }}>{t("login.differentEmail")}</button></p>
+            <p><button type="button" className="link small" onClick={() => { setStep("email"); setError(null); }}><i className="pi pi-arrow-left" aria-hidden="true" /> {t("login.differentEmail")}</button></p>
           </form>
+        )}
+        {step === "email" && providers.length > 0 && (
+          <>
+            <p className="login-or"><span>{t("login.or")}</span></p>
+            <div className="login-providers">
+              {providers.map((p) => (
+                <button key={p} type="button" className={`btn login-provider login-${p}`} onClick={() => void social(p)} disabled={busy}
+                  aria-label={t("login.continueWith", { provider: PROVIDERS[p].name })} data-testid={`login-${p}`}>
+                  <i className={`pi ${PROVIDERS[p].icon}`} aria-hidden="true" /> {PROVIDERS[p].name}
+                </button>
+              ))}
+            </div>
+          </>
         )}
       </div>
     </section>

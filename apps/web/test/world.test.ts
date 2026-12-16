@@ -127,7 +127,8 @@ describe("sidewalk walkers", () => {
     crowd.sync(8, clear);
     for (let i = 0; i < 200; i++) crowd.step(0.1);
     const batch = crowd.group.children[0] as import("three").InstancedMesh;
-    expect(crowd.group.children).toHaveLength(1);
+    // one batched mesh (a wizard turning into a letter adds a small glyph mesh for a second: not a second crowd)
+    expect(crowd.group.children.filter((child) => (child as import("three").InstancedMesh).isInstancedMesh)).toHaveLength(1);
     expect(batch.count).toBeGreaterThanOrEqual(parts * 8);
     expect(batch.count).toBeLessThanOrEqual((parts + 4) * 8);
     const colours = batch.instanceColor!;
@@ -352,6 +353,36 @@ describe("TypeWorld chunk wire form", () => {
 });
 
 describe("TypeWorld sync", () => {
+  it.each(["chunks", "tiles"])("waits for an already loading area via %s before the recap can highlight it", async (mode) => {
+    const sink = sinkOf();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const chunk = { cx: 0, cz: 0, revision: 1, ...packChunk(0, 0, [{ id: 1, x: 0, y: 0, z: 0, type: "grass", rot: 0 }]) };
+    const sync = new WorldSync(sink, {
+      chunks: async () => {
+        await gate;
+        return { revision: 1, chunks: [chunk] };
+      },
+      changes: async () => ({ revision: 1, changes: [], more: false, figures: empty, wallet }),
+      ...(mode === "tiles" ? {
+        tileIndex: async () => ({ revision: 1, tiles: [[0, 0, "1.1.1"]] as Array<[number, number, string]> }),
+        tile: async (tx: number, tz: number, key: string) => {
+          await gate;
+          return { tx, tz, key, revision: 1, chunks: [chunk] };
+        },
+      } : {}),
+    });
+    const camera = sync.ensure([[0, 0]]);
+    let ready = false;
+    const recap = sync.ensure([[0, 0]]).then(() => { ready = true; });
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(ready).toBe(false);
+    release();
+    await Promise.all([camera, recap]);
+    expect(sink.blocks.has(1)).toBe(true);
+    expect(sync.requests).toBe(mode === "tiles" ? 2 : 1);
+  });
+
   it("applies the actions after a snapshot once, in order; a late snapshot never brings back a removed block", async () => {
     const sink = sinkOf();
     const changes: WorldChanges = { revision: 12, changes: [build(10, 1, 0, 0), destroy(11, 3, 0, 0, 0), build(12, -1, 0, -1)], more: false, figures: empty, wallet };
@@ -490,6 +521,45 @@ describe("TypeWorld sync", () => {
     await sync.poll();
     expect(asked).toEqual([101, 100]);
     expect(sink.blocks.has(101)).toBe(true);
+  });
+
+  it("catches up a chunk that loads during a full refresh without reloading the other chunks again", async () => {
+    const sink = sinkOf();
+    let release!: () => void;
+    let started!: () => void;
+    const waiting = new Promise<void>((resolve) => { release = resolve; });
+    const reloading = new Promise<void>((resolve) => { started = resolve; });
+    const asked: number[] = [];
+    const snapshot = (cx: number, cz: number, revision: number) => ({ cx, cz, revision, types: [], data: [] });
+    const sync = new WorldSync(sink, {
+      chunks: async (keys) => {
+        started();
+        await waiting;
+        return { revision: 100, chunks: keys.map(([cx, cz]) => snapshot(cx, cz, 100)) };
+      },
+      changes: async (since) => {
+        asked.push(since);
+        return {
+          revision: 100,
+          changes: since < 6 ? [build(6, 17, 0, 0)] : [],
+          more: asked.length === 1,
+          figures: empty,
+          wallet,
+        };
+      },
+    });
+    sync.since = 10;
+    sync.applySnapshot(snapshot(0, 0, 10));
+    const poll = sync.poll();
+    await reloading;
+    sync.applySnapshot(snapshot(1, 0, 5));
+    release();
+    await poll;
+    await sync.poll();
+    expect(asked).toEqual([10, 5]);
+    expect(sink.blocks.has(6)).toBe(true);
+    expect(sync.since).toBe(100);
+    expect(sync.requests).toBe(1);
   });
 
   it("a confirmed own build takes its real id in place; a build stored differently is replaced as before", async () => {

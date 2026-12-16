@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ACHIEVEMENT_PIECES, blockType, isSpecial, unlockProgress, buildFactor, isSeaLevel, isUnlocked, unlockedGroup, unlockNeed, removalKind, removalPrice, type NeighbourAt, isTopless, BLOCK_CATEGORIES, BLOCK_TYPES, buildShapeError, cellKey, chunkOf, findShore, flatError, holdsDecor, isWallDecor, pickCoastChunk, placementError, removalError, slotOf, slotsClash, wallBehind, wallError, wallRot, wallRotAt, wouldFloat, WORLD, type LandChunk, type MapView } from "../src/world.js";
+import { ACHIEVEMENT_PIECES, blockType, isSpecial, unlockProgress, buildFactor, isSeaLevel, isUnlocked, unlockedGroup, unlockNeed, removalKind, removalPrice, type NeighbourAt, isTopless, BLOCK_CATEGORIES, BLOCK_TYPES, buildShapeError, cellKey, chunkOf, findShore, flatError, holdsDecor, isWallDecor, pickCoastChunk, placementError, removalError, slotOf, slotsClash, wallBehind, wallError, wallRot, wallRotAt, floatingAfter, wouldFloat, WORLD, type LandChunk, type MapView } from "../src/world.js";
 
 const mapOf = (cells: Array<[number, number, number]>): MapView => {
   const set = new Set(cells.map(([x, y, z]) => cellKey(x, y, z)));
@@ -68,6 +68,13 @@ describe("TypeWorld floating and thin blocks (D129)", () => {
     expect(wouldFloat(m, 3, 5, 0)).toBe(false);
     expect(removalError(m, 3, 5, 0)).toBeNull();
     expect(removalError(m, 0, 2, 0)).toBe("WOULD_FLOAT");
+    // the blocks that would hang are named, one detached piece after another, so the page can show them
+    const names = (list: Array<[number, number, number]>) => list.map((c) => c.join(",")).sort();
+    expect(names(floatingAfter(m, 1, 5, 0))).toEqual(["2,5,0", "3,5,0"]);
+    expect(names(floatingAfter(m, 0, 3, 0))).toEqual(["0,4,0", "0,5,0", "1,5,0", "2,5,0", "3,5,0"]);
+    expect(floatingAfter(m, 3, 5, 0)).toEqual([]);
+    expect(floatingAfter(m, 0, 0, 0)).toEqual([]);
+    expect(floatingAfter(m, 0, 3, 0, undefined, 4000, false, 2)).toHaveLength(2);
     // a second support keeps the arm up
     const m2 = mapOf([...cells, [3, 1, 0], [3, 2, 0], [3, 3, 0], [3, 4, 0]]);
     expect(wouldFloat(m2, 0, 3, 0)).toBe(false);
@@ -95,7 +102,11 @@ describe("TypeWorld floating and thin blocks (D129)", () => {
     expect(flatError(map, "red_brick", 4, 1, 0)).toBeNull();
     // wall decor above is no block standing on it
     expect(flatError(map, "flowers_yellow", 5, 1, 0)).toBeNull();
-    expect(isTopless("oak_tree") && isTopless("spire_red") && !isTopless("red_brick") && !isTopless("fence_wood")).toBe(true);
+    expect(isTopless("oak_tree") && isTopless("spire_red") && !isTopless("red_brick")).toBe(true);
+    // 2026-12-16: nothing stands on a fence, and a fence does not go under a block
+    const fenced = { typeAt: (x: number, y: number, z: number) => (x === 0 && y === 1 && z === 0 ? "fence_iron" : undefined) };
+    expect(flatError(fenced, "stone", 0, 2, 0)).toBe("NOTHING_ON_TOP");
+    expect(isTopless("fence_wood") && isTopless("fence_iron")).toBe(true);
   });
 
   it("D143: wall decor faces away from its wall, needs a full block behind it and may hang above a floor", () => {
@@ -361,7 +372,8 @@ describe("D167: special pieces opened by learned letters", () => {
     expect(unlockedGroup({ letters: 11, lessons: 15 })).toBe(1);
     expect(unlockedGroup({ letters: 26, lessons: 59 })).toBe(3);
     expect(unlockedGroup({ letters: 33, lessons: 200 })).toBe(4);
-    const special = BLOCK_TYPES.filter(isSpecial);
+    // (D191: the rare pieces are special too, but paid with letters, not opened by progress)
+    const special = BLOCK_TYPES.filter((t) => isSpecial(t) && !t.letters);
     // D172: with the twenty achievement pieces a little under a third of the catalogue is special
     expect(special.length / BLOCK_TYPES.length).toBeLessThan(0.33);
     // the letter monuments open with group 2

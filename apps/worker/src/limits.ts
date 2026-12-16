@@ -43,6 +43,10 @@ export const LIMITS = {
   worldTilesPerIp: { scope: "world-tiles-ip", max: 2400, windowSeconds: 600 },
   /** D157: lag reports per IP (a person presses the button when the world is slow; a few are plenty) */
   worldReportPerIp: { scope: "world-report-ip", max: 3, windowSeconds: 600 },
+  /** TypeWorld guests: home visits reported by a page for its own walker, per owner (a walker meets a few homes an hour; one counts per home a day) */
+  worldVisitPerOwner: { scope: "world-visit", max: 60, windowSeconds: 3600 },
+  /** TG_014: letters picked up per account (at most 15 lie around a home; a page asks once per click) */
+  worldLetterPerOwner: { scope: "world-letter", max: 240, windowSeconds: 3600 },
 } as const satisfies Record<string, Limit>;
 
 /** counts one hit; true = allowed. A window that has passed starts again at 1. */

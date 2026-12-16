@@ -1,13 +1,14 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isTouchDevice } from '../components/touchTyping';
-import type { CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldChanges, WorldFigures, WorldHomeState, WorldState, WorldWallet } from '@typeguru/contracts';
+import type { CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldChanges, WorldFigures, WorldHomeState, WorldLetters, WorldState, WorldWallet } from '@typeguru/contracts';
 import {
     BLOCK_CATEGORIES,
     BLOCK_TYPES,
     WORLD_GUEST_BUILD_LIMIT,
     blockType,
     buildFactor,
+    floatingAfter,
     buildPrice,
     chunkOf,
     defaultRecipe,
@@ -16,6 +17,7 @@ import {
     isSpecial,
     isUnlocked,
     isWallDecor,
+    letterPayment,
     pickCoastChunk,
     placementError,
     randomRecipe,
@@ -36,17 +38,18 @@ import {
     WORLD,
     type BlockCategory,
     type HomeRecipe,
+    type LetterPrice,
     type NeighbourAt,
     type UnlockProgress,
 } from '@typeguru/core';
-import { cancelWorldHome, ApiRequestError, plantWorldTree, fetchHomePlaque, saveWorldHomeSettings, fetchWorldHome, fetchWorldHomes, startWorldHome, fetchCommunity, fetchCommunityLand, fetchSettings, fetchWorldBlock, fetchWorldChanges, fetchWorldChunks, fetchWorldTile, fetchWorldTileIndex, fetchWorldState, worldBuild, worldBuildCelebration, worldPresence, worldDestroy, worldUndo } from '../api';
+import { cancelWorldHome, reportHomeVisit, fetchWorldLetters, collectWorldLetter, ApiRequestError, plantWorldTree, fetchHomePlaque, saveWorldHomeSettings, fetchWorldHome, fetchWorldHomes, startWorldHome, fetchCommunity, fetchCommunityLand, fetchSettings, fetchWorldBlock, fetchWorldChanges, fetchWorldChunks, fetchWorldTile, fetchWorldTileIndex, fetchWorldState, worldBuild, worldBuildCelebration, worldPresence, worldDestroy, worldUndo } from '../api';
 import { playGreeting } from '../practiceSounds';
 import { placementSound, playBlockSound } from './blockSounds';
 import { currentLocale } from '../i18n';
 import { TOWER, TOWER_METRICS } from '@typeguru/core';
 import { refreshTower, towerSnapshot } from './towerFeed';
 import { interactionOf } from './interactions';
-import { mailboxFacts, nextMailboxFact } from './mailboxFacts';
+import { mailboxFacts, mailboxFactFor } from './mailboxFacts';
 import { WorldEngine, type Block, type CameraView, type Hover } from './engine';
 import { lockShort, lockText } from './locks';
 import { isPendingId, PENDING_BASE, WorldSync, type SyncBlock } from './sync';
@@ -60,11 +63,14 @@ import { WorldRecap } from './WorldRecap';
 import { WorldPlantPicker, type PlantSpot } from './WorldPlantPicker';
 import { CompletedHomePicture, WorldHomePanel } from './WorldHomePanel';
 import { WorldPlaquePanel } from './WorldPlaquePanel';
+import { LetterAlbum } from './LetterAlbum';
+import type { DropHome } from './letterDrops';
 import { TREE_CLEAR_HEIGHT, type TreeSpecies } from '@typeguru/core';
 import { applyPalette, guideView, type GuideMode, type GuideProject, type GuideView } from './guide';
 import { WorldMiniMap } from './WorldMiniMap';
 import { buildReport, RequestLog } from './perfReport';
 import { WorldReport } from './WorldReport';
+import { visitDay } from './walkers';
 import '../styles/08-world.css';
 
 /**
@@ -162,6 +168,7 @@ const CATEGORY_ICONS: Record<BlockCategory | 'all', string> = {
     harbor: 'pi-anchor',
     winter: 'pi-snowflake',
     unique: 'pi-crown',
+    rare: 'pi-star',
 };
 
 /** the short controls list: a phone gets only what a finger does; the full rules are in the description of TypeWorld */
@@ -198,6 +205,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const [online, setOnline] = useState<number | null>(null);
     const refreshCrowd = useRef<() => void>(() => {});
     const onlineRef = useRef<Awaited<ReturnType<typeof worldPresence>>>({ online: 0 });
+    const recordHomeVisit = useRef<(key: string) => void>(() => {});
     useEffect(() => {
         const look = (seedOf() % 100).toString(16).padStart(2, '0');
         let kept: string | null = null;
@@ -206,6 +214,30 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             : Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('') + look;
         try { sessionStorage.setItem('tg_world_viewer', viewer); } catch { /* storage off */ }
         let off = false;
+        const visits = new Map<string, { day: number; attempts: number; sending: boolean }>();
+        const sendVisit = async (key: string, visit: { day: number; attempts: number; sending: boolean }, afterHeartbeat: boolean) => {
+            if (visit.sending) return;
+            if (visit.day !== visitDay(Date.now())) {
+                visits.delete(key);
+                return;
+            }
+            visit.sending = true;
+            visit.attempts++;
+            try {
+                const result = await reportHomeVisit(key, viewer);
+                if ((result.counted || afterHeartbeat) && visits.get(key) === visit) visits.delete(key);
+            } catch {
+                if (visit.attempts >= 3 && visits.get(key) === visit) visits.delete(key);
+            } finally {
+                visit.sending = false;
+            }
+        };
+        recordHomeVisit.current = (key) => {
+            const visit = { day: visitDay(Date.now()), attempts: 0, sending: false };
+            visits.set(key, visit);
+            void sendVisit(key, visit, false);
+        };
+        const clearVisits = () => visits.clear();
         const beat = () => {
             if (document.visibilityState === 'hidden') return;
             worldPresence(viewer).then((r) => {
@@ -213,13 +245,22 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 onlineRef.current = r;
                 engineRef.current?.setOnline(r);
                 setOnline(r.online);
+                for (const [key, visit] of visits) void sendVisit(key, visit, true);
             }).catch(() => {});
         };
         refreshCrowd.current = beat;
         beat();
         const timer = window.setInterval(beat, 60_000);
         document.addEventListener('visibilitychange', beat);
-        return () => { off = true; window.clearInterval(timer); document.removeEventListener('visibilitychange', beat); };
+        window.addEventListener('tg:auth', clearVisits);
+        return () => {
+            off = true;
+            clearVisits();
+            recordHomeVisit.current = () => {};
+            window.clearInterval(timer);
+            document.removeEventListener('visibilitychange', beat);
+            window.removeEventListener('tg:auth', clearVisits);
+        };
     }, []);
     const [failed, setFailed] = useState<'webgl' | 'load' | null>(null);
     // the first opening, step by step: the state, then the map around the first view, then its drawing (share: the bar, 0..1)
@@ -274,7 +315,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     // D144: and the last removal, which waits that long before it is sent (actionId: the block id)
     // D152: up to UNDO_BUILDS own builds are taken back one after another (count: how many are left)
     const [undo, setUndo] = useState<{ kind: 'build' | 'destroy'; actionId: number; left: number; count?: number } | null>(null);
-    const undoable = useRef<Array<{ block: SyncBlock; at: number }>>([]);
+    const undoable = useRef<Array<{ block: SyncBlock; at: number; undoRequestId?: string }>>([]);
     // D152: changes go to the server one after another (a block on a block just placed needs that one stored first); the page shows them at
     // once. `owed`: the prices of builds shown but not yet answered, kept off every wallet the server sends meanwhile
     const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -419,6 +460,11 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const [milestone, setMilestone] = useState(false);
     const ordinaryGuide = projects.active === null ? null : projects.items[projects.active] ?? null;
     const guidedHome = home && (home.status === 'pending' || home.status === 'building') && home.recipe && !home.expired && !ordinaryGuide && !homeGuide.hidden ? home : null;
+    // the plan as the idea draws it (no palette): the materials panel lists its materials, so a swapped one can be swapped again or back
+    const guideBasePlan = useMemo<TryPlan | null>(() => {
+        const idea = ordinaryGuide ? IDEAS.find((i) => i.id === ordinaryGuide.id) : undefined;
+        return idea ? ideaTry(idea, ordinaryGuide!.rot) : null;
+    }, [ordinaryGuide?.id, ordinaryGuide?.rot]);
     const guidePlan = useMemo<TryPlan | null>(() => {
         if (ordinaryGuide) {
             const idea = IDEAS.find((i) => i.id === ordinaryGuide.id);
@@ -447,6 +493,11 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         else setHomeGuide({ ...homeGuide, ...patch });
     };
     const homeKey = home?.key;
+    const homeKeyRef = useRef(homeKey);
+    homeKeyRef.current = homeKey;
+    useEffect(() => {
+        engineRef.current?.setOwnHome(homeKey);
+    }, [homeKey]);
     const hasHome = !!home && !home.expired && (home.status === 'building' || home.status === 'completed');
     const [cancelling, setCancelling] = useState(false);
     const cancelChoice = async () => {
@@ -469,14 +520,61 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             </button>
                         ) : undefined;
     const protectedPlots = useRef<Array<[number, number, number, number]>>([]);
-    const refreshPlots = useRef<() => void>(() => {});
-    refreshPlots.current = () => {
+    // TG_014: the letters around the homes in view (from the plots read) and the viewer's own (their album read): own ones are clickable
+    const plotLetters = useRef<DropHome[]>([]);
+    const [ownLetters, setOwnLetters] = useState<WorldLetters['waiting']>([]);
+    const pushDrops = useRef<() => void>(() => {});
+    pushDrops.current = () => {
+        const engine = engineRef.current;
+        if (!engine) return;
+        const own = home?.status === 'completed' && home.key && home.plot ? home : null;
+        const homes: DropHome[] = plotLetters.current.filter((h) => h.key !== own?.key);
+        if (own && ownLetters.length) homes.push({ key: own.key!, plot: own.plot!, tree: own.tree, letters: ownLetters });
+        engine.setLetterDrops(homes, new Set(ownLetters.map((l) => l[0])));
+    };
+    useEffect(() => pushDrops.current(), [ownLetters, home]);
+    // D191: the letters in the viewer's album ("lang:letter" -> count): rare pieces are paid with them
+    const [albumHave, setAlbumHave] = useState<Record<string, number>>({});
+    const albumHaveRef = useRef(albumHave);
+    albumHaveRef.current = albumHave;
+    const refreshOwnLetters = useRef<() => void>(() => {});
+    // only the newest album read is applied (an older answer arriving last would undo a newer deduction)
+    const lettersSeq = useRef(0);
+    refreshOwnLetters.current = () => {
+        if (!state?.signedIn) return;
+        const seqNow = ++lettersSeq.current;
+        fetchWorldLetters()
+            .then((a) => {
+                if (seqNow !== lettersSeq.current) return;
+                if (home?.status === 'completed') setOwnLetters((prev) => (sameValue(prev, a.waiting) ? prev : a.waiting));
+                const have: Record<string, number> = {};
+                for (const p of a.pages) for (const [letter, count] of Object.entries(p.letters)) if (count > 0) have[`${p.lang}:${letter}`] = count;
+                setAlbumHave((prev) => (sameValue(prev, have) ? prev : have));
+            })
+            .catch(() => {});
+    };
+    useEffect(() => {
+        refreshOwnLetters.current();
+        // new letters come every five minutes at most (the server's fold); without a finished home none come
+        if (home?.status !== 'completed') return;
+        const timer = window.setInterval(() => refreshOwnLetters.current(), 150_000);
+        return () => window.clearInterval(timer);
+    }, [state?.signedIn, home?.status]);
+    const refreshPlots = useRef<(force?: boolean) => void>(() => {});
+    const plotRequest = useRef<{ engine: WorldEngine; area: string } | null>(null);
+    refreshPlots.current = (force = true) => {
         const engine = engineRef.current;
         if (!engine || !state) return;
         const keys = engine.visibleChunks().slice(0, 64);
         if (!keys.length) return;
+        const area = keys.map(([cx, cz]) => `${cx}:${cz}`).sort().join(',');
+        if (!force && plotRequest.current?.engine === engine && plotRequest.current.area === area) return;
+        const request = { engine, area };
+        plotRequest.current = request;
         fetchWorldHomes(keys)
             .then((r) => {
+                if (plotRequest.current !== request || engineRef.current !== engine) return;
+                const homeKey = homeKeyRef.current;
                 protectedPlots.current = r.plots.filter(p => p.key !== homeKey).map(p => p.plot);
                 engine.setPlotOutlines(r.plots
                     .filter((p) => p.status === 'building' && (p.key === homeKey || !p.hideOutline))
@@ -484,14 +582,23 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 const trees = r.plots.flatMap((p) => (p.tree ? [p.tree] : []));
                 setPlotTrees((prev) => (sameValue(prev, trees) ? prev : trees));
                 const plaques = r.plots.flatMap((p) => (p.plaque ? [{ key: p.key, ...p.plaque }] : []));
-                engine.setHomeLife(r.plots.map((p) => ({ key: p.key, plot: p.plot, residents: p.residents, practisedAgo: p.practisedAgo, plaque: p.plaque, mailbox: p.mailbox })));
+                plotLetters.current = r.plots.filter((p) => p.letters?.length).map((p) => ({ key: p.key, plot: p.plot, tree: p.tree, letters: p.letters! }));
+                pushDrops.current();
+                engine.setHomeLife(r.plots.map((p) => ({ key: p.key, plot: p.plot, status: p.status, residents: p.residents, practisedAgo: p.practisedAgo, plaque: p.plaque, mailbox: p.mailbox })));
                 setPlotPlaques((prev) => (sameValue(prev, plaques) ? prev : plaques));
             })
-            .catch(() => {});
+            .catch(() => {
+                if (plotRequest.current === request) plotRequest.current = null;
+            });
     };
     // TG_013 stage 7: the home panel, the plaque being read, the plaques in view and the entry preference
     const [homePanel, setHomePanel] = useState(false);
     const [plaqueKey, setPlaqueKey] = useState<string | null>(null);
+    // TG_014: the letter album (a modal book); the map rests under it
+    const [albumOpen, setAlbumOpen] = useState(false);
+    useEffect(() => {
+        engineRef.current?.setCovered(albumOpen);
+    }, [albumOpen]);
     const [plotPlaques, setPlotPlaques] = useState<Array<{ key: string; x: number; y: number; z: number; rot: number; style: 'starter' | 'keyboard' | 'speed' | 'accuracy' }>>([]);
     const plotPlaquesRef = useRef(plotPlaques);
     plotPlaquesRef.current = plotPlaques;
@@ -538,11 +645,16 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     };
     const plantHere = async () => {
         if (!home?.key || (home.status !== 'building' && !(home.status === 'pending' && state?.admin)) || !home.revision || !plantSpecies || !plantCell || planting) return;
-        const sig = `${home.key}:${home.revision}:${plantSpecies}:${plantCell.x},${plantCell.z}`;
+        const sig = `${home.key}:${plantSpecies}:${plantCell.x},${plantCell.z}`;
         if (plantReq.current?.sig !== sig) plantReq.current = { sig, id: requestId() };
         setPlanting(true);
         try {
-            const h = await plantWorldTree({ requestId: plantReq.current.id, species: plantSpecies, x: plantCell.x, z: plantCell.z, expectedKey: home.key, expectedRevision: home.revision });
+            const latest = await fetchWorldHome();
+            if (latest.key !== home.key || !latest.revision) {
+                setHome(latest);
+                throw new ApiRequestError('HOME_CHANGED', 'The selected home changed', 409);
+            }
+            const h = await plantWorldTree({ requestId: plantReq.current.id, species: plantSpecies, x: plantCell.x, z: plantCell.z, expectedKey: home.key, expectedRevision: latest.revision });
             setHome(h);
             setPlantCell(null);
             setPlantSpecies(null);
@@ -625,8 +737,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const mine = useRef(new Set<number>());
     // the newest answer wins: wallet and figures from an older request never replace newer ones
     const seq = useRef({ sent: 0, applied: 0 });
-    const live = useRef({ mode, typeId, rot, state, adminOn });
-    live.current = { mode, typeId, rot, state, adminOn };
+    const live = useRef({ mode, typeId, rot, state, adminOn, ideasOpen });
+    live.current = { mode, typeId, rot, state, adminOn, ideasOpen };
     /** D167/D172: the notice for a special piece this person has not opened yet, or null (open, not special, or admin mode) */
     const lockOf = (id: string | null | undefined, s: { progress?: UnlockProgress } | null = live.current.state): Notice | null => {
         const b = id ? blockType(id) : undefined;
@@ -635,6 +747,16 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         return {
             ...lockText(b, have, t(`worldBlocks.${b.id}`), (v) => v.toLocaleString(currentLocale()), (key, values) => t(key, values)),
             tone: 'info',
+            practice: true,
+        };
+    };
+    /** D191: the notice when the album cannot pay for a rare piece */
+    const rareShort = (p: LetterPrice): Notice => {
+        const have = Object.values(albumHaveRef.current).filter((v) => v > 0);
+        return {
+            key: 'world.rare.notEnough',
+            values: { total: fmt(p.total), kinds: fmt(p.kinds), have: fmt(have.reduce((a, b) => a + b, 0)), haveKinds: fmt(have.length) },
+            tone: 'bad',
             practice: true,
         };
     };
@@ -685,6 +807,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 },
                 onHover: (h, at) => onHover.current(h, at),
                 onClick: (h, touch, tree) => onClick.current(h, touch, tree),
+                onLetter: (id) => onLetter.current(id),
                 canGreet: () => live.current.mode === 'build' && !live.current.typeId,
                 onView: () => onView.current(),
             });
@@ -694,6 +817,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         }
         engineRef.current = engine;
         engine.setOnline(onlineRef.current);
+        engine.setOwnHome(homeKeyRef.current);
+        // guests: this page's own walker went into a finished home it passed; the server counts one per visitor, home and day
+        engine.onHomeVisit = (key) => recordHomeVisit.current(key);
         if (reservedRuns.current) engine.setReserved(reservedRuns.current);
         const log = new RequestLog();
         log.start();
@@ -767,6 +893,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const load = () => {
             if (loadTimer) clearTimeout(loadTimer);
             loadTimer = setTimeout(() => {
+                refreshPlots.current(false);
                 // nearest first; what was read before stays known, so only new ground is asked for
                 sync
                     .ensure(engine.visibleChunks())
@@ -974,18 +1101,18 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     };
 
     /** why the target cannot be done (null: it can), from what this page knows; the server decides */
-    const refusal = (target: Target): string | null => {
+    const refusal = (target: Target, preview = false): string | null => {
         const engine = engineRef.current;
         const { typeId: id, state: s } = live.current;
         if (!engine || !s) return 'LOADING';
         if (target.kind === 'build' && !id) return 'LOADING';
         const cell = target.kind === 'build' ? target : target.block;
+        // The outline is a hint. The server checks whether the reservation still exists when the player acts.
+        if (preview && engine.isReserved(cell.x, cell.z)) return 'ZONE_RESERVED';
         if (target.kind === 'build' || cell.y === 0) {
             const atTree = (tree: { x: number; z: number }) => tree.x === cell.x && tree.z === cell.z;
             if ((home?.tree && atTree(home.tree)) || plotTrees.some(atTree)) return 'HOME_FIXTURE';
         }
-        // D168: a monument's land is kept for it (the administrator included)
-        if (target.kind === 'build' ? engine.isReserved(target.x, target.z) : engine.isReserved(target.block.x, target.block.z)) return 'ZONE_RESERVED';
         const map = {
             has: engine.has,
             land: s.figures.land,
@@ -1013,7 +1140,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     /** D151: the blocks around a change as this person sees them (whose they are and in which order they were built) */
     const neighbours: NeighbourAt = (x, y, z) => {
         const b = engineRef.current?.blockAt(x, y, z);
-        return b ? { id: b.id, mine: isMine(b.id) } : undefined;
+        // a block still waiting for its answer (a pending id) is this person's own: the server will have it as theirs when the next one arrives
+        return b ? { id: b.id, mine: isPendingId(b.id) || isMine(b.id) } : undefined;
     };
     /** the price this page expects and its multiplier of the build price (null: free or admin, no multiplier shown) */
     const quoteOf = (target: Target): { price: number; factor: number | null } => {
@@ -1049,14 +1177,18 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             setPriceTag(null);
             return;
         }
-        const why = refusal(target);
+        const why = refusal(target, true);
         const { price, factor } = quoteOf(target);
-        const short = (live.current.state?.wallet.balance ?? 0) < price;
+        // D191: a rare piece is paid with album letters (and 1 point)
+        const rare = target.kind === 'build' && !live.current.adminOn ? blockType(live.current.typeId ?? '')?.letters : undefined;
+        const short = (live.current.state?.wallet.balance ?? 0) < price || (!!rare && !letterPayment(albumHaveRef.current, rare));
         // D151: the real price at the pointer, the multiplier in brackets (an admin's change shows "admin")
         setPriceTag(
             why || !cursor.current
                 ? null
-                : { text: `${fmt(price)}${live.current.adminOn ? ' (admin)' : factor !== null ? ` (×${factorText(factor)})` : ''}`, bad: short },
+                : rare
+                  ? { text: t('world.rare.tag', { total: fmt(rare.total) }), bad: short }
+                  : { text: `${fmt(price)}${live.current.adminOn ? ' (admin)' : factor !== null ? ` (×${factorText(factor)})` : ''}`, bad: short },
         );
         if (target.kind === 'build') {
             engine.setGhost({
@@ -1070,7 +1202,13 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             setHoverLine(
                 why
                     ? { key: `world.errors.${why}`, bad: true, at: [target.x, target.y, target.z] }
-                    : {
+                    : rare
+                      ? {
+                            key: 'world.hover.buildLetters',
+                            values: { name: t(`worldBlocks.${live.current.typeId ?? ''}`), total: fmt(rare.total), kinds: fmt(rare.kinds), x: target.x, y: target.y, z: target.z },
+                            bad: short,
+                        }
+                      : {
                           key: 'world.hover.build',
                           values: { name: t(`worldBlocks.${live.current.typeId ?? ''}`), price: fmt(price), x: target.x, y: target.y, z: target.z },
                           bad: short,
@@ -1089,6 +1227,28 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         }
     };
 
+    /** a removal refused (by this page or by the server): the blocks in the way flash with the light-blue frame, whichever of the three reasons it was */
+    const flashBlockers = (block: Block, code: string) => {
+        const engine = engineRef.current;
+        if (!engine) return;
+        const { x, y, z } = block;
+        if (code === 'WOULD_FLOAT') {
+            const hanging = floatingAfter(
+                { has: (a, b, c) => Boolean(engine.blockAt(a, b, c)) },
+                x, y, z,
+                (a, c) => syncRef.current?.isLoaded(chunkOf(a), chunkOf(c)) ?? true,
+            );
+            for (const [fx, fy, fz] of hanging) engine.flash({ x: fx, y: fy, z: fz });
+        } else if (code === 'FOUNDATION_IN_USE') {
+            for (let h = y + 1; h <= WORLD.maxY + 1; h++) if (engine.blockAt(x, h, z)) engine.flash({ x, y: h, z });
+        } else if (code === 'HOLDS_DECOR') {
+            for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+                const d = engine.blockAt(x + dx, y, z + dz);
+                const [bx, bz] = d && isWallDecor(d.type) ? wallBehind(d.rot) : [NaN, NaN];
+                if (d && bx === -dx && bz === -dz) engine.flash({ x: d.x, y: d.y, z: d.z });
+            }
+        }
+    };
     const act = async (target: Target) => {
         const engine = engineRef.current;
         const sync = syncRef.current;
@@ -1114,7 +1274,10 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             }
         }
         const why = refusal(target);
-        if (why) return show({ key: `world.errors.${why}`, tone: 'bad' });
+        if (why) {
+            if (target.kind === 'destroy') flashBlockers(target.block, why);
+            return show({ key: `world.errors.${why}`, tone: 'bad' });
+        }
         // Tile snapshots already supply owned IDs. The ordered server request validates the
         // quoted price and can recognise a free removal even if the block details were never opened.
         if (target.kind === 'destroy') return deferDestroy(target.block, priceOf(target), live.current.adminOn);
@@ -1129,7 +1292,19 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 tone: 'bad',
                 practice: true,
             });
+        // D191: a rare piece also takes letters from the album; they are taken off here at once (a quick second click sees the rest), and
+        // the album is read again after the server's answer
+        const rare = !live.current.adminOn ? blockType(live.current.typeId ?? '')?.letters : undefined;
+        if (rare) {
+            const pay = letterPayment(albumHaveRef.current, rare);
+            if (!pay) return show(rareShort(rare));
+            const left = { ...albumHaveRef.current };
+            for (const [key, n] of Object.entries(pay)) left[key] = (left[key] ?? 0) - n;
+            albumHaveRef.current = left;
+            setAlbumHave(left);
+        }
         await commit(target, price, live.current.typeId);
+        if (rare) refreshOwnLetters.current();
     };
 
 
@@ -1304,6 +1479,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     }
                 }
                 if (target.kind === 'destroy') {
+                    // D191: a rare piece taken back within its minute gives its letters back
+                    if (blockType(target.block.type)?.letters) refreshOwnLetters.current();
                     sync.forget(target.block.id);
                     restoreProject.current(target.block.id);
                     ownBuilt.current.delete(target.block.id);
@@ -1376,6 +1553,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     )
                 )
                     void sync.poll().catch(() => {});
+                if (target.kind === 'destroy') flashBlockers(target.block, code);
                 // D151: the price depends on whose blocks are around; a mismatch means this page missed something: learn the map again
                 if (code === 'PRICE_CHANGED') void sync.poll().catch(() => {});
                 if (code === 'PLOT_TAKEN') { fetchWorldHome().then(setHome).catch(() => {}); refreshPlots.current(); }
@@ -1414,6 +1592,20 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const releaseRef = useRef<() => void>(() => {});
     const onHover = useRef<(h: Hover, at?: { x: number; y: number }) => void>(() => {});
     const onClick = useRef<(h: Hover, touch: boolean, tree?: { x: number; z: number }) => void>(() => {});
+    // TG_014: picking up one's own letter: it rises into the album; a letter already gone just disappears
+    const onLetter = useRef<(id: number) => void>(() => {});
+    onLetter.current = (id) => {
+        engineRef.current?.collectLetter(id);
+        setOwnLetters((prev) => prev.filter((l) => l[0] !== id));
+        collectWorldLetter(id)
+            .then((r) => {
+                const picked = r.picked;
+                if (!picked) return;
+                setAlbumHave((prev) => ({ ...prev, [`${picked.lang}:${picked.letter}`]: picked.count }));
+                show({ key: 'world.album.picked', values: { letter: picked.letter.toUpperCase(), n: fmt(r.total) }, tone: 'info' });
+            })
+            .catch(() => refreshOwnLetters.current());
+    };
     const onView = useRef<() => void>(() => {});
     // D168: the shared monument being built, with its progress in a floating frame above it (refreshed every minute while open)
     const [monumentNow, setMonumentNow] = useState<CommunityStatus['active']>(null);
@@ -1482,19 +1674,32 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     };
     useEffect(() => {
         let off = false;
-        void fetchCommunityLand()
-            .then((r) => {
+        let reading = false;
+        let outlined: string | null | undefined;
+        const read = async () => {
+            if (reading || document.visibilityState === 'hidden') return;
+            reading = true;
+            try {
+                const status = await fetchCommunity();
                 if (off) return;
-                reservedRuns.current = r.runs;
-                engineRef.current?.setReserved(r.runs);
-            })
-            .catch(() => {});
-        const read = () => void fetchCommunity().then((r) => !off && setMonumentNow(r.active)).catch(() => {});
+                setMonumentNow(status.active);
+                const active = status.active?.slug ?? null;
+                if (outlined === active) return;
+                const land = await fetchCommunityLand();
+                if (off) return;
+                outlined = active;
+                reservedRuns.current = land.runs;
+                engineRef.current?.setReserved(land.runs);
+            } catch { /* retry on the next refresh */ }
+            finally { reading = false; }
+        };
         read();
-        const timer = setInterval(() => document.visibilityState === 'visible' && read(), 60_000);
+        const timer = setInterval(read, 60_000);
+        document.addEventListener('visibilitychange', read);
         return () => {
             off = true;
             clearInterval(timer);
+            document.removeEventListener('visibilitychange', read);
         };
     }, []);
     useEffect(() => placeMonument.current(), [monumentNow]);
@@ -1573,12 +1778,12 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             }
         }
         // TG_013 stage 10: looking around (nothing chosen), a click on a piece that reacts plays its small local effect; a mailbox also tells
-        // one fact of the shared rotation. A tap still shows the block's details as before.
+        // one fact (its own, random, the same for an hour). A tap still shows the block's details as before.
         if (h?.kind === 'block' && live.current.mode === 'build' && !live.current.typeId && !tryingRef.current && !plantOpenRef.current && interactionOf(h.block.type)) {
             const played = engineRef.current?.interact(h.block) ?? false;
             if (played && soundRef.current) playBlockSound('special');
             if (h.block.type === 'mailbox') {
-                const fact = nextMailboxFact(mailboxFacts(towerSnapshot(), state?.figures));
+                const fact = mailboxFactFor(h.block.id, mailboxFacts(towerSnapshot(), state?.figures));
                 if (fact) show({ key: 'world.mailbox.fact', values: { label: t(`world.mailbox.${fact.key}`), value: fact.value.toLocaleString() }, tone: 'info' });
             }
             if (touch) setTipId(h.block.id);
@@ -1805,8 +2010,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const draw = () => {
             const engine = engineRef.current;
             const snap = towerSnapshot();
-            if (!engine || !snap.data?.site) return;
+            if (!engine || !snap.data) return;
             engine.setTower(snap.data.site);
+            if (!snap.data.site) return;
             const sum = snap.data.summary;
             const m = TOWER_METRICS[metric % TOWER_METRICS.length]!;
             const ok = !!sum && !snap.stale;
@@ -1931,13 +2137,15 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         }
         // D152: the newest own build first; one still waiting for its answer is waited for (it is the newest)
         if (unanswered.current > 0) await queue.current;
+        if (syncRef.current !== sync) return;
         const entry = undoable.current.pop();
         if (!entry) return;
         if (Date.now() - entry.at >= WORLD.freeRemovalMs) {
             undoable.current = [];
             return show({ key: 'world.errors.UNDO_EXPIRED', tone: 'bad' });
         }
-        // the next one is offered at once; this block goes now and comes back only if the server refuses
+        // Keep the request ID if the response is lost, so a retry can recover a committed undo.
+        const undoRequestId = entry.undoRequestId ??= requestId();
         showBuildUndo();
         sync.hide(entry.block.id);
         if (soundRef.current) playBlockSound('remove');
@@ -1945,15 +2153,24 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         await enqueue(async () => {
             const stamp = ++seq.current.sent;
             try {
-                const res = await worldUndo({ requestId: requestId(), actionId: entry.block.id });
+                const res = await worldUndo({ requestId: undoRequestId, actionId: entry.block.id });
                 sync.forget(entry.block.id);
                 sync.applyOwn(res.change);
                 ownBuilt.current.delete(entry.block.id);
                 applyServer(stamp, res.wallet, res.figures);
                 setEditedWorld(true);
                 restoreProject.current(entry.block.id);
+                // D191: an undone rare piece gives its letters back
+                if (blockType(entry.block.type)?.letters) refreshOwnLetters.current();
             } catch (e) {
                 sync.unhide(entry.block);
+                const retryable = !(e instanceof ApiRequestError) || e.status === 0 || e.status === 429 || e.status >= 500;
+                if (retryable && syncRef.current === sync && Date.now() - entry.at < WORLD.freeRemovalMs) {
+                    undoable.current = [...undoable.current, entry]
+                        .sort((a, b) => a.block.id - b.block.id)
+                        .slice(-UNDO_BUILDS);
+                    showBuildUndo();
+                }
                 const code = e instanceof ApiRequestError ? e.code : 'NETWORK';
                 show({ key: t(`world.errors.${code}`, { defaultValue: '' }) ? `world.errors.${code}` : 'world.errors.generic', tone: 'bad' });
             }
@@ -1980,6 +2197,11 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         window.addEventListener('keydown', onShift);
         window.addEventListener('keyup', onShift);
         const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape' && live.current.ideasOpen) {
+                setIdeasOpen(false);
+                e.preventDefault();
+                return;
+            }
             if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLElement && e.target.isContentEditable)) return;
             // by the key's place, so it works in any keyboard layout
             if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyZ') {
@@ -2021,12 +2243,15 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const name = useCallback((id: string) => t(`worldBlocks.${id}`), [t]);
     const shown = useMemo(() => {
         const q = search.trim().toLowerCase();
-        return BLOCK_TYPES.filter(
+        const found = BLOCK_TYPES.filter(
             (b) =>
                 b.sale !== false &&
                 // a secret block shows only for its exact word (the TypeGuru Easter egg)
                 (b.secret ? q === b.secret : q ? name(b.id).toLowerCase().includes(q) || b.id.includes(q) : category === 'all' || b.cat === category),
         );
+        // the unique pieces and then the rare ones (D191) come last, as their tabs do
+        const last = (b: (typeof found)[number]) => (b.cat === 'unique' ? 1 : b.cat === 'rare' ? 2 : 0);
+        return found.map((b, i) => [b, i] as const).sort((x, y) => last(x[0]) - last(y[0]) || x[1] - y[1]).map(([b]) => b);
     }, [search, category, name]);
     useEffect(() => {
         iconPriority.current = [
@@ -2056,13 +2281,21 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             type="button"
                             role="option"
                             aria-selected={b.id === typeId}
-                            className={`world-card${b.id === typeId && mode === 'build' ? ' on' : ''}${isSpecial(b) && !adminOn && !isUnlocked(b, progress) ? ' locked' : ''}`}
+                            className={`world-card${b.id === typeId && mode === 'build' ? ' on' : ''}${!adminOn && ((isSpecial(b) && !isUnlocked(b, progress)) || (b.letters && !letterPayment(albumHave, b.letters))) ? ' locked' : ''}`}
                             onClick={() => chooseRef.current(b.id)}
                             data-testid={`block-${b.id}`}
                         >
                             {icons[b.id] ? <img src={icons[b.id]} alt="" /> : <span className="world-icon-empty" />}
                             <span className="world-card-name">{name(b.id)}</span>
-                            {isSpecial(b) && !adminOn && !isUnlocked(b, progress) ? (
+                            {b.letters ? (
+                                // D191: the letters it costs, in their own colour; how many different ones is in the hint
+                                <span
+                                    className={`world-card-price world-card-letters${adminOn || letterPayment(albumHave, b.letters) ? '' : ' short'}`}
+                                    title={t('world.rare.price', { total: fmt(b.letters.total), kinds: fmt(b.letters.kinds) })}
+                                >
+                                    {fmt(b.letters.total)}
+                                </span>
+                            ) : isSpecial(b) && !adminOn && !isUnlocked(b, progress) ? (
                                 <span className="world-card-price world-card-lock">
                                     <i className="pi pi-lock" aria-hidden="true" /> {(({ key, values }) => t(key, values))(lockShort(b, fmt))}
                                 </span>
@@ -2075,18 +2308,18 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 {shown.length === 0 && <p className="muted">{t('world.searchEmpty')}</p>}
             </div>
         ),
-        [shown, search, typeId, mode, icons, name, balance, progress, adminOn, fmt, t],
+        [shown, search, typeId, mode, icons, name, balance, progress, adminOn, fmt, t, albumHave],
     );
     const figures = state?.figures;
     const guestRemaining = Math.max(0, WORLD_GUEST_BUILD_LIMIT - (state?.wallet.built ?? 0));
     const canStartBuilding = !!state?.canEdit && (state.mode !== 'read_only' || adminOn)
         && (state.signedIn || guestRemaining > 0)
-        && (adminOn || BLOCK_TYPES.some(b => b.sale !== false && !b.secret
+        && (adminOn || BLOCK_TYPES.some(b => b.sale !== false && !b.secret && !b.letters
             && buildPrice(b) <= balance && (!isSpecial(b) || isUnlocked(b, progress))));
     const homeInviteEligible = canStartBuilding && (!state?.signedIn || (!!home && (home.status === 'none' || home.expired)))
         && !full && !ordinaryGuide && !editedWorld && !inviteDismissed && !directLink.current
         && !loading && !failed && !firstBlock && !notice && !ideasOpen && !warnDestroy
-        && !tryTarget && !typeId && mode !== 'destroy' && !homePanel && !plaqueKey && !adminOpen && !reportOpen;
+        && !tryTarget && !typeId && mode !== 'destroy' && !homePanel && !plaqueKey && !adminOpen && !reportOpen && !albumOpen;
     useEffect(() => {
         if (!homeInviteEligible) {
             setHomeInviteReady(false);
@@ -2445,6 +2678,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         </div>
                     )}
                     <div className="world-admin-tools">
+                        <button type="button" className="btn world-album-open" onClick={() => setAlbumOpen(true)} aria-haspopup="dialog" title={t('world.album.title')}>
+                            <i className="pi pi-book" aria-hidden="true" /> <span className="world-tool-label">{t('world.album.button')}</span>
+                        </button>
                         {state?.admin && (
                             <>
                                 <button
@@ -2686,10 +2922,28 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             onClose={() => setHomePanel(false)}
                         />
                     )}
+                    {albumOpen && (
+                        <LetterAlbum
+                            onClose={() => setAlbumOpen(false)}
+                            onBuildHome={() => {
+                                setAlbumOpen(false);
+                                setIdeasTab('home');
+                                setIdeasOpen(true);
+                            }}
+                            onRare={() => {
+                                setAlbumOpen(false);
+                                setSearch('');
+                                setCategory('rare');
+                                setPaletteOpen(true);
+                                refreshOwnLetters.current();
+                            }}
+                        />
+                    )}
                     {plaqueKey && <WorldPlaquePanel homeKey={plaqueKey} onGo={(p) => goToPlot(p.plot)} onCopy={copyHomeLink} onClose={() => setPlaqueKey(null)} />}
                     {guideActive && guidePlan && guideSeen && (
                         <WorldGuidePanel
                             plan={guidePlan}
+                            basePlan={guideBasePlan ?? undefined}
                             view={guideSeen}
                             mode={guideSettings.mode}
                             collapsed={guideSettings.collapsed}
@@ -2706,7 +2960,13 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                                 setHomeGuide({ ...homeGuide, hidden: true });
                             }}
                             onShow={showNext}
-                            onPalette={ordinaryGuide ? (from, to) => setGuide({ ...ordinaryGuide, palette: { ...ordinaryGuide.palette, [from]: to } }) : undefined}
+                            onPalette={ordinaryGuide ? (from, to) => {
+                                // keyed by the idea's own material; choosing it again clears the swap
+                                const palette = { ...ordinaryGuide.palette };
+                                if (to === from) delete palette[from];
+                                else palette[from] = to;
+                                setGuide({ ...ordinaryGuide, palette });
+                            } : undefined}
                             onPractise={practiseFromGuide}
                             onDismissMilestone={() => setMilestone(false)}
                             extra={
@@ -2769,8 +3029,16 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     {mode === 'build' && typeId && selected ? (
                         <>
                             {icons[typeId] && <img src={icons[typeId]} alt="" />}
-                            <strong>{name(typeId)}</strong> · {t('world.priceBuild', { price: fmt(buildPrice(selected)) })} ·{' '}
-                            {t('world.priceDestroy', { own: fmt(destroyPrice(selected, true)), price: fmt(destroyPrice(selected)) })}
+                            <strong>{name(typeId)}</strong> ·{' '}
+                            {selected.letters ? (
+                                // D191: a rare piece shows only its letters
+                                <span className="world-letters-price">{t('world.rare.price', { total: fmt(selected.letters.total), kinds: fmt(selected.letters.kinds) })}</span>
+                            ) : (
+                                <>
+                                    {t('world.priceBuild', { price: fmt(buildPrice(selected)) })} ·{' '}
+                                    {t('world.priceDestroy', { own: fmt(destroyPrice(selected, true)), price: fmt(destroyPrice(selected)) })}
+                                </>
+                            )}
                             {selected.rotatable && <> · {t('world.rotation', { deg: rot * 90 })}</>}
                         </>
                     ) : mode === 'build' ? (

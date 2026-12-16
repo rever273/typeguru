@@ -1,10 +1,11 @@
 import type { Context, Hono } from "hono";
 import { WorldBanRequestSchema, WorldBuildCelebrationSchema, type WorldBuildCelebration, WorldPresenceSchema, WorldPerfReportSchema, type WorldPerfReport, type WorldPerfReportRow, WorldBuildRequestSchema, WorldDestroyRequestSchema, WorldUndoRequestSchema, type WorldActionResult, type WorldAdminUser, type WorldBlockInfo, type WorldChangeTuple, type WorldChanges, type WorldChunks, type WorldFigures, type WorldMode, type WorldState, type WorldTile, type WorldTileIndex, type WorldWallet, WORLD_TILE_CHUNKS } from "@typeguru/contracts";
-import { ACHIEVEMENTS, blockType, buildFactor, isSpecial, isUnlocked, unlockNeed, unlockProgress, type UnlockProgress, buildPrice, buildShapeError, CATALOG_VERSION, cellKey, chunkOf, flatError, holdsDecor, isWallDecor, packChunk, removalKind, removalPrice, slotOf, wallBehind, wallError, wouldFloat, WORLD, type Neighbour, type NeighbourAt, type PlacedBlock } from "@typeguru/core";
+import { ACHIEVEMENTS, blockType, letterPayment, buildFactor, isSpecial, isUnlocked, unlockNeed, unlockProgress, type UnlockProgress, buildPrice, buildShapeError, CATALOG_VERSION, cellKey, chunkOf, flatError, holdsDecor, isWallDecor, packChunk, removalKind, removalPrice, slotOf, wallBehind, wallError, wouldFloat, WORLD, type Neighbour, type NeighbourAt, type PlacedBlock } from "@typeguru/core";
 import type { ZodType } from "zod";
 import { isAdmin } from "./acquisition.js";
 import { communityForgetStatements, communityMergeStatements } from "./community.js";
 import { homeRoutes } from "./worldHomes.js";
+import { letterRoutes } from "./worldLetters.js";
 import { ApiError } from "./errors.js";
 import { hit, LIMITS } from "./limits.js";
 import { PROGRESS_SQL, progressOf } from "./worldProgress.js";
@@ -100,6 +101,14 @@ export function worldForgetStatements(s: Store, owner: string): D1PreparedStatem
     s.prepare("UPDATE world_actions SET block_creator = NULL WHERE block_creator = ?1", owner),
     s.prepare("DELETE FROM world_perf_reports WHERE owner_id = ?1", owner),
     // TG_013: the account's home plot and its chunk rows go (its blocks stay, anonymised above); a public marker disappears with the row
+    // TG_014: the letter album, its progress and the letters lying around the home
+    s.prepare("DELETE FROM world_letter_drops WHERE owner_id = ?1", owner),
+    s.prepare("DELETE FROM world_letter_album WHERE owner_id = ?1", owner),
+    s.prepare("DELETE FROM world_letter_progress WHERE owner_id = ?1", owner),
+    s.prepare("DELETE FROM world_letter_spends WHERE owner_id = ?1", owner),
+    // guests (0046): the person's visits to other homes and the visits to their home
+    s.prepare("DELETE FROM world_home_visits WHERE visitor = ?1", owner),
+    s.prepare("DELETE FROM world_home_visits WHERE home_id IN (SELECT id FROM world_homes WHERE owner_id = ?1)", owner),
     s.prepare("DELETE FROM world_home_chunks WHERE home_id IN (SELECT id FROM world_homes WHERE owner_id = ?1)", owner),
     s.prepare("DELETE FROM world_homes WHERE owner_id = ?1", owner),
     ...communityForgetStatements(s, owner),
@@ -137,6 +146,7 @@ const RULE_STATUS: Record<string, 403 | 409 | 422 | 429> = {
   NOT_ADMIN: 403,
   ROTATION_INVALID: 422,
   BLOCK_LOCKED: 403,
+  NOT_ENOUGH_LETTERS: 409,
   ZONE_RESERVED: 403,
   HOME_PROTECTED: 403,
   HOME_FIXTURE: 403,
@@ -161,6 +171,7 @@ const RULE_TEXT: Record<string, string> = {
   NOT_ADMIN: "Only an administrator can do that",
   ROTATION_INVALID: "This block cannot be turned that way",
   BLOCK_LOCKED: "This piece is not open for this account yet",
+  NOT_ENOUGH_LETTERS: "Not enough letters in the album for this piece",
   ZONE_RESERVED: "This place is kept for a shared monument",
   HOME_PROTECTED: "This is somebody's protected home plot",
   HOME_FIXTURE: "A home's tree and name plaque are permanent",
@@ -273,6 +284,41 @@ async function undoCheck(s: Store, owner: string, target: Record<string, unknown
   const broken = await removalRefusal(s, n(target.x), n(target.y), n(target.z));
   if (broken) throw mapRuleError(broken);
 }
+
+/**
+ * D191: a rare piece's letters leave the album in the build's own batch, after the action insert. A letter the album no longer has is
+ * written as -1 and an overdraft goes below zero: either breaks `CHECK (count >= 0)` and the whole build is rolled back. What was paid is
+ * kept for an undo. `paid` is "lang:letter" -> count (letterPayment).
+ */
+const letterDebit = (s: Store, owner: string, requestId: string, paid: Record<string, number>, nowMs: number): D1PreparedStatement[] => {
+  const json = JSON.stringify(paid);
+  return [
+    s.prepare(
+      `INSERT INTO world_letter_album(owner_id, lang, letter, count)
+       SELECT ?1, substr(j.key, 1, 2), substr(j.key, 4), -1 FROM json_each(?2) j
+       WHERE NOT EXISTS (SELECT 1 FROM world_letter_album a WHERE a.owner_id = ?1 AND a.lang = substr(j.key, 1, 2) AND a.letter = substr(j.key, 4))`,
+      owner, json,
+    ),
+    s.prepare(
+      `UPDATE world_letter_album SET count = count - (SELECT j.value FROM json_each(?2) j WHERE j.key = world_letter_album.lang || ':' || world_letter_album.letter)
+       WHERE owner_id = ?1 AND lang || ':' || letter IN (SELECT key FROM json_each(?2))`,
+      owner, json,
+    ),
+    s.prepare("INSERT INTO world_letter_spends(action_id, owner_id, paid_json, created_ms) SELECT id, owner_id, ?3, ?4 FROM world_actions WHERE owner_id = ?1 AND request_id = ?2", owner, requestId, json, nowMs),
+  ];
+};
+/** D191: an undo of a rare piece's build gives its letters back to whoever paid them (nothing for any other build) */
+const letterRefund = (s: Store, actionId: number): D1PreparedStatement[] => [
+  s.prepare(
+    `UPDATE world_letter_album SET count = count + (SELECT j.value FROM world_letter_spends p, json_each(p.paid_json) j WHERE p.action_id = ?1 AND j.key = world_letter_album.lang || ':' || world_letter_album.letter)
+     WHERE owner_id = (SELECT owner_id FROM world_letter_spends WHERE action_id = ?1)
+       AND lang || ':' || letter IN (SELECT j.key FROM world_letter_spends p, json_each(p.paid_json) j WHERE p.action_id = ?1)`,
+    actionId,
+  ),
+  s.prepare("DELETE FROM world_letter_spends WHERE action_id = ?1", actionId),
+];
+/** the album's own CHECK (count >= 0) broken by a debit; any other constraint failure stays an error */
+const isOverdraft = (e: unknown): boolean => /CHECK constraint failed: count >= 0/i.test(e instanceof Error ? e.message : String(e));
 
 /** D151: the blocks next to a change (below it and on its four sides) as the person acting sees them */
 const neighbourOf = (r: Record<string, unknown> | undefined, owner: string): Neighbour | undefined => (r ? { id: n(r.id), mine: r.creator_id != null && String(r.creator_id) === owner } : undefined);
@@ -585,6 +631,8 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
   };
   // TG_013 stage 4: protected home plots
   homeRoutes(app, deps, { actor, limited, smallBody, ruleError, gate });
+  // TG_014: the letter album
+  letterRoutes(app, deps, ruleError);
   // TG_013 stage 11: the typing tower
   towerRoutes(app, deps, ruleError);
   recapRoutes(app, deps, ruleError);
@@ -593,7 +641,16 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
    * One paid change: the guard, an earlier record of the same request id, the target; then ONE insert (the trigger checks and applies it)
    * with the wallet and figures read in the same transaction. A refusal changes nothing and costs nothing.
    */
-  const act = async (c: Context<AppEnv>, owner: string, requestId: string, same: (r: Record<string, unknown>) => boolean, insert: () => D1PreparedStatement, check: () => void | Promise<void> = () => {}): Promise<WorldActionResult> => {
+  const act = async (
+    c: Context<AppEnv>,
+    owner: string,
+    requestId: string,
+    same: (r: Record<string, unknown>) => boolean,
+    insert: () => D1PreparedStatement,
+    check: () => void | Promise<void> = () => {},
+    // D191: writes that belong to the change (letters paid or given back), in the same transaction right after the insert
+    extra: () => D1PreparedStatement[] = () => [],
+  ): Promise<WorldActionResult> => {
     const s = c.get("store");
     const stored = async (): Promise<WorldActionResult | null> => {
       const [guard, prior, wallet, meta] = await s.batch([s.prepare("SELECT deleting_at FROM owners WHERE id = ?1", owner), s.prepare("SELECT id, kind, x, y, z, type, rot, block_id FROM world_actions WHERE owner_id = ?1 AND request_id = ?2", owner, requestId), s.prepare(WALLET_SQL, owner), s.prepare(META_SQL)]);
@@ -621,8 +678,9 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (earlier) return earlier;
     if (refused) throw refused;
     let results: Array<D1Result<Record<string, unknown>>>;
+    const extras = extra();
     try {
-      results = await s.batch([insert(), s.prepare("SELECT id, kind, x, y, z, type, rot, block_id FROM world_actions WHERE owner_id = ?1 AND request_id = ?2", owner, requestId), s.prepare(WALLET_SQL, owner), s.prepare(META_SQL)]);
+      results = await s.batch([insert(), ...extras, s.prepare("SELECT id, kind, x, y, z, type, rot, block_id FROM world_actions WHERE owner_id = ?1 AND request_id = ?2", owner, requestId), s.prepare(WALLET_SQL, owner), s.prepare(META_SQL)]);
     } catch (e) {
       const code = ruleCodeOf(e);
       // a parallel copy of this very request may have committed first (the trigger runs before the UNIQUE check): its stored outcome
@@ -642,9 +700,12 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
       // the same request id committed by a parallel call (UNIQUE owner + request): its stored outcome
       const again = await stored();
       if (again) return again;
+      // D191: the album no longer held the letters (spent by a parallel build)
+      if (extras.length && isOverdraft(e)) throw ruleError("NOT_ENOUGH_LETTERS");
       throw e;
     }
-    return { replayed: false, change: changeOf(results[1]!.results[0]!), wallet: walletOf(results[2]!.results[0]), figures: figuresOf(results[3]!.results[0]) };
+    const [action, wallet, meta] = results.slice(-3);
+    return { replayed: false, change: changeOf(action!.results[0]!), wallet: walletOf(wallet!.results[0]), figures: figuresOf(meta!.results[0]) };
   };
 
   app.post("/api/v1/world/build", (c) =>
@@ -661,6 +722,8 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     // D151: twice the price on top of somebody else's block (or decor on their wall); known after the read of the cells around
     let price = buildPrice(type);
     const now = deps.now();
+    // D191: the letters a rare piece takes from the album (worked out from the album read in the check; none in admin mode)
+    let paid: Record<string, number> | null = null;
     const result = await act(
       c,
       owner,
@@ -688,7 +751,20 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
       async () => {
         // D167: a special piece needs its group of letters (an administrator builds anything); the progress only grows, so a check before
         // the insert is enough
-        if (isSpecial(type) && !admin) {
+        if (type.letters && !admin) {
+          // D191: an account's album pays (a guest has none); the build's batch takes them again, atomically
+          const rows = (await accountOf(c))
+            ? (await s.prepare("SELECT lang, letter, count FROM world_letter_album WHERE owner_id = ?1 AND count > 0", owner).all<Record<string, unknown>>()).results
+            : [];
+          const album: Record<string, number> = {};
+          for (const r of rows) album[`${String(r.lang)}:${String(r.letter)}`] = n(r.count);
+          paid = letterPayment(album, type.letters);
+          if (!paid) {
+            const have = Object.values(album);
+            throw ruleError("NOT_ENOUGH_LETTERS", { need: type.letters, have: { total: have.reduce((a, b) => a + b, 0), kinds: have.length } });
+          }
+        }
+        if (isSpecial(type) && !type.letters && !admin) {
           const progress = progressOf((await s.prepare(PROGRESS_SQL, owner).all<Record<string, unknown>>()).results);
           if (!isUnlocked(type, progress))
             throw ruleError("BLOCK_LOCKED", {
@@ -720,6 +796,7 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
         if (admin) price = buildPrice(type);
         else if (price !== body.price) throw new ApiError(409, "PRICE_CHANGED", "The price has changed", { price, catalogVersion: CATALOG_VERSION });
       },
+      () => (paid ? letterDebit(s, owner, body.requestId, paid, now.getTime()) : []),
     );
     return c.json(result, result.replayed ? 200 : 201);
     }),
@@ -763,7 +840,7 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (target && creator === owner) {
       const build = await s.prepare("SELECT price, created_ms, rule FROM world_actions WHERE id = ?1 AND kind = 'build' AND community = 0", body.blockId).first<Record<string, unknown>>();
       if (build && n(build.created_ms) >= now.getTime() - WORLD.freeRemovalMs - WORLD.freeRemovalGraceMs) {
-        const result = await act(c, owner, body.requestId, same, () => undoInsert(s, owner, body.requestId, target, n(build.price), body.blockId, now, build.rule), () => undoCheck(s, owner, target, now));
+        const result = await act(c, owner, body.requestId, same, () => undoInsert(s, owner, body.requestId, target, n(build.price), body.blockId, now, build.rule), () => undoCheck(s, owner, target, now), () => letterRefund(s, body.blockId));
         return c.json(result, result.replayed ? 200 : 201);
       }
     }
@@ -844,6 +921,7 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
         if (target && n(target.created_ms) < now.getTime() - (WORLD.freeRemovalMs + WORLD.freeRemovalGraceMs)) throw ruleError("UNDO_EXPIRED");
         await undoCheck(s, owner, target, now);
       },
+      () => letterRefund(s, body.actionId),
     );
     return c.json(result, result.replayed ? 200 : 201);
     }),
@@ -942,7 +1020,7 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     ]);
     if (crowd) {
       const costumes = count!.results.flatMap(row => Array<number>(n(row.online)).fill(n(row.costume)));
-      return c.json({ online: costumes.length, costumes,
+      return c.json({ online: costumes.length, costumes, you: costume,
         events: Object.fromEntries(events!.results.map(row => [row.kind, n(row.seen_ms)])),
         ...(builds!.results.length ? { builds: builds!.results } : {}) });
     }

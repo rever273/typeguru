@@ -38,6 +38,23 @@ describe("TG_013 stage 5: the building guide", () => {
     expect(guideView(plan, at, world({}), 0, "layer", 999).layer).toBe(empty.layers[0]);
   });
 
+  it("in layer mode the next step (and so the material) follows the layer shown", () => {
+    const plan = lighthouse();
+    const empty = guideView(plan, at, world({}), 0, "missing", null);
+    // every layer below the chosen one stands, so its pieces can be placed
+    for (const chosen of empty.layers.slice(1, 8)) {
+      const view = guideView(plan, at, world(stand(plan, at, chosen - 1)), 0, "layer", chosen);
+      expect(view.layer).toBe(chosen);
+      expect(view.next).toMatchObject({ kind: "block", y: chosen });
+    }
+    // the same world seen as a whole still points at the lowest missing piece
+    const below = stand(plan, at, empty.layers[2]! - 1);
+    expect(guideView(plan, at, world(below), 0, "missing", null).next).toMatchObject({ y: empty.layers[2] });
+    // a layer chosen above unbuilt ones says what is missing there, at its own height, not a piece of the lowest layer
+    const high = guideView(plan, at, world({}), 0, "layer", empty.layers[4]!);
+    expect(high.next).toMatchObject({ y: empty.layers[4] });
+  });
+
   it.each(["flowerCross", "gardenSeat"])("requires and counts every piece of %s", (id) => {
     const idea = IDEAS.find(i => i.id === id)!;
     const plan = ideaTry(idea, 0);
@@ -123,6 +140,11 @@ describe("TG_013 stage 5: the building guide", () => {
     expect(swapped.land).toEqual(plan.land);
     expect(swapped.elements.some((e) => e.type === to)).toBe(true);
     expect(applyPalette(plan, { [choice.type]: "water" })).toBe(plan);
+    // the choices come from the plan without the palette: the swapped material keeps its row, and a second swap or a swap back applies at once
+    expect(paletteChoices(plan).map((c) => c.type)).toContain(choice.type);
+    const third = choice.options.find((o) => o !== choice.type && o !== to);
+    if (third) expect(applyPalette(plan, { [choice.type]: third }).elements.some((e) => e.type === third)).toBe(true);
+    expect(applyPalette(plan, {})).toBe(plan);
     // a block of the original material still counts for the swapped plan
     const standing = guideView(swapped, at, world(stand(plan, at)), 0, "missing", null);
     expect(standing.phases.structure.done).toBe(standing.phases.structure.total);

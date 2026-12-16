@@ -1,18 +1,19 @@
 import * as THREE from "three";
 import { props, talents, type Reaction } from "./reactions";
-import { shapeGeometry } from "./shapes";
+import { freestandingLetterGeometry } from "./shapes";
 import { BLOCK_TYPES, cellKey, FLOOR_HEIGHT, isRoadway, restsOnFloor } from "@typeguru/core";
 
 const walkable = new Set(BLOCK_TYPES.filter(t =>
   t.cat === "roads" && t.shape === "floor" && (!isRoadway(t.id) || t.id === "crosswalk")
 ).map(t => t.id));
 const gestures = ["scratch", "stretch", "bend", "read", "type", "stumble"] as const;
-type Gesture = typeof gestures[number] | "sit" | "knock" | "wave" | "talk" | "clap" | Reaction;
+type Gesture = typeof gestures[number] | "sit" | "knock" | "visit" | "wave" | "talk" | "clap" | Reaction;
 type Fixture = Tile & { type: string; rot: number };
 type Lookup = (x: number, y: number, z: number) => Fixture | undefined;
 const doors = new Set(BLOCK_TYPES.filter(t => t.shape === "door").map(t => t.id));
-const letters = BLOCK_TYPES.filter(t => t.shape === "letter");
+const magicLetter = BLOCK_TYPES.find(t => t.id === "letter_t")!;
 const directions = [[0, 1], [1, 0], [0, -1], [-1, 0]] as const;
+const LETTER_DURATION = 1.8;
 
 type Tile = { x: number; y: number; z: number };
 type Path = Tile & { neighbours: Path[] };
@@ -83,6 +84,51 @@ export function homeSidewalk(plot: readonly [number, number, number, number], pa
   }
   return anchor && front >= HOME_FRONT_MIN ? { anchor, radius: HOME_WALK_RADIUS } : null;
 }
+/** a finished home a passing walker may visit: its public key and plot [x0, z0, x1, z1] */
+export interface VisitHome {
+  key: string;
+  plot: readonly [number, number, number, number];
+}
+/** where a walker standing on a pavement tile can visit: a door of a finished home next to the tile, or behind one free cell */
+export interface VisitSpot {
+  key: string;
+  door: Fixture;
+  dx: number;
+  dz: number;
+}
+/** guests: knocking, the step through the door and the time inside (seconds) */
+export const VISIT_KNOCK = 1.6;
+export const VISIT_STEP = 0.5;
+export const VISIT_INSIDE = 3;
+/** the UTC day of a time: a walker goes into the same home at most once a day */
+export const visitDay = (ms: number): number => Math.floor(ms / 86_400_000);
+
+/**
+ * The finished home whose door is beside the tile (x, y, z) or one free cell away from it, facing along that line, or null. A walker never
+ * heads for a home: this is asked only for the tile it has just reached. `skip` is the walker's own home.
+ */
+export function findVisit(x: number, y: number, z: number, at: Lookup, homes: readonly VisitHome[], skip?: string): VisitSpot | null {
+  if (!homes.length) return null;
+  for (const [dx, dz] of directions) {
+    for (const k of [1, 2]) {
+      const door = at(x + dx * k, y, z + dz * k);
+      if (k === 2) {
+        // the cell between must let a person through: empty (or paving) at the feet, empty above, ground below
+        const mid = at(x + dx, y, z + dz);
+        if (mid && !walkable.has(mid.type)) break;
+        if (at(x + dx, y + 1, z + dz) || !at(x + dx, y - 1, z + dz)) break;
+      }
+      if (!door || !doors.has(door.type)) continue;
+      const [fx, fz] = directions[door.rot]!;
+      if (fx * dx + fz * dz === 0) break;
+      const home = homes.find(h => h.key !== skip && door.x >= h.plot[0] && door.x <= h.plot[2] && door.z >= h.plot[1] && door.z <= h.plot[3]);
+      if (home) return { key: home.key, door, dx, dz };
+      break;
+    }
+  }
+  return null;
+}
+
 /** the look of a home's person: from the home's public key, never from the owner's own costume */
 export const residentCode = (key: string): number => parseInt(key.slice(-2), 16) % 100;
 
@@ -113,7 +159,7 @@ function spawn(from: Path, code: number) {
   const palette = Math.floor(code / 10);
   const shirt = new THREE.Color(outfit.coats[palette % 2]!).offsetHSL(Math.floor(palette / 2) * 0.16, 0, 0).getHex();
   return {
-    code, machine: false, letter: 0,
+    code, machine: false,
     from, to: pick(from.neighbours), progress: Math.random(), speed: 0.48 + Math.random() * 0.32,
     offsetX: 0, offsetZ: 0, lane: 0.2 + Math.random() * 0.05,
     outfit, shirt, skin: skins[code % skins.length]!, hair: hair[(palette + code) % hair.length]!,
@@ -124,7 +170,16 @@ function spawn(from: Path, code: number) {
   };
 }
 
-type Person = ReturnType<typeof spawn> & { partner?: Person | null; home?: { key: string; x: number; z: number; radius: number } };
+type Visit = { key: string; sx: number; sz: number; kx: number; kz: number; ix: number; iz: number; walk: number; fired: boolean };
+type Person = ReturnType<typeof spawn> & {
+  partner?: Person | null;
+  home?: { key: string; x: number; z: number; radius: number };
+  /** this page's own walker: only its visits are reported */
+  own?: boolean;
+  visit?: Visit;
+  /** home key -> UTC day of this walker's last visit there */
+  visited?: Map<string, number>;
+};
 const laneX = (p: Person) => (p.to.z - p.from.z) * p.lane;
 const laneZ = (p: Person) => (p.from.x - p.to.x) * p.lane;
 const worldX = (p: Person) => p.from.x + (p.to.x - p.from.x) * p.progress +
@@ -145,13 +200,35 @@ function resume(p: Person) {
   const other = p.partner;
   p.partner = null;
   p.fixture = null;
+  p.visit = undefined;
   p.gesture = null;
   p.cooldown = 8 + Math.random() * 6;
   if (other?.partner === p) resume(other);
 }
 
+/** where a visiting walker is at time t of the visit, which way it faces and whether it is inside (hidden), walking or knocking */
+export function visitPose(v: Visit, t: number) {
+  const lerp = THREE.MathUtils.lerp;
+  const knockAt = v.walk, stepIn = knockAt + VISIT_KNOCK, inside = stepIn + VISIT_STEP, stepOut = inside + VISIT_INSIDE, back = stepOut + VISIT_STEP;
+  const along = (ax: number, az: number, bx: number, bz: number, f: number) => ({ x: lerp(ax, bx, f), z: lerp(az, bz, f) });
+  if (t < knockAt) return { ...along(v.sx, v.sz, v.kx, v.kz, THREE.MathUtils.smootherstep(t / v.walk, 0, 1)), moving: true, out: false, hidden: false, knock: -1 };
+  if (t < stepIn) return { x: v.kx, z: v.kz, moving: false, out: false, hidden: false, knock: t - knockAt };
+  if (t < inside) return { ...along(v.kx, v.kz, v.ix, v.iz, (t - stepIn) / VISIT_STEP), moving: true, out: false, hidden: false, knock: -1 };
+  if (t < stepOut) return { x: v.ix, z: v.iz, moving: false, out: false, hidden: true, knock: -1 };
+  if (t < back) return { ...along(v.ix, v.iz, v.kx, v.kz, (t - stepOut) / VISIT_STEP), moving: true, out: true, hidden: false, knock: -1 };
+  return { ...along(v.kx, v.kz, v.sx, v.sz, THREE.MathUtils.smootherstep((t - back) / v.walk, 0, 1)), moving: true, out: true, hidden: false, knock: -1 };
+}
+const visitLength = (walk: number) => 2 * walk + VISIT_KNOCK + 2 * VISIT_STEP + VISIT_INSIDE;
+
 export class Walkers {
   private at: Lookup = () => undefined;
+  private houses: readonly VisitHome[] = [];
+  private self?: { code: number; home?: string };
+  private changed = false;
+  /** home keys this page's own walker went into today (`day:key`): each is reported once */
+  private readonly reported = new Set<string>();
+  /** called when this page's own walker goes into a finished home */
+  onVisit?: (key: string) => void;
   readonly group = new THREE.Group();
   private readonly tiles = new Set<Tile>();
   private paths = new Map<string, Path>();
@@ -161,7 +238,7 @@ export class Walkers {
   private codes?: readonly number[];
   private homes?: readonly HomeResident[];
   private readonly magic = new THREE.MeshBasicMaterial({ color: 0xffdc71 });
-  private readonly glyphs: THREE.Mesh[] = [];
+  private readonly glyphs: Array<{ mesh: THREE.Mesh; turn: number }> = [];
   private mesh?: THREE.InstancedMesh;
   private readonly pose = new THREE.Object3D();
   private readonly root = new THREE.Matrix4();
@@ -177,9 +254,23 @@ export class Walkers {
     this.dirty = true;
   }
 
+  /** the finished homes in view that passing walkers may visit */
+  setHouses(houses: readonly VisitHome[]) {
+    this.houses = houses;
+  }
+
+  /** this page's own walker: its look code, and its home when it lives at one (then the home's person is this page's walker) */
+  setSelf(code: number | undefined, home?: string) {
+    const next = code === undefined ? undefined : { code, home };
+    if (next?.code === this.self?.code && next?.home === this.self?.home) return;
+    this.self = next;
+    this.changed = true;
+  }
+
   sync(count: number, occupied: Lookup, codes?: readonly number[], homes?: readonly HomeResident[]) {
     this.at = occupied;
-    if (!this.dirty && this.count === count && this.codes === codes && this.homes === homes) return;
+    if (!this.dirty && !this.changed && this.count === count && this.codes === codes && this.homes === homes) return;
+    this.changed = false;
     this.codes = codes;
     this.homes = homes;
     if (this.dirty) this.paths = walkways(this.tiles, occupied);
@@ -210,6 +301,16 @@ export class Walkers {
     for (let i = 0; i < target; i++) {
       const code = ordered?.length ? ordered[Math.floor(i * ordered.length / target)]! : i % 100;
       needed.set(code, (needed.get(code) ?? 0) + 1);
+    }
+    // this page's own walker is always in the crowd (a sample of a large crowd could leave it out): the most common look gives up one
+    const self = this.self;
+    const selfAnchored = self?.home !== undefined && anchors.some(a => a.key === self.home);
+    if (self && !selfAnchored && target > 0 && !needed.has(self.code)) {
+      let top = -1, most = 0;
+      for (const [code, k] of needed) if (k > most) { most = k; top = code; }
+      if (most === 1) needed.delete(top);
+      else needed.set(top, most - 1);
+      needed.set(self.code, 1);
     }
     const wanted = new Map(anchors.map(a => [a.key, a]));
     this.people = this.people.filter(p => {
@@ -266,6 +367,9 @@ export class Walkers {
       p.offsetZ = laneZ(p);
       this.people.push(p);
     }
+    const mine = (p: Person) => self !== undefined && (selfAnchored ? p.home?.key === self.home : !p.home && p.code === self.code);
+    const own = this.people.find(p => p.own && mine(p)) ?? this.people.find(mine);
+    for (const p of this.people) p.own = p === own;
     const total = target + anchors.length;
     if (!total) {
       if (this.mesh) this.mesh.count = 0;
@@ -296,6 +400,7 @@ export class Walkers {
     const centre = new THREE.Vector3();
     let hit: Person | undefined;
     for (const [i, p] of this.people.entries()) {
+      if (p.gesture === "visit") continue;
       centre.fromArray(this.mesh.instanceMatrix.array, i * parts * 16 + 12);
       const distance = centre.distanceTo(ray.origin);
       if (distance >= limit || ray.distanceSqToPoint(centre) > 0.081) continue;
@@ -306,6 +411,23 @@ export class Walkers {
     resume(hit);
     pause(hit, "wave", 1.8, Math.atan2(-ray.direction.x, -ray.direction.z));
     sound?.(hit.code);
+    return true;
+  }
+
+  /** a walker that has just reached a tile by a finished home's door goes in, once a day for each home */
+  private knockIn(p: Person) {
+    const spot = findVisit(p.from.x, p.from.y, p.from.z, this.at, this.houses, p.home?.key);
+    if (!spot) return false;
+    const day = visitDay(Date.now());
+    if (p.visited?.get(spot.key) === day || (p.own && this.reported.has(`${day}:${spot.key}`))) return false;
+    if (this.people.some(other => other.fixture === spot.door)) return false;
+    const { door, dx, dz } = spot;
+    const sx = worldX(p), sz = worldZ(p);
+    const kx = door.x - dx * 0.62, kz = door.z - dz * 0.62;
+    const walk = Math.max(0.6, Math.hypot(kx - sx, kz - sz) / p.speed);
+    pause(p, "visit", visitLength(walk), Math.atan2(dx, dz));
+    p.fixture = door;
+    p.visit = { key: spot.key, sx, sz, kx, kz, ix: door.x + dx * 0.15, iz: door.z + dz * 0.15, walk, fired: false };
     return true;
   }
 
@@ -369,8 +491,7 @@ export class Walkers {
       return;
     }
     const action = Math.random() < 0.45 ? pick(talents[p.outfit.style]) : pick(gestures);
-    if (action === "letter") p.letter = Math.max(0, letters.findIndex(t => t.id === "letter_t"));
-    pause(p, action, action === "letter" ? 1 : action === "type" || action === "read" ? 3.8 : 1.6 + Math.random() * 1.2,
+    pause(p, action, action === "letter" ? LETTER_DURATION : action === "type" || action === "read" ? 3.8 : 1.6 + Math.random() * 1.2,
       Math.atan2(p.to.x - x, p.to.z - z));
   }
 
@@ -394,6 +515,17 @@ export class Walkers {
     for (const p of this.people) {
       if (p.gesture) {
         p.elapsed += dt;
+        const v = p.visit;
+        if (v && !v.fired && p.elapsed >= v.walk + VISIT_KNOCK + VISIT_STEP) {
+          // inside: this walker has been here today; this page's own walker reports it (once a day for each home)
+          v.fired = true;
+          const day = visitDay(Date.now());
+          (p.visited ??= new Map()).set(v.key, day);
+          if (p.own && !this.reported.has(`${day}:${v.key}`)) {
+            this.reported.add(`${day}:${v.key}`);
+            this.onVisit?.(v.key);
+          }
+        }
         if (p.elapsed >= p.duration) resume(p);
       } else {
         p.cooldown = Math.max(0, p.cooldown - dt);
@@ -409,7 +541,8 @@ export class Walkers {
         p.offsetZ = laneZ(p);
         p.from = p.to;
         p.to = next;
-        if (p.cooldown === 0 && Math.random() < 0.2) {
+        if (this.knockIn(p)) p.progress = 0;
+        else if (p.cooldown === 0 && Math.random() < 0.2) {
           p.progress = 0;
           this.stop(p);
         }
@@ -419,35 +552,38 @@ export class Walkers {
       const dx = p.to.x - p.from.x, dz = p.to.z - p.from.z;
       const remaining = p.duration - p.elapsed;
       const edge = Math.min(p.elapsed, remaining);
+      const visit = p.gesture === "visit" && p.visit ? visitPose(p.visit, p.elapsed) : null;
       const reach = p.fixture ? THREE.MathUtils.smoothstep(edge, 0, 0.85) : 0;
       const sit = p.gesture === "sit" ? THREE.MathUtils.smoothstep(edge, 0.65, 1) : 0;
-      const walking = !p.gesture || (p.fixture && reach < 1);
-      const swing = walking ? Math.sin((p.fixture ? reach : p.progress) * Math.PI * 4) * 0.48 : 0;
+      const walking = visit ? visit.moving : !p.gesture || (p.fixture && reach < 1);
+      const swing = walking ? Math.sin((visit ? p.elapsed * p.speed : p.fixture ? reach : p.progress) * Math.PI * 4) * 0.48 : 0;
       const returning = p.fixture && remaining < 0.85;
       const stumble = p.gesture === "stumble" ? p.elapsed / p.duration : 0;
       const glance = stumble > 0.4 ? Math.sin((stumble - 0.4) * Math.PI / 0.6) * 2.35 : 0;
-      const angle = p.gesture ? p.facing + Math.PI * (returning ? 1 : sit) + glance : Math.atan2(dx, dz);
+      const angle = visit ? p.facing + (visit.out ? Math.PI : 0) : p.gesture ? p.facing + Math.PI * (returning ? 1 : sit) + glance : Math.atan2(dx, dz);
       this.root.makeRotationY(angle);
       this.root.scale(this.size.set(p.width, p.height, p.width));
       const lift = sit * (p.seatHeight - 0.17 * p.height);
-      this.root.setPosition(THREE.MathUtils.lerp(worldX(p), p.targetX, reach),
+      this.root.setPosition(visit ? visit.x : THREE.MathUtils.lerp(worldX(p), p.targetX, reach),
         p.from.y + FLOOR_HEIGHT + lift + p.height * (0.0525 * Math.abs(Math.sin(swing)) - 0.22 * (1 - Math.cos(swing))),
-        THREE.MathUtils.lerp(worldZ(p), p.targetZ, reach));
+        visit ? visit.z : THREE.MathUtils.lerp(worldZ(p), p.targetZ, reach));
+      // inside the home: nothing of the walker is seen until it steps out again
+      if (visit?.hidden) this.root.scale(this.size.setScalar(0.001));
       const phase = p.gesture ? p.elapsed / p.duration : 0;
       if (p.gesture === "letter") {
-        const geo = shapeGeometry(letters[p.letter]!);
         let glyph = this.glyphs[glyphCount];
         if (!glyph) {
-          glyph = new THREE.Mesh(geo, this.magic);
+          const mesh = new THREE.Mesh(freestandingLetterGeometry(magicLetter), this.magic);
+          mesh.scale.setScalar(.75);
+          glyph = { mesh, turn: 0 };
           this.glyphs.push(glyph);
-          this.group.add(glyph);
+          this.group.add(mesh);
         }
         glyphCount++;
-        glyph.visible = true;
-        glyph.geometry = geo;
-        glyph.position.setFromMatrixPosition(this.root);
-        glyph.rotation.y = angle + phase * Math.PI * 2;
-        glyph.scale.setScalar(0.75);
+        glyph.mesh.visible = true;
+        glyph.mesh.position.setFromMatrixPosition(this.root);
+        // Hold a slight three-quarter angle between the two halves of the spin.
+        glyph.turn = .32 + Math.PI * (THREE.MathUtils.smoothstep(phase, 0, .27) + THREE.MathUtils.smoothstep(phase, .73, 1) - 1);
         this.root.scale(this.size.setScalar(0.001));
       }
       const amount = Math.sin(Math.PI * phase) ** 2;
@@ -498,6 +634,8 @@ export class Walkers {
         if (p.gesture === "wave" && side === 1) arm = active * (-2.65 + 0.34 * Math.sin(13 * p.elapsed));
         if (p.gesture === "talk" && side === 1) arm = -active * (0.3 + 0.95 * Math.max(0, beat));
         if (p.gesture === "knock" && side === 1) arm = THREE.MathUtils.smoothstep(edge, 0.7, 1) * (-1.55 + 0.65 * Math.cos(12 * p.elapsed));
+        if (visit && visit.knock >= 0 && side === 1)
+          arm = THREE.MathUtils.smoothstep(Math.min(visit.knock, VISIT_KNOCK - visit.knock), 0, 0.3) * (-1.55 + 0.65 * Math.cos(12 * p.elapsed));
         if (p.gesture === "stretch") arm = -Math.PI * amount;
         if (p.gesture === "scratch" && side === 1) {
           arm = amount * (0.78 + 0.22 * Math.sin(phase * Math.PI * 12));
@@ -610,7 +748,7 @@ export class Walkers {
       tail = index;
       index = nextBody;
     }
-    for (let i = glyphCount; i < this.glyphs.length; i++) this.glyphs[i]!.visible = false;
+    for (let i = glyphCount; i < this.glyphs.length; i++) this.glyphs[i]!.mesh.visible = false;
     mesh.count = tail;
     mesh.instanceMatrix.clearUpdateRanges();
     mesh.instanceMatrix.addUpdateRange(0, tail * 16);
@@ -623,8 +761,12 @@ export class Walkers {
     }
   }
 
+  turnLetters(cameraYaw: number): void {
+    for (const { mesh, turn } of this.glyphs) if (mesh.visible) mesh.rotation.y = cameraYaw + turn;
+  }
+
   dispose() {
-    for (const glyph of this.glyphs) this.group.remove(glyph);
+    for (const { mesh } of this.glyphs) this.group.remove(mesh);
     this.glyphs.length = 0;
     this.magic.dispose();
     if (!this.mesh) return;

@@ -2174,6 +2174,13 @@ button.typing-paused {
     border-radius: 0.7rem;
     font-size: 0.82rem;
     color: var(--muted);
+    transition: opacity 0.2s ease-out;
+}
+/* its place under the keyboard is moving (see useSteady): hidden until the place holds still, then it fades in */
+.community-strip-settling {
+    visibility: hidden;
+    opacity: 0;
+    transition: none;
 }
 .community-strip-hint {
     font-size: 0.8rem;
@@ -2254,6 +2261,9 @@ body:has(.consent) .community-pin {
     }
 }
 @media (prefers-reduced-motion: reduce) {
+    .community-strip {
+        transition: none;
+    }
     .community-strip-unfold,
     .community-strip-leaving,
     .community-pin {

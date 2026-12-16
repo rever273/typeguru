@@ -94,7 +94,9 @@ export function guideView(plan: TryPlan, anchor: { x: number; z: number }, world
   else if (mode === "missing") ghost = missingRequired;
   else if (mode === "layer") ghost = report.ghost.filter((g) => g.y === shownLayer);
 
-  return { report, phases, layers, layer: shownLayer, next: nextStep(plan, anchor, world, report, phases, missingRequired), ghost };
+  // in layer mode "next" follows the layer shown: the material and the place to put it are those of that layer (2026-12-16, owner)
+  const pointAt = mode === "layer" && shownLayer !== null ? missingRequired.filter((g) => g.y === shownLayer) : missingRequired;
+  return { report, phases, layers, layer: shownLayer, next: nextStep(plan, anchor, world, report, phases, pointAt), ghost };
 }
 
 function nextStep(plan: TryPlan, anchor: { x: number; z: number }, world: FitWorld, report: FitReport, phases: GuidePhases, missing: FitReport["ghost"]): NextStep {

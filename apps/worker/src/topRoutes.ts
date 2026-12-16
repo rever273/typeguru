@@ -1,10 +1,10 @@
 import type { Context, Hono } from "hono";
-import { levelFromTotal, statsFrom } from "@typeguru/core";
-import { BUILDERS_MIN_GAPS, PrivacyUpdateSchema, settingsForLayout, TopBoardSchema, TOP_ROWS, TypingLanguageSchema, type BuilderRow, type BuildersResponse, type TopBoard, type TopProfile, type TopResponse, type TopRow, type TypingLanguage } from "@typeguru/contracts";
+import { emptyState, foldRecords, levelFromTotal, statsFrom } from "@typeguru/core";
+import { BUILDERS_MIN_GAPS, PrivacyUpdateSchema, settingsForLayout, TopBoardSchema, TOP_ROWS, TYPING_LANGUAGES, TypingLanguageSchema, type BuilderRow, type BuildersResponse, type TopBoard, type TopProfile, type TopResponse, type TopRow, type TypingLanguage } from "@typeguru/contracts";
 import { ApiError } from "./errors.js";
 import { accountOf, mergedGuard } from "./owner.js";
 import { guestOwner } from "./guest.js";
-import { buildersStatement, latestFinishedStatement, ownRowStatement, parseSettings, recordOf, practisedStatement, saveShowCountryStatement, settingsStatement, stateOfRow, stateStatement, topStatement } from "./store.js";
+import { buildersStatement, latestFinishedStatement, ownRowStatement, parseSettings, recordOf, saveShowCountryStatement, settingsStatement, stateOfRow, stateStatement, topStatement } from "./store.js";
 import { keyData } from "./keyData.js";
 import type { AppEnv, Deps, TopCache } from "./types.js";
 
@@ -143,29 +143,53 @@ export function topRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!/^g?[0-9a-f]{24}$/.test(seed)) throw new ApiError(400, "VALIDATION_ERROR", "Query is invalid");
     const asked = TypingLanguageSchema.safeParse(c.req.query("lang"));
     const s = c.get("store");
-    const found = await s.prepare("SELECT l.user_id FROM leaderboard l JOIN owners o ON o.id = l.user_id WHERE l.seed = ?1 AND l.hidden = 0 AND l.xp_total > 0 AND o.deleting_at IS NULL AND o.merged_into IS NULL", seed).first<{ user_id: string }>();
-    if (!found) throw new ApiError(404, "NOT_FOUND", "This person is not on the board");
+    // Find available layouts from the completed facts even when the derived state is absent or incomplete.
+    const found = await s.prepare(
+      `SELECT l.user_id, (SELECT json_group_array(candidate.value) FROM json_each(?2) candidate
+         WHERE EXISTS (SELECT 1 FROM key_lessons k WHERE k.owner_id = l.user_id
+           AND k.lang = candidate.value AND k.status = 'completed')) AS languages
+       FROM leaderboard l JOIN owners o ON o.id = l.user_id
+       WHERE l.seed = ?1 AND l.hidden = 0 AND l.xp_total > 0 AND o.deleting_at IS NULL AND o.merged_into IS NULL`,
+      seed, JSON.stringify(TYPING_LANGUAGES),
+    ).first<{ user_id: string; languages: string }>();
+    const languages = found ? (JSON.parse(found.languages) as TypingLanguage[]).sort() : [];
+    const language = asked.success && languages.includes(asked.data) ? asked.data : languages[0];
+    if (!found || !language) throw new ApiError(404, "NOT_FOUND", "This person has no completed lessons on the board");
     const owner = found.user_id;
     const parts = { rings: false, pairs: false };
-    const ref = { pick: "practised", wanted: asked.success ? asked.data : null } as const;
-    const [settingsRows, stateRows, used, latest] = await s.batch([settingsStatement(s, owner), stateStatement(s, owner, ref, parts), practisedStatement(s, owner), latestFinishedStatement(s, owner, ref, CARD_LESSONS, true)]);
-    const language = (stateRows!.results[0]?.lang as TypingLanguage | undefined) ?? (used!.results[0]?.lang as TypingLanguage | undefined) ?? "en";
+    const [settingsRows, stateRows, latest] = await s.batch([
+      settingsStatement(s, owner), stateStatement(s, owner, language, parts),
+      latestFinishedStatement(s, owner, language, CARD_LESSONS, true),
+    ]);
+    const newest = latest!.results[0];
+    if (!newest) throw new ApiError(404, "NOT_FOUND", "This person has no completed lessons on the board");
+    const recent = latest!.results.map(recordOf).reverse();
     const row = stateRows!.results[0];
     const resolved = row ? stateOfRow(row, parts) : null;
-    // a state of an older format is rebuilt on its owner's own next request; until then there is no card
-    if (!resolved?.current) throw new ApiError(404, "NOT_FOUND", "This person is not on the board");
-    // A rebuild that has folded every finished lesson and waits only for a running (or abandoned) lesson is as complete as the card needs:
-    // the cursor is at the last finished lesson, so nothing finished is missing. Showing it is read-only; the rebuild itself still ends
-    // by its own rule (no active lesson). A rebuild with finished lessons still ahead of its cursor has no card yet.
-    if (resolved.rebuildCursor !== null) {
-      const at = resolved.rebuildCursor.indexOf("|");
-      const ahead = await s.prepare("SELECT 1 AS n FROM key_lessons WHERE owner_id = ?1 AND lang = ?2 AND status <> 'active' AND (ended_at, id) > (?3, ?4) LIMIT 1", owner, language, at < 0 ? "" : resolved.rebuildCursor.slice(0, at), at < 0 ? "" : resolved.rebuildCursor.slice(at + 1)).first();
-      if (ahead || at < 0) throw new ApiError(404, "NOT_FOUND", "This person is not on the board");
+    const complete = resolved?.current && resolved.state.lastLessonId === newest.id && resolved.state.lessonsDone > 0;
+    let profileState = complete ? resolved.state : foldRecords(recent, undefined, emptyState(), () => 0);
+    if (!complete) {
+      // Aggregate only numeric columns for this owner and layout; decode at most CARD_LESSONS facts for the chart and pace.
+      const totals = await s.prepare(
+        `SELECT COUNT(*) AS completed, SUM(active_ms) AS active_ms, SUM(chars_typed) AS chars,
+                SUM(MAX(0, chars_typed - errors)) AS correct, SUM(errors) AS errors,
+                MAX(best_char_streak) AS streak,
+                MAX(CASE WHEN active_ms > 0 THEN 12000.0 * MAX(0, chars_typed - errors) / active_ms ELSE 0 END) AS best_wpm
+         FROM key_lessons WHERE owner_id = ?1 AND lang = ?2 AND status = 'completed'`,
+        owner, language,
+      ).first<Record<string, number | null>>();
+      if (!totals?.completed) throw new ApiError(404, "NOT_FOUND", "This person has no completed lessons on the board");
+      profileState = {
+        ...profileState,
+        lessonsDone: Number(totals.completed), activeMsTotal: Number(totals.active_ms), charsTotal: Number(totals.chars),
+        charsCorrectTotal: Number(totals.correct), errorsTotal: Number(totals.errors),
+        bestStreak: totals.streak ?? null, bestWpm: totals.best_wpm ?? null,
+      };
     }
     const settings = settingsForLayout(parseSettings(settingsRows!.results), language);
-    const stats = statsFrom(keyData(language), settings, { state: resolved.state, recent: latest!.results.map(recordOf).reverse(), daily: null, rebuilding: false }, { days: null, timezone: "UTC", now: deps.now() });
+    const stats = statsFrom(keyData(language), settings, { state: profileState, recent, daily: null, rebuilding: false }, { days: null, timezone: "UTC", now: deps.now() });
     const sm = stats.summary;
-    const body: TopProfile = { language, languages: used!.results.map((r) => r.lang as TypingLanguage), attempts: sm.attempts, completed: sm.completed, totalActiveMs: sm.totalActiveMs, totalChars: sm.totalChars, bestCharStreak: sm.bestCharStreak, avgWpm: sm.avgWpm, maxWpm: sm.maxWpm, avgAccuracy: sm.avgAccuracy, openKeys: sm.keyBuilder.openKeys, totalKeys: sm.keyBuilder.keys.length, currentCpm: sm.keyBuilder.currentCpm, goalCpm: sm.keyBuilder.goalCpm, keyProgress: stats.series.keyProgress };
+    const body: TopProfile = { language, languages, attempts: sm.completed, completed: sm.completed, totalActiveMs: sm.totalActiveMs, totalChars: sm.totalChars, bestCharStreak: sm.bestCharStreak, avgWpm: sm.avgWpm, maxWpm: sm.maxWpm, avgAccuracy: sm.avgAccuracy, openKeys: sm.keyBuilder.openKeys, totalKeys: sm.keyBuilder.keys.length, currentCpm: sm.keyBuilder.currentCpm, goalCpm: sm.keyBuilder.goalCpm, keyProgress: stats.series.keyProgress };
     return c.json(body, 200, { "Cache-Control": "public, max-age=60" });
   });
 

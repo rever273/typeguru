@@ -600,21 +600,38 @@ describe("GET /api/v1/top/profile", () => {
 });
 
 describe("GET /api/v1/top/profile during a rebuild", () => {
-  it("shows the card when only a running lesson holds the rebuild, and not while finished lessons are ahead of its cursor", async () => {
+  it("shows all completed lessons even with a running lesson, stale state, or a rebuild behind its cursor", async () => {
     const clock = start();
     const app = makeApp(clock, BIG);
+    const cookie = await seedLessons(34, "e".repeat(64), { start: clock.ms - 20_000_000 });
     const jar = new Jar();
+    jar.set("tg_guest", cookie);
     const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
     expect((await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: typed(clock, plan, 200) })).status).toBe(200);
     const seed = (await raw(app, "GET", "/api/v1/top?board=level", { jar })).body.mySeed;
-    const owner = (await sha256Hex(jar.get("tg_guest")!)).slice(0, 32);
-    const last = (await env.DB.prepare("SELECT ended_at, id FROM key_lessons WHERE owner_id = ?1 AND status = 'completed' ORDER BY ended_at DESC, id DESC").bind(owner).first<{ ended_at: string; id: string }>())!;
-    // the rebuild stands at the last finished lesson (a running lesson would only keep it from ending)
-    await env.DB.prepare("UPDATE owner_state SET rebuild_cursor = ?2 WHERE owner_id = ?1").bind(owner, `${last.ended_at}|${last.id}`).run();
-    expect((await raw(app, "GET", `/api/v1/top/profile?seed=${seed}`)).status).toBe(200);
-    // a cursor behind the last finished lesson: not complete yet, no card
-    await env.DB.prepare("UPDATE owner_state SET rebuild_cursor = '2000-01-01T00:00:00.000Z|0' WHERE owner_id = ?1").bind(owner).run();
-    expect((await raw(app, "GET", `/api/v1/top/profile?seed=${seed}`)).status).toBe(404);
+    const owner = (await sha256Hex(cookie)).slice(0, 32);
+    const endpoint = `/api/v1/top/profile?seed=${seed}`;
+    const before = TopProfileSchema.parse((await raw(app, "GET", endpoint)).body);
+    expect(before).toMatchObject({ completed: 35, attempts: 35 });
+    expect(before.keyProgress).toHaveLength(30);
+
+    expect((await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).status).toBe(201);
+    await env.DB.prepare("UPDATE owner_state SET interrupted = 8 WHERE owner_id = ?1").bind(owner).run();
+    expect((await raw(app, "GET", endpoint)).body).toEqual(before);
+
+    const verifyFallback = async () => {
+      const card = await raw(app, "GET", endpoint);
+      expect(card.status).toBe(200);
+      const { currentCpm: _pace, openKeys: _keys, ...totals } = TopProfileSchema.parse(card.body);
+      const { currentCpm: _beforePace, openKeys: _beforeKeys, ...expected } = before;
+      expect(totals).toEqual(expected);
+    };
+    await env.DB.prepare("UPDATE owner_state SET rebuild_cursor = '2000-01-01T00:00:00.000Z|0', last_lesson_id = NULL, lessons_done = 0 WHERE owner_id = ?1").bind(owner).run();
+    await verifyFallback();
+    await env.DB.prepare("UPDATE owner_state SET state_version = 0 WHERE owner_id = ?1").bind(owner).run();
+    await verifyFallback();
+    await env.DB.prepare("DELETE FROM owner_state WHERE owner_id = ?1").bind(owner).run();
+    await verifyFallback();
   });
 });
 

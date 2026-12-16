@@ -283,8 +283,20 @@
     font-weight: 600;
 }
 .topbar .hdr-login {
-    padding: 0.45rem 0.8rem;
+    padding: 0.35rem 0.8rem;
     white-space: nowrap;
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+    color: var(--text);
+    font-weight: 600;
+    text-decoration: none;
+}
+.topbar .hdr-login > .pi {
+    color: var(--accent);
+}
+.topbar .hdr-login:hover {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, var(--surface-2));
+    color: var(--text);
 }
 .topbar .hdr-account-loading {
     position: relative;

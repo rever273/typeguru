@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { WorldRecap as Recap } from '@typeguru/contracts';
+import { chunkOf } from '@typeguru/core';
 import { fetchMe, fetchWorldRecap } from '../api';
 import type { WorldEngine } from './engine';
 import { readVisit, recapDue, saveVisit } from './recapVisit';
@@ -8,7 +9,6 @@ import { readVisit, recapDue, saveVisit } from './recapVisit';
 type Stop = Recap['stops'][number];
 /** how long a stop stays after its pulses before the tour moves on by itself (animated only) */
 const NEXT_MS = 1500;
-const LOAD_MS = 8000;
 const KEEP_MS = 60_000;
 
 /**
@@ -100,7 +100,12 @@ export function WorldRecap({
         const s = stops[i]!;
         e.setView({ x: s.x, z: s.z });
         setLoadingStop(true);
-        await Promise.race([ensure(e.visibleChunks()).catch(() => {}), new Promise((r) => setTimeout(r, LOAD_MS))]);
+        const chunks = new Map<string, [number, number]>();
+        for (const [x, , z] of s.cells) {
+            const cx = chunkOf(x), cz = chunkOf(z);
+            chunks.set(`${cx}:${cz}`, [cx, cz]);
+        }
+        await ensure([...chunks.values()]).catch(() => {});
         if (run.current !== mine) return;
         setLoadingStop(false);
         await e.showRecapMarks(s.cells);

@@ -62,6 +62,7 @@ const world = {
       "street": "Calle y ciudad",
       "harbor": "Agua y puerto",
       "unique": "Únicos",
+      "rare": "Raros (por letras)",
       "winter": "Invierno y fiestas"
     },
     "viewLabel": "El mundo en 3D",
@@ -351,7 +352,7 @@ const world = {
       "nextReach": "el terreno que falta aún no toca tierra: amplía desde una orilla o desde tu propio terreno.",
       "nextBlock": "<material>{{name}}</material> — coloca en {{x}}, {{y}}, {{z}}.",
       "copyMaterial": "Copiar el nombre del material",
-      "nextBlocked": "Aún no se puede colocar {{name}} en {{x}}, {{y}}, {{z}}.",
+      "nextBlocked": "Aún no se puede colocar <material>{{name}}</material> en {{x}}, {{y}}, {{z}}.",
       "nextTree": "Elige un árbol abajo, selecciona una casilla iluminada del patio y pulsa Plantar.",
       "nextDone": "todo está en su sitio.",
       "finished": "¡Buen trabajo! Tu construcción está lista.",
@@ -460,6 +461,21 @@ const world = {
       "footerDay": "TypeGuru · día UTC",
       "footerTotal": "TypeGuru"
     },
+    "album": {
+      "button": "Álbum de letras",
+      "title": "Álbum de letras",
+      "collected": "Letras reunidas: {{n}}",
+      "kinds": "{{n}} de {{of}} letras en esta página ({{page}} en total)",
+      "hint": "Practica mecanografía: las letras que escribes bien aparecen alrededor de tu casa. Recógelas para llenar el álbum.",
+      "waiting": "Hay {{n}} letras esperando alrededor de tu casa. Recógelas antes de que desaparezcan (3 días).",
+      "noHome": "El álbum se llena con letras que aparecen alrededor de tu casa mientras practicas. Construye una casa para empezar a reunirlas.",
+      "buildHome": "Construir una casa",
+      "prev": "Idioma anterior",
+      "next": "Idioma siguiente",
+      "letter": "{{letter}}: {{n}}",
+      "picked": "+1 {{letter}} en tu álbum ({{n}} letras)",
+      "rare": "Piezas raras por letras",
+    },
     "plaque": {
       "title": "Placa",
       "loading": "Cargando…",
@@ -471,6 +487,7 @@ const world = {
       "wpm": "Mejor velocidad: {{n}} PPM",
       "accuracy": "Precisión: {{n}} %",
       "level": "Nivel {{n}}",
+      "guests": "Visitas hoy: {{today}} · en total: {{total}}",
       "visit": "Ir allí"
     },
     "try": {
@@ -564,6 +581,7 @@ const world = {
     "hintDestroy": "Clic en un bloque para destruirlo · {{drag}} · rueda para zoom",
     "hover": {
       "build": "{{name}} en {{x}}, {{y}}, {{z}} · precio {{price}}",
+      "buildLetters": "{{name}} en {{x}}, {{y}}, {{z}} · {{total}} letras, {{kinds}} distintas",
       "destroy": "Destruir {{name}} en {{x}}, {{y}}, {{z}} · precio {{price}}",
       "destroyFree": "Quitar {{name}} en {{x}}, {{y}}, {{z}} · gratis, construido hace menos de un minuto",
       "look": "{{name}} en {{x}}, {{y}}, {{z}}",
@@ -599,6 +617,11 @@ const world = {
       "alphabet": "A–Z"
     },
     "notEnough": "Faltan puntos: se necesitan {{price}}, tienes {{balance}} (faltan {{missing}}). Una o dos lecciones bastarán.",
+    "rare": {
+      "tag": "{{total}} letras",
+      "price": "cuesta {{total}} letras del álbum, al menos {{kinds}} distintas",
+      "notEnough": "Esta pieza cuesta {{total}} letras, al menos {{kinds}} distintas. Tu álbum tiene {{have}} (de {{haveKinds}} tipos). Las letras aparecen junto a tu casa mientras practicas; se gastan primero las más abundantes."
+    },
     "noWebgl": "Este navegador no puede mostrar gráficos 3D, así que TypeWorld no está disponible aquí. La práctica funciona como siempre.",
     "errors": {
       "NOT_ADMIN": "Solo un administrador puede hacerlo.",
@@ -617,6 +640,7 @@ const world = {
       "WORLD_BLOCKED": "La edición del mundo está detenida para esta cuenta.",
       "WORLD_RATE_LIMITED": "Demasiados cambios a la vez. Ve un poco más despacio.",
       "NOT_ENOUGH_POINTS": "No tienes suficientes puntos.",
+      "NOT_ENOUGH_LETTERS": "No tienes suficientes letras en tu álbum para esta pieza.",
       "CELL_OCCUPIED": "Esta celda está ocupada.",
       "FIRST_BLOCK_AT_CENTRE": "El primer bloque del mundo debe ser tierra en el centro (0, 0).",
       "NO_ADJACENT_LAND": "La tierra nueva debe tocar tierra existente por un lado, no solo por una esquina.",
@@ -975,6 +999,22 @@ const world = {
     "wise_owl": "Búho sabio",
     "great_scroll": "Gran pergamino",
     "abc_blocks": "Cubos de letras",
+    "manhole_cover": "Tapa de alcantarilla",
+    "rubber_duck": "Patito de goma gigante",
+    "kick_scooter": "Patinete",
+    "inkwell": "Tintero y pluma",
+    "street_clock": "Reloj de calle",
+    "phone_booth": "Cabina telefónica",
+    "vending_machine": "Máquina expendedora",
+    "hourglass": "Reloj de arena",
+    "gramophone": "Gramófono",
+    "golden_key": "Llave dorada",
+    "magic_lamp": "Lámpara mágica",
+    "grand_piano": "Piano de cola",
+    "carousel": "Carrusel",
+    "armillary_sphere": "Esfera armilar",
+    "royal_crown": "Corona real",
+    "golden_ring": "Gran anillo de oro",
     "trash_bin": "Papelera",
     "mailbox": "Buzón",
     "traffic_light": "Semáforo",

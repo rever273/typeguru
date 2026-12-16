@@ -9,7 +9,7 @@ import { colosseum } from "./colosseum.js";
 import { colossus } from "./colossus.js";
 import { greatWall } from "./great-wall.js";
 import { petra } from "./petra.js";
-export { LAND_RUNS } from "./land.data.js";
+export { LAND_RUNS, MONUMENT_RUNS } from "./land.data.js";
 
 export interface MonumentCell {
   x: number;
@@ -118,6 +118,29 @@ export function monumentFootprint(slug: string): Array<[number, number]> {
   return out;
 }
 
+/**
+ * D188: the columns that stay kept once a monument is finished: those with a block above the ground (the structure, and the ground under
+ * it, which carries it). The land around it (columns whose only monument blocks are at ground level) opens for building and removing.
+ */
+export function monumentStructure(slug: string): Array<[number, number]> {
+  const seen = new Set<string>();
+  const out: Array<[number, number]> = [];
+  for (const c of monumentCells(slug)) {
+    const key = `${c.x},${c.z}`;
+    if (c.y >= 1 && !seen.has(key)) {
+      seen.add(key);
+      out.push([c.x, c.z]);
+    }
+  }
+  return out;
+}
+
+/** the columns of a monument that open when it is finished (its footprint without the structure's columns) */
+export function monumentOpening(slug: string): Array<[number, number]> {
+  const keep = new Set(monumentStructure(slug).map(([x, z]) => `${x},${z}`));
+  return monumentFootprint(slug).filter(([x, z]) => !keep.has(`${x},${z}`));
+}
+
 /** the cells of a monument in the order they are placed (empty for one not designed yet) */
 export function monumentCells(slug: string): readonly MonumentCell[] {
   let list = cache.get(slug);
@@ -135,8 +158,17 @@ export function monumentCells(slug: string): readonly MonumentCell[] {
  * seconds of CPU), so the Worker serves the copy in land.data.ts (written by `npm run community:land`; a test keeps the two equal).
  */
 export function landRuns(): Array<[number, number, number]> {
+  return runsOf(MONUMENTS.filter((m) => m.ready).flatMap((m) => monumentFootprint(m.slug)));
+}
+
+/** D188: per approved monument, its whole footprint and the columns kept after it is finished, as runs (generated into land.data.ts) */
+export function monumentRuns(): Record<string, { all: Array<[number, number, number]>; kept: Array<[number, number, number]> }> {
+  return Object.fromEntries(MONUMENTS.filter((m) => m.ready).map((m) => [m.slug, { all: runsOf(monumentFootprint(m.slug)), kept: runsOf(monumentStructure(m.slug)) }]));
+}
+
+function runsOf(columns: Array<[number, number]>): Array<[number, number, number]> {
   const rows = new Map<number, number[]>();
-  for (const m of MONUMENTS) if (m.ready) for (const [x, z] of monumentFootprint(m.slug)) (rows.get(z) ?? rows.set(z, []).get(z)!).push(x);
+  for (const [x, z] of columns) (rows.get(z) ?? rows.set(z, []).get(z)!).push(x);
   const runs: Array<[number, number, number]> = [];
   for (const [z, xs] of [...rows].sort((a, b) => a[0] - b[0])) {
     xs.sort((a, b) => a - b);

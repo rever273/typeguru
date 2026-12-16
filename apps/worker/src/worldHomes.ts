@@ -1,9 +1,9 @@
 import type { Context, Hono } from "hono";
 import type { ZodType } from "zod";
-import { WorldHomeCancelSchema, WorldHomePlantSchema, WorldHomeSettingsSchema, WorldHomeStartSchema, type HomeRecipeDto, type WorldHomePlaque, type WorldHomePlots, type WorldHomeState, type WorldHomeTree } from "@typeguru/contracts";
-import { PLAQUE_STYLES, levelFromTotal, mailboxOptions, plaqueOptions, BLOCK_TYPES, HOME_RECIPE_VERSION, HOME_TUNING, WORLD, acceptedTypes, chunkOf, planHome, plaqueSupport, plotOf, recipeProblem, satisfies, treeStage, TREE_CLEAR_HEIGHT, type HomePlan, type HomeRecipe } from "@typeguru/core";
+import { WorldHomeCancelSchema, WorldHomePlantSchema, WorldHomeSettingsSchema, WorldHomeStartSchema, WorldPresenceSchema, type HomeRecipeDto, type WorldHomeVisitResult, type WorldHomePlaque, type WorldHomePlots, type WorldHomeState, type WorldHomeTree } from "@typeguru/contracts";
+import { LETTER_SPOTS, LETTER_TTL_MS, isLetterLang, PLAQUE_STYLES, levelFromTotal, mailboxOptions, plaqueOptions, BLOCK_TYPES, HOME_RECIPE_VERSION, HOME_TUNING, WORLD, acceptedTypes, chunkOf, planHome, plaqueSupport, plotOf, recipeProblem, satisfies, treeStage, TREE_CLEAR_HEIGHT, type HomePlan, type HomeRecipe } from "@typeguru/core";
 import { ApiError } from "./errors.js";
-import { accountOf } from "./owner.js";
+import { accountOf, readOwner } from "./owner.js";
 import { hit, LIMITS } from "./limits.js";
 import { PROGRESS_SQL, progressOf as unlockOf } from "./worldProgress.js";
 import type { Store } from "./store.js";
@@ -81,12 +81,29 @@ const FINISHES = new Set(["bronze", "silver", "gold", "crystal"]);
 /** a page counts as open for this long after its last heartbeat (the same window as the online count) */
 const PRESENCE_ONLINE_MS = 150_000;
 const PRACTICE_RECENT_MS = 15 * 60_000;
+/** the UTC day number of a time (guests count per UTC day) */
+const utcDay = (ms: number): number => Math.floor(ms / 86_400_000);
 function lifeOf(r: Record<string, unknown>, nowMs: number): { residents?: number; practisedAgo?: number } {
   const out: { residents?: number; practisedAgo?: number } = {};
   if (n(r.pages) > 0) out.residents = Math.min(n(r.pages), 9);
   const at = typeof r.practised === "string" ? Date.parse(r.practised) : NaN;
   if (Number.isFinite(at) && nowMs - at >= -60_000 && nowMs - at <= PRACTICE_RECENT_MS) out.practisedAgo = Math.max(0, Math.round((nowMs - at) / 1000));
   return out;
+}
+/** TG_014: the letters lying around a home, from the read's JSON array (only valid rows, at most LETTER_SPOTS) */
+function lettersOf(v: unknown): { letters?: NonNullable<WorldHomePlots["plots"][number]["letters"]> } {
+  if (typeof v !== "string") return {};
+  let rows: unknown;
+  try {
+    rows = JSON.parse(v);
+  } catch {
+    return {};
+  }
+  if (!Array.isArray(rows)) return {};
+  const letters = rows
+    .filter((x): x is [number, "en" | "ru" | "es", string] => Array.isArray(x) && Number.isSafeInteger(x[0]) && isLetterLang(x[1]) && typeof x[2] === "string")
+    .slice(0, LETTER_SPOTS);
+  return letters.length ? { letters } : {};
 }
 const conflict = (kind: string, text: string, details: Record<string, unknown> = {}): ApiError => new ApiError(409, "PLOT_CONFLICT", text, { kind, ...details });
 
@@ -215,7 +232,10 @@ export function homeRoutes(app: Hono<AppEnv>, deps: Deps, h: HomeHelpers): void 
            CASE WHEN h.status = 'completed' AND l.hidden = 0 AND o.deleting_at IS NULL THEN
              (SELECT COUNT(*) FROM world_presence p WHERE p.home_key = h.home_key AND p.seen_ms >= ?3) END AS pages,
            CASE WHEN h.status = 'completed' AND l.hidden = 0 AND o.deleting_at IS NULL THEN
-             (SELECT MAX(s.last_ended_at) FROM owner_state s WHERE s.owner_id = h.owner_id) END AS practised
+             (SELECT MAX(s.last_ended_at) FROM owner_state s WHERE s.owner_id = h.owner_id) END AS practised,
+           -- TG_014: the letters lying around the home, under the same visibility rule (the letter and place only)
+           CASE WHEN h.status = 'completed' AND l.hidden = 0 AND o.deleting_at IS NULL THEN
+             (SELECT json_group_array(json_array(d.id, d.lang, d.letter)) FROM world_letter_drops d WHERE d.home_id = h.id AND d.created_ms >= ?4) END AS letters
          FROM json_each(?1) k
          JOIN world_home_chunks c ON c.cx = json_extract(k.value, '$[0]') AND c.cz = json_extract(k.value, '$[1]')
          JOIN world_homes h ON h.id = c.home_id JOIN owners o ON o.id = h.owner_id LEFT JOIN leaderboard l ON l.user_id = h.owner_id
@@ -223,12 +243,13 @@ export function homeRoutes(app: Hono<AppEnv>, deps: Deps, h: HomeHelpers): void 
         JSON.stringify(keys),
         deps.now().getTime(),
         deps.now().getTime() - PRESENCE_ONLINE_MS,
+        deps.now().getTime() - LETTER_TTL_MS,
       )
       .all<Record<string, unknown>>();
     const out: WorldHomePlots = {
       plots: rows.results.map((r) => {
         const row = r as unknown as HomeRow;
-        return { key: String(r.home_key), plot: [n(r.min_x), n(r.min_z), n(r.max_x), n(r.max_z)], status: r.status === "completed" ? "completed" : "building", ...(r.status === "building" && n(r.revision) > 9 ? { hideOutline: true as const } : {}), tree: treeOf(row), ...(plaqueOf(row) ? { plaque: { ...plaqueOf(row)!, style: styleOf(r.plaque_style) } } : {}), ...lifeOf(r, deps.now().getTime()), ...(r.status === "completed" && FINISHES.has(String(r.mailbox_finish)) ? { mailbox: String(r.mailbox_finish) as "bronze" } : {}) };
+        return { key: String(r.home_key), plot: [n(r.min_x), n(r.min_z), n(r.max_x), n(r.max_z)], status: r.status === "completed" ? "completed" : "building", ...(r.status === "building" && n(r.revision) > 9 ? { hideOutline: true as const } : {}), tree: treeOf(row), ...(plaqueOf(row) ? { plaque: { ...plaqueOf(row)!, style: styleOf(r.plaque_style) } } : {}), ...lifeOf(r, deps.now().getTime()), ...(r.status === "completed" && FINISHES.has(String(r.mailbox_finish)) ? { mailbox: String(r.mailbox_finish) as "bronze" } : {}), ...lettersOf(r.letters) };
       }),
     };
     return c.json(out);
@@ -486,10 +507,12 @@ export function homeRoutes(app: Hono<AppEnv>, deps: Deps, h: HomeHelpers): void 
       .prepare(
         `SELECT h.home_key, h.completed_ms, h.min_x, h.min_z, h.max_x, h.max_z, h.tree_species, h.tree_x, h.tree_z, h.tree_chars_hw, h.plaque_style, h.plaque_stats,
            u.name, l.hidden AS board_hidden, l.xp_total, l.speed_wpm, l.speed_acc,
-           (SELECT COALESCE(SUM(chars_total), 0) FROM owner_state WHERE owner_id = h.owner_id) AS chars
+           (SELECT COALESCE(SUM(chars_total), 0) FROM owner_state WHERE owner_id = h.owner_id) AS chars,
+           h.guests_total, (SELECT COUNT(*) FROM world_home_visits v WHERE v.home_id = h.id AND v.day = ?2) AS guests_today
          FROM world_homes h JOIN owners o ON o.id = h.owner_id LEFT JOIN "user" u ON u.id = h.owner_id LEFT JOIN leaderboard l ON l.user_id = h.owner_id
          WHERE h.home_key = ?1 AND h.status = 'completed' AND o.deleting_at IS NULL AND o.merged_into IS NULL`,
         key,
+        utcDay(deps.now().getTime()),
       )
       .first<Record<string, unknown>>();
     if (!r) throw new ApiError(404, "NOT_FOUND", "There is no such home");
@@ -500,6 +523,7 @@ export function homeRoutes(app: Hono<AppEnv>, deps: Deps, h: HomeHelpers): void 
       completedAt: new Date(n(r.completed_ms)).toISOString(),
       style: styleOf(r.plaque_style),
       plot: [n(r.min_x), n(r.min_z), n(r.max_x), n(r.max_z)],
+      guests: { today: n(r.guests_today), total: n(r.guests_total) },
     };
     const tree = treeOf(r as unknown as HomeRow);
     if (tree) out.tree = tree;
@@ -507,6 +531,43 @@ export function homeRoutes(app: Hono<AppEnv>, deps: Deps, h: HomeHelpers): void 
       out.stats = { chars: n(r.chars), wpm: r.speed_wpm == null ? null : Math.round(n(r.speed_wpm)), accuracy: r.speed_acc == null ? null : Math.round(n(r.speed_acc) * 10) / 10, level: n(r.xp_total) > 0 ? levelFromTotal(n(r.xp_total)).level : null };
     }
     return c.json(out, 200, { "Cache-Control": "no-store" });
+  });
+
+  // Guests (migration 0046): a page reports that ITS OWN walker went into a finished home it happened to pass. The visitor is the session owner
+  // (an account or a guest who has finished a lesson), never an id from the body; the body's viewer must be an open world page (a heartbeat
+  // in the online window), so a visit needs a live page. One counts per visitor, home and UTC day (the primary key); the owner's own home,
+  // a blocked or deleting visitor and an unfinished home never count. The answer says only whether it counted.
+  app.post("/api/v1/world/home/:key/visit", async (c) => {
+    const key = c.req.param("key");
+    if (!/^[0-9a-f]{24}$/.test(key)) throw new ApiError(404, "NOT_FOUND", "There is no such home");
+    const { viewer } = await h.smallBody(c, WorldPresenceSchema, 256);
+    const visitor = await readOwner(c);
+    if (!visitor) return c.json({ counted: false } satisfies WorldHomeVisitResult);
+    const s = c.get("store");
+    const nowMs = deps.now().getTime();
+    if (!(await hit(s, LIMITS.worldVisitPerOwner, visitor, nowMs, c.env.BETTER_AUTH_SECRET))) throw h.ruleError("WORLD_RATE_LIMITED");
+    const day = utcDay(nowMs);
+    const [, saved] = await s.batch([
+      // only the last two days are ever needed (today's dedup and count); older rows go a bounded chunk at a time
+      s.prepare(
+        "DELETE FROM world_home_visits WHERE (home_id, day, visitor) IN (SELECT home_id, day, visitor FROM world_home_visits WHERE day < ?1 LIMIT 200)",
+        day - 1,
+      ),
+      s.prepare(
+        `INSERT OR IGNORE INTO world_home_visits(home_id, visitor, day)
+         SELECT h.id, ?2, ?3 FROM world_homes h JOIN owners o ON o.id = h.owner_id
+         WHERE h.home_key = ?1 AND h.status = 'completed' AND h.owner_id <> ?2 AND o.deleting_at IS NULL AND o.merged_into IS NULL
+           AND EXISTS (SELECT 1 FROM world_presence p WHERE p.viewer = ?4 AND p.seen_ms >= ?5)
+           AND EXISTS (SELECT 1 FROM owners me WHERE me.id = ?2 AND me.deleting_at IS NULL AND me.merged_into IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM world_blocked b WHERE b.owner_id = ?2)`,
+        key,
+        visitor,
+        day,
+        viewer,
+        nowMs - PRESENCE_ONLINE_MS,
+      ),
+    ]);
+    return c.json({ counted: (saved!.meta.changes ?? 0) > 0 } satisfies WorldHomeVisitResult);
   });
 
   // TG_013 stage 7: the owner's home settings: consent to show highlights, the plaque ornament and the mailbox finish; a cosmetic must be earned

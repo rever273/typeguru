@@ -66,6 +66,10 @@ export class CoastMask {
     this.invalidate(cx, cz);
   }
 
+  isKnown(x: number, z: number): boolean {
+    return this.known.has(chunkKey(chunkOf(x), chunkOf(z)));
+  }
+
   setKnown(cx: number, cz: number, known: boolean): void {
     const key = chunkKey(cx, cz);
     if (known === this.known.has(key)) return;

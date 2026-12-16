@@ -121,11 +121,11 @@ export type { BuilderRow, BuildersResponse, AuthConfig, Me, SettingsView, Stats,
 
 export const worldBuildCelebration = (body: import('@typeguru/contracts').WorldBuildCelebrationInput) =>
     send<{ event: import('@typeguru/contracts').WorldBuildCelebration | null }>("POST", "/api/v1/world/build-celebration", body);
-export type WorldCrowd = { online: number; costumes?: number[]; events?: Partial<Record<"speed" | "accuracy" | "letter", number>>; builds?: import("@typeguru/contracts").WorldBuildCelebration[] };
+export type WorldCrowd = { online: number; costumes?: number[]; /** the look code of this page's own walker */ you?: number; events?: Partial<Record<"speed" | "accuracy" | "letter", number>>; builds?: import("@typeguru/contracts").WorldBuildCelebration[] };
 export const worldPresence = (viewer: string) => send<WorldCrowd>("POST", "/api/v1/world/presence?crowd=1", { viewer });
 /** D168: the shared monument being built now and this person's share */
 export const fetchCommunity = () => send<CommunityStatus>("GET", "/api/v1/community");
-export const fetchCommunityLand = () => send<CommunityLand>("GET", "/api/v1/community/land");
+export const fetchCommunityLand = () => send<CommunityLand>("GET", "/api/v1/community/land", undefined, { "Cache-Control": "no-cache" });
 export const fetchWorldState = (coast = false) => send<WorldState>("GET", `/api/v1/world/state${coast ? "?coast=1" : ""}`);
 export const fetchWorldChunks = (keys: ReadonlyArray<readonly [number, number]>) => send<WorldChunks>("GET", `/api/v1/world/chunks?keys=${keys.map(([cx, cz]) => `${cx}:${cz}`).join(",")}`);
 // the cacheable map (2026-12-07): the keys of tiles (never cached), then each tile under its key (kept by the browser and the edge)
@@ -140,6 +140,11 @@ export const cancelWorldHome = (key: string) => send<WorldHomeState>("POST", "/a
 export const startWorldHome = (body: WorldHomeStart) => send<WorldHomeState>("POST", "/api/v1/world/home/start", body);
 export const plantWorldTree = (body: WorldHomePlant) => send<WorldHomeState>("POST", "/api/v1/world/home/plant", body);
 export const fetchHomePlaque = (key: string) => send<WorldHomePlaque>("GET", `/api/v1/world/home/${encodeURIComponent(key)}/plaque`);
+/** TG_014: the caller's letter album and own letters around the home; picking one up */
+export const fetchWorldLetters = () => send<import("@typeguru/contracts").WorldLetters>("GET", "/api/v1/world/letters");
+export const collectWorldLetter = (id: number) => send<import("@typeguru/contracts").WorldLetterCollect>("POST", `/api/v1/world/letters/${id}/collect`);
+/** guests: this page's own walker went into a finished home (the server counts one per visitor, home and UTC day) */
+export const reportHomeVisit = (key: string, viewer: string) => send<import("@typeguru/contracts").WorldHomeVisitResult>("POST", `/api/v1/world/home/${encodeURIComponent(key)}/visit`, { viewer });
 export const fetchWorldRecap = (since: number) => send<WorldRecap>("GET", `/api/v1/world/recap?since=${since}`);
 export const fetchWorldTower = () => send<WorldTower>("GET", "/api/v1/world/tower");
 export const saveWorldHomeSettings = (body: WorldHomeSettings) => send<WorldHomeState>("PUT", "/api/v1/world/home/settings", body);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { COOLDOWN_MS, Interactions, MAX_EFFECTS, interactionOf } from "../src/world/interactions";
-import { mailboxFacts, nextMailboxFact } from "../src/world/mailboxFacts";
+import { MAILBOX_HOUR_MS, mailboxFactFor, mailboxFacts, resetMailboxFacts } from "../src/world/mailboxFacts";
 import { mailboxBeside } from "../src/world/streetLife";
 
 const at = (x: number, y = 1, z = 0, type = "street_lamp") => ({ x, y, z, rot: 0, type });
@@ -36,15 +36,26 @@ describe("TG_013 stage 10: pieces that react", () => {
 describe("TG_013 stage 10: the mailbox's facts", () => {
   const figures = { land: 10, blocks: 20, typed: 0, builders: 3, builtTotal: 0, destroyedTotal: 0 };
   const tower = { site: null, summary: { day: "2026-12-16", charsToday: 5, charsTotal: 50, lessonsToday: 1, asOf: "" } };
-  it("uses only figures the page has, leaves stale ones out and rotates on repeat clicks", () => {
+  it("uses only figures the page has and leaves stale ones out", () => {
     expect(mailboxFacts({ data: null, stale: false }, null)).toEqual([]);
-    expect(nextMailboxFact([])).toBeNull();
+    expect(mailboxFactFor(1, [])).toBeNull();
     expect(mailboxFacts({ data: tower, stale: true }, figures).map((f) => f.key)).toEqual(["blocks", "land", "builders"]);
+    expect(mailboxFacts({ data: tower, stale: false }, figures)).toHaveLength(6);
+  });
+  it("one mailbox tells the same random fact for an hour, then may tell another; mailboxes are independent", () => {
+    resetMailboxFacts();
     const all = mailboxFacts({ data: tower, stale: false }, figures);
-    expect(all).toHaveLength(6);
-    const a = nextMailboxFact(all)!;
-    const b = nextMailboxFact(all)!;
-    expect(a.key).not.toBe(b.key);
+    const t0 = 1_000_000;
+    const first = mailboxFactFor(7, all, t0, () => 0.5)!;
+    for (let i = 1; i <= 20; i++) expect(mailboxFactFor(7, all, t0 + i * 100_000, () => Math.random())!.key).toBe(first.key);
+    // the figure stays current while the kind is kept
+    const fresh = all.map((f) => (f.key === first.key ? { ...f, value: f.value + 1 } : f));
+    expect(mailboxFactFor(7, fresh, t0 + 5, () => 0)!.value).toBe(first.value + 1);
+    // another mailbox picks for itself
+    expect(mailboxFactFor(8, all, t0, () => 0)!.key).toBe(all[0]!.key);
+    // after the hour a new pick
+    expect(mailboxFactFor(7, all, t0 + MAILBOX_HOUR_MS, () => 0)!.key).toBe(all[0]!.key);
+    resetMailboxFacts();
   });
 });
 

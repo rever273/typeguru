@@ -36,7 +36,7 @@ export function AccountBar({ onNavigate }: { onNavigate: (path: string) => void 
     if (!me)
         return (
             <div className="account-bar" aria-hidden="true">
-                <span className="btn btn-primary hdr-login hdr-account-loading">
+                <span className="hdr-button hdr-login hdr-account-loading">
                     <i className="pi pi-sign-in" /> <span>{t('common.logIn')}</span>
                     <LoadingRing />
                 </span>
@@ -50,7 +50,7 @@ export function AccountBar({ onNavigate }: { onNavigate: (path: string) => void 
     if (!me.user) {
         return (
             <div className="account-bar">
-                <a className="btn btn-primary hdr-login" href="/login" onClick={go('/login')} data-testid="log-in">
+                <a className="hdr-button hdr-login" href="/login" onClick={go('/login')} data-testid="log-in">
                     <i className="pi pi-sign-in" aria-hidden="true" /> <span>{t('common.logIn')}</span>
                 </a>
             </div>

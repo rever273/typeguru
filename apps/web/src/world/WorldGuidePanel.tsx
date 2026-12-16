@@ -9,6 +9,7 @@ import type { TryPlan } from './homeFit';
  */
 export function WorldGuidePanel({
     plan,
+    basePlan,
     view,
     mode,
     collapsed,
@@ -28,6 +29,8 @@ export function WorldGuidePanel({
     extra,
 }: {
     plan: TryPlan;
+    /** the plan before the palette: its materials are the choices (a swapped one keeps its original row) */
+    basePlan?: TryPlan;
     view: GuideView;
     mode: GuideMode;
     collapsed: boolean;
@@ -67,7 +70,7 @@ export function WorldGuidePanel({
             </li>
         );
     };
-    const choices = onPalette && !home ? paletteChoices(plan) : [];
+    const choices = onPalette && !home ? paletteChoices(basePlan ?? plan) : [];
     const remaining = report.cost.total;
     return (
         <div className={`world-guide ${collapsed ? 'collapsed' : ''}`} role="region" aria-label={t('world.guide.label')}>
@@ -111,7 +114,11 @@ export function WorldGuidePanel({
                         )}
                         {next.kind === 'loading' && '…'}
                         {next.kind === 'blocked' && <>
-                            {t('world.guide.nextBlocked', { name: name(next.type), x: next.x, y: next.y, z: next.z })}{' '}
+                            <Trans
+                                i18nKey="world.guide.nextBlocked"
+                                values={{ name: name(next.type), x: next.x, y: next.y, z: next.z }}
+                                components={{ material: <button type="button" className="world-guide-material" title={t('world.guide.copyMaterial')} onClick={() => void navigator.clipboard?.writeText(name(next.type)).catch(() => {})} /> }}
+                            />{' '}
                             {t(`world.errors.${next.reason}`)}
                         </>}
                         {next.kind === 'tree' && t('world.guide.nextTree')}

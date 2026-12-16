@@ -813,8 +813,7 @@ const ru = {
         notTaken_other: 'Сервер их ещё не получил.',
         retry: 'Попробовать снова',
         anyway: 'Всё равно войти',
-        google: 'Войти через Google',
-        or: 'или по e-mail',
+        or: 'или войдите через',
         email: 'E-mail',
         sendCode: 'Получить код',
         codeNote:

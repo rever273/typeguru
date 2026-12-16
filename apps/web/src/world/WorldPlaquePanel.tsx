@@ -37,6 +37,11 @@ export function WorldPlaquePanel({ homeKey, onGo, onCopy, onClose }: { homeKey: 
                         <strong>{plaque.name ? t('world.plaque.homeOf', { name: plaque.name }) : t('world.plaque.generic')}</strong>
                     </p>
                     <p className="muted">{t('world.plaque.finished', { date: date(plaque.completedAt) })}</p>
+                    {plaque.guests && (
+                        <p>
+                            <i className="pi pi-users" aria-hidden="true" /> {t('world.plaque.guests', { today: plaque.guests.today.toLocaleString(), total: plaque.guests.total.toLocaleString() })}
+                        </p>
+                    )}
                     {plaque.stats && (
                         <ul className="world-try-lines">
                             <li>{t('world.plaque.chars', { n: plaque.stats.chars.toLocaleString() })}</li>

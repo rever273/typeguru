@@ -394,20 +394,77 @@ details summary {
 .login-page {
     max-width: 30rem;
 }
-.login-google {
+/* the sign-in page: the e-mail code first, then the providers under an "or" rule */
+.login-field {
+    position: relative;
+    display: block;
+}
+.login-field > .pi {
+    position: absolute;
+    z-index: 1;
+    left: 0.75rem;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--muted);
+    pointer-events: none;
+}
+/* stronger than the common input rule (03-look-and-feel.css), which sets the padding of every text field */
+.login-page .login-form .login-field > input[type] {
+    padding-left: 2.4rem;
+}
+.login-wide {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
     width: 100%;
+}
+.login-or {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 1.25rem 0 0.75rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+.login-or::before,
+.login-or::after {
+    content: "";
+    flex: 1;
+    border-top: 1px solid var(--border);
 }
 .login-providers {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
     gap: 0.5rem;
-    margin: 0 0 1rem;
 }
-.login-providers .btn {
+.login-provider {
+    display: flex;
+    align-items: center;
     justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    background: var(--surface-2);
+    border-color: var(--border);
+    font-weight: 600;
 }
-.login-or {
-    text-align: center;
+.login-provider:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+}
+.login-provider .pi {
+    font-size: 1.05rem;
+}
+.login-github .pi {
+    color: var(--text);
+}
+.login-google .pi {
+    color: #ea4335;
+}
+.login-discord .pi {
+    color: #5865f2;
+}
+.login-facebook .pi {
+    color: #1877f2;
 }
 .turnstile-box {
     min-height: 0;
@@ -532,6 +589,13 @@ details summary {
     max-width: 46rem;
     max-height: 90vh;
     overflow-y: auto;
+}
+.top-card .stat-grid-2 .stat {
+    background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.top-card .stat-grid-2 .stat .stat-num {
+    color: var(--accent);
 }
 /* the card is a scrolling column: its parts keep their height (the layout switch was squeezed to nothing on short screens) */
 .top-card > * {

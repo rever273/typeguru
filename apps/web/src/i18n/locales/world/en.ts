@@ -62,6 +62,7 @@ const world = {
       "street": "Street & town",
       "harbor": "Water & harbour",
       "unique": "Unique",
+      "rare": "Rare (for letters)",
       "winter": "Winter & holidays"
     },
     "viewLabel": "The 3D world",
@@ -351,7 +352,7 @@ const world = {
       "nextReach": "the missing land touches no ground yet: extend from a shoreline or your own land.",
       "nextBlock": "<material>{{name}}</material> — place at {{x}}, {{y}}, {{z}}.",
       "copyMaterial": "Copy material name",
-      "nextBlocked": "{{name}} at {{x}}, {{y}}, {{z}} cannot be placed yet.",
+      "nextBlocked": "<material>{{name}}</material> at {{x}}, {{y}}, {{z}} cannot be placed yet.",
       "nextTree": "Choose a tree below, select a highlighted yard cell and press Plant.",
       "nextDone": "everything here is in place.",
       "finished": "Great work! Your build is complete.",
@@ -460,6 +461,21 @@ const world = {
       "footerDay": "TypeGuru · UTC day",
       "footerTotal": "TypeGuru"
     },
+    "album": {
+      "button": "Letter album",
+      "title": "Letter album",
+      "collected": "Letters collected: {{n}}",
+      "kinds": "{{n}} of {{of}} letters on this page ({{page}} in all)",
+      "hint": "Practise typing: letters you type well appear around your home. Pick them up to fill the album.",
+      "waiting": "{{n}} letters are waiting around your home. Pick them up before they fade (3 days).",
+      "noHome": "The album fills with letters that appear around your home as you practise. Build a home to start collecting.",
+      "buildHome": "Build a home",
+      "prev": "Previous language",
+      "next": "Next language",
+      "letter": "{{letter}}: {{n}}",
+      "picked": "+1 {{letter}} in your album ({{n}} letters)",
+      "rare": "Rare pieces for letters",
+    },
     "plaque": {
       "title": "Name plaque",
       "loading": "Loading…",
@@ -471,6 +487,7 @@ const world = {
       "wpm": "Best speed: {{n}} WPM",
       "accuracy": "Accuracy: {{n}}%",
       "level": "Level {{n}}",
+      "guests": "Guests today: {{today}} · all time: {{total}}",
       "visit": "Go there"
     },
     "try": {
@@ -564,6 +581,7 @@ const world = {
     "hintDestroy": "Click a block to destroy it · {{drag}} · wheel to zoom",
     "hover": {
       "build": "{{name}} at {{x}}, {{y}}, {{z}} · price {{price}}",
+      "buildLetters": "{{name}} at {{x}}, {{y}}, {{z}} · {{total}} letters, {{kinds}} different",
       "destroy": "Destroy {{name}} at {{x}}, {{y}}, {{z}} · price {{price}}",
       "destroyFree": "Remove {{name}} at {{x}}, {{y}}, {{z}} · free, built less than a minute ago",
       "look": "{{name}} at {{x}}, {{y}}, {{z}}",
@@ -599,6 +617,11 @@ const world = {
       "alphabet": "A–Z"
     },
     "notEnough": "Not enough points: {{price}} needed, you have {{balance}} ({{missing}} more). A lesson or two will do it.",
+    "rare": {
+      "tag": "{{total}} letters",
+      "price": "costs {{total}} album letters, at least {{kinds}} different",
+      "notEnough": "This piece costs {{total}} letters, at least {{kinds}} different. Your album holds {{have}} (of {{haveKinds}} kinds). Letters appear by your home while you practise; the most plentiful ones are spent first."
+    },
     "noWebgl": "This browser cannot show 3D graphics, so TypeWorld is not available here. Practice works as usual.",
     "errors": {
       "NOT_ADMIN": "Only an administrator can do that.",
@@ -617,6 +640,7 @@ const world = {
       "WORLD_BLOCKED": "Editing the world is stopped for this account.",
       "WORLD_RATE_LIMITED": "Too many changes at once. Slow down a little.",
       "NOT_ENOUGH_POINTS": "Not enough points.",
+      "NOT_ENOUGH_LETTERS": "Not enough letters in your album for this piece.",
       "CELL_OCCUPIED": "This cell is taken.",
       "FIRST_BLOCK_AT_CENTRE": "The first block of the world must be land at the centre (0, 0).",
       "NO_ADJACENT_LAND": "New land must touch existing land on a side, not only at a corner.",
@@ -975,6 +999,22 @@ const world = {
     "wise_owl": "Wise owl",
     "great_scroll": "Great scroll",
     "abc_blocks": "ABC blocks",
+    "manhole_cover": "Manhole cover",
+    "rubber_duck": "Giant rubber duck",
+    "kick_scooter": "Kick scooter",
+    "inkwell": "Inkwell and quill",
+    "street_clock": "Street clock",
+    "phone_booth": "Telephone booth",
+    "vending_machine": "Vending machine",
+    "hourglass": "Hourglass",
+    "gramophone": "Gramophone",
+    "golden_key": "Golden key",
+    "magic_lamp": "Magic lamp",
+    "grand_piano": "Grand piano",
+    "carousel": "Carousel",
+    "armillary_sphere": "Armillary sphere",
+    "royal_crown": "Royal crown",
+    "golden_ring": "Great golden ring",
     "trash_bin": "Rubbish bin",
     "mailbox": "Mailbox",
     "traffic_light": "Traffic light",

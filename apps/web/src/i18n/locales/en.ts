@@ -783,8 +783,7 @@ const en = {
         notTaken_other: 'The server has not taken them yet.',
         retry: 'Retry',
         anyway: 'Log in anyway',
-        google: 'Continue with Google',
-        or: 'or use your email',
+        or: 'or continue with',
         email: 'Email address',
         sendCode: 'Send me a code',
         codeNote:

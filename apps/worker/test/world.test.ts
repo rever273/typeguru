@@ -352,6 +352,77 @@ describe("TypeWorld map rules", () => {
     expect((await build(app, clock, a, 0, 1, 0, "keyboard_silver")).status).toBe(201);
   });
 
+  it("D191: a rare piece is paid with album letters, not points: the most plentiful go first, an overdraft or a guest is refused, an undo gives them back, a retry pays once", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 1000);
+    expect((await build(app, clock, a, 0, 0, 0)).status).toBe(201);
+    const album = async () =>
+      Object.fromEntries((await db.prepare("SELECT lang, letter, count FROM world_letter_album WHERE owner_id = ?1").bind(a.id).all<Record<string, any>>()).results.map((r) => [`${r.lang}:${r.letter}`, r.count]));
+    const put = (lang: string, letter: string, n: number) => db.prepare("INSERT INTO world_letter_album(owner_id, lang, letter, count) VALUES (?1, ?2, ?3, ?4)").bind(a.id, lang, letter, n);
+    // the manhole cover: 10 letters, at least 3 kinds. With two kinds the album cannot pay, whatever the total
+    await db.batch([put("en", "e", 20), put("ru", "я", 5)]);
+    const short = await build(app, clock, a, 0, 1, 0, "manhole_cover", { price: 1 });
+    expect(short.status).toBe(409);
+    expect(short.body.error).toMatchObject({ code: "NOT_ENOUGH_LETTERS", details: { need: { total: 10, kinds: 3 }, have: { total: 25, kinds: 2 } } });
+    expect(await count("world_blocks")).toBe(1);
+    await db.batch([put("en", "q", 1)]);
+    // a rare piece takes 1 point besides its letters: the page names 1
+    expect((await build(app, clock, a, 0, 1, 0, "manhole_cover")).body.error.code).toBe("PRICE_CHANGED");
+    const body = { requestId: "rare-request-1", x: 0, y: 1, z: 0, type: "manhole_cover", rot: 0, price: 1 };
+    clock.ms += 300;
+    const placed = await raw(app, "POST", "/api/v1/world/build", { jar: a.jar, body });
+    expect(placed.status).toBe(201);
+    // one of each of the three kinds, the other seven from the most plentiful (e); and 1 point
+    expect(await album()).toEqual({ "en:e": 12, "en:q": 0, "ru:я": 4 });
+    expect((await wallet(a.id))!.balance).toBe(989);
+    const spend = await db.prepare("SELECT * FROM world_letter_spends WHERE action_id = ?1").bind(placed.body.change[0]).first<Record<string, any>>();
+    expect(JSON.parse(spend!.paid_json)).toEqual({ "en:e": 8, "en:q": 1, "ru:я": 1 });
+    // a retry of the same request answers the stored outcome and pays nothing again
+    clock.ms += 300;
+    const again = await raw(app, "POST", "/api/v1/world/build", { jar: a.jar, body });
+    expect(again.body.replayed).toBe(true);
+    expect(await album()).toEqual({ "en:e": 12, "en:q": 0, "ru:я": 4 });
+    // two kinds are left: the next one is refused and nothing changes
+    expect((await build(app, clock, a, 1, 0, 0)).status).toBe(201);
+    expect((await build(app, clock, a, 1, 1, 0, "manhole_cover", { price: 1 })).body.error.code).toBe("NOT_ENOUGH_LETTERS");
+    // an undo within the minute gives exactly the letters paid back
+    clock.ms += 300;
+    const undo = await raw(app, "POST", "/api/v1/world/undo", { jar: a.jar, body: { requestId: nextId(), actionId: placed.body.change[0] } });
+    expect(undo.status).toBe(201);
+    expect(await album()).toEqual({ "en:e": 20, "en:q": 1, "ru:я": 5 });
+    expect(await count("world_letter_spends")).toBe(0);
+    // two builds at once that the album can pay only one of: both read enough letters, the second batch breaks the album's CHECK and is
+    // rolled back whole (no block, no points, no spend)
+    expect((await build(app, clock, a, 2, 0, 0)).status).toBe(201);
+    const before = (await wallet(a.id))!.balance;
+    clock.ms += 300;
+    const race = await Promise.all(
+      [1, 2].map((x) => raw(app, "POST", "/api/v1/world/build", { jar: a.jar, body: { requestId: nextId(), x, y: 1, z: 0, type: "manhole_cover", rot: 0, price: 1 } })),
+    );
+    expect(race.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(race.find((r) => r.status === 409)!.body.error.code).toBe("NOT_ENOUGH_LETTERS");
+    expect(await album()).toEqual({ "en:e": 12, "en:q": 0, "ru:я": 4 });
+    expect((await wallet(a.id))!.balance).toBe(before - 1);
+    expect(await count("world_letter_spends")).toBe(1);
+    // taking one's fresh rare piece away (a free removal within the minute) also gives its letters back
+    const won = race.find((r) => r.status === 201)!.body.change;
+    expect((await destroy(app, clock, a, won[0], won[2], won[3], won[4], "manhole_cover")).status).toBe(201);
+    expect(await album()).toEqual({ "en:e": 20, "en:q": 1, "ru:я": 5 });
+    expect((await wallet(a.id))!.balance).toBe(before);
+    // admin mode builds it for nothing
+    await db.prepare("INSERT INTO user_roles(user_id, role) VALUES (?1, 'admin')").bind(a.id).run();
+    expect((await build(app, clock, a, 1, 1, 0, "manhole_cover", { price: 1, admin: true })).status).toBe(201);
+    expect(await album()).toEqual({ "en:e": 20, "en:q": 1, "ru:я": 5 });
+    // a guest has no album
+    const jar = new Jar();
+    const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+    expect((await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: typed(clock, plan, 150) })).status).toBe(200);
+    clock.ms += 300;
+    const guest = await raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: nextId(), x: 0, y: 1, z: 0, type: "rubber_duck", rot: 0, price: 1 } });
+    expect(guest.body.error.code).toBe("NOT_ENOUGH_LETTERS");
+  });
+
   it("a retry with the same id answers the stored outcome without paying again; another payload under that id is refused", async () => {
     const clock = start();
     const app = makeApp(clock);
@@ -1111,15 +1182,17 @@ describe("TypeWorld online", () => {
   it("answers the crowd's look codes: a guest's from its id's last two hex digits, an account's from its id", async () => {
     const clock = start();
     const app = makeApp(clock);
-    expect((await crowd(app, "a".repeat(22) + "11")).body).toEqual({ online: 1, costumes: [17], events: {} });
-    expect((await crowd(app, "b".repeat(22) + "63")).body).toEqual({ online: 2, costumes: [17, 99], events: {} });
+    expect((await crowd(app, "a".repeat(22) + "11")).body).toEqual({ online: 1, costumes: [17], you: 17, events: {} });
+    expect((await crowd(app, "b".repeat(22) + "63")).body).toEqual({ online: 2, costumes: [17, 99], you: 99, events: {} });
     // the same page again: still one page and one code
-    expect((await crowd(app, "b".repeat(22) + "63")).body).toEqual({ online: 2, costumes: [17, 99], events: {} });
+    expect((await crowd(app, "b".repeat(22) + "63")).body).toEqual({ online: 2, costumes: [17, 99], you: 99, events: {} });
     const a = await player(app, clock, "crowd@example.test", 0);
     const r = await crowd(app, "c".repeat(24), a.jar);
     const digits = a.id.replace(/\D/g, "").slice(-2);
     const code = digits ? Number(digits) : Array.from(a.id).reduce((v, ch) => (31 * v + ch.charCodeAt(0)) % 100, 0);
     expect(r.body.costumes).toEqual([17, 99, code].sort((x, y) => x - y));
+    // the page learns only its own look (guests: its own walker), never anybody else's
+    expect(r.body.you).toBe(code);
     expect((await beat(app, "d".repeat(24))).body).toEqual({ online: 4 });
   });
 

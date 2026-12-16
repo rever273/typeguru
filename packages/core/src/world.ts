@@ -1,4 +1,5 @@
 import { LETTER_ORDERS } from "./letterOrder.js";
+import type { LetterPrice } from "./letters.js";
 
 /**
  * TypeWorld (D126): the shared building world. The catalog of block types and the pure placement rules are here, so the Worker (prices,
@@ -29,8 +30,8 @@ export const WORLD = {
   onForeignFactor: 2,
 } as const;
 
-export type BlockCategory = "terrain" | "stone" | "wood" | "construction" | "colors" | "roads" | "architecture" | "decor" | "nature" | "letters" | "fantasy" | "space" | "street" | "harbor" | "winter" | "unique";
-export const BLOCK_CATEGORIES: readonly BlockCategory[] = ["terrain", "unique", "roads", "construction", "architecture", "street", "harbor", "winter", "fantasy", "space", "decor", "stone", "wood", "colors", "nature", "letters"];
+export type BlockCategory = "terrain" | "stone" | "wood" | "construction" | "colors" | "roads" | "architecture" | "decor" | "nature" | "letters" | "fantasy" | "space" | "street" | "harbor" | "winter" | "unique" | "rare";
+export const BLOCK_CATEGORIES: readonly BlockCategory[] = ["terrain", "roads", "construction", "architecture", "street", "harbor", "winter", "fantasy", "space", "decor", "stone", "wood", "colors", "nature", "letters", "unique", "rare"];
 
 export type BlockShape =
   | "cube"
@@ -146,7 +147,24 @@ export type BlockShape =
   | "books"
   | "owl"
   | "scroll"
-  | "abcBlocks";
+  | "abcBlocks"
+  // D191: rare pieces paid with album letters
+  | "manhole"
+  | "duck"
+  | "scooter"
+  | "inkwell"
+  | "streetClock"
+  | "phoneBooth"
+  | "vending"
+  | "hourglass"
+  | "gramophone"
+  | "goldenKey"
+  | "magicLamp"
+  | "piano"
+  | "carousel"
+  | "armillary"
+  | "crown"
+  | "goldenRing";
 
 /** a procedural surface: pattern, base colour, accent colour */
 export type Pattern =
@@ -232,6 +250,9 @@ export interface BlockType {
   unlock?: UnlockGroup;
   /** D172: an achievement piece: placed only by somebody who has earned this achievement (see ACHIEVEMENTS); everybody sees it */
   achievement?: Achievement;
+  /** D191: a rare piece: every placement is paid with this many album letters (see letterPayment) and 1 point (buildPrice); `cost`
+   * then only prices its removal */
+  letters?: LetterPrice;
 }
 
 /**
@@ -292,6 +313,7 @@ export const achievementHave = (a: Achievement, p: UnlockProgress): number => {
 };
 /** an accuracy of 100% may come out as 99.99999… after division */
 export const achieved = (a: Achievement, p: UnlockProgress): boolean => achievementHave(a, p) >= ACHIEVEMENTS[a].need - 1e-6;
+/** (a rare piece, D191, opens for everybody: its gate is the letters paid for each placement) */
 export const isUnlocked = (t: BlockType, p: UnlockProgress): boolean =>
   t.achievement ? achieved(t.achievement, p) : !t.unlock || unlockedGroup(p) >= t.unlock;
 /** D167/D172: one owner_state row (one layout) as the unlock check reads it */
@@ -320,12 +342,13 @@ export function unlockProgress(rows: readonly ProgressRow[]): UnlockProgress {
   }
   return p;
 }
-/** a piece that not everybody may place (a group of letters or an achievement) */
-export const isSpecial = (t: BlockType): boolean => !!t.unlock || !!t.achievement;
+/** a piece that not everybody may place (a group of letters or an achievement), or one paid with album letters (D191): none of them
+ * goes into a home plan or a community build */
+export const isSpecial = (t: BlockType): boolean => !!t.unlock || !!t.achievement || !!t.letters;
 
 const f = (p: Pattern, c: string, a?: string): Face => (a ? { p, c, a } : { p, c });
 /** build prices (D127: a tenth of the spec's defaults, so one lesson of about 150 characters buys about ten blocks) */
-const COST: Record<BlockCategory, number> = { terrain: 10, roads: 10, colors: 10, wood: 12, stone: 15, construction: 15, architecture: 15, decor: 15, nature: 20, letters: 25, fantasy: 20, space: 20, street: 15, harbor: 15, winter: 15, unique: 30 };
+const COST: Record<BlockCategory, number> = { terrain: 10, roads: 10, colors: 10, wood: 12, stone: 15, construction: 15, architecture: 15, decor: 15, nature: 20, letters: 25, fantasy: 20, space: 20, street: 15, harbor: 15, winter: 15, unique: 30, rare: 30 };
 
 const list: BlockType[] = [];
 // every block may be turned (D128): sides, grain, markings and decorations differ by direction
@@ -685,6 +708,27 @@ uni("wise_owl", "owl", [f("stone", "#9a8f80", "#7c7266"), f("light", "#ffd36a", 
 uni("great_scroll", "scroll", [f("plain", "#efe2bf"), f("planks", "#8a5a3b", "#6e4630"), f("metal", "#3a3d42", "#2a2d31")]);
 uni("abc_blocks", "abcBlocks", [f("plain", "#e8453c"), f("plain", "#3b6fd6"), f("plain", "#f7d03b")]);
 
+// ---- D191: rare pieces (16), every placement paid with album letters (TG_014); four tiers, from a few days of practice to months ----
+const rare = (id: string, shape: BlockShape, faces: Face[]) => add(id, "rare", shape, faces);
+const RARE_GOLD = f("metal", "#f2cf4a", "#c9a33a");
+const INK = f("plain", "#2b2d31");
+rare("manhole_cover", "manhole", [f("metal", "#5a5f66", "#41454b"), f("asphalt", "#4a4d52", "#5c6066")]);
+rare("rubber_duck", "duck", [f("plain", "#f7d03b"), f("plain", "#f08a2a"), INK]);
+rare("kick_scooter", "scooter", [f("metal", "#3b9ad6", "#2f7ab0"), INK, f("plain", "#d2453a")]);
+rare("inkwell", "inkwell", [f("glass", "#2a3550", "#6a7ab0"), f("plain", "#f6f1e4"), RARE_GOLD]);
+rare("street_clock", "streetClock", [f("metal", "#2f5a3a", "#24482e"), f("plain", "#f6f1e4"), INK, RARE_GOLD]);
+rare("phone_booth", "phoneBooth", [f("metal", "#c23a35", "#a3302c"), f("glass", "#bfe6f2", "#ffffff"), f("light", "#fff6d0", "#f2c230"), INK]);
+rare("vending_machine", "vending", [f("metal", "#3b6fd6", "#2f5ab0"), f("glass", "#d8f0fa", "#ffffff"), f("light", "#ffd36a", "#ff7a1a"), INK]);
+rare("hourglass", "hourglass", [f("planks", "#8a5a3b", "#6e4630"), f("glass", "#d8f0fa", "#ffffff"), f("sand", "#e8cf8a", "#d1b46a")]);
+rare("gramophone", "gramophone", [f("planks", "#7a4a2b", "#5e3820"), RARE_GOLD, INK]);
+rare("golden_key", "goldenKey", [RARE_GOLD, f("marble", "#2e2e33", "#8a8a99"), f("fabric", "#8a1e3a", "#b8325a")]);
+rare("magic_lamp", "magicLamp", [RARE_GOLD, f("fabric", "#5a2f8a", "#8a4ac2"), f("light", "#d8b8ff", "#8af4ff")]);
+rare("grand_piano", "piano", [f("plain", "#1e1e22"), f("plain", "#f8f8f4"), RARE_GOLD]);
+rare("carousel", "carousel", [f("fabric", "#d2453a", "#f4f1ea"), RARE_GOLD, f("plain", "#f6f1e4"), f("planks", "#3b6fd6", "#2f5ab0")]);
+rare("armillary_sphere", "armillary", [f("metal", "#b8803a", "#8f5f28"), RARE_GOLD, f("marble", "#f1eee6", "#d2cfc6")]);
+rare("royal_crown", "crown", [RARE_GOLD, f("light", "#ff7a8a", "#d81a3a"), f("fabric", "#3a2f8a", "#5a4ac2")]);
+rare("golden_ring", "goldenRing", [RARE_GOLD, f("light", "#eafcff", "#9fe2ff"), f("stone", "#6c6e70", "#55575a")]);
+
 // ---- letters (26): marble monuments of the letters we type, on a stone pedestal ----
 // Pairs of x,y coordinates. Chamfered corners and continuous diagonals keep the
 // block lettering legible when seen from above. Each stroke is about one cell wide.
@@ -754,8 +798,29 @@ export const ACHIEVEMENT_PIECES: Readonly<Record<Achievement, readonly string[]>
 for (const [a, ids] of Object.entries(ACHIEVEMENT_PIECES)) for (const id of ids) list.find((x) => x.id === id)!.achievement = a as Achievement;
 // owner: the letter monuments (and the keyboard of the Easter egg) open with group 2, at 16 letters
 for (const t of list) if (t.cat === "letters") t.unlock = 2;
+// D191: the letters each rare piece costs per placement: `total` letters, at least `kinds` of them different (about 5–6 letters come a
+// day of practice: the first tier in a few days, the last in about a month for one piece)
+export const RARE_PRICES: Readonly<Record<string, LetterPrice>> = {
+  manhole_cover: { total: 10, kinds: 3 },
+  rubber_duck: { total: 12, kinds: 4 },
+  kick_scooter: { total: 15, kinds: 5 },
+  inkwell: { total: 15, kinds: 5 },
+  street_clock: { total: 25, kinds: 6 },
+  phone_booth: { total: 30, kinds: 8 },
+  vending_machine: { total: 30, kinds: 8 },
+  hourglass: { total: 30, kinds: 8 },
+  gramophone: { total: 50, kinds: 10 },
+  golden_key: { total: 50, kinds: 10 },
+  magic_lamp: { total: 60, kinds: 12 },
+  grand_piano: { total: 60, kinds: 12 },
+  carousel: { total: 100, kinds: 15 },
+  armillary_sphere: { total: 100, kinds: 15 },
+  royal_crown: { total: 120, kinds: 18 },
+  golden_ring: { total: 150, kinds: 20 },
+};
+for (const [id, price] of Object.entries(RARE_PRICES)) list.find((t) => t.id === id)!.letters = price;
 // D163: vehicles may stand on a roadway
-for (const t of list) if (["bicycle", "sled", "car", "taxi", "van"].includes(t.id)) t.vehicle = true;
+for (const t of list) if (["bicycle", "sled", "car", "taxi", "van", "kick_scooter"].includes(t.id)) t.vehicle = true;
 // D151: a bridge stands at sea level like land (and only there); D161: so do boats and buoys
 const SEA_LEVEL = new Set<BlockShape>(["bridge", "boat", "sailboat", "buoy"]);
 for (const t of list) if (SEA_LEVEL.has(t.shape)) t.terrain = true;
@@ -767,11 +832,12 @@ export const blockType = (id: string): BlockType | undefined => byId.get(id);
 /** a short fingerprint of ids and prices: the page compares it with the Worker's to notice a price change */
 export const CATALOG_VERSION: string = (() => {
   let h = 2166136261;
-  for (const t of list) for (const ch of `${t.id}:${t.cost}:${t.sale === false ? 0 : 1}${t.unlock ? `:u${t.unlock}` : ""}${t.achievement ? `:a${t.achievement}` : ""};`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  for (const t of list) for (const ch of `${t.id}:${t.cost}:${t.sale === false ? 0 : 1}${t.unlock ? `:u${t.unlock}` : ""}${t.achievement ? `:a${t.achievement}` : ""}${t.letters ? `:l${t.letters.total}/${t.letters.kinds}` : ""};`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
   return h.toString(36);
 })();
 
-export const buildPrice = (t: BlockType): number => t.cost;
+/** the points a placement costs (D191: a rare piece is paid with letters, plus 1 point: an action's price is always positive in D1) */
+export const buildPrice = (t: BlockType): number => (t.letters ? 1 : t.cost);
 /** `own`: the person who destroys is the one who built the block (a block of the starting island, or of a deleted account, is nobody's own) */
 export const destroyPrice = (t: BlockType, own = false): number => (own ? Math.ceil(t.cost / WORLD.ownDestroyDivisor) : t.cost * WORLD.destroyFactor);
 
@@ -882,7 +948,9 @@ export const isSeaLevel = (typeId: string | undefined): boolean => SEA_LEVEL.has
  */
 const TOPLESS = new Set<BlockShape>(["treeOak", "treePine", "treeBirch", "treePalm", "bush", "flowers", "boulder", "lamp", "bench", "letter", "keyboard", "roof", "battlement", "spire", "pyramid", "obelisk", "torch", "crystal", "mushroom", "deadTree", "cactus", "dome", "antenna", "saucer", "floodlight", "chimney",
   "bin", "mailbox", "trafficLight", "roadSign", "busStop", "hydrant", "cart", "bicycle", "boat", "sailboat", "buoy", "anchor", "barrel", "snowman", "xmasTree", "gift", "drift", "iceSculpture", "sled", "car", "taxi", "van",
-  "fountain", "windmill", "balloon", "ferrisWheel", "beacon", "chest", "sphinx", "dragonEgg", "runeStone", "bell", "rocket", "satellite", "robot", "teleporter", "telescope", "trophy", "globe", "crystalTree", "meteorite", "typewriter", "quill", "alphabetTree", "stopwatch", "raceFlag", "bolt", "comet", "gem", "laurel", "books", "owl", "scroll", "abcBlocks"]);
+  "fountain", "windmill", "balloon", "ferrisWheel", "beacon", "chest", "sphinx", "dragonEgg", "runeStone", "bell", "rocket", "satellite", "robot", "teleporter", "telescope", "trophy", "globe", "crystalTree", "meteorite", "typewriter", "quill", "alphabetTree", "stopwatch", "raceFlag", "bolt", "comet", "gem", "laurel", "books", "owl", "scroll", "abcBlocks",
+  // 2026-12-16 (owner): nothing stands on a fence (its thin rails carry no block), and a fence does not go under one
+  "fence"]);
 export const isTopless = (typeId: string | undefined): boolean => {
   const t = typeId ? byId.get(typeId) : undefined;
   return !!t && TOPLESS.has(t.shape);
@@ -1003,15 +1071,33 @@ export function flatError(map: Pick<MapView, "typeAt">, typeId: string, x: numbe
  * connected after `limit` blocks or when it leaves `inside` (the part of the map that was read), so it never wrongly refuses.
  */
 export function wouldFloat(map: Pick<MapView, "has">, x: number, y: number, z: number, inside: (x: number, z: number) => boolean = () => true, limit = 4000): boolean {
-  if (y < 1) return false;
+  return floatingAfter(map, x, y, z, inside, limit, true).length > 0;
+}
+
+/**
+ * The blocks `wouldFloat` is about: those that would be left hanging (a whole detached piece at a time, at most `max` cells in all) if the
+ * block at (x, y, z) went. The page shows them when a removal is refused, so the person sees what to take away first.
+ */
+export function floatingAfter(
+  map: Pick<MapView, "has">,
+  x: number,
+  y: number,
+  z: number,
+  inside: (x: number, z: number) => boolean = () => true,
+  limit = 4000,
+  firstOnly = false,
+  max = 60,
+): Array<[number, number, number]> {
+  if (y < 1) return [];
   const gone = cellKey(x, y, z);
-  const grounded = (sx: number, sy: number, sz: number, without: boolean): boolean => {
+  /** the cells reached from the start without touching level 1 or leaving the read part (null: it is grounded) */
+  const hanging = (sx: number, sy: number, sz: number, without: boolean): Set<string> | null => {
     const occupied = (a: number, b: number, c: number): boolean => !(without && cellKey(a, b, c) === gone) && map.has(a, b, c);
     const seen = new Set<string>([cellKey(sx, sy, sz)]);
     const queue: Array<[number, number, number]> = [[sx, sy, sz]];
     for (let head = 0; head < queue.length; head++) {
       const [a, b, c] = queue[head]!;
-      if (b <= 1 || !inside(a, c) || seen.size > limit) return true;
+      if (b <= 1 || !inside(a, c) || seen.size > limit) return null;
       for (const [dx, dy, dz] of [[0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]] as const) {
         const n: [number, number, number] = [a + dx, b + dy, c + dz];
         const key = cellKey(...n);
@@ -1020,14 +1106,22 @@ export function wouldFloat(map: Pick<MapView, "has">, x: number, y: number, z: n
         queue.push(n);
       }
     }
-    return false;
+    return seen;
   };
+  const out = new Map<string, [number, number, number]>();
   for (const [dx, dy, dz] of [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0]] as const) {
     const [a, b, c] = [x + dx, y + dy, z + dz];
     // only what stands now is protected: blocks already hanging (left from before this rule) may be taken away
-    if (b >= 2 && map.has(a, b, c) && !grounded(a, b, c, true) && grounded(a, b, c, false)) return true;
+    if (b < 2 || !map.has(a, b, c) || out.has(cellKey(a, b, c))) continue;
+    const cells = hanging(a, b, c, true);
+    if (!cells || hanging(a, b, c, false) !== null) continue;
+    for (const key of cells) {
+      const [kx, ky, kz] = key.split(",").map(Number) as [number, number, number];
+      if (out.size < max) out.set(key, [kx, ky, kz]);
+    }
+    if (firstOnly) break;
   }
-  return false;
+  return [...out.values()];
 }
 
 /** D144: does a decoration hang on the block at (x, y, z)? (a neighbour on its level whose wall is this cell) */

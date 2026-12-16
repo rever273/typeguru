@@ -253,6 +253,32 @@ describe("D173 world life", () => {
     crowd.dispose();
   });
 
+  it("holds the wizard's original 3D letter at a readable angle halfway through the spin", () => {
+    const crowd = crowdOf();
+    crowd.sync(1, clear, [0]);
+    const wizard = crowd["people"][0]!;
+    wizard.gesture = "letter";
+    wizard.duration = 1.8;
+    crowd.step(.65);
+    const letter = crowd["glyphs"][0]!.mesh;
+    expect(letter.visible).toBe(true);
+    expect(letter.scale.x).toBe(.75);
+    letter.geometry.computeBoundingBox();
+    expect(letter.geometry.boundingBox!.min.y).toBeGreaterThan(0);
+    for (const yaw of [.7, -1.3]) {
+      crowd.turnLetters(yaw);
+      expect(letter.rotation.y - yaw).toBeCloseTo(.32);
+      expect(letter.rotation.x).toBe(0);
+      crowd.step(.2);
+    }
+    crowd.step(.6);
+    crowd.turnLetters(.7);
+    expect(letter.rotation.y - .7).toBeGreaterThan(.32);
+    crowd.step(.3);
+    expect(letter.visible).toBe(false);
+    crowd.dispose();
+  });
+
   it("a cat comes onto an open roof in view and leaves when something is built on it", () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
     const life = new WorldLife();

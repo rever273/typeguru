@@ -3,6 +3,7 @@ import { createApp } from "./app.js";
 import { getAuth } from "./auth.js";
 import { runCleanup } from "./cleanup.js";
 import { runCommunity } from "./community.js";
+import { runLetters } from "./worldLetters.js";
 import type { Env } from "./env.js";
 import { outsideFetch } from "./mail.js";
 import { runQuoraRetries } from "./quora.js";
@@ -30,7 +31,16 @@ export default {
   async scheduled(controller: ScheduledController, e: Env): Promise<void> {
     // D168: every minute, the shared monument takes the queued lessons (the daily jobs below run only on their own schedule)
     if (controller.cron === COMMUNITY_CRON) {
-      await runCommunity(new Store(e.DB, e), new Date());
+      const now = new Date();
+      await runCommunity(new Store(e.DB, e), now);
+      // TG_014: every five minutes the new lessons of home owners become letters around their homes (a failure waits for the next run)
+      if (now.getUTCMinutes() % 5 === 0) {
+        try {
+          await runLetters(new Store(e.DB, e), now);
+        } catch {
+          console.error(JSON.stringify({ letters: "run failed" }));
+        }
+      }
       return;
     }
     await runCleanup(e, new Date());
