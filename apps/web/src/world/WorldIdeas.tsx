@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { HomeRecipe } from '@typeguru/core';
 import type { WorldEngine } from './engine';
 import { WorldHome } from './WorldHome';
-import { INITIAL_IDEA_COUNT, ideaSize, ideasOfTab, type Idea, type IdeaTab } from './ideas';
+import { INITIAL_IDEA_COUNT, ideaCost, ideaSize, ideasOfTab, type IdeaTab } from './ideas';
 
 const TABS: IdeaTab[] = ['home', 'simple', 'complex'];
 
@@ -57,11 +57,6 @@ export function WorldIdeas({ engine, initialTab = 'home', recipe, onRecipe, onTr
         };
     }, [engine, visibleCount, tabIdeas, tab]);
 
-    const sizeOf = (idea: Idea) => {
-        const s = ideaSize(idea);
-        return t('world.ideas.size', { w: s.width, d: s.depth, h: s.height });
-    };
-
     return (
         <div className="world-ideas world-designer" role="dialog" aria-label={t('world.ideas.title')}>
             <div className="world-admin-head">
@@ -106,14 +101,36 @@ export function WorldIdeas({ engine, initialTab = 'home', recipe, onRecipe, onTr
                     <ul className="world-ideas-list">
                         {tabIdeas.slice(0, visibleCount).map((idea) => (
                             <li key={idea.id}>
-                                <button type="button" className="world-idea" onClick={() => onTry({ kind: 'idea', id: idea.id })}>
-                                    {small.has(idea.id) ? <img src={small.get(idea.id)} alt="" /> : <span className="world-idea-wait" />}
-                                    <span className="world-idea-text">
-                                        <strong>{t(`world.ideas.items.${idea.id}.name`)}</strong>
-                                        <span className="muted">{sizeOf(idea)}</span>
-                                        <span>{t(`world.ideas.items.${idea.id}.desc`)}</span>
-                                    </span>
-                                </button>
+                                {(() => {
+                                    const size = ideaSize(idea);
+                                    const cost = ideaCost(idea);
+                                    return (
+                                        <button type="button" className="world-idea" onClick={() => onTry({ kind: 'idea', id: idea.id })}>
+                                            <span className="world-idea-picture">{small.has(idea.id) ? <img src={small.get(idea.id)} alt="" /> : <span className="world-idea-wait" />}</span>
+                                            <span className="world-idea-text">
+                                                <strong>{t(`world.ideas.items.${idea.id}.name`)}</strong>
+                                                <span>{t(`world.ideas.items.${idea.id}.desc`)}</span>
+                                                <span className="world-idea-try">
+                                                    <i className="pi pi-map" aria-hidden="true" /> {t('world.ideas.stats.try')}
+                                                </span>
+                                            </span>
+                                            <span className="world-idea-stats">
+                                                <span>
+                                                    <small>{t('world.ideas.stats.points')}</small>
+                                                    <b>{t('world.ideas.stats.pointsValue', { n: cost.points.toLocaleString() })}</b>
+                                                </span>
+                                                <span>
+                                                    <small>{t('world.ideas.stats.blocks')}</small>
+                                                    <b>{cost.blocks.toLocaleString()}</b>
+                                                </span>
+                                                <span>
+                                                    <small>{t('world.ideas.stats.size')}</small>
+                                                    <b>{t('world.ideas.stats.sizeValue', { w: size.width, d: size.depth, h: size.height })}</b>
+                                                </span>
+                                            </span>
+                                        </button>
+                                    );
+                                })()}
                             </li>
                         ))}
                     </ul>

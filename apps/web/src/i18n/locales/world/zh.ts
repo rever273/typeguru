@@ -1,6 +1,10 @@
 /** TypeWorld texts: the interface and the names of the block types (apps/web/test/world.test.ts checks that every locale names every type). */
 const world = {
   "world": {
+    guestBlocks: "访客剩余放置次数：{{n}}",
+    guestLimit: "登录即可继续建造。你的方块和练习进度会转入账户。",
+    guestOwnOnly: "访客只能移除自己放置的方块。",
+    guestPractise: "完成一节打字课即可获得建造积分。",
     "title": "TypeWorld",
     "figuresLabel": "世界数据",
     "loadingSteps": {"connect": "正在连接世界…", "map": "正在加载地图…", "draw": "正在绘制世界…"},
@@ -75,6 +79,14 @@ const world = {
       "hide": "隐藏地图"
     },
     "ideas": {
+      "stats": {
+        "points": "积分",
+        "pointsValue": "至少 {{n}}",
+        "blocks": "方块",
+        "size": "尺寸",
+        "sizeValue": "{{w}} × {{d}}，高 {{h}}",
+        "try": "在地图上试放"
+      },
       "button": "创意",
       "title": "建筑创意",
       "lead": "可以从这些开始。底座是建筑下面需要的土地。",
@@ -130,6 +142,9 @@ const world = {
           "name": "公园",
           "desc": "小路、池塘、树木、长椅、路灯和花坛。几乎是平的，适合放在房子之间。"
         },
+        "gardenSeat": { "name": "花园长椅", "desc": "两朵花之间的长椅。" },
+        "flowerCross": { "name": "十字花坛", "desc": "四朵花围绕一块花园地砖。" },
+        "miniShelter": { "name": "小凉棚", "desc": "简易木棚下的长椅。" },
         "noodleKiosk": {
           "name": "拉面小店",
           "desc": "在屋顶摆一碗巨型拉面，把空着的街角变成适合停下来吃点东西的地方。"
@@ -334,10 +349,12 @@ const world = {
       "next": "下一步：",
       "nextLand": "在 {{x}}, {{z}} 扩展土地（紧邻陆地）。",
       "nextReach": "缺少的土地尚未接触陆地：请从海岸或自己的土地向外扩展。",
-      "nextBlock": "在 {{x}}, {{y}}, {{z}} 放置{{name}}。",
+      "nextBlock": "<material>{{name}}</material> — 放在 {{x}}、{{y}}、{{z}}。",
+      "copyMaterial": "复制材料名称",
       "nextBlocked": "暂时无法在 {{x}}, {{y}}, {{z}} 放置{{name}}。",
       "nextTree": "在下方选择树种，点选院子里高亮的格子，再点击种植。",
       "nextDone": "这里的一切都已就位。",
+      "finished": "做得好！你的建筑已经完成。",
       "show": "带我去",
       "options": "其他合适的材料：{{list}}。",
       "unmet": "清除后，这一块才会算作完成。",
@@ -499,7 +516,34 @@ const world = {
       "signIn": "登录后建造",
       "later": "仅供预览：请自己放置方块。普通项目不会占用土地。"
     },
+    "mailbox": {
+      "fact": "信箱：{{label}}：{{value}}",
+      "charsToday": "今日已输入字符",
+      "charsTotal": "累计已输入字符",
+      "lessonsToday": "今日完成课程",
+      "blocks": "世界中的方块",
+      "land": "世界中的土地格",
+      "builders": "建造者总数"
+    },
+    "recap": {
+      "title": "你不在的时候",
+      "prompt": "其他人在世界中建造了新东西。可查看的地点：{{count}}。",
+      "see": "查看变化",
+      "skip": "跳过",
+      "stop": "第 {{n}} 处，共 {{total}} 处",
+      "home": "在你的家附近",
+      "land": "新土地：{{count}}",
+      "builds": "新建方块：{{count}}",
+      "loading": "加载中…",
+      "sampled": "只显示最新的变化。",
+      "prev": "上一个",
+      "next": "下一个",
+      "exit": "退出",
+      "manual": "点击“下一个”继续。"
+    },
     "invite": {
+      "guestText": "试一试自己的房屋设计。准备开工时，请先登录。",
+      "guestChoose": "预览房屋",
       "label": "建造家园邀请",
       "text": "建造你的家，种下一棵树，随着练习看着它成长。",
       "choose": "选择房屋",

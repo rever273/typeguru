@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { blockType } from "@typeguru/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CLEANUP, runCleanup, type CleanupTuning } from "../src/cleanup.js";
 import { guestOwnerId } from "../src/guest.js";
@@ -97,6 +98,25 @@ describe("guest clean-up", () => {
     expect(plan.status).toBe(201);
     expect(await count("key_lessons")).toBe(1);
     expect(await count("owners")).toBe(1);
+  });
+
+  it("keeps a retired guest's public blocks and starts a fresh guest identity", async () => {
+    const clock = start();
+    await env.DB.prepare("UPDATE world_meta SET activation_at = '2026-01-01' WHERE id = 1").run();
+    const app = makeApp(clock);
+    const jar = await guest(app, clock, 1);
+    const owner = await idOf(jar);
+    const build = await raw(app, "POST", "/api/v1/world/build", {
+      jar,
+      body: { requestId: "cleanup-build", x: 0, y: 1, z: 0, type: "red_brick", rot: 0, price: blockType("red_brick")!.cost },
+    });
+    expect(build.status).toBe(201);
+    const id = build.body.change[7];
+    clock.ms += 31 * DAY;
+    await runCleanup(e, new Date(clock.ms));
+    expect(await env.DB.prepare("SELECT creator_id FROM world_blocks WHERE id = ?1").bind(id).first()).toEqual({ creator_id: null });
+    expect((await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).status).toBe(201);
+    expect(await idOf(jar)).not.toBe(owner);
   });
 
   it("is bounded per run and resumes: owners per run, the write budget, the rounds of a long history", async () => {

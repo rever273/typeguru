@@ -76,6 +76,8 @@ export interface HomeHelpers {
 }
 
 /** TG_013 stage 9: how many pages of the owner are open (people at home) and how long ago a lesson was finished (warm windows, smoke); nothing else */
+/** TG_013 stage 10: an earned mailbox finish other than plain, drawn on the mailboxes of a finished home for everybody */
+const FINISHES = new Set(["bronze", "silver", "gold", "crystal"]);
 /** a page counts as open for this long after its last heartbeat (the same window as the online count) */
 const PRESENCE_ONLINE_MS = 150_000;
 const PRACTICE_RECENT_MS = 15 * 60_000;
@@ -207,7 +209,8 @@ export function homeRoutes(app: Hono<AppEnv>, deps: Deps, h: HomeHelpers): void 
     const rows = await c
       .get("store")
       .prepare(
-        `SELECT DISTINCT h.home_key, h.min_x, h.min_z, h.max_x, h.max_z, h.status, h.tree_species, h.tree_x, h.tree_z, h.tree_chars_hw, h.plaque_x, h.plaque_y, h.plaque_z, h.plaque_rot, h.plaque_style,
+        `SELECT DISTINCT h.home_key, h.min_x, h.min_z, h.max_x, h.max_z, h.status, h.revision, h.tree_species, h.tree_x, h.tree_z, h.tree_chars_hw, h.plaque_x, h.plaque_y, h.plaque_z, h.plaque_rot, h.plaque_style,
+           CASE WHEN h.status = 'completed' AND l.hidden = 0 AND o.deleting_at IS NULL THEN h.mailbox_finish END AS mailbox_finish,
            -- TG_013 stage 9: only for a finished home whose owner is on the board and not hidden (anything unknown counts as hidden)
            CASE WHEN h.status = 'completed' AND l.hidden = 0 AND o.deleting_at IS NULL THEN
              (SELECT COUNT(*) FROM world_presence p WHERE p.home_key = h.home_key AND p.seen_ms >= ?3) END AS pages,
@@ -225,7 +228,7 @@ export function homeRoutes(app: Hono<AppEnv>, deps: Deps, h: HomeHelpers): void 
     const out: WorldHomePlots = {
       plots: rows.results.map((r) => {
         const row = r as unknown as HomeRow;
-        return { key: String(r.home_key), plot: [n(r.min_x), n(r.min_z), n(r.max_x), n(r.max_z)], status: r.status === "completed" ? "completed" : "building", tree: treeOf(row), ...(plaqueOf(row) ? { plaque: { ...plaqueOf(row)!, style: styleOf(r.plaque_style) } } : {}), ...lifeOf(r, deps.now().getTime()) };
+        return { key: String(r.home_key), plot: [n(r.min_x), n(r.min_z), n(r.max_x), n(r.max_z)], status: r.status === "completed" ? "completed" : "building", ...(r.status === "building" && n(r.revision) > 9 ? { hideOutline: true as const } : {}), tree: treeOf(row), ...(plaqueOf(row) ? { plaque: { ...plaqueOf(row)!, style: styleOf(r.plaque_style) } } : {}), ...lifeOf(r, deps.now().getTime()), ...(r.status === "completed" && FINISHES.has(String(r.mailbox_finish)) ? { mailbox: String(r.mailbox_finish) as "bronze" } : {}) };
       }),
     };
     return c.json(out);

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OrthographicCamera, Ray, Vector3 } from "three";
-import { StreetLife, junctionTurn, laneAt, nextLane, roadExits } from "../src/world/streetLife";
+import { StreetLife, junctionTurn, laneAt, nextLane, roadExits, windowFlightClear } from "../src/world/streetLife";
 import { talents } from "../src/world/reactions";
 import { Walkers } from "../src/world/walkers";
 import { WorldLife, roofRoute } from "../src/world/worldLife";
@@ -299,4 +299,15 @@ describe("D173 walker cap", () => {
     expect(new Set(people.map(p => p.code % 10)).size).toBe(10);
     crowd.dispose();
   });
+});
+
+it("opens a window for a bird only towards a clear exterior flight path", () => {
+  const window: Block = { id: 1, x: 0, y: 2, z: 0, rot: 1, type: "window_white" };
+  const solidAt = (x: number, y: number, z: number) =>
+    (a: number, b: number, c: number) => a === x && b === y && c === z
+      ? { id: 2, x, y, z, rot: 0, type: "red_brick" } : undefined;
+  expect(windowFlightClear(window, clear)).toBe(true);
+  expect(windowFlightClear(window, solidAt(1, 5, 0))).toBe(false);
+  expect(windowFlightClear(window, solidAt(3, 3, 0))).toBe(false);
+  expect(windowFlightClear(window, solidAt(-1, 3, 0))).toBe(true);
 });

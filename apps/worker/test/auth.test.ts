@@ -155,7 +155,7 @@ describe("Turnstile, the mail sink and Resend", () => {
   it("the real Worker entry (auth built at start-up) answers a guest and an auth route", async () => {
     expect((await SELF.fetch("http://example.test/api/v1/me")).status).toBe(200);
     const cfg = await SELF.fetch("http://example.test/api/v1/auth/config");
-    expect(await cfg.json()).toEqual({ google: true, email: true, turnstileSiteKey: null });
+    expect(await cfg.json()).toEqual({ google: true, providers: ["google", "github"], email: true, turnstileSiteKey: null });
     expect((await SELF.fetch("http://example.test/api/auth/get-session")).status).toBe(200);
   });
 

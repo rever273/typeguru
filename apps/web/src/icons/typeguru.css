@@ -1,12 +1,12 @@
 /* TypeGuru glyphs. Keep the same classes in React and prerendered HTML.
-   The three third-party marks still use the PrimeIcons font. */
-.pi:not(.pi-google, .pi-github, .pi-telegram) {
+   The third-party marks still use the PrimeIcons font. */
+.pi:not(.pi-google, .pi-github, .pi-telegram, .pi-discord, .pi-facebook, .pi-twitter) {
     display: inline-grid;
     place-content: center;
     font-family: inherit;
 }
-.pi:not(.pi-google, .pi-github, .pi-telegram)::before,
-.pi:not(.pi-google, .pi-github, .pi-telegram)::after {
+.pi:not(.pi-google, .pi-github, .pi-telegram, .pi-discord, .pi-facebook, .pi-twitter)::before,
+.pi:not(.pi-google, .pi-github, .pi-telegram, .pi-discord, .pi-facebook, .pi-twitter)::after {
     content: "";
     grid-area: 1 / 1;
     width: 1em;
@@ -15,7 +15,7 @@
     -webkit-mask: var(--glyph) center / contain no-repeat;
     mask: var(--glyph) center / contain no-repeat;
 }
-.pi:not(.pi-google, .pi-github, .pi-telegram)::after {
+.pi:not(.pi-google, .pi-github, .pi-telegram, .pi-discord, .pi-facebook, .pi-twitter)::after {
     background-color: var(--icon-detail, #ac96ff);
     -webkit-mask-image: var(--detail, linear-gradient(transparent, transparent));
     mask-image: var(--detail, linear-gradient(transparent, transparent));

@@ -5,6 +5,7 @@ import type { CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo,
 import {
     BLOCK_CATEGORIES,
     BLOCK_TYPES,
+    WORLD_GUEST_BUILD_LIMIT,
     blockType,
     buildFactor,
     buildPrice,
@@ -38,12 +39,14 @@ import {
     type NeighbourAt,
     type UnlockProgress,
 } from '@typeguru/core';
-import { cancelWorldHome, ApiRequestError, plantWorldTree, fetchHomePlaque, saveWorldHomeSettings, fetchWorldHome, fetchWorldHomes, startWorldHome, fetchCommunity, fetchCommunityLand, fetchSettings, fetchWorldBlock, fetchWorldChanges, fetchWorldChunks, fetchWorldTile, fetchWorldTileIndex, fetchWorldState, worldBuild, worldPresence, worldDestroy, worldUndo } from '../api';
+import { cancelWorldHome, ApiRequestError, plantWorldTree, fetchHomePlaque, saveWorldHomeSettings, fetchWorldHome, fetchWorldHomes, startWorldHome, fetchCommunity, fetchCommunityLand, fetchSettings, fetchWorldBlock, fetchWorldChanges, fetchWorldChunks, fetchWorldTile, fetchWorldTileIndex, fetchWorldState, worldBuild, worldBuildCelebration, worldPresence, worldDestroy, worldUndo } from '../api';
 import { playGreeting } from '../practiceSounds';
 import { placementSound, playBlockSound } from './blockSounds';
 import { currentLocale } from '../i18n';
 import { TOWER, TOWER_METRICS } from '@typeguru/core';
 import { refreshTower, towerSnapshot } from './towerFeed';
+import { interactionOf } from './interactions';
+import { mailboxFacts, nextMailboxFact } from './mailboxFacts';
 import { WorldEngine, type Block, type CameraView, type Hover } from './engine';
 import { lockShort, lockText } from './locks';
 import { isPendingId, PENDING_BASE, WorldSync, type SyncBlock } from './sync';
@@ -53,8 +56,9 @@ import { IDEAS, type IdeaTab } from './ideas';
 import { centreOf, evaluateFit, homeTry, ideaTry, type FitReport, type FitWorld, type TryPlan } from './homeFit';
 import { WorldTryPanel } from './WorldTryPanel';
 import { WorldGuidePanel } from './WorldGuidePanel';
+import { WorldRecap } from './WorldRecap';
 import { WorldPlantPicker, type PlantSpot } from './WorldPlantPicker';
-import { WorldHomePanel } from './WorldHomePanel';
+import { CompletedHomePicture, WorldHomePanel } from './WorldHomePanel';
 import { WorldPlaquePanel } from './WorldPlaquePanel';
 import { TREE_CLEAR_HEIGHT, type TreeSpecies } from '@typeguru/core';
 import { applyPalette, guideView, type GuideMode, type GuideProject, type GuideView } from './guide';
@@ -98,6 +102,7 @@ const ADMIN_KEY = 'tg_world_admin_mode';
 const FIRST_KEY = 'tg_world_first_block';
 /** TG_013: the one-time invitation to design a home is dismissed for good on this device */
 const INVITE_KEY = 'tg_world_home_invite';
+const HOME_INVITE_IDLE_MS = 8_000;
 /** TG_013 stage 2/3: the home design being tried (kept so it survives closing the panel), and a try kept through signing in */
 const DRAFT_KEY = 'tg_world_home_draft';
 const TRY_KEY = 'tg_world_try_resume';
@@ -191,6 +196,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     // people online: a heartbeat of this open page once a minute while the tab is visible. The id is random, kept only in this
     // tab's sessionStorage so a reload is the same page (not a second one for 150 seconds); its last two hex digits are the look code
     const [online, setOnline] = useState<number | null>(null);
+    const refreshCrowd = useRef<() => void>(() => {});
     const onlineRef = useRef<Awaited<ReturnType<typeof worldPresence>>>({ online: 0 });
     useEffect(() => {
         const look = (seedOf() % 100).toString(16).padStart(2, '0');
@@ -209,6 +215,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 setOnline(r.online);
             }).catch(() => {});
         };
+        refreshCrowd.current = beat;
         beat();
         const timer = window.setInterval(beat, 60_000);
         document.addEventListener('visibilitychange', beat);
@@ -292,6 +299,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const [ideasTab, setIdeasTab] = useState<IdeaTab>('home');
     // TG_013 stage 1: a compact, non-modal invitation once the map is usable; never over a direct link, a notice or another prompt
     const [inviteDismissed, setInviteDismissed] = useState(() => store.get<boolean>(INVITE_KEY, false));
+    const [homeInviteReady, setHomeInviteReady] = useState(false);
+    const [editedWorld, setEditedWorld] = useState(false);
     const directLink = useRef(false);
     // TG_013 stage 2: the design in the My Home tab, kept across closing the panel and reloads
     const [draft, setDraftState] = useState<HomeRecipe>(() => {
@@ -359,7 +368,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     };
     // an ordinary plan becomes a guide where it was tried: it claims nothing and costs nothing
     const guideFromTry = () => {
-        if (tryTarget?.kind !== 'idea' || !tryAnchor || !pinned || fitAt(tryAnchor)?.tone !== 'ok') return;
+        if (!state?.signedIn || tryTarget?.kind !== 'idea' || !tryAnchor || !pinned || fitAt(tryAnchor)?.tone !== 'ok') return;
         if (full) return;
         const project: GuideProject = { id: tryTarget.id, rot: tryRot, anchor: tryAnchor, palette: {}, mode: 'missing', layer: null, collapsed: false };
         saveProjects({ items: [...projects.items, project], active: projects.items.length });
@@ -370,21 +379,21 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     // TG_013 stage 4: the account's own home (from the server) and the protected plots in view
     const [home, setHome] = useState<WorldHomeState | null>(null);
     // TG_013 stage 5: the guide. An ordinary one is kept here (never a protection); the home's is rebuilt from the server recipe
-    const guideCtx = state?.signedIn ? 'acct' : 'guest';
     type Projects = { items: GuideProject[]; active: number | null };
-    const [books, setBooks] = useState(() => {
+    const [accountProjects, setAccountProjects] = useState<Projects>(() => {
         const old = store.get<(GuideProject & { ctx: string }) | null>(GUIDE_KEY, null);
-        const load = (ctx: string): Projects => {
-            const items = old?.ctx === ctx ? [old] : [];
-            const saved = store.get<Projects>(GUIDE_KEY + '_' + ctx, { items, active: items.length ? 0 : null });
-            return { ...saved, items: saved.items.filter(g => IDEAS.some(i => i.id === g.id)) };
-        };
-        return { acct: load('acct'), guest: load('guest') };
+        const items = old?.ctx === 'acct' ? [old] : [];
+        const saved = store.get<Projects>(GUIDE_KEY + '_acct', { items, active: items.length ? 0 : null });
+        return { ...saved, items: saved.items.filter(g => IDEAS.some(i => i.id === g.id)) };
     });
-    const projects = books[guideCtx];
+    const projects = state?.signedIn ? accountProjects : { items: [], active: null };
+    const projectsNow = useRef(projects);
+    projectsNow.current = projects;
     const saveProjects = (next: Projects) => {
-        store.set(GUIDE_KEY + '_' + guideCtx, next);
-        setBooks(prev => ({ ...prev, [guideCtx]: next }));
+        if (!state?.signedIn) return;
+        projectsNow.current = next;
+        store.set(GUIDE_KEY + '_acct', next);
+        setAccountProjects(next);
     };
     const unfinishedHome = !!home && !home.expired && (home.status === 'pending' || home.status === 'building');
     const full = projects.items.length + Number(unfinishedHome) >= 2;
@@ -403,6 +412,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         store.set(GUIDE_HOME_KEY, g);
         setHomeGuideState(g);
     };
+    const projectBuild = useRef<{ project: GuideProject; id: number } | null>(null);
+    const completedProjects = useRef(new Map<number, { project: GuideProject; expires: number }>());
+    const restoreProject = useRef<(id: number) => void>(() => {});
     const [guideSeen, setGuideSeen] = useState<GuideView | null>(null);
     const [milestone, setMilestone] = useState(false);
     const ordinaryGuide = projects.active === null ? null : projects.items[projects.active] ?? null;
@@ -466,11 +478,13 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         fetchWorldHomes(keys)
             .then((r) => {
                 protectedPlots.current = r.plots.filter(p => p.key !== homeKey).map(p => p.plot);
-                engine.setPlotOutlines(r.plots.map((p) => ({ x0: p.plot[0], z0: p.plot[1], x1: p.plot[2], z1: p.plot[3], own: p.key === homeKey })));
+                engine.setPlotOutlines(r.plots
+                    .filter((p) => p.status === 'building' && (p.key === homeKey || !p.hideOutline))
+                    .map((p) => ({ x0: p.plot[0], z0: p.plot[1], x1: p.plot[2], z1: p.plot[3], own: p.key === homeKey })));
                 const trees = r.plots.flatMap((p) => (p.tree ? [p.tree] : []));
                 setPlotTrees((prev) => (sameValue(prev, trees) ? prev : trees));
                 const plaques = r.plots.flatMap((p) => (p.plaque ? [{ key: p.key, ...p.plaque }] : []));
-                engine.setHomeLife(r.plots.map((p) => ({ key: p.key, plot: p.plot, residents: p.residents, practisedAgo: p.practisedAgo, plaque: p.plaque })));
+                engine.setHomeLife(r.plots.map((p) => ({ key: p.key, plot: p.plot, residents: p.residents, practisedAgo: p.practisedAgo, plaque: p.plaque, mailbox: p.mailbox })));
                 setPlotPlaques((prev) => (sameValue(prev, plaques) ? prev : plaques));
             })
             .catch(() => {});
@@ -533,6 +547,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             setPlantCell(null);
             setPlantSpecies(null);
             show({ key: 'world.plant.done', tone: 'info' });
+            refreshCrowd.current();
             refreshPlots.current();
         } catch (e) {
             const code = e instanceof ApiRequestError ? e.code : 'NETWORK';
@@ -710,6 +725,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             (c) => {
                 applyServer((c as WorldChanges & { stamp?: number }).stamp ?? 0, c.wallet, c.figures);
                 showActivity.current(c);
+                for (const ch of c.changes) if (ch[1] === 'destroy') restoreProject.current(ch[7]);
                 // the machines go to the monument's new blocks (engine: only those on its land)
                 engine.construction(c.changes.filter((ch) => ch[1] === 'build').map((ch) => ({ x: ch[2], y: ch[3], z: ch[4] })));
             },
@@ -1080,7 +1096,10 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         if (!engine || !sync || !s) return;
         // D152: a block shown before the server answered cannot be removed yet (Undo takes it back once it is stored)
         if (target.kind === 'destroy' && (isPendingId(target.block.id) || !engine.blockById(target.block.id))) return;
-        if (!s.signedIn) return show({ key: 'world.signIn', tone: 'info', login: true });
+        if (!s.signedIn && target.kind === 'destroy' && !isMine(target.block.id))
+            return show({ key: 'world.guestOwnOnly', tone: 'info' });
+        if (!s.signedIn && target.kind === 'build' && s.wallet.built >= WORLD_GUEST_BUILD_LIMIT)
+            return show({ key: 'world.guestLimit', tone: 'info', login: true });
         if (!s.canEdit) return show({ key: s.mode === 'read_only' ? 'world.errors.WORLD_READ_ONLY' : 'world.errors.WORLD_BLOCKED', tone: 'bad' });
         if (target.kind === 'destroy' && s.mode === 'no_destroy') return show({ key: 'world.errors.WORLD_DESTROY_OFF', tone: 'bad' });
         if (target.kind === 'destroy' && !store.get<boolean>(DESTROY_KEY, false)) {
@@ -1260,11 +1279,19 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 if (!sync) return true;
                 sync.applyOwn(res.change);
                 applyServer(stamp, res.wallet, res.figures);
+                setEditedWorld(true);
                 if (target.kind === 'build') {
                     const blockId = res.change[7];
                     ownBuilt.current.set(blockId, Date.now());
                     mine.current.add(blockId);
                     if (!res.replayed) {
+                        if (ordinaryGuide && guidePlan && !tryTarget) {
+                            const [cx, cz] = centreOf(guidePlan);
+                            if (guidePlan.elements.some(e => e.required && e.y === target.y
+                                && e.x === target.x - ordinaryGuide.anchor.x + cx && e.z === target.z - ordinaryGuide.anchor.z + cz)) {
+                                projectBuild.current = { project: ordinaryGuide, id: blockId };
+                            }
+                        }
                         // D152: one more build the Undo button can take back (the oldest of more than UNDO_BUILDS drops out)
                         const block: SyncBlock = { id: blockId, x: res.change[2], y: res.change[3], z: res.change[4], type: res.change[5], rot: res.change[6] };
                         undoable.current = [...undoable.current.filter((u) => u.block.id !== blockId), { block, at: Date.now() }].slice(-UNDO_BUILDS);
@@ -1278,6 +1305,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 }
                 if (target.kind === 'destroy') {
                     sync.forget(target.block.id);
+                    restoreProject.current(target.block.id);
                     ownBuilt.current.delete(target.block.id);
                     revisedRemovalPrices.current.delete(target.block.id);
                     dropUndoable(target.block.id);
@@ -1330,7 +1358,10 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         },
                         tone: 'bad',
                     });
-                else if (code === 'SIGN_IN_REQUIRED') show({ key: 'world.signIn', tone: 'info', login: true });
+                else if (code === 'GUEST_BUILD_LIMIT') show({ key: 'world.guestLimit', tone: 'info', login: true });
+                else if (code === 'GUEST_FOREIGN_DESTROY') show({ key: 'world.guestOwnOnly', tone: 'info' });
+                else if (code === 'SIGN_IN_REQUIRED' && !live.current.state?.signedIn)
+                    show({ key: 'world.guestPractise', tone: 'info', practice: true });
                 else if (code === 'BLOCK_LOCKED') {
                     const lockInfo = e instanceof ApiRequestError ? (e.details as { progress?: UnlockProgress } | null) : null;
                     const known = lockInfo?.progress;
@@ -1490,6 +1521,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             if (tipEl.current) placeTip(tipEl.current);
             setTipId((v) => (v === h.block.id ? v : h.block.id));
         } else setTipId((v) => (v === null ? v : null));
+        // TG_013 stage 10: a piece that reacts to a click shows a pointer while looking around
+        host.current?.classList.toggle('interactive', live.current.mode === 'build' && !live.current.typeId && h?.kind === 'block' && !!interactionOf(h.block.type));
         if (pending) return;
         preview(targetOf(h));
         // looking around (no block chosen): the cell under the pointer is named by its coordinates, to find a place by number
@@ -1538,6 +1571,18 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 setPlaqueKey(hit.key);
                 return;
             }
+        }
+        // TG_013 stage 10: looking around (nothing chosen), a click on a piece that reacts plays its small local effect; a mailbox also tells
+        // one fact of the shared rotation. A tap still shows the block's details as before.
+        if (h?.kind === 'block' && live.current.mode === 'build' && !live.current.typeId && !tryingRef.current && !plantOpenRef.current && interactionOf(h.block.type)) {
+            const played = engineRef.current?.interact(h.block) ?? false;
+            if (played && soundRef.current) playBlockSound('special');
+            if (h.block.type === 'mailbox') {
+                const fact = nextMailboxFact(mailboxFacts(towerSnapshot(), state?.figures));
+                if (fact) show({ key: 'world.mailbox.fact', values: { label: t(`world.mailbox.${fact.key}`), value: fact.value.toLocaleString() }, tone: 'info' });
+            }
+            if (touch) setTipId(h.block.id);
+            return;
         }
         if (plantOpenRef.current) {
             // a click on one of the highlighted yard cells chooses it as the tree's place (anything else is an ordinary click)
@@ -1591,10 +1636,11 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const engine = engineRef.current;
         if (!engine || !tryPlan) return null;
         const world: FitWorld = {
-            at: (x, y, z) => {
-                const b = engine.blockAt(x, y, z);
+            at: (x, y, z, decorRot) => {
+                const b = engine.blockInSlot(x, y, z, decorRot);
                 return b ? { type: b.type, mine: isMine(b.id) } : undefined;
             },
+            decorRots: engine.decorRots,
             ground: (x, z) => Boolean(blockType(engine.blockAt(x, 0, z)?.type ?? '')?.terrain),
             protectedPlot: (x, z) => protectedPlots.current.some(([l, t, r, b]) => x >= l && x <= r && z >= t && z <= b),
             reserved: (x, z) => engine.isReserved(x, z),
@@ -1626,6 +1672,51 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const guideMode = guideSettings.mode;
     const guideLayer = guideSettings.layer;
     const guideActive = guidePlan !== null && guideAnchor !== null && !tryTarget;
+    const guideWorld = (engine: WorldEngine): FitWorld => ({
+        at: (x, y, z, decorRot) => {
+            const b = engine.blockInSlot(x, y, z, decorRot);
+            return b ? { type: b.type, mine: !isPendingId(b.id) && isMine(b.id) } : undefined;
+        },
+        decorRots: engine.decorRots,
+        ground: (x, z) => Boolean(blockType(engine.blockAt(x, 0, z)?.type ?? '')?.terrain),
+        reserved: (x, z) => engine.isReserved(x, z),
+        known: (x, z) => syncRef.current?.isLoaded(chunkOf(x), chunkOf(z)) ?? false,
+    });
+    useEffect(() => {
+        if (!ideasOpen || !state?.signedIn || !projects.items.length) return;
+        const reconcile = () => {
+            const engine = engineRef.current;
+            const book = projectsNow.current;
+            if (!engine || inFlight.current.size || pendingDestroy.current) return;
+            const world = guideWorld(engine);
+            const active = book.active === null ? null : book.items[book.active];
+            const items = book.items.filter((project, index) => {
+                // The active guide handles its own completion, including its notice and celebration.
+                if (index === book.active && guideActive) return true;
+                const idea = IDEAS.find(candidate => candidate.id === project.id);
+                if (!idea) return true;
+                const plan = applyPalette(ideaTry(idea, project.rot), project.palette);
+                return guideView(plan, project.anchor, world, 0, 'hidden', null).next.kind !== 'done';
+            });
+            if (items.length === book.items.length) return;
+            const index = active ? items.indexOf(active) : -1;
+            saveProjects({ items, active: index < 0 ? null : index });
+        };
+        reconcile();
+        const timer = setInterval(reconcile, 1000);
+        return () => clearInterval(timer);
+        // Reconcile the current saved projects against live map data without opening their guides.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [ideasOpen, state?.signedIn, projects.items, guideActive]);
+    restoreProject.current = (id) => {
+        const finished = completedProjects.current.get(id);
+        completedProjects.current.delete(id);
+        if (!finished || finished.expires < Date.now()) return;
+        const book = projectsNow.current;
+        if (!state?.signedIn || book.items.length + Number(unfinishedHome) >= 2) return;
+        saveProjects({ items: [...book.items, finished.project], active: book.active ?? (guidedHome ? null : book.items.length) });
+        show(null);
+    };
     useEffect(() => {
         const engine = engineRef.current;
         if (!engine) return;
@@ -1634,18 +1725,41 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             setGuideSeen(null);
             return;
         }
+        let previousBlocked: GuideView['next'] | null = null;
+        let finished = false;
         const read = () => {
-            const world: FitWorld = {
-                at: (x, y, z) => {
-                    const b = engine.blockAt(x, y, z);
-                    return b ? { type: b.type, mine: isMine(b.id) } : undefined;
-                },
-                ground: (x, z) => Boolean(blockType(engine.blockAt(x, 0, z)?.type ?? '')?.terrain),
-                reserved: (x, z) => engine.isReserved(x, z),
-                known: (x, z) => syncRef.current?.isLoaded(chunkOf(x), chunkOf(z)) ?? false,
-            };
+            if (finished) return;
+            const world = guideWorld(engine);
             const view = guideView(guidePlan, guideAnchor, world, balanceNow, guideMode, guideLayer);
-            setGuideSeen((prev) => (sameValue(prev, view) ? prev : view));
+            const next = view.next;
+            if (next.kind === 'done' && ordinaryGuide && projects.active !== null && !inFlight.current.size && !pendingDestroy.current) {
+                finished = true;
+                const last = projectBuild.current;
+                projectBuild.current = null;
+                engine.setPlanGhost(null);
+                setGuideSeen(null);
+                setMilestone(false);
+                const current = projectsNow.current;
+                saveProjects({ items: current.items.filter(item => item !== ordinaryGuide), active: null });
+                show({ key: 'world.guide.finished', tone: 'info' });
+                if (last && last.project.id === ordinaryGuide.id && last.project.rot === ordinaryGuide.rot
+                    && sameValue(last.project.anchor, ordinaryGuide.anchor) && engine.blockById(last.id)) {
+                    const now = Date.now();
+                    for (const [id, entry] of completedProjects.current) if (entry.expires < now) completedProjects.current.delete(id);
+                    completedProjects.current.set(last.id, { project: ordinaryGuide, expires: now + WORLD.freeRemovalMs + WORLD.freeRemovalGraceMs });
+                    const spot = { x: guideAnchor.x, y: Math.min(63, guidePlan.size.height + 3), z: guideAnchor.z };
+                    const fallback = { id: `local:${last.id}`, ...spot };
+                    void worldBuildCelebration({ actionId: last.id, ...spot })
+                        .then(({ event }) => { if (engine.blockById(last.id)) engine.playBuildCelebration(event ?? fallback); })
+                        .catch(() => { if (engine.blockById(last.id)) engine.playBuildCelebration(fallback); });
+                }
+                return;
+            }
+            const display = (next.kind === 'done' && !!ordinaryGuide) || (next.kind === 'blocked' && !sameValue(previousBlocked, next))
+                ? { ...view, next: { kind: 'loading' as const, x: guideAnchor.x, z: guideAnchor.z } }
+                : view;
+            previousBlocked = next.kind === 'blocked' ? next : null;
+            setGuideSeen((prev) => (sameValue(prev, display) ? prev : display));
             engine.setPlanGhost({ blocks: view.ghost, marks: [], tone: 'ok' });
             // the yard cells a tree could stand in: ground, nothing in the reserved column (read from the loaded chunks)
             if (!ordinaryGuide && guidePlan.treeCells.length) {
@@ -1660,7 +1774,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const timer = setInterval(() => document.visibilityState === 'visible' && read(), 1000);
         return () => clearInterval(timer);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [guideActive, guidePlan, guideAnchor, balanceNow, guideMode, guideLayer]);
+    }, [guideActive, guidePlan, guideAnchor, balanceNow, guideMode, guideLayer, ideasOpen]);
     // coming back from practising: one dismissible note when the whole remaining cost has become affordable since leaving
     useEffect(() => {
         if (!guideSeen) return;
@@ -1836,6 +1950,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 sync.applyOwn(res.change);
                 ownBuilt.current.delete(entry.block.id);
                 applyServer(stamp, res.wallet, res.figures);
+                setEditedWorld(true);
+                restoreProject.current(entry.block.id);
             } catch (e) {
                 sync.unhide(entry.block);
                 const code = e instanceof ApiRequestError ? e.code : 'NETWORK';
@@ -1962,6 +2078,40 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         [shown, search, typeId, mode, icons, name, balance, progress, adminOn, fmt, t],
     );
     const figures = state?.figures;
+    const guestRemaining = Math.max(0, WORLD_GUEST_BUILD_LIMIT - (state?.wallet.built ?? 0));
+    const canStartBuilding = !!state?.canEdit && (state.mode !== 'read_only' || adminOn)
+        && (state.signedIn || guestRemaining > 0)
+        && (adminOn || BLOCK_TYPES.some(b => b.sale !== false && !b.secret
+            && buildPrice(b) <= balance && (!isSpecial(b) || isUnlocked(b, progress))));
+    const homeInviteEligible = canStartBuilding && (!state?.signedIn || (!!home && (home.status === 'none' || home.expired)))
+        && !full && !ordinaryGuide && !editedWorld && !inviteDismissed && !directLink.current
+        && !loading && !failed && !firstBlock && !notice && !ideasOpen && !warnDestroy
+        && !tryTarget && !typeId && mode !== 'destroy' && !homePanel && !plaqueKey && !adminOpen && !reportOpen;
+    useEffect(() => {
+        if (!homeInviteEligible) {
+            setHomeInviteReady(false);
+            return;
+        }
+        const target = stage.current;
+        let timer: number | undefined;
+        const waitForIdle = (event?: Event) => {
+            if (event?.target instanceof Element && event.target.closest('.world-invite')) return;
+            window.clearTimeout(timer);
+            setHomeInviteReady(false);
+            if (!document.hidden) timer = window.setTimeout(() => setHomeInviteReady(true), HOME_INVITE_IDLE_MS);
+        };
+        waitForIdle();
+        target?.addEventListener('pointerdown', waitForIdle);
+        target?.addEventListener('wheel', waitForIdle, { passive: true });
+        document.addEventListener('visibilitychange', waitForIdle);
+        return () => {
+            window.clearTimeout(timer);
+            target?.removeEventListener('pointerdown', waitForIdle);
+            target?.removeEventListener('wheel', waitForIdle);
+            document.removeEventListener('visibilitychange', waitForIdle);
+        };
+    }, [homeInviteEligible]);
+
 
     // the first switch to destroying explains its price and limit once
     const toDestroy = () => {
@@ -2283,7 +2433,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     {state && state.figures.land === 0 && <div className="world-empty">{t('world.empty')}</div>}
                     {state && !state.signedIn && (
                         <div className="world-guest">
-                            <span>{t('world.guest', { points: fmt(wallet.balance) })}</span>
+                            <span>{guestRemaining ? t('world.guestBlocks', { n: fmt(guestRemaining) }) : t('world.guestLimit')}</span>
                             <button type="button" className="btn btn-primary" onClick={() => onNavigate('/login')}>
                                 {t('common.logIn')}
                             </button>
@@ -2454,6 +2604,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             home && hasHome && home.plot ? (
                                 <div className="world-home-card" role="region" aria-label={t('world.myHome.title')}>
                                     <strong>{t('world.myHome.title')}</strong>
+                                    <div className="world-home-card-preview">
+                                        <CompletedHomePicture home={home} engine={engineRef.current} />
+                                    </div>
                                     <p className="muted">{t(`world.myHome.status.${home.status}`)}</p>
                                     <div className="world-try-actions">
                                         <button type="button" className="btn btn-primary" onClick={() => { goToPlot(home.plot!); setIdeasOpen(false); }}>
@@ -2472,9 +2625,20 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             ) : undefined
                         }
                         key={ideasTab} engine={engineRef.current} initialTab={ideasTab} recipe={draft} onRecipe={setDraft} onTry={(target) => startTry(target)} onClose={() => setIdeasOpen(false)} />}
-                    {state && !loading && !failed && !inviteDismissed && !directLink.current && !firstBlock && !notice && !ideasOpen && !warnDestroy && !tryTarget && (
+                    {/* TG_013 stage 8: never on a shared link's visit (the next ordinary visit offers it) */}
+                    {!directLink.current && (
+                        <WorldRecap
+                            engine={() => engineRef.current}
+                            ready={Boolean(state && !loading && !failed)}
+                            revision={() => syncRef.current?.since ?? state?.revision ?? 0}
+                            busy={homeInviteEligible || firstBlock || ideasOpen || warnDestroy || Boolean(tryTarget) || Boolean(typeId) || mode === 'destroy' || homePanel || plaqueKey !== null}
+                            ensure={(keys) => syncRef.current?.ensure(keys) ?? Promise.resolve()}
+                            host={host.current}
+                        />
+                    )}
+                    {homeInviteEligible && homeInviteReady && (
                         <div className="world-invite" role="region" aria-label={t('world.invite.label')}>
-                            <span>{t('world.invite.text')}</span>
+                            <span>{t(state?.signedIn ? 'world.invite.text' : 'world.invite.guestText')}</span>
                             <button
                                 type="button"
                                 className="btn btn-primary"
@@ -2484,7 +2648,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                                     setIdeasOpen(true);
                                 }}
                             >
-                                {t('world.invite.choose')}
+                                {t(state?.signedIn ? 'world.invite.choose' : 'world.invite.guestChoose')}
                             </button>
                             <button type="button" className="btn" onClick={dismissInvite}>
                                 {t('world.invite.explore')}
@@ -2506,6 +2670,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     {homePanel && home && hasHome && home.plot && (
                         <WorldHomePanel
                             home={home}
+                            engine={engineRef.current}
                             entryHome={entryHome}
                             guideHidden={homeGuide.hidden || Boolean(ordinaryGuide)}
                             onGo={() => {
@@ -2575,7 +2740,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             onStart={tryTarget.kind === 'home' && (home?.expired || (home?.status !== 'building' && home?.status !== 'completed')) ? startHere : undefined}
                             starting={starting}
                             full={tryTarget.kind === 'home' ? projects.items.length >= 2 : full}
-                            onGuide={tryTarget.kind === 'idea' ? guideFromTry : undefined}
+                            onGuide={state?.signedIn && tryTarget.kind === 'idea' ? guideFromTry : undefined}
                         />
                     )}
                     {notice && (

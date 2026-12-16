@@ -4,9 +4,18 @@ import { guestOwnerId } from "../src/guest.js";
 import { call, makeApp, typed } from "./helpers.js";
 import { DAY0 } from "./seed.js";
 
+/**
+ * These tests keep sending one fixed cookie and ignore Set-Cookie, so its guest must already exist: a cookie with no owner row is treated as
+ * a retired guest and replaced (owner.ts), which a real browser follows through the new cookie.
+ */
+async function knownGuest(cookie: string): Promise<void> {
+  await env.DB.prepare("INSERT OR IGNORE INTO owners(id, kind, created_at, last_seen_at) VALUES (?1, 'guest', ?2, ?2)").bind(await guestOwnerId(cookie), new Date(DAY0).toISOString()).run();
+}
+
 describe("adaptive training", () => {
   it("persists provisional and explicit layouts with revision protection", async () => {
     const cookie = "fc".repeat(32);
+    await knownGuest(cookie);
     const app = makeApp({ ms: DAY0 });
     const initial = await call(app, "GET", "/api/v1/settings/practice", { cookie });
     const provisional = await call(app, "PUT", "/api/v1/settings/practice", { cookie, body: { revision: initial.body.revision, values: { typingLanguage: "ru", typingLanguageAuto: true } } });
@@ -20,6 +29,7 @@ describe("adaptive training", () => {
   });
   it("keeps manual thresholds separate, validates the new floor and rejects a stale save", async () => {
     const cookie = "f".repeat(64);
+    await knownGuest(cookie);
     const app = makeApp({ ms: DAY0 });
     await call(app, "PUT", "/api/v1/settings", { cookie, body: { typingKeysTargetWpm: 44 } });
     const initial = await call(app, "GET", "/api/v1/settings/practice", { cookie });
@@ -40,6 +50,7 @@ describe("adaptive training", () => {
 
   it("uses the issued threshold when another tab edits settings during the lesson", async () => {
     const cookie = "f3".repeat(32);
+    await knownGuest(cookie);
     const clock = { ms: DAY0 };
     const app = makeApp(clock);
     const start = await call(app, "POST", "/api/v1/keys/start", { cookie, body: {} });
@@ -52,6 +63,7 @@ describe("adaptive training", () => {
 
   it("claims a slow-learner offer once and applies only the accepted change", async () => {
     const cookie = "f1".repeat(32);
+    await knownGuest(cookie);
     const clock = { ms: DAY0 };
     const app = makeApp(clock);
     let lessonId = "";
@@ -82,6 +94,7 @@ describe("adaptive training", () => {
 
   it("applies a learner's selected goal together with the linked unlock threshold", async () => {
     const cookie = "f5".repeat(32);
+    await knownGuest(cookie);
     const clock = { ms: DAY0 };
     const app = makeApp(clock);
     let offerLesson = "";
@@ -102,6 +115,7 @@ describe("adaptive training", () => {
 
   it("records a dismissal and keeps the manual unlock setting", async () => {
     const cookie = "f4".repeat(32);
+    await knownGuest(cookie);
     const clock = { ms: DAY0 };
     const app = makeApp(clock);
     const complete = async () => {
@@ -120,6 +134,7 @@ describe("adaptive training", () => {
 
   it("keeps a newly opened letter after raising the threshold and rebuilding the state", async () => {
     const cookie = "f2".repeat(32);
+    await knownGuest(cookie);
     const clock = { ms: DAY0 };
     const app = makeApp(clock);
     const start = await call(app, "POST", "/api/v1/keys/start", { cookie, body: {} });

@@ -144,6 +144,9 @@ describe("TG_013 stage 6: the tree completes the home", () => {
     expect(plots[0]).toMatchObject({ status: "completed", tree: { species: "cherry", stage: 2 }, plaque: expect.any(Object) });
     expect(JSON.stringify(plots)).not.toContain(a.id);
     expect(await count("world_homes", "status = 'completed'")).toBe(1);
+    const crowd = await raw(app, "POST", "/api/v1/world/presence?crowd=1", { body: { viewer: "a".repeat(24) } });
+    expect(crowd.body.builds).toEqual([expect.objectContaining({ id: expect.stringMatching(/^[0-9a-f]{32}$/) })]);
+    expect(await count("world_build_celebrations")).toBe(1);
   });
 
   it("refuses an unfinished home, a foreign or missing block, a stale revision and a cell outside the yard, at no cost", async () => {

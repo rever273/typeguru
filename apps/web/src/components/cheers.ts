@@ -73,6 +73,9 @@ export const AVERAGE_TYPIST_WPM = 40;
 const BEGINNER_WPM = 20;
 const ACCURATE = 0.95;
 const QUICK_MS = 60_000;
+/** the "quick lesson" toast: this much above the usual pace, and at least this many lessons between two of them */
+export const QUICK_ABOVE_USUAL = 1.1;
+export const QUICK_GAP = 10;
 
 /** the warm words for the first lessons: something true about this lesson is always worth saying */
 function beginnerCheers(r: TypingKeysResult): Cheer[] {
@@ -89,7 +92,11 @@ function beginnerCheers(r: TypingKeysResult): Cheer[] {
   return out;
 }
 
-export function lessonCheers(r: TypingKeysResult): Cheer[] {
+/**
+ * `lessonsSinceQuick`: the lessons finished in this browser since the last "quick lesson" toast (see `cheerLesson`); without it the
+ * toast is never due.
+ */
+export function lessonCheers(r: TypingKeysResult, lessonsSinceQuick = 0): Cheer[] {
   const out: Cheer[] = [];
   const h = r.highlights;
   if (r.newKeys.length) out.push({ kind: "key", icon: "pi-unlock", text: "newKey", values: { keys: r.newKeys.map((k) => k.toUpperCase()).join(", ") } });
@@ -107,8 +114,9 @@ export function lessonCheers(r: TypingKeysResult): Cheer[] {
   if (r.lessonNumber === 1) out.push({ kind: "milestone", icon: "pi-leaf", text: "firstLesson" });
   else if (LESSON_MILESTONES.includes(r.lessonNumber)) out.push({ kind: "milestone", icon: "pi-medal", text: "lessons", values: { count: r.lessonNumber } });
   if (TODAY_MILESTONES.includes(r.lessonsToday)) out.push({ kind: "goal", icon: "pi-streak", text: "today", values: { count: r.lessonsToday } });
-  // a quick lesson is worth a word only to somebody who practises for a while and has just been faster than last time
-  if (settled && r.activeMs > 0 && r.activeMs < QUICK_MS && r.previousCpm && r.cpm > r.previousCpm) {
+  // a quick lesson is worth a word only when it is clearly above the typist's own usual pace (the median of the recent lessons), and
+  // only now and then: a run of good lessons would otherwise bring the same toast after each of them
+  if (settled && lessonsSinceQuick >= QUICK_GAP && r.activeMs > 0 && r.activeMs < QUICK_MS && r.currentCpm > 0 && r.cpm >= r.currentCpm * QUICK_ABOVE_USUAL) {
     out.push({ kind: "milestone", icon: "pi-stopwatch", text: "beginnerQuick", values: { seconds: Math.max(1, Math.round(r.activeMs / 1000)) } });
   }
   if (r.lessonNumber <= BEGINNER_LESSONS) {
@@ -129,6 +137,27 @@ export const dailyGoalCheer = (secondsBefore: number | null, lessonMs: number, g
     ? { kind: "goal", icon: "pi-daily-goal", text: "dailyGoal", values: { minutes: goalMinutes } }
     : null;
 };
+
+const QUICK_KEY = "tg_quick_gap";
+/** lessons since the last "quick lesson" toast in this browser; a browser that has never shown one may show it */
+function readQuickGap(): number {
+  try {
+    const raw = localStorage.getItem(QUICK_KEY);
+    const n = raw === null ? QUICK_GAP : Number(raw);
+    return Number.isFinite(n) && n >= 0 ? n : QUICK_GAP;
+  } catch {
+    return 0; // no storage: never, rather than after every good lesson
+  }
+}
+
+/** the cheers of a finished lesson, shown, with the pause between "quick lesson" toasts kept in this browser */
+export function cheerLesson(r: TypingKeysResult): void {
+  const gap = readQuickGap();
+  const list = lessonCheers(r, gap);
+  const next = list.some((c) => c.text === "beginnerQuick") ? 0 : Math.min(gap + 1, QUICK_GAP);
+  try { localStorage.setItem(QUICK_KEY, String(next)); } catch { /* unavailable */ }
+  cheer(...list);
+}
 
 const TOASTS_KEY = "tg_show_toasts";
 /** A display preference on this browser: the notifications in the corner are shown unless switched off. */

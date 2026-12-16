@@ -63,6 +63,12 @@ describe("TG_013 stage 1: Ideas tabs", () => {
   it("tabs list every plan by effort; My Home lists the home candidates and ordinary plans stay discoverable", () => {
     expect(ideasOfTab("simple").length + ideasOfTab("complex").length).toBe(IDEAS.length);
     expect(ideasOfTab("home").length).toBeGreaterThan(0);
+    const simple = ideasOfTab("simple");
+    for (const tab of ["simple", "complex"] as const) {
+      const counts = ideasOfTab(tab).map((i) => i.blocks.length);
+      expect(counts).toEqual([...counts].sort((a, b) => a - b));
+    }
+    expect(simple.slice(0, 3).every((i) => ideaSize(i).width < 5 && ideaSize(i).depth < 5)).toBe(true);
     for (const h of ideasOfTab("home")) expect(ideasOfTab(h.effort)).toContain(h);
   });
 });
@@ -76,7 +82,7 @@ const fingerprint = (blocks: IdeaBlock[]): string => {
 };
 describe("TG_013: the original ideas keep their geometry", () => {
   it("matches the recorded fingerprints", () => {
-    expect(Object.fromEntries(IDEAS.map((i) => [i.id, `${i.blocks.length}:${fingerprint(i.blocks)}`]))).toMatchInlineSnapshot(`
+    expect(Object.fromEntries(IDEAS.filter((i) => !["gardenSeat", "flowerCross", "miniShelter"].includes(i.id)).map((i) => [i.id, `${i.blocks.length}:${fingerprint(i.blocks)}`]))).toMatchInlineSnapshot(`
       {
         "aquarium": "267:b2t49y",
         "arcade": "183:1g90ww8",

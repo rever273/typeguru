@@ -1,4 +1,4 @@
-import { WORLD, blockType, planHome, roleOfType, satisfies, turnElements, type HomeRecipe, type PlanElement } from "@typeguru/core";
+import { WORLD, blockType, isWallDecor, planHome, roleOfType, satisfies, turnElements, type HomeRecipe, type PlanElement } from "@typeguru/core";
 import type { Idea } from "./ideas";
 
 /**
@@ -30,21 +30,18 @@ export function homeTry(recipe: HomeRecipe): TryPlan {
 
 /** an ordinary idea turned `rot` quarter turns; no yard and no tree (an ordinary project never claims land) */
 export function ideaTry(idea: Idea, rot: number): TryPlan {
-  const base: PlanElement[] = idea.blocks.map((b) => ({ ...b, ...roleOfType(b.type) }));
+  const base: PlanElement[] = idea.blocks.map((b) => ({ ...b, role: roleOfType(b.type).role, required: true }));
   const elements = turnElements(base, rot);
-  const req = new Set<string>();
-  const opt = new Set<string>();
-  for (const e of elements) (e.required ? req : opt).add(`${e.x},${e.z}`);
-  for (const k of req) opt.delete(k);
-  const list = (s: Set<string>): Array<[number, number]> => [...s].map((k) => k.split(",").map(Number) as [number, number]);
+  const columns = new Map<string, [number, number]>();
+  for (const e of elements) columns.set(`${e.x},${e.z}`, [e.x, e.z]);
   const xs = elements.map((e) => e.x);
   const zs = elements.map((e) => e.z);
   return {
     id: idea.id,
     kind: "idea",
     elements,
-    land: list(req),
-    optionalLand: list(opt),
+    land: [...columns.values()],
+    optionalLand: [],
     yard: [],
     treeCells: [],
     size: { width: Math.max(...xs) - Math.min(...xs) + 1, depth: Math.max(...zs) - Math.min(...zs) + 1, height: Math.max(...elements.map((e) => e.y)) },
@@ -54,7 +51,8 @@ export function ideaTry(idea: Idea, rot: number): TryPlan {
 /** what the page knows of the world around the plan (all read from loaded chunks) */
 export interface FitWorld {
   /** the block in a cell, with whether it is this person's own */
-  at(x: number, y: number, z: number): { type: string; mine: boolean } | undefined;
+  at(x: number, y: number, z: number, decorRot?: number): { type: string; mine: boolean } | undefined;
+  decorRots?(x: number, y: number, z: number): readonly number[];
   /** is there ground (y = 0) */
   ground(x: number, z: number): boolean;
   /** inside a monument's reserved land */
@@ -163,14 +161,14 @@ export function evaluateFit(plan: TryPlan, anchor: { x: number; z: number }, wor
     const wx = e.x + ox;
     const wz = e.z + oz;
     if (!world.known(wx, wz)) continue;
-    const found = world.at(wx, e.y, wz);
+    const found = world.at(wx, e.y, wz, isWallDecor(e.type) ? e.rot : undefined);
     const cost = blockType(e.type)?.cost ?? 0;
     if (e.required) total++;
     if (found && satisfies(e, found.type) && found.mine) {
       if (e.required) have++;
       continue;
     }
-    if (found && !(blockType(found.type)?.cat === "decor" && blockType(e.type)?.cat === "decor")) {
+    if (found && (plan.kind === "idea" || !(blockType(found.type)?.cat === "decor" && blockType(e.type)?.cat === "decor"))) {
       if (e.required) note({ kind: found.mine ? "occupied" : "foreign", x: wx, y: e.y, z: wz, type: found.type }, `${wx},${wz}`);
       continue;
     }

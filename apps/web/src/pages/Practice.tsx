@@ -10,7 +10,7 @@ import { makeOfflinePlan } from '../offline/offlinePlan';
 import type { LocalSummary } from '../queue/resultQueue';
 import { KeysGame, KeysResultView, readShowStats, saveShowStats, type KeysReport, type LocalMode } from './KeyBuilder';
 import { pathLanguage } from '../seo/site';
-import { cheer, lessonCheers } from '../components/cheers';
+import { cheerLesson } from '../components/cheers';
 import { TouchInput } from '../components/touchTyping';
 import { readLastReport, saveLastReport } from '../components/lastReport';
 import { RecommendationDialog } from '../components/TrainingDialog';
@@ -398,7 +398,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                                 report = { ...report, result };
                                 setLastReport(report);
                                 saveLastReport(report);
-                                cheer(...lessonCheers(result));
+                                cheerLesson(result);
                                 void inviteAfterLesson(result.highlights?.charsTotal);
                                 if (result.lessonNumber === 1 && !showStatsRef.current) setHighlightReport(true);
                                 // the plain warning about losing a guest's progress takes the place of the softer 5th/10th-lesson reminder

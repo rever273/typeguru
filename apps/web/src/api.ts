@@ -1,7 +1,7 @@
 import { rememberKeys } from "./offline/lastKeys";
 import { sendFirstTouch } from "./attribution";
-import type { RecommendationAction } from "@typeguru/contracts";
-import type { AcquisitionReport, BuildersResponse, CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldHomePlots, WorldHomePlant, WorldHomePlaque, WorldTower, WorldHomeSettings, WorldHomeStart, WorldHomeState, WorldChunks, WorldDestroyRequest, WorldTile, WorldTileIndex, WorldState, WorldUndoRequest, WorldAdminUser, WorldPerfReport, WorldPerfReportRow, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, KeysOverview, TopBoard, TopProfile, TopResponse, TypingLanguage, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
+import type { RecommendationAction, SocialProvider } from "@typeguru/contracts";
+import type { AcquisitionReport, BuildersResponse, CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldHomePlots, WorldHomePlant, WorldHomePlaque, WorldTower, WorldRecap, WorldHomeSettings, WorldHomeStart, WorldHomeState, WorldChunks, WorldDestroyRequest, WorldTile, WorldTileIndex, WorldState, WorldUndoRequest, WorldAdminUser, WorldPerfReport, WorldPerfReportRow, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, KeysOverview, TopBoard, TopProfile, TopResponse, TypingLanguage, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
 
 /** The API client: same-origin JSON calls; the guest cookie is sent by the browser and never touched here. */
 
@@ -81,8 +81,8 @@ export const fetchAuthConfig = () => send<AuthConfig>("GET", "/api/v1/auth/confi
 export const sendSignInCode = (email: string, turnstileToken?: string) =>
   send<{ success: boolean }>("POST", "/api/auth/email-otp/send-verification-otp", { email, type: "sign-in" }, turnstileToken ? { "X-Turnstile-Token": turnstileToken } : {});
 export const signInWithCode = (email: string, otp: string) => send<{ token: string }>("POST", "/api/auth/sign-in/email-otp", { email, otp });
-/** the address Google sends the browser to; the page then leaves for it */
-export const startGoogleSignIn = () => send<{ url: string }>("POST", "/api/auth/sign-in/social", { provider: "google", callbackURL: "/", errorCallbackURL: "/login?error=google" });
+/** the address the provider sends the browser to; the page then leaves for it (a failure comes back as /login?error=<code>) */
+export const startSocialSignIn = (provider: SocialProvider) => send<{ url: string }>("POST", "/api/auth/sign-in/social", { provider, callbackURL: "/", errorCallbackURL: "/login" });
 export const signOut = () => send<{ success: boolean }>("POST", "/api/auth/sign-out", {});
 export const saveDisplayName = (name: string) => send<{ name: string }>("PUT", "/api/v1/profile", { name });
 export const saveAvatar = (image: string | null) => send<{ hasAvatar: boolean }>("PUT", "/api/v1/profile/avatar", { image });
@@ -119,7 +119,9 @@ export type { BuilderRow, BuildersResponse, AuthConfig, Me, SettingsView, Stats,
 
 // ---------- TypeWorld (D126) ----------
 
-export type WorldCrowd = { online: number; costumes?: number[]; events?: Partial<Record<"speed" | "accuracy" | "letter", number>> };
+export const worldBuildCelebration = (body: import('@typeguru/contracts').WorldBuildCelebrationInput) =>
+    send<{ event: import('@typeguru/contracts').WorldBuildCelebration | null }>("POST", "/api/v1/world/build-celebration", body);
+export type WorldCrowd = { online: number; costumes?: number[]; events?: Partial<Record<"speed" | "accuracy" | "letter", number>>; builds?: import("@typeguru/contracts").WorldBuildCelebration[] };
 export const worldPresence = (viewer: string) => send<WorldCrowd>("POST", "/api/v1/world/presence?crowd=1", { viewer });
 /** D168: the shared monument being built now and this person's share */
 export const fetchCommunity = () => send<CommunityStatus>("GET", "/api/v1/community");
@@ -138,6 +140,7 @@ export const cancelWorldHome = (key: string) => send<WorldHomeState>("POST", "/a
 export const startWorldHome = (body: WorldHomeStart) => send<WorldHomeState>("POST", "/api/v1/world/home/start", body);
 export const plantWorldTree = (body: WorldHomePlant) => send<WorldHomeState>("POST", "/api/v1/world/home/plant", body);
 export const fetchHomePlaque = (key: string) => send<WorldHomePlaque>("GET", `/api/v1/world/home/${encodeURIComponent(key)}/plaque`);
+export const fetchWorldRecap = (since: number) => send<WorldRecap>("GET", `/api/v1/world/recap?since=${since}`);
 export const fetchWorldTower = () => send<WorldTower>("GET", "/api/v1/world/tower");
 export const saveWorldHomeSettings = (body: WorldHomeSettings) => send<WorldHomeState>("PUT", "/api/v1/world/home/settings", body);
 export const worldBuild = (body: WorldBuildRequest) => send<WorldActionResult>("POST", "/api/v1/world/build", body);

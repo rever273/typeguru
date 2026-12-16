@@ -6,7 +6,7 @@ import type { Plugin } from "vite";
 const src = fileURLToPath(new URL("./src/", import.meta.url));
 const catalog = path.join(src, "icons/catalog.json");
 const stylesheet = path.join(src, "icons/typeguru.css");
-const brands = new Set(["github", "google", "telegram"]);
+const brands = new Set(["github", "google", "telegram", "discord", "facebook", "twitter"]);
 type Glyph = [outline: string, detail?: string, solid?: boolean];
 
 export function readIcons() {

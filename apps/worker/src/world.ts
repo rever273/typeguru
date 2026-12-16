@@ -1,5 +1,5 @@
 import type { Context, Hono } from "hono";
-import { WorldBanRequestSchema, WorldPresenceSchema, WorldPerfReportSchema, type WorldPerfReport, type WorldPerfReportRow, WorldBuildRequestSchema, WorldDestroyRequestSchema, WorldUndoRequestSchema, type WorldActionResult, type WorldAdminUser, type WorldBlockInfo, type WorldChangeTuple, type WorldChanges, type WorldChunks, type WorldFigures, type WorldMode, type WorldState, type WorldTile, type WorldTileIndex, type WorldWallet, WORLD_TILE_CHUNKS } from "@typeguru/contracts";
+import { WorldBanRequestSchema, WorldBuildCelebrationSchema, type WorldBuildCelebration, WorldPresenceSchema, WorldPerfReportSchema, type WorldPerfReport, type WorldPerfReportRow, WorldBuildRequestSchema, WorldDestroyRequestSchema, WorldUndoRequestSchema, type WorldActionResult, type WorldAdminUser, type WorldBlockInfo, type WorldChangeTuple, type WorldChanges, type WorldChunks, type WorldFigures, type WorldMode, type WorldState, type WorldTile, type WorldTileIndex, type WorldWallet, WORLD_TILE_CHUNKS } from "@typeguru/contracts";
 import { ACHIEVEMENTS, blockType, buildFactor, isSpecial, isUnlocked, unlockNeed, unlockProgress, type UnlockProgress, buildPrice, buildShapeError, CATALOG_VERSION, cellKey, chunkOf, flatError, holdsDecor, isWallDecor, packChunk, removalKind, removalPrice, slotOf, wallBehind, wallError, wouldFloat, WORLD, type Neighbour, type NeighbourAt, type PlacedBlock } from "@typeguru/core";
 import type { ZodType } from "zod";
 import { isAdmin } from "./acquisition.js";
@@ -9,7 +9,8 @@ import { ApiError } from "./errors.js";
 import { hit, LIMITS } from "./limits.js";
 import { PROGRESS_SQL, progressOf } from "./worldProgress.js";
 import { towerRoutes } from "./worldTower.js";
-import { accountOf, readBatch, readOwner } from "./owner.js";
+import { recapRoutes } from "./worldRecap.js";
+import { accountOf, liveGuest, readBatch, readOwner } from "./owner.js";
 import type { Store } from "./store.js";
 import type { AppEnv, Deps, TileCache } from "./types.js";
 
@@ -84,6 +85,7 @@ export function worldMergeStatements(s: Store, guestId: string, userId: string, 
       nowIso,
     ),
     s.prepare(`DELETE FROM world_wallet WHERE owner_id = ?1 AND ${doneGuard}`, guestId),
+    s.prepare(`UPDATE world_blocks SET creator_id = ?2 WHERE creator_id = ?1 AND ${doneGuard}`, guestId, userId),
     ...communityMergeStatements(s, guestId, userId, doneGuard),
   ];
 }
@@ -115,6 +117,9 @@ const changeOf = (r: Record<string, unknown>): WorldChangeTuple => [n(r.id), r.k
 
 /** the codes the trigger raises, and their HTTP status */
 const RULE_STATUS: Record<string, 403 | 409 | 422 | 429> = {
+  GUEST_BUILD_LIMIT: 403,
+  GUEST_FOREIGN_DESTROY: 403,
+  WORLD_OWNER_INACTIVE: 409,
   WORLD_READ_ONLY: 403,
   WORLD_DESTROY_OFF: 403,
   WORLD_BLOCKED: 403,
@@ -304,11 +309,11 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const coast = c.req.query("coast") === "1";
     const account = await accountOf(c);
     const shared = [s.prepare(META_SQL)];
-    // an account: whether it is stopped, whether it is an administrator (D151) and, for the first view, its newest standing block
+    // an account: moderation, admin mode and its last standing hand build for the first view
     if (account) shared.push(s.prepare("SELECT 1 AS blocked FROM world_blocked WHERE owner_id = ?1", account.id), s.prepare("SELECT 1 AS admin FROM user_roles WHERE user_id = ?1 AND role = 'admin'", account.id));
     if (account && coast) shared.push(s.prepare(
       // its newest hand build that still stands: a monument's blocks signed with the account are not its home (by the partial index of 0034)
-      "SELECT b.x, b.z FROM world_actions a JOIN world_blocks b ON b.id = a.id WHERE a.owner_id = ?1 AND a.kind = 'build' AND a.community = 0 ORDER BY a.id DESC LIMIT 1",
+      "SELECT b.x, b.z FROM world_blocks b JOIN world_actions a ON a.id = b.id WHERE b.creator_id = ?1 AND a.kind = 'build' AND a.community = 0 ORDER BY b.id DESC LIMIT 1",
       account.id,
     ));
     if (coast) shared.push(s.prepare("SELECT cx, cz, land FROM world_chunks WHERE land > 0 LIMIT ?1", WORLD_LIMITS.landChunks));
@@ -322,7 +327,7 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
       figures: figuresOf(meta),
       wallet,
       signedIn: Boolean(account),
-      canEdit: Boolean(account) && !blocked && (mode !== "read_only" || admin),
+      canEdit: !blocked && (mode !== "read_only" || admin),
       blocked,
       admin,
       progress,
@@ -355,8 +360,8 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const json = JSON.stringify(keys);
     // D151: the signed-in person learns which of these blocks are theirs (prices depend on it); nobody learns anybody else's. The session
     // and the blocks are read side by side (one round trip less); the creator is compared here and never leaves the Worker
-    const [account, [meta, blocks]] = await Promise.all([
-      accountOf(c),
+    const [owner, [meta, blocks]] = await Promise.all([
+      readOwner(c),
       s.batch([
         s.prepare("SELECT revision FROM world_meta WHERE id = 1"),
         s.prepare("SELECT b.id, b.x, b.y, b.z, b.cx, b.cz, b.type, b.rot, b.creator_id FROM json_each(?1) k JOIN world_blocks b ON b.cx = json_extract(k.value, '$[0]') AND b.cz = json_extract(k.value, '$[1]')", json),
@@ -367,10 +372,10 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const mine: number[] = [];
     for (const r of blocks!.results) {
       byChunk.get(`${n(r.cx)}:${n(r.cz)}`)?.push({ id: n(r.id), x: n(r.x), y: n(r.y), z: n(r.z), type: String(r.type), rot: n(r.rot) });
-      if (account && r.creator_id != null && String(r.creator_id) === account.id) mine.push(n(r.id));
+      if (owner && String(r.creator_id) === owner) mine.push(n(r.id));
     }
     const out: WorldChunks = { revision, chunks: keys.map(([cx, cz]) => ({ cx, cz, revision, ...packChunk(cx, cz, byChunk.get(`${cx}:${cz}`)!) })) };
-    if (account) out.mine = mine;
+    if (owner) out.mine = mine;
     return c.json(out);
   });
 
@@ -405,12 +410,12 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const asked = new Set(tiles.map(([tx, tz]) => `${tx}:${tz}`));
     // D151: the signed-in person learns which blocks of these tiles are theirs (prices depend on it); nobody learns anybody else's. Read by
     // the creator index (their own blocks only) within the bounds of the asked tiles, side by side with the keys
-    const mineRead = accountOf(c).then((account) =>
-      account
+    const mineRead = readOwner(c).then((owner) =>
+      owner
         ? s.batch([
             s.prepare(
               "SELECT id, cx, cz FROM world_blocks WHERE creator_id = ?1 AND cx BETWEEN ?2 AND ?3 AND cz BETWEEN ?4 AND ?5",
-              account.id,
+              owner,
               Math.min(...txs) * WORLD_TILE_CHUNKS,
               Math.max(...txs) * WORLD_TILE_CHUNKS + WORLD_TILE_CHUNKS - 1,
               Math.min(...tzs) * WORLD_TILE_CHUNKS,
@@ -490,15 +495,15 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (ip && !(await hit(c.get("store"), LIMITS.worldInfoPerIp, ip, deps.now().getTime(), c.env.BETTER_AUTH_SECRET))) throw ruleError("WORLD_RATE_LIMITED");
     // D151: a block an administrator built in admin mode is signed "admin" (the build action of the block has the same id)
     // the block and the session side by side (one round trip less)
-    const [row, account] = await Promise.all([
+    const [row, owner] = await Promise.all([
       c.get("store").prepare('SELECT b.id, b.type, b.created_at, b.creator_id, u.name, a.rule, a.community, a.id AS action_id FROM world_blocks b LEFT JOIN "user" u ON u.id = b.creator_id LEFT JOIN world_actions a ON a.id = b.id WHERE b.id = ?1', id).first<Record<string, unknown>>(),
-      accountOf(c),
+      readOwner(c),
     ]);
     if (!row) throw new ApiError(404, "STALE_TARGET", "This block is gone");
-    // `mine` lets the page show the price of removing it (D140); a guest, or somebody else, is never the creator
+    // `mine` lets the page show the price of removing it (D140); the creator is compared with the current session
     // a block with no build action at all (id above 0) was put into the table by the operator, as a seeded landscape: it is signed "admin" too
     const byAdmin = row.rule === "admin" || (id > 0 && row.action_id == null);
-    const info: WorldBlockInfo = { id, type: String(row.type), createdAt: String(row.created_at), creatorName: row.name == null || byAdmin ? null : String(row.name), island: id < 0, mine: Boolean(account && row.creator_id != null && String(row.creator_id) === account.id) };
+    const info: WorldBlockInfo = { id, type: String(row.type), createdAt: String(row.created_at), creatorName: row.name == null || byAdmin ? null : String(row.name), island: id < 0, mine: Boolean(owner && String(row.creator_id) === owner) };
     if (byAdmin) info.admin = true;
     if (Number(row.community) === 1) info.community = true;
     return c.json(info);
@@ -535,15 +540,23 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
   });
 
   /**
-   * the account of a paid change; a guest is asked to log in. D152: its request limit is counted while the route reads (one round trip
+   * the session owner of a paid change; permanent home writes require an account. D152: its request limit is counted while the route reads (one round trip
    * less for every change): `act` waits for it before anything is written. The promise never rejects (it resolves to the refusal), so a
    * route that ends before `act` leaves no unhandled rejection.
    */
   const gates = new WeakMap<Request, Promise<ApiError | null>>();
-  const actor = async (c: Context<AppEnv>): Promise<string> => {
+  const actor = async (c: Context<AppEnv>, allowGuest = false): Promise<string> => {
     const account = await accountOf(c);
-    if (!account) throw new ApiError(401, "SIGN_IN_REQUIRED", "Log in to build in TypeWorld");
-    const gate = hit(c.get("store"), LIMITS.worldPerAccount, account.id, deps.now().getTime(), c.env.BETTER_AUTH_SECRET).then(
+    const owner = account?.id ?? (allowGuest ? await liveGuest(c) : null);
+    if (!owner) throw new ApiError(401, "SIGN_IN_REQUIRED", "Finish a typing lesson to earn building points, or log in");
+    const s = c.get("store");
+    const ip = c.req.header("CF-Connecting-IP");
+    const now = deps.now().getTime();
+    const secret = c.env.BETTER_AUTH_SECRET;
+    const allowed = !account && ip
+      ? hit(s, LIMITS.worldGuestPerIp, ip, now, secret).then((ok) => ok && hit(s, LIMITS.worldPerAccount, owner, now, secret))
+      : hit(s, LIMITS.worldPerAccount, owner, now, secret);
+    const gate = allowed.then(
       (ok) => (ok ? null : ruleError("WORLD_RATE_LIMITED")),
       (e: unknown) => (e instanceof ApiError ? e : new ApiError(500, "INTERNAL_ERROR", "The request limit could not be checked")),
     );
@@ -554,7 +567,7 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     } catch {
       /* no execution context (tests) */
     }
-    return account.id;
+    return owner;
   };
   /** D152: a change refused before `act` (a wrong block, a bad shape) still answers the request limit first when it is reached */
   const limited = async (c: Context<AppEnv>, route: () => Promise<Response>): Promise<Response> => {
@@ -574,6 +587,7 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
   homeRoutes(app, deps, { actor, limited, smallBody, ruleError, gate });
   // TG_013 stage 11: the typing tower
   towerRoutes(app, deps, ruleError);
+  recapRoutes(app, deps, ruleError);
 
   /**
    * One paid change: the guard, an earlier record of the same request id, the target; then ONE insert (the trigger checks and applies it)
@@ -636,7 +650,7 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
   app.post("/api/v1/world/build", (c) =>
     limited(c, async () => {
     const body = await smallBody(c, WorldBuildRequestSchema);
-    const owner = await actor(c);
+    const owner = await actor(c, true);
     const shape = buildShapeError(body.type, body.x, body.y, body.z, body.rot);
     if (shape) throw new ApiError(422, shape, shape === "BLOCK_TYPE_INVALID" ? "Unknown block type" : shape === "TERRAIN_ONLY_AT_GROUND" ? "Only land can be placed at sea level" : shape === "BRIDGE_AT_SEA_LEVEL" ? "A bridge is built at sea level" : shape === "ON_WATER_ONLY" ? "Boats and buoys go on the water next to land" : "This block cannot go there");
     const type = blockType(body.type)!;
@@ -714,7 +728,7 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
   app.post("/api/v1/world/destroy", (c) =>
     limited(c, async () => {
     const body = await smallBody(c, WorldDestroyRequestSchema);
-    const owner = await actor(c);
+    const owner = await actor(c, true);
     const s = c.get("store");
     const admin = body.admin === true;
     // the block as stored (its type sets the price, its creator decides whether it counts against the daily limit) and, in the same round
@@ -742,11 +756,12 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     // a stored block of a type this catalog does not know is never priced by the client
     if (target && !type) throw ruleError("STALE_TARGET");
     const creator = target?.creator_id == null ? null : String(target.creator_id);
+    if (target && creator !== owner && !(await accountOf(c))) throw ruleError("GUEST_FOREIGN_DESTROY");
     const now = deps.now();
     // D148: one's own block of the last minute goes as an undo: free, its build price returned (a mistake costs nothing)
     // (also in admin mode: a fresh block paid with points gets them back; a fresh admin block is undone with its own rule, for nothing)
     if (target && creator === owner) {
-      const build = await s.prepare("SELECT price, created_ms, rule FROM world_actions WHERE id = ?1 AND kind = 'build' AND owner_id = ?2", body.blockId, owner).first<Record<string, unknown>>();
+      const build = await s.prepare("SELECT price, created_ms, rule FROM world_actions WHERE id = ?1 AND kind = 'build' AND community = 0", body.blockId).first<Record<string, unknown>>();
       if (build && n(build.created_ms) >= now.getTime() - WORLD.freeRemovalMs - WORLD.freeRemovalGraceMs) {
         const result = await act(c, owner, body.requestId, same, () => undoInsert(s, owner, body.requestId, target, n(build.price), body.blockId, now, build.rule), () => undoCheck(s, owner, target, now));
         return c.json(result, result.replayed ? 200 : 201);
@@ -809,9 +824,9 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
   app.post("/api/v1/world/undo", (c) =>
     limited(c, async () => {
     const body = await smallBody(c, WorldUndoRequestSchema);
-    const owner = await actor(c);
+    const owner = await actor(c, true);
     const s = c.get("store");
-    const target = await s.prepare("SELECT b.id, b.x, b.y, b.z, b.type, b.rot, b.created_at, a.price, a.created_ms, a.rule FROM world_actions a JOIN world_blocks b ON b.id = a.id WHERE a.id = ?1 AND a.owner_id = ?2 AND a.kind = 'build'", body.actionId, owner).first<Record<string, unknown>>();
+    const target = await s.prepare("SELECT b.id, b.x, b.y, b.z, b.type, b.rot, b.created_at, a.price, a.created_ms, a.rule FROM world_actions a JOIN world_blocks b ON b.id = a.id WHERE a.id = ?1 AND b.creator_id = ?2 AND a.kind = 'build' AND a.community = 0", body.actionId, owner).first<Record<string, unknown>>();
     if (!target) {
       const prior = await s.prepare("SELECT 1 AS found FROM world_actions WHERE owner_id = ?1 AND request_id = ?2", owner, body.requestId).first();
       if (!prior) throw ruleError("UNDO_EXPIRED");
@@ -866,6 +881,33 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     return c.json({ id });
   });
 
+  // A saved Ideas guide is local. Its effect can be announced only once per recent, standing hand build
+  // of this account and near that block. The event has no owner, rewards or map effects.
+  app.post("/api/v1/world/build-celebration", async (c) => {
+    const body = await smallBody(c, WorldBuildCelebrationSchema, 256);
+    const account = await accountOf(c);
+    if (!account) throw new ApiError(401, "SIGN_IN_REQUIRED", "Sign in to share a build celebration");
+    const s = c.get("store");
+    const now = deps.now().getTime();
+    if (!(await hit(s, LIMITS.worldBuildCelebration, account.id, now, c.env.BETTER_AUTH_SECRET))) throw ruleError("WORLD_RATE_LIMITED");
+    const event: WorldBuildCelebration = { id: crypto.randomUUID(), x: body.x, y: body.y, z: body.z };
+    const [, , saved] = await s.batch([
+      s.prepare(`DELETE FROM world_build_celebrations WHERE id IN (
+        SELECT id FROM world_build_celebrations WHERE seen_ms < ?1 ORDER BY seen_ms LIMIT 64
+      )`, now - 150_000),
+      s.prepare(`INSERT OR IGNORE INTO world_build_celebrations(id, x, y, z, seen_ms, action_id)
+        SELECT ?1, ?2, ?3, ?4, ?5, a.id FROM world_actions a
+        JOIN world_blocks b ON b.id = a.id JOIN owners o ON o.id = a.owner_id
+        WHERE a.id = ?6 AND a.owner_id = ?7 AND b.creator_id = ?7 AND a.kind = 'build'
+          AND a.community = 0 AND a.created_ms >= ?5 - 120000 AND o.deleting_at IS NULL
+          AND ABS(b.x - ?2) <= 32 AND ABS(b.z - ?4) <= 32 AND ABS(b.y - ?3) <= 32
+          AND NOT EXISTS (SELECT 1 FROM world_blocked WHERE owner_id = ?7)`,
+        event.id, event.x, event.y, event.z, now, body.actionId, account.id),
+      s.prepare("SELECT id, x, y, z FROM world_build_celebrations WHERE action_id = ?1", body.actionId),
+    ]);
+    return c.json({ event: saved!.results[0] ?? null });
+  });
+
   // "online": the heartbeat of an open page (once a minute) and the number of pages seen in the last 150 seconds
   app.post("/api/v1/world/presence", async (c) => {
     const body = await smallBody(c, WorldPresenceSchema);
@@ -877,7 +919,7 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
       : parseInt(body.viewer.slice(-2), 16) % 100;
     const s = c.get("store");
     const now = deps.now().getTime();
-    const [, , count, events] = await s.batch([
+    const [, , count, events, builds] = await s.batch([
       s.prepare("DELETE FROM world_presence WHERE seen_ms < ?1", now - PRESENCE_KEEP_MS),
       s.prepare(
         // TG_013 stage 9: a signed-in owner with a finished home and a visible board entry also leaves that home's public key (null otherwise)
@@ -896,11 +938,13 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
       s.prepare(crowd ? "SELECT costume, COUNT(*) AS online FROM world_presence WHERE seen_ms >= ?1 GROUP BY costume"
         : "SELECT COUNT(*) AS online FROM world_presence WHERE seen_ms >= ?1", now - PRESENCE_ONLINE_MS),
       ...(crowd ? [s.prepare("SELECT kind, seen_ms FROM world_celebrations WHERE seen_ms >= ?1", now - 150_000)] : []),
+      ...(crowd ? [s.prepare("SELECT id, x, y, z FROM world_build_celebrations WHERE seen_ms >= ?1 ORDER BY seen_ms DESC LIMIT 24", now - 150_000)] : []),
     ]);
     if (crowd) {
       const costumes = count!.results.flatMap(row => Array<number>(n(row.online)).fill(n(row.costume)));
       return c.json({ online: costumes.length, costumes,
-        events: Object.fromEntries(events!.results.map(row => [row.kind, n(row.seen_ms)])) });
+        events: Object.fromEntries(events!.results.map(row => [row.kind, n(row.seen_ms)])),
+        ...(builds!.results.length ? { builds: builds!.results } : {}) });
     }
     return c.json({ online: n(count!.results[0]?.online) });
   });

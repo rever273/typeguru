@@ -131,7 +131,8 @@ describe("shared monuments (D168)", () => {
 
     const status = (await raw(app, "GET", "/api/v1/community", { jar: user })).body.active;
     expect(status).toMatchObject({ slug: "babel", ord: 1, count: MONUMENTS.length, placed: userBlocks + guestBlocks, total: b.total, mine: userBlocks, last: [last.x, last.y, last.z] });
-    expect((await raw(app, "GET", "/api/v1/community")).body.active.last).toBeNull();
+    expect(status.charsToNext).toBe(price - (userChars % price));
+    expect((await raw(app, "GET", "/api/v1/community")).body.active).toMatchObject({ ord: 1, mine: 0, last: null, charsToNext: price });
     const info = (await raw(app, "GET", `/api/v1/world/block/${(await db.prepare("SELECT id FROM world_blocks WHERE creator_id = ?1 LIMIT 1").bind(userId).first<{ id: number }>())!.id}`)).body;
     expect(info.community).toBe(true);
     // the community build's blocks are never shown as somebody building by hand

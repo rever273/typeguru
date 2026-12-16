@@ -1,6 +1,10 @@
 /** TypeWorld texts: the interface and the names of the block types (apps/web/test/world.test.ts checks that every locale names every type). */
 const world = {
   "world": {
+    guestBlocks: "Guest placements left: {{n}}",
+    guestLimit: "Log in to keep building. Your blocks and practice will move to your account.",
+    guestOwnOnly: "Guests can remove their own blocks only.",
+    guestPractise: "Finish a typing lesson to earn building points.",
     "title": "TypeWorld",
     "figuresLabel": "World figures",
     "loadingSteps": {"connect": "Connecting to the world…", "map": "Loading the map…", "draw": "Drawing the world…"},
@@ -75,6 +79,14 @@ const world = {
       "hide": "Hide map"
     },
     "ideas": {
+      "stats": {
+        "points": "Points",
+        "pointsValue": "from {{n}}",
+        "blocks": "Blocks",
+        "size": "Size",
+        "sizeValue": "{{w}} × {{d}}, {{h}} high",
+        "try": "Try it on the map"
+      },
       "button": "Ideas",
       "title": "Building ideas",
       "lead": "Ideas to start from. The base is the land a building needs under it.",
@@ -130,6 +142,9 @@ const world = {
           "name": "Park",
           "desc": "Paths, a pond, trees, benches, lamps and flower beds. Almost flat, good between houses."
         },
+        "gardenSeat": { "name": "Garden seat", "desc": "A bench between two flowers." },
+        "flowerCross": { "name": "Flower cross", "desc": "Four flowers around a garden tile." },
+        "miniShelter": { "name": "Small shelter", "desc": "A bench under a simple timber canopy." },
         "noodleKiosk": {
           "name": "Ramen kiosk",
           "desc": "Put a giant bowl of noodles on the roof and give a spare street corner a place to stop."
@@ -334,10 +349,12 @@ const world = {
       "next": "Next:",
       "nextLand": "grow land at {{x}}, {{z}} (next to ground).",
       "nextReach": "the missing land touches no ground yet: extend from a shoreline or your own land.",
-      "nextBlock": "place {{name}} at {{x}}, {{y}}, {{z}}.",
+      "nextBlock": "<material>{{name}}</material> — place at {{x}}, {{y}}, {{z}}.",
+      "copyMaterial": "Copy material name",
       "nextBlocked": "{{name}} at {{x}}, {{y}}, {{z}} cannot be placed yet.",
       "nextTree": "Choose a tree below, select a highlighted yard cell and press Plant.",
       "nextDone": "everything here is in place.",
+      "finished": "Great work! Your build is complete.",
       "show": "Show me",
       "options": "Other fitting materials: {{list}}.",
       "unmet": "That piece stays unmet until it is cleared.",
@@ -499,7 +516,34 @@ const world = {
       "signIn": "Sign in to build",
       "later": "Preview only: place the blocks yourself. An ordinary project never claims land."
     },
+    "mailbox": {
+      "fact": "Mailbox: {{label}}: {{value}}",
+      "charsToday": "characters typed today",
+      "charsTotal": "characters typed, all time",
+      "lessonsToday": "lessons finished today",
+      "blocks": "blocks in the world",
+      "land": "land cells in the world",
+      "builders": "builders so far"
+    },
+    "recap": {
+      "title": "While you were away",
+      "prompt": "Other people built in the world. Places to see: {{count}}.",
+      "see": "See what changed",
+      "skip": "Skip",
+      "stop": "Stop {{n}} of {{total}}",
+      "home": "Near your home",
+      "land": "New ground: {{count}}",
+      "builds": "Blocks built: {{count}}",
+      "loading": "loading…",
+      "sampled": "Only the newest changes are shown.",
+      "prev": "Previous",
+      "next": "Next",
+      "exit": "Exit",
+      "manual": "Use Next to move on."
+    },
     "invite": {
+      "guestText": "Try a design for your own home. Sign in when you’re ready to start building.",
+      "guestChoose": "Preview a home",
       "label": "Home invitation",
       "text": "Build your home, plant a tree and watch it grow as you practise.",
       "choose": "Choose a home",

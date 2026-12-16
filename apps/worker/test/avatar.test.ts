@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { googleAvatar } from "../src/avatar.js";
+import { providerAvatar } from "../src/avatar.js";
 import { Jar, raw, signInByEmail } from "./authHelpers.js";
 import { makeApp, typed, type Clock } from "./helpers.js";
 import { MeteredD1 } from "./d1meter.js";
@@ -10,9 +10,11 @@ import { CHROME_JPEG } from "./avatarChromeFixture.js";
 import { stripAvatarMetadata } from "../../web/src/components/avatarImage.js";
 
 describe("account avatar", () => {
-  it("accepts only Google HTTPS image hosts", () => {
-    expect(googleAvatar("https://lh3.googleusercontent.com/a")).toBe("https://lh3.googleusercontent.com/a");
-    for (const bad of ["https://googleusercontent.com.evil.test/a", "http://lh3.googleusercontent.com/a", "https://evil.test/a", "data:image/svg+xml,x"]) expect(googleAvatar(bad)).toBeNull();
+  it("accepts only the sign-in providers' own HTTPS image hosts", () => {
+    for (const good of ["https://lh3.googleusercontent.com/a", "https://avatars.githubusercontent.com/u/1?v=4", "https://cdn.discordapp.com/avatars/1/a.png",
+      "https://platform-lookaside.fbsbx.com/platform/profilepic/?asid=1", "https://pbs.twimg.com/profile_images/1/a_normal.jpg"]) expect(providerAvatar(good)).toBe(good);
+    for (const bad of ["https://googleusercontent.com.evil.test/a", "http://lh3.googleusercontent.com/a", "https://evil.test/a", "data:image/svg+xml,x",
+      "https://evil.avatars.githubusercontent.com/a", "https://avatars.githubusercontent.com:8443/a", "https://user@pbs.twimg.com/a"]) expect(providerAvatar(bad)).toBeNull();
   });
 
   it("accepts a browser canvas JPEG after removing Chrome's ICC profile", async () => {

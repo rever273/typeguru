@@ -12,6 +12,15 @@
 # Google OAuth client (Google Cloud Console). Redirect URI: {APP_URL}/api/auth/callback/google
 # GOOGLE_CLIENT_ID=
 # GOOGLE_CLIENT_SECRET=
+# Other sign-in providers (optional; each is offered only when both values are set). Callback: {APP_URL}/api/auth/callback/<github|discord|facebook|twitter>
+# GITHUB_CLIENT_ID=
+# GITHUB_CLIENT_SECRET=
+# DISCORD_CLIENT_ID=
+# DISCORD_CLIENT_SECRET=
+# FACEBOOK_CLIENT_ID=
+# FACEBOOK_CLIENT_SECRET=
+# TWITTER_CLIENT_ID=
+# TWITTER_CLIENT_SECRET=
 # Resend (production e-mail): API key and the From header, e.g. TypeGuru <login@mail.example.org>
 # RESEND_API_KEY=
 # EMAIL_FROM=

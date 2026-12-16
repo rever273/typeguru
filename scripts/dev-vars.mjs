@@ -53,6 +53,8 @@ const vars = {
   BETTER_AUTH_SECRET: existing.BETTER_AUTH_SECRET && existing.BETTER_AUTH_SECRET.length >= 32 ? existing.BETTER_AUTH_SECRET : randomBytes(32).toString("base64url"),
 };
 const copied = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "RESEND_API_KEY", "EMAIL_FROM"];
+// the other sign-in providers are optional: copied when present, never reported missing
+const optional = ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "FACEBOOK_CLIENT_ID", "FACEBOOK_CLIENT_SECRET", "TWITTER_CLIENT_ID", "TWITTER_CLIENT_SECRET"];
 if (args.has("--real-turnstile")) copied.push("TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY");
 else Object.assign(vars, TURNSTILE_TEST);
 const missing = [];
@@ -60,6 +62,7 @@ for (const name of copied) {
   if (env[name]) vars[name] = env[name];
   else missing.push(name);
 }
+for (const name of optional) if (env[name]) vars[name] = env[name];
 writeFileSync(devVars, `${Object.entries(vars).map(([k, v]) => `${k}=${v}`).join("\n")}\n`);
 try {
   chmodSync(devVars, 0o600);

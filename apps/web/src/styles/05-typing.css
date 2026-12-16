@@ -1,5 +1,3 @@
-
-
 .typing-game {
     position: relative;
 }
@@ -323,7 +321,6 @@
     .kbar-grid {
         grid-template-columns: 8.5rem repeat(2, minmax(0, 1fr)) 8rem;
     }
-
 }
 .typing-daily-goal {
     display: inline-flex;
@@ -1085,7 +1082,9 @@ kbd {
     background: linear-gradient(to right, var(--tone) var(--fill), var(--border) var(--fill));
 }
 @keyframes chip-tip {
-    from { opacity: 0; }
+    from {
+        opacity: 0;
+    }
 }
 @media (prefers-reduced-motion: no-preference) {
     .keys-chips-row .changed .chip-face::before {
@@ -1096,14 +1095,24 @@ kbd {
     }
 }
 @keyframes chip-progress {
-    from { height: var(--before); }
+    from {
+        height: var(--before);
+    }
 }
 @keyframes chip-unlocked {
-    35% { box-shadow: 0 0 16px #57f1dc99, inset 0 0 0 2px #57f1dc; }
+    35% {
+        box-shadow:
+            0 0 16px #57f1dc99,
+            inset 0 0 0 2px #57f1dc;
+    }
 }
 @container (max-width: 760px) {
-    .keys-chips-row .keys-chip.focused { outline-width: 1px; }
-    .keys-chips-row .keys-chip.keys-heat-key { min-height: 1.25rem; }
+    .keys-chips-row .keys-chip.focused {
+        outline-width: 1px;
+    }
+    .keys-chips-row .keys-chip.keys-heat-key {
+        min-height: 1.25rem;
+    }
 }
 @media (max-width: 520px) {
     .keys-chips.keys-chips-row {
@@ -1116,7 +1125,9 @@ kbd {
         font-size: clamp(0.5rem, calc(93cqw / var(--n)), 0.85rem);
         border-inline-width: 0;
     }
-    .keys-chips-row .is-next .keys-chip.off { border-inline-width: 1px; }
+    .keys-chips-row .is-next .keys-chip.off {
+        border-inline-width: 1px;
+    }
     .keys-chips-row .keys-chip-num {
         font-size: clamp(0.4rem, calc(54cqw / var(--n)), 0.55rem);
     }
@@ -2155,21 +2166,33 @@ button.typing-paused {
 .community-strip {
     display: flex;
     align-items: center;
-    gap: 0.6rem;
+    gap: 0.5rem;
     margin: 1.5rem auto 0;
     max-width: 52rem;
     padding: 0.35rem 0.5rem 0.35rem 0.8rem;
     border: 1px solid var(--border);
-    border-radius: 0.6rem;
+    border-radius: 0.7rem;
     font-size: 0.82rem;
     color: var(--muted);
 }
-.community-strip > .pi {
+.community-strip-hint {
+    font-size: 0.8rem;
+}
+.community-strip-text .pi-building {
     color: #e0b04a;
 }
 .community-strip-text {
+    display: grid;
+    gap: 0.3rem;
+    line-height: 1.3;
     flex: 1;
     min-width: 0;
+}
+.community-strip-actions {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    gap: 0.25rem;
 }
 .community-strip-share {
     margin-left: 0.6rem;

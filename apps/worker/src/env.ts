@@ -17,6 +17,15 @@ export interface Env {
   BETTER_AUTH_SECRET?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  /** the other sign-in providers (docs/deployment.md): each is offered only when both of its values are set */
+  GITHUB_CLIENT_ID?: string;
+  GITHUB_CLIENT_SECRET?: string;
+  DISCORD_CLIENT_ID?: string;
+  DISCORD_CLIENT_SECRET?: string;
+  FACEBOOK_CLIENT_ID?: string;
+  FACEBOOK_CLIENT_SECRET?: string;
+  TWITTER_CLIENT_ID?: string;
+  TWITTER_CLIENT_SECRET?: string;
   RESEND_API_KEY?: string;
   /** the From header of the sign-in mails, e.g. "TypeGuru <login@mail.typeguru.org>" */
   EMAIL_FROM?: string;

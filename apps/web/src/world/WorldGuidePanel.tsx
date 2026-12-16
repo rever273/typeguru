@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { GUIDE_MODES, paletteChoices, type GuideMode, type GuideView } from './guide';
 import type { TryPlan } from './homeFit';
 
@@ -102,15 +102,21 @@ export function WorldGuidePanel({
                         <strong>{t('world.guide.next')}</strong>{' '}
                         {next.kind === 'land' && t('world.guide.nextLand', { x: next.x, z: next.z })}
                         {next.kind === 'reach' && t('world.guide.nextReach')}
-                        {next.kind === 'block' && t('world.guide.nextBlock', { name: name(next.type), x: next.x, y: next.y, z: next.z })}
-                        {next.kind === 'loading' && t('world.try.unknownText')}
+                        {next.kind === 'block' && (
+                            <Trans
+                                i18nKey="world.guide.nextBlock"
+                                values={{ name: name(next.type), x: next.x, y: next.y, z: next.z }}
+                                components={{ material: <button type="button" className="world-guide-material" title={t('world.guide.copyMaterial')} onClick={() => void navigator.clipboard?.writeText(name(next.type)).catch(() => {})} /> }}
+                            />
+                        )}
+                        {next.kind === 'loading' && '…'}
                         {next.kind === 'blocked' && <>
                             {t('world.guide.nextBlocked', { name: name(next.type), x: next.x, y: next.y, z: next.z })}{' '}
                             {t(`world.errors.${next.reason}`)}
                         </>}
                         {next.kind === 'tree' && t('world.guide.nextTree')}
                         {next.kind === 'done' && t('world.guide.nextDone')}
-                        {('x' in next) && (
+                        {('x' in next) && next.kind !== 'loading' && (
                             <>
                                 {' '}
                                 <button type="button" className="btn" onClick={onShow}>
@@ -122,15 +128,6 @@ export function WorldGuidePanel({
                     {next.kind === 'tree' && extra}
                     {next.kind === 'block' && next.options.length > 1 && (
                         <p className="muted world-guide-note">{t('world.guide.options', { list: next.options.slice(0, 6).map(name).join(', ') })}</p>
-                    )}
-                    {report.obstructions.length > 0 && (
-                        <ul className="world-try-lines">
-                            {report.obstructions.map((o, i) => (
-                                <li key={i} className="bad">
-                                    {t(`world.try.in.${o.kind}`, { name: o.type ? name(o.type) : '', x: o.x, y: o.y, z: o.z })} {t('world.guide.unmet')}
-                                </li>
-                            ))}
-                        </ul>
                     )}
                     <p className="world-guide-cost">
                         {t('world.guide.remaining', { total: n(remaining), balance: n(balance) })}{' '}

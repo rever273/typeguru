@@ -6,6 +6,8 @@ import { LETTER_ORDERS } from "./letterOrder.js";
  * 0020 are the authority for the rules that depend on the map; `placementError` mirrors them for the local preview only.
  */
 
+export const WORLD_GUEST_BUILD_LIMIT = 15; // Also enforced by migration 0044.
+
 export const WORLD = {
   /** cells per chunk side */
   chunk: 16,

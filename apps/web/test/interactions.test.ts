@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+import { COOLDOWN_MS, Interactions, MAX_EFFECTS, interactionOf } from "../src/world/interactions";
+import { mailboxFacts, nextMailboxFact } from "../src/world/mailboxFacts";
+import { mailboxBeside } from "../src/world/streetLife";
+
+const at = (x: number, y = 1, z = 0, type = "street_lamp") => ({ x, y, z, rot: 0, type });
+
+describe("TG_013 stage 10: pieces that react", () => {
+  it("knows only real catalog pieces", () => {
+    for (const id of ["mailbox", "street_lamp", "great_bell", "fountain", "door_wood", "lighthouse_lamp", "telescope", "rocket", "globe", "wall_clock"]) expect(interactionOf(id)).toBeDefined();
+    for (const id of ["grass", "red_brick", "cat", "piano", "vending_machine", undefined]) expect(interactionOf(id)).toBeUndefined();
+  });
+
+  it("plays, ends and cleans up; a block cools down; at most a few at once; a removed block's effect stops", () => {
+    const fx = new Interactions();
+    expect(fx.play(at(0), false, 0)).toBe(true);
+    expect(fx.play(at(0), false, 100)).toBe(false);
+    expect(fx.play(at(0), false, COOLDOWN_MS + 1)).toBe(true);
+    for (let i = 1; i < MAX_EFFECTS + 3; i++) fx.play(at(i), false, 0);
+    expect(fx.playing).toBe(MAX_EFFECTS);
+    fx.removed(1, 1, 0);
+    expect(fx.playing).toBe(MAX_EFFECTS - 1);
+    let more = true;
+    for (let i = 0; i < 100 && more; i++) more = fx.update(0.1);
+    expect(more).toBe(false);
+    expect(fx.group.children).toHaveLength(0);
+    expect(fx.play(at(0, 1, 0, "grass"), false, 0)).toBe(false);
+    // reduced motion: a short still glow, also cleaned up
+    expect(fx.play(at(50, 1, 0, "great_bell"), true, 0)).toBe(true);
+    for (let i = 0; i < 20; i++) fx.update(0.1);
+    expect(fx.playing).toBe(0);
+    fx.dispose();
+  });
+});
+
+describe("TG_013 stage 10: the mailbox's facts", () => {
+  const figures = { land: 10, blocks: 20, typed: 0, builders: 3, builtTotal: 0, destroyedTotal: 0 };
+  const tower = { site: null, summary: { day: "2026-12-16", charsToday: 5, charsTotal: 50, lessonsToday: 1, asOf: "" } };
+  it("uses only figures the page has, leaves stale ones out and rotates on repeat clicks", () => {
+    expect(mailboxFacts({ data: null, stale: false }, null)).toEqual([]);
+    expect(nextMailboxFact([])).toBeNull();
+    expect(mailboxFacts({ data: tower, stale: true }, figures).map((f) => f.key)).toEqual(["blocks", "land", "builders"]);
+    const all = mailboxFacts({ data: tower, stale: false }, figures);
+    expect(all).toHaveLength(6);
+    const a = nextMailboxFact(all)!;
+    const b = nextMailboxFact(all)!;
+    expect(a.key).not.toBe(b.key);
+  });
+});
+
+describe("TG_013 stage 10: the postal van's stop", () => {
+  it("finds a mailbox beside the lane, across it, within two cells", () => {
+    const blocks = new Map<string, { x: number; y: number; z: number; type: string; rot: number; id: number }>();
+    const put = (x: number, y: number, z: number, type: string) => blocks.set(`${x},${y},${z}`, { x, y, z, type, rot: 0, id: blocks.size + 1 });
+    const look = (x: number, y: number, z: number) => blocks.get(`${x},${y},${z}`) as never;
+    const tile = { x: 0, y: 0, z: 0, type: "asphalt", rot: 0, id: 99 } as never;
+    const lane = { tile, dx: 1, dz: 0, x: 0, z: 0, width: 1 };
+    expect(mailboxBeside(lane, look)).toBeUndefined();
+    put(0, 1, 2, "mailbox");
+    expect(mailboxBeside(lane, look)).toMatchObject({ x: 0, z: 2 });
+    blocks.clear();
+    put(3, 1, 1, "mailbox");
+    expect(mailboxBeside(lane, look)).toBeUndefined();
+  });
+});
+
+it("plays a build celebration at its world position and disposes it when it ends", () => {
+  const interactions = new Interactions();
+  expect(interactions.playBuild(21, 4, 3, false)).toBe(true);
+  expect(interactions.group.children[0]!.position.toArray()).toEqual([21, 4, 3]);
+  expect(interactions.update(1)).toBe(true);
+  expect(interactions.update(2)).toBe(false);
+  expect(interactions.group.children).toHaveLength(0);
+  expect(interactions.playBuild(21, 4, 3, true)).toBe(true);
+  expect(interactions.update(1.3)).toBe(false);
+  interactions.dispose();
+});

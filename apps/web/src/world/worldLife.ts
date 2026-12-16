@@ -11,6 +11,13 @@ type Event = "speed" | "accuracy" | "letter";
 const roofs = (b?: Block) => b && blockType(b.type)?.shape === "roof";
 const cube = () => new THREE.BoxGeometry();
 
+export function sphereSpark(out: THREE.Vector3, i: number, count: number, radius: number, fall: number): void {
+  const angle = i * 2.4;
+  const height = ((i + 0.5) / count) * 2 - 1;
+  const r = radius * Math.sqrt(1 - height * height);
+  out.set(r * Math.cos(angle), height * radius - fall, r * Math.sin(angle));
+}
+
 /** Four distinct roof cells connected by edges. A 2x2 patch can turn twice. */
 export function roofRoute(start: Block, at: Lookup): Block[] | undefined {
   const route: Block[] = [];
@@ -178,10 +185,10 @@ export class WorldLife {
     else mesh.quaternion.identity();
     for (let i = 0; i < mesh.count; i++) {
       const a = this.ring ? i * Math.PI / 12 : i * 2.4;
-      const h = this.ring ? 0 : (i + 0.5) / 24 - 1;
-      const r = radius * (this.ring && i >= 24 ? 0.6 : Math.sqrt(1 - h * h));
-      if (this.ring) this.pose.position.set(r * Math.cos(a), r * Math.sin(a) - t * t, 0);
-      else this.pose.position.set(r * Math.cos(a), h * radius - t * t, r * Math.sin(a));
+      if (this.ring) {
+        const r = radius * (i >= 24 ? 0.6 : 1);
+        this.pose.position.set(r * Math.cos(a), r * Math.sin(a) - t * t, 0);
+      } else sphereSpark(this.pose.position, i, mesh.count, radius, t * t);
       this.pose.scale.setScalar(Math.max(0.001, 0.115 * (1 - t)));
       this.pose.rotation.set(a, t, 0);
       this.pose.updateMatrix();

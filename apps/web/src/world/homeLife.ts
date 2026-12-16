@@ -25,21 +25,69 @@ export interface LitHome {
 type Lookup = (x: number, y: number, z: number) => { type: string } | undefined;
 
 /** the cells of a plot that hold a window or a chimney, found once per update (a plot is at most 32 x 32) */
-export function scanHome(plot: readonly [number, number, number, number], at: Lookup): { windows: Array<[number, number, number]>; chimneys: Array<[number, number, number]> } {
+export function scanHome(plot: readonly [number, number, number, number], at: Lookup): { windows: Array<[number, number, number]>; chimneys: Array<[number, number, number]>; mailboxes: Array<[number, number, number, number]> } {
   const windows: Array<[number, number, number]> = [];
   const chimneys: Array<[number, number, number]> = [];
+  const mailboxes: Array<[number, number, number, number]> = [];
   for (let x = plot[0]; x <= plot[2]; x++) for (let z = plot[1]; z <= plot[3]; z++) for (let y = 1; y <= SCAN_HEIGHT; y++) {
     const type = at(x, y, z)?.type;
     if (!type) continue;
     if (type.startsWith("window_")) windows.push([x, y, z]);
     else if (type.startsWith("chimney_")) chimneys.push([x, y, z]);
+    else if (type === "mailbox") mailboxes.push([x, y, z, (at(x, y, z) as { rot?: number }).rot ?? 0]);
   }
-  return { windows, chimneys };
+  return { windows, chimneys, mailboxes };
 }
 
 const PUFFS = 4;
 
+/** TG_013 stage 10: the earned mailbox finishes (stage 7) as a band, a front emblem and a cap on each mailbox of a finished home */
+export type MailboxFinishLook = "bronze" | "silver" | "gold" | "crystal";
+const FINISH_COLOUR: Record<MailboxFinishLook, number> = { bronze: 0xb87333, silver: 0xd9dde3, gold: 0xf2c94c, crystal: 0x9ff3ff };
+export interface FinishedHome {
+  plot: readonly [number, number, number, number];
+  finish: MailboxFinishLook;
+}
+
 export class HomeLife {
+  private readonly finishGroup = new THREE.Group();
+  constructor() {
+    this.group.add(this.finishGroup);
+  }
+  /** replaces the mailbox finishes shown (rescanned when the plots change and whenever a mailbox is built, removed or loaded) */
+  setFinishes(homes: readonly FinishedHome[], at: Lookup): void {
+    for (const g of [...this.finishGroup.children]) this.finishGroup.remove(g);
+    for (const h of homes.slice(0, MAX_LIT_HOMES * 4)) {
+      const material = this.finishMaterial(h.finish);
+      for (const [x, y, z, rot] of scanHome(h.plot, at).mailboxes) {
+        const g = new THREE.Group();
+        g.position.set(x, y, z);
+        g.rotation.y = (rot * Math.PI) / 2;
+        const piece = (w: number, hh: number, d: number, px: number, py: number, pz: number) => {
+          const m = new THREE.Mesh(this.boxGeo, material);
+          m.scale.set(w, hh, d);
+          m.position.set(px, py, pz);
+          g.add(m);
+        };
+        piece(0.275, 0.03, 0.465, 0, 0.69, 0);
+        piece(0.08, 0.08, 0.012, 0, 0.66, 0.24);
+        piece(0.06, 0.05, 0.06, 0, 0.88, 0);
+        this.finishGroup.add(g);
+      }
+    }
+  }
+  /** one material per finish, shared by every mailbox wearing it */
+  private readonly finishMaterials = new Map<MailboxFinishLook, THREE.Material>();
+  private finishMaterial(finish: MailboxFinishLook): THREE.Material {
+    let m = this.finishMaterials.get(finish);
+    if (!m) {
+      const color = FINISH_COLOUR[finish];
+      m = finish === "crystal" ? new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8 }) : new THREE.MeshLambertMaterial({ color });
+      this.finishMaterials.set(finish, m);
+    }
+    return m;
+  }
+
   readonly group = new THREE.Group();
   private readonly glass = new THREE.MeshBasicMaterial({ color: 0xffc95a, transparent: true, opacity: 0.38, depthWrite: false });
   private readonly smoke = new THREE.MeshBasicMaterial({ color: 0xe9e6e0, transparent: true, opacity: 0.5, depthWrite: false });
@@ -109,7 +157,7 @@ export class HomeLife {
   }
 
   private clear(): void {
-    for (const c of [...this.group.children]) this.group.remove(c);
+    for (const c of [...this.group.children]) if (c !== this.finishGroup) this.group.remove(c);
     this.windows?.dispose();
     this.windows = null;
     this.puffs = [];
@@ -118,6 +166,9 @@ export class HomeLife {
   }
 
   dispose(): void {
+    this.setFinishes([], () => undefined);
+    for (const m of this.finishMaterials.values()) m.dispose();
+    this.finishMaterials.clear();
     this.clear();
     this.glass.dispose();
     this.smoke.dispose();

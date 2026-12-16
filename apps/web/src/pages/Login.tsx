@@ -3,6 +3,7 @@ import { Trans, useTranslation } from "react-i18next";
 import * as api from "../api";
 import { errorNote, note, type Note } from "../i18n/errors";
 import type { AuthConfig } from "../api";
+import type { SocialProvider } from "@typeguru/contracts";
 import { TurnstileBox } from "../components/TurnstileBox";
 import { flushPending, unsavedCount } from "../queue/queueRuntime";
 
@@ -10,14 +11,28 @@ const RESEND_SECONDS = 60;
 /** how long a pressed "send" waits for the security check (it may ask the person to tick a box) before giving up */
 const CHECK_WAIT_MS = 30_000;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** the providers' own names and marks: they are not translated */
+const PROVIDERS: Record<SocialProvider, { name: string; icon: string }> = {
+  google: { name: "Google", icon: "pi-google" },
+  github: { name: "GitHub", icon: "pi-github" },
+  discord: { name: "Discord", icon: "pi-discord" },
+  facebook: { name: "Facebook", icon: "pi-facebook" },
+  twitter: { name: "X", icon: "pi-twitter" },
+};
+/** what a sign-in that came back with ?error=<code> says: an address of another account, or anything else */
+const errorOfReturn = (): Note | null => {
+  const code = new URLSearchParams(window.location.search).get("error");
+  if (!code) return null;
+  return note(/account[_ ]not[_ ]linked/i.test(code) ? "login.notLinked" : "login.oauthFailed");
+};
 
-/** Log in: Google, or an email address and a six-digit code (no password, no separate sign-up). Practice never needs it. */
+/** Log in: Google and the other providers, or an email address and a six-digit code (no password, no separate sign-up). Practice never needs it. */
 export function Login({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [config, setConfig] = useState<AuthConfig | null>(null);
   const [email, setEmail] = useState("");
   const [step, setStep] = useState<"email" | "code">("email");
   const [code, setCode] = useState("");
-  const [error, setError] = useState<Note | null>(() => (new URLSearchParams(window.location.search).get("error") ? note("login.googleFailed") : null));
+  const [error, setError] = useState<Note | null>(errorOfReturn);
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [wait, setWait] = useState(0);
@@ -57,6 +72,9 @@ export function Login({ onNavigate }: { onNavigate: (path: string) => void }) {
   }, [step]);
 
   const needsCheck = Boolean(config?.turnstileSiteKey);
+  // a server from before `providers` says only whether Google is on
+  const providers: SocialProvider[] = config?.providers ?? (config?.google ? ["google"] : []);
+  const others = providers.filter((p) => p !== "google");
   const cleanEmail = email.trim();
 
   const sendCode = async () => {
@@ -107,12 +125,12 @@ export function Login({ onNavigate }: { onNavigate: (path: string) => void }) {
     }
   };
 
-  const google = () => guarded(doGoogle);
-  const doGoogle = async () => {
+  const social = (provider: SocialProvider) => guarded(() => doSocial(provider));
+  const doSocial = async (provider: SocialProvider) => {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.startGoogleSignIn();
+      const r = await api.startSocialSignIn(provider);
       window.location.assign(r.url);
     } catch (e) {
       setError(errorNote(e));
@@ -133,14 +151,23 @@ export function Login({ onNavigate }: { onNavigate: (path: string) => void }) {
             <button type="button" className="btn" onClick={() => void guarded(lost.go, true)} disabled={busy} data-testid="login-anyway">{t("login.anyway")}</button>
           </p>
         )}
-        {config?.google && (
+        {providers.includes("google") && (
           <p>
-            <button type="button" className="btn btn-primary login-google" onClick={() => void google()} disabled={busy} data-testid="login-google">
+            <button type="button" className="btn btn-primary login-google" onClick={() => void social("google")} disabled={busy} data-testid="login-google">
               <i className="pi pi-google" aria-hidden="true" /> {t("login.google")}
             </button>
           </p>
         )}
-        {config?.google && <p className="muted small login-or">{t("login.or")}</p>}
+        {others.length > 0 && (
+          <div className="login-providers">
+            {others.map((p) => (
+              <button key={p} type="button" className="btn" onClick={() => void social(p)} disabled={busy} aria-label={t("login.continueWith", { provider: PROVIDERS[p].name })} data-testid={`login-${p}`}>
+                <i className={`pi ${PROVIDERS[p].icon}`} aria-hidden="true" /> {PROVIDERS[p].name}
+              </button>
+            ))}
+          </div>
+        )}
+        {providers.length > 0 && <p className="muted small login-or">{t("login.or")}</p>}
         {step === "email" ? (
           <form onSubmit={(e) => { e.preventDefault(); void sendCode(); }} className="login-form">
             <label>

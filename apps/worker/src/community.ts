@@ -243,10 +243,11 @@ export function communityRoutes(app: Hono<AppEnv>): void {
   });
   app.get("/api/v1/community", async (c) => {
     const s = c.get("store");
-    const active = "SELECT slug, ord, total, placed FROM community_builds WHERE started_at IS NOT NULL AND finished_at IS NULL ORDER BY ord LIMIT 1";
+    const active = "SELECT slug, ord, total, placed, price FROM community_builds WHERE started_at IS NOT NULL AND finished_at IS NULL ORDER BY ord LIMIT 1";
     const { owner, results } = await readBatch(c, (o) => [
       s.prepare(active),
-      s.prepare("SELECT blocks, last_x, last_y, last_z FROM community_shares WHERE owner_id = ?1 AND slug = (SELECT slug FROM community_builds WHERE started_at IS NOT NULL AND finished_at IS NULL ORDER BY ord LIMIT 1)", o),
+      s.prepare("SELECT blocks, carry, last_x, last_y, last_z FROM community_shares WHERE owner_id = ?1 AND slug = (SELECT slug FROM community_builds WHERE started_at IS NOT NULL AND finished_at IS NULL ORDER BY ord LIMIT 1)", o),
+      s.prepare("SELECT SUM(chars) AS chars FROM community_queue WHERE owner_id = ?1", o),
     ]);
     const row = owner ? results[0]!.results[0] : (await s.prepare(active).first<Record<string, unknown>>()) ?? undefined;
     if (!row) return c.json({ active: null } satisfies CommunityStatus);
@@ -255,7 +256,10 @@ export function communityRoutes(app: Hono<AppEnv>): void {
     const centre: [number, number] = def ? [Math.round((def.zone.x0 + def.zone.x1) / 2), Math.round((def.zone.z0 + def.zone.z1) / 2)] : [0, 0];
     const share = owner ? results[1]!.results[0] : undefined;
     const mine = n(share?.blocks);
+    const price = Math.max(1, def ? monumentPrice(def, total) : n(row.price));
+    const pending = owner ? n(results[2]!.results[0]?.chars) : 0;
+    const charsToNext = Math.max(0, price - n(share?.carry) - pending);
     const last: [number, number, number] | null = share?.last_x != null ? [n(share.last_x), n(share.last_y), n(share.last_z)] : null;
-    return c.json({ active: { slug: String(row.slug), ord: n(row.ord), count: MONUMENTS.length, placed: n(row.placed), total, mine, centre, last } } satisfies CommunityStatus);
+    return c.json({ active: { slug: String(row.slug), ord: n(row.ord), count: MONUMENTS.length, placed: n(row.placed), total, mine, charsToNext, centre, last } } satisfies CommunityStatus);
   });
 }

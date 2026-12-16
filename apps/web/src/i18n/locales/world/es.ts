@@ -1,6 +1,10 @@
 /** TypeWorld texts: the interface and the names of the block types (apps/web/test/world.test.ts checks that every locale names every type). */
 const world = {
   "world": {
+    guestBlocks: "Colocaciones de invitado disponibles: {{n}}",
+    guestLimit: "Inicia sesión para seguir construyendo. Tus bloques y tu práctica pasarán a tu cuenta.",
+    guestOwnOnly: "Los invitados solo pueden quitar sus propios bloques.",
+    guestPractise: "Completa una lección de mecanografía para ganar puntos de construcción.",
     "title": "TypeWorld",
     "figuresLabel": "Cifras del mundo",
     "loadingSteps": {"connect": "Conectando con el mundo…", "map": "Cargando el mapa…", "draw": "Dibujando el mundo…"},
@@ -75,6 +79,14 @@ const world = {
       "hide": "Ocultar mapa"
     },
     "ideas": {
+      "stats": {
+        "points": "Puntos",
+        "pointsValue": "desde {{n}}",
+        "blocks": "Bloques",
+        "size": "Tamaño",
+        "sizeValue": "{{w}} × {{d}}, {{h}} de alto",
+        "try": "Probar en el mapa"
+      },
       "button": "Ideas",
       "title": "Ideas para construir",
       "lead": "Ideas para empezar. La base es el terreno que necesita la construcción debajo.",
@@ -130,6 +142,9 @@ const world = {
           "name": "Parque",
           "desc": "Senderos, un estanque, árboles, bancos, farolas y parterres. Casi plano, ideal entre casas."
         },
+        "gardenSeat": { "name": "Banco de jardín", "desc": "Un banco entre dos flores." },
+        "flowerCross": { "name": "Cruz de flores", "desc": "Cuatro flores alrededor de una baldosa de jardín." },
+        "miniShelter": { "name": "Refugio pequeño", "desc": "Un banco bajo una cubierta sencilla de madera." },
         "noodleKiosk": {
           "name": "Quiosco de ramen",
           "desc": "Coloca un cuenco gigante de fideos en el tejado y convierte una esquina libre en un lugar donde parar a comer."
@@ -334,10 +349,12 @@ const world = {
       "next": "Siguiente:",
       "nextLand": "ampliar terreno en {{x}}, {{z}} (junto a tierra).",
       "nextReach": "el terreno que falta aún no toca tierra: amplía desde una orilla o desde tu propio terreno.",
-      "nextBlock": "colocar {{name}} en {{x}}, {{y}}, {{z}}.",
+      "nextBlock": "<material>{{name}}</material> — coloca en {{x}}, {{y}}, {{z}}.",
+      "copyMaterial": "Copiar el nombre del material",
       "nextBlocked": "Aún no se puede colocar {{name}} en {{x}}, {{y}}, {{z}}.",
       "nextTree": "Elige un árbol abajo, selecciona una casilla iluminada del patio y pulsa Plantar.",
       "nextDone": "todo está en su sitio.",
+      "finished": "¡Buen trabajo! Tu construcción está lista.",
       "show": "Mostrar",
       "options": "Otros materiales válidos: {{list}}.",
       "unmet": "La pieza sigue sin cumplirse hasta que se despeje.",
@@ -499,7 +516,34 @@ const world = {
       "signIn": "Inicia sesión para construir",
       "later": "Solo vista previa: coloca tú los bloques. Un proyecto normal nunca reclama terreno."
     },
+    "mailbox": {
+      "fact": "Buzón: {{label}}: {{value}}",
+      "charsToday": "caracteres escritos hoy",
+      "charsTotal": "caracteres escritos en total",
+      "lessonsToday": "lecciones terminadas hoy",
+      "blocks": "bloques en el mundo",
+      "land": "casillas de tierra en el mundo",
+      "builders": "constructores hasta ahora"
+    },
+    "recap": {
+      "title": "Mientras no estabas",
+      "prompt": "Otras personas construyeron en el mundo. Lugares para ver: {{count}}.",
+      "see": "Ver los cambios",
+      "skip": "Omitir",
+      "stop": "Parada {{n}} de {{total}}",
+      "home": "Cerca de tu casa",
+      "land": "Terreno nuevo: {{count}}",
+      "builds": "Bloques construidos: {{count}}",
+      "loading": "cargando…",
+      "sampled": "Solo se muestran los cambios más recientes.",
+      "prev": "Anterior",
+      "next": "Siguiente",
+      "exit": "Salir",
+      "manual": "Usa Siguiente para continuar."
+    },
     "invite": {
+      "guestText": "Prueba un diseño para tu casa. Inicia sesión cuando quieras empezar a construir.",
+      "guestChoose": "Probar una casa",
       "label": "Invitación a construir tu casa",
       "text": "Construye tu casa, planta un árbol y míralo crecer mientras practicas.",
       "choose": "Elegir una casa",

@@ -1,8 +1,25 @@
 import * as THREE from "three";
-import { FLOOR_HEIGHT, isRoadway } from "@typeguru/core";
+import { FLOOR_HEIGHT, isRoadway, WORLD } from "@typeguru/core";
 import type { Block } from "./engine";
 
 type Lookup = (x: number, y: number, z: number) => Block | undefined;
+/** Check for an open exterior column and a clear take-off path before opening a window. */
+export function windowFlightClear(w: Block, at: Lookup): boolean {
+  const angle = w.rot * Math.PI / 2;
+  const dx = Math.round(Math.sin(angle));
+  const dz = Math.round(Math.cos(angle));
+  for (let y = w.y; y <= WORLD.maxY; y++) {
+    if (at(w.x + dx, y, w.z + dz)) return false;
+  }
+  for (let t = 0.15; t < 3.6; t += 0.15) {
+    const distance = Math.round(0.46 + t * 1.45);
+    const height = 0.46 + t * t * 0.37;
+    for (let y = Math.floor(height - 0.15); y <= Math.floor(height + 0.22); y++) {
+      if (at(w.x + dx * distance, w.y + y, w.z + dz * distance)) return false;
+    }
+  }
+  return true;
+}
 const bridge = (b: Block) => b.type === "bridge_wood" || b.type === "bridge_stone";
 const level = (b: Block) => bridge(b) ? b.y + 1 : b.y;
 const road = (b: Block) => bridge(b) || (b.type !== "bike_lane" && isRoadway(b.type));
@@ -10,7 +27,29 @@ const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 const colours = [0xffb230, 0x42c0c5, 0xf4776b, 0x9788db, 0xe7ecef];
 const maxCars = 6;
 type Lane = { tile: Block; dx: number; dz: number; x: number; z: number; width: number };
-type Car = { from: Lane; to: Lane; progress: number; colour: number; age: number; exiting: boolean; turn?: Lane[] };
+type Car = {
+  from: Lane; to: Lane; progress: number; colour: number; age: number; exiting: boolean; turn?: Lane[];
+  /** TG_013 stage 10: now and then one car is the postal van; it stops once by a mailbox beside its route and a letter flies in */
+  van?: { stop: number; letter: number; mailbox?: Block; delivered: boolean };
+};
+/** the chance that a new car is the postal van (never two at once), how long it stops and how long the letter flies */
+export const VAN_CHANCE = 0.12;
+const VAN_STOP = 1.6;
+const LETTER_FLIGHT = 0.8;
+const VAN_COLOUR = 0xd9352f;
+
+/** a mailbox standing beside a street tile (one or two cells to either side across the lane), or none */
+export function mailboxBeside(lane: Lane, at: Lookup): Block | undefined {
+  const y = level(lane.tile);
+  for (const reach of [1, 2]) for (const side of [-1, 1]) {
+    const x = lane.tile.x - lane.dz * side * reach, z = lane.tile.z + lane.dx * side * reach;
+    for (const h of [y, y + 1]) {
+      const b = at(x, h, z);
+      if (b?.type === "mailbox") return b;
+    }
+  }
+  return undefined;
+}
 
 function surface(x: number, y: number, z: number, at: Lookup) {
   const b = at(x, y, z) ?? (y === 1 ? at(x, 0, z) : undefined);
@@ -154,7 +193,7 @@ export function nextLane(lane: Lane, at: Lookup): Lane | undefined {
 
 /** Decorative street traffic and an occasional parrot. Only visible props occupy the shared batch. */
 export class StreetLife {
-  readonly mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshLambertMaterial(), maxCars * 10 + 10);
+  readonly mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshLambertMaterial(), maxCars * 10 + 14);
   private readonly streets = new Set<Block>();
   private readonly windows = new Set<Block>();
   private readonly cars: Car[] = [];
@@ -225,8 +264,11 @@ export class StreetLife {
         if (Math.random() * ++seen < 1) route = { start, next, entering: !!behind };
       }
     }
-    if (route) this.cars.push({ from: route.start, to: route.next, age: route.entering ? 1 : 0,
-      progress: route.entering ? 0 : -0.12, colour: colours[Math.floor(Math.random() * colours.length)]!, exiting: false });
+    if (!route) return;
+    const van = !this.cars.some(c => c.van) && Math.random() >= 1 - VAN_CHANCE; // the top of the range, so the other random choices' low draws never make a van
+    this.cars.push({ from: route.start, to: route.next, age: route.entering ? 1 : 0,
+      progress: route.entering ? 0 : -0.12, colour: van ? VAN_COLOUR : colours[Math.floor(Math.random() * colours.length)]!, exiting: false,
+      ...(van ? { van: { stop: 0, letter: 0, delivered: false } } : {}) });
   }
 
   update(dt: number, camera: THREE.Camera, at: Lookup) {
@@ -258,7 +300,22 @@ export class StreetLife {
         // Earlier arrivals have priority at crossings. Followers always yield.
         return (to.dx === other.to.dx && to.dz === other.to.dz) || i > otherIndex;
       });
-      if (!blocked) car.progress = progress;
+      const van = car.van;
+      if (van && van.stop > 0) {
+        // stopped by the mailbox: the letter flies, then the van drives on (the box may go meanwhile: the letter simply vanishes)
+        van.stop -= dt;
+        van.letter += dt;
+        if (van.mailbox && at(van.mailbox.x, van.mailbox.y, van.mailbox.z) !== van.mailbox) van.mailbox = undefined;
+      } else if (!blocked) car.progress = progress;
+      if (van && !van.delivered && van.stop <= 0 && car.progress >= 0.45 && car.progress < 0.6) {
+        const box = mailboxBeside(car.to, at) ?? mailboxBeside(car.from, at);
+        if (box && this.visible(box, camera)) {
+          van.delivered = true;
+          van.mailbox = box;
+          van.stop = VAN_STOP;
+          van.letter = 0;
+        }
+      }
       if (car.progress >= 1 && !car.exiting) {
         if (!car.turn?.length) car.turn = junctionTurn(to, at);
         const planned = car.turn?.shift();
@@ -291,6 +348,19 @@ export class StreetLife {
         this.box(0.347, 0.144, 0.107 * s, 0.018, 0.051, 0.08, 0xfff4b3);
       }
       this.box(-0.348, 0.131, 0, 0.018, 0.045, 0.27, 0xcc3844);
+      if (van) {
+        // the van: a white band and a yellow roof sign
+        this.box(-0.05, 0.19, 0, 0.6, 0.03, 0.345, 0xf4f1ea);
+        this.box(-0.05, 0.352, 0, 0.14, 0.05, 0.2, 0xffcf3f);
+        if (van.stop > 0 && van.mailbox && van.letter < LETTER_FLIGHT) {
+          const k = van.letter / LETTER_FLIGHT;
+          const fromX = THREE.MathUtils.lerp(car.from.x, car.to.x, car.progress), fromZ = THREE.MathUtils.lerp(car.from.z, car.to.z, car.progress);
+          const y0 = level(car.from.tile) + FLOOR_HEIGHT + 0.35;
+          this.root.identity().setPosition(THREE.MathUtils.lerp(fromX, van.mailbox.x, k), THREE.MathUtils.lerp(y0, van.mailbox.y + 0.75, k) + Math.sin(Math.PI * k) * 0.6,
+            THREE.MathUtils.lerp(fromZ, van.mailbox.z, k));
+          this.box(0, 0, 0, 0.2, 0.02, 0.13, 0xfffdf6);
+        }
+      }
     }
     this.birdTime += dt;
     if (this.birdTime >= 0) this.parrot(camera, at);
@@ -307,8 +377,7 @@ export class StreetLife {
       let seen = 0;
       for (const w of this.windows) {
         if (!this.visible(w, camera)) continue;
-        const a = w.rot * Math.PI / 2;
-        if (at(w.x + Math.round(Math.sin(a)), w.y, w.z + Math.round(Math.cos(a)))) continue;
+        if (!windowFlightClear(w, at)) continue;
         if (Math.random() * ++seen < 1) this.window = w;
       }
     }

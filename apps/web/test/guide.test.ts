@@ -38,6 +38,39 @@ describe("TG_013 stage 5: the building guide", () => {
     expect(guideView(plan, at, world({}), 0, "layer", 999).layer).toBe(empty.layers[0]);
   });
 
+  it.each(["flowerCross", "gardenSeat"])("requires and counts every piece of %s", (id) => {
+    const idea = IDEAS.find(i => i.id === id)!;
+    const plan = ideaTry(idea, 0);
+    const empty = guideView(plan, at, world({}), 0, "missing", null);
+    expect(empty.phases.structure).toEqual({ done: 0, total: idea.blocks.length });
+    expect(empty.next.kind).toBe("block");
+    const cells = stand(plan, at);
+    const flower = Object.keys(cells).find(key => cells[key]!.type.startsWith("flowers_"))!;
+    const complete = guideView(plan, at, world(cells), 0, "missing", null);
+    expect(complete.next.kind).toBe("done");
+    delete cells[flower];
+    const partial = guideView(plan, at, world(cells), 0, "missing", null);
+    expect(partial.phases.structure.done).toBe(idea.blocks.length - 1);
+    expect(partial.next).toMatchObject({ kind: "block", type: expect.stringMatching(/^flowers_/) });
+  });
+
+  it("checks wall decorations separately when they share a cell", () => {
+    const plan = ideaTry({ id: "twoLanterns", effort: "simple", blocks: [
+      { x: 1, y: 1, z: 1, rot: 0, type: "wall_lantern" },
+      { x: 1, y: 1, z: 1, rot: 2, type: "wall_lantern" },
+    ] }, 0);
+    const map: FitWorld = {
+      ...world({}),
+      at: (x, y, z, rot) => x === at.x && y === 1 && z === at.z
+        ? (rot === 2 ? undefined : { type: "wall_lantern", mine: true })
+        : x === at.x && y === 1 && Math.abs(z - at.z) === 1 ? { type: "red_brick", mine: true } : undefined,
+      decorRots: (x, y, z) => x === at.x && y === 1 && z === at.z ? [0] : [],
+    };
+    const view = guideView(plan, at, map, 100, "missing", null);
+    expect(view.phases.structure).toEqual({ done: 1, total: 2 });
+    expect(view.next).toMatchObject({ kind: "block", type: "wall_lantern", rot: 2 });
+  });
+
   it("missing ground: the guide points at land that touches ground, and says when nothing does", () => {
     const plan = lighthouse();
     const [cx] = centreOf(plan);

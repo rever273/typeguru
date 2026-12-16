@@ -7,7 +7,8 @@ import { perchOf, Pigeon, type Perch } from "./pigeon";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { blockType, cellKey, chunkKey, chunkOf, FLOOR_HEIGHT, restsOnFloor, slotOf, slotsClash, wallBehind, WORLD, type BlockType } from "@typeguru/core";
 import { cornerGeometry, disposeShapes, plainCubeGeometry, shapeGeometry } from "./shapes";
-import { HomeLife, type LitHome } from "./homeLife";
+import { HomeLife, type FinishedHome, type LitHome } from "./homeLife";
+import { Interactions } from "./interactions";
 import { buildTower, type TowerHandle, type TowerScreen } from "./tower";
 import { buildPlaque, buildTree, disposeTreeShapes, type PlaqueStyleId, type TreeSpecies } from "./trees";
 import { cornerOf, turnsCorners, type Corner } from "./corners";
@@ -206,6 +207,7 @@ export class WorldEngine {
 
   setOnline(crowd: WorldCrowd): void {
     this.life.notify(crowd.events);
+    for (const event of crowd.builds ?? []) this.playBuildCelebration(event);
     if (this.online === crowd.online && sameCodes(this.costumes, crowd.costumes)) return;
     this.online = crowd.online;
     this.costumes = crowd.costumes;
@@ -216,19 +218,91 @@ export class WorldEngine {
   private residents: readonly HomeResident[] = [];
   private lit: readonly LitHome[] = [];
   private homesSig = "";
-  setHomeLife(homes: ReadonlyArray<{ key: string; plot: readonly [number, number, number, number]; residents?: number; practisedAgo?: number; plaque?: { x: number; y: number; z: number } }>): void {
+  setHomeLife(homes: ReadonlyArray<{ key: string; plot: readonly [number, number, number, number]; residents?: number; practisedAgo?: number; plaque?: { x: number; y: number; z: number }; mailbox?: FinishedHome["finish"] }>): void {
     const residents = homes.filter((h) => (h.residents ?? 0) > 0).map((h) => ({ key: h.key, plot: h.plot, pages: h.residents! }));
     const lit = homes.filter((h) => h.practisedAgo !== undefined).map((h) => ({ key: h.key, plot: h.plot, ago: h.practisedAgo!, plaque: h.plaque ? { x: h.plaque.x, y: h.plaque.y, z: h.plaque.z } : undefined }));
-    const sig = JSON.stringify([residents, lit]);
+    const finishes = homes.filter((h) => h.mailbox).map((h) => ({ plot: h.plot, finish: h.mailbox! }));
+    const sig = JSON.stringify([residents, lit, finishes]);
     if (sig === this.homesSig) return;
     this.homesSig = sig;
     this.residents = residents;
     this.lit = lit;
+    this.finishes = finishes;
+    this.homeLife.setFinishes(finishes, this.blockAt);
     this.applyHomeLife();
     this.requestRender();
   }
+  /** the finished homes whose mailboxes wear a finish; a mailbox inside one of them that arrives with a chunk, is built or is removed rescans them once */
+  private finishes: FinishedHome[] = [];
+  private finishRescan = false;
+  private mailboxEdited(b: Block): void {
+    if (b.type !== "mailbox" || this.finishRescan) return;
+    if (!this.finishes.some(({ plot: p }) => b.x >= p[0] && b.x <= p[2] && b.z >= p[1] && b.z <= p[3])) return;
+    this.finishRescan = true;
+    queueMicrotask(() => {
+      this.finishRescan = false;
+      if (this.disposed) return;
+      this.homeLife.setFinishes(this.finishes, this.blockAt);
+      this.requestRender();
+    });
+  }
   private applyHomeLife(): void {
     this.homeLife.set(this.lit, this.blockAt, !this.reducedMotion, this.quality === "beautiful");
+  }
+  /** TG_013 stage 10: a looked-at piece's small reaction to a click; frames are drawn only while one plays */
+  private readonly interactions = new Interactions();
+  private readonly seenBuildCelebrations = new Set<string>();
+
+  private restoreBuildCelebrations(): void {
+    try {
+      const ids: unknown = JSON.parse(sessionStorage.getItem("tg_world_seen_build_celebrations") ?? "[]");
+      if (Array.isArray(ids)) {
+        for (const id of ids.slice(-96)) if (typeof id === "string") this.seenBuildCelebrations.add(id);
+      }
+    } catch {
+      // The in-memory set still works when tab storage is unavailable.
+    }
+  }
+  private fxFrame = 0;
+  private fxLast = 0;
+  interact(b: { x: number; y: number; z: number; rot: number; type: string }): boolean {
+    if (!this.interactions.play(b, this.reducedMotion)) return false;
+    this.startEffects();
+    return true;
+  }
+
+  playBuildCelebration(event: import('@typeguru/contracts').WorldBuildCelebration): void {
+    if (this.seenBuildCelebrations.size === 0) this.restoreBuildCelebrations();
+    if (this.disposed || this.seenBuildCelebrations.has(event.id)) return;
+    const view = new THREE.Vector3(event.x, event.y, event.z).project(this.camera);
+    if (Math.abs(view.x) > 1.1 || Math.abs(view.y) > 1.1 || Math.abs(view.z) > 1) return;
+    if (!this.interactions.playBuild(event.x, event.y, event.z, this.reducedMotion)) return;
+    this.seenBuildCelebrations.add(event.id);
+    if (this.seenBuildCelebrations.size > 96) {
+      const oldest = this.seenBuildCelebrations.values().next().value;
+      if (oldest) this.seenBuildCelebrations.delete(oldest);
+    }
+    try {
+      sessionStorage.setItem("tg_world_seen_build_celebrations", JSON.stringify([...this.seenBuildCelebrations]));
+    } catch {
+      // A blocked storage write must not interrupt the effect.
+    }
+    this.startEffects();
+  }
+
+  private startEffects(): void {
+    if (!this.fxFrame) {
+      this.fxLast = performance.now();
+      const step = (now: number) => {
+        this.fxFrame = 0;
+        const dt = Math.min(0.1, (now - this.fxLast) / 1000);
+        this.fxLast = now;
+        const more = this.interactions.update(dt);
+        this.requestRender();
+        if (more && !this.disposed) this.fxFrame = requestAnimationFrame(step);
+      };
+      this.fxFrame = requestAnimationFrame(step);
+    }
   }
   private readonly seaLife = new SeaLife(WATER_Y);
   /** 2026-12-14: butterflies about the flowers in view (butterflies.ts) */
@@ -358,6 +432,7 @@ export class WorldEngine {
     this.walkers.group.visible = false;
     this.scene.add(this.walkers.group);
     this.scene.add(this.homeLife.group);
+    this.scene.add(this.interactions.group);
     this.seaLife.group.visible = false;
     this.scene.add(this.seaLife.group);
     this.butterflies.group.visible = false;
@@ -416,6 +491,11 @@ export class WorldEngine {
   has = (x: number, y: number, z: number): boolean => this.cells.has(cellKey(x, y, z)) || this.decor.has(cellKey(x, y, z));
   /** the block in a cell: the whole-cell one, else a piece of its decor */
   blockAt = (x: number, y: number, z: number): Block | undefined => this.cells.get(cellKey(x, y, z)) ?? this.decor.get(cellKey(x, y, z))?.[0];
+  blockInSlot = (x: number, y: number, z: number, decorRot?: number): Block | undefined => {
+    if (decorRot === undefined) return this.blockAt(x, y, z);
+    const key = cellKey(x, y, z);
+    return this.cells.get(key) ?? this.decor.get(key)?.find(b => b.rot === decorRot);
+  };
   /** D154: the turns of the decor in a cell */
   decorRots = (x: number, y: number, z: number): number[] => this.decor.get(cellKey(x, y, z))?.map((b) => b.rot) ?? [];
   private occupants(key: string): Block[] {
@@ -545,6 +625,7 @@ export class WorldEngine {
     inChunk.add(b);
     if (isCoastLand(b.y, b.type)) this.coast.setLand(b.x, b.z, true);
     this.walkers.edit(b, true, this.blockAt);
+    this.mailboxEdited(b);
     this.life.edit(b, true);
     this.touch(b);
     this.requestRender();
@@ -563,6 +644,8 @@ export class WorldEngine {
     this.byChunk.get(chunkKey(chunkOf(b.x), chunkOf(b.z)))?.delete(b);
     if (isCoastLand(b.y, b.type)) this.coast.setLand(b.x, b.z, false);
     this.walkers.edit(b, false, this.blockAt);
+    this.interactions.removed(b.x, b.y, b.z);
+    this.mailboxEdited(b);
     this.life.edit(b, false);
     this.touch(b);
     this.requestRender();
@@ -1333,6 +1416,64 @@ export class WorldEngine {
     }
     this.requestRender();
   }
+  /**
+   * TG_013 stage 8: the gold marks of a recap stop over the blocks that still stand. Animated: two or three gentle pulses, then they go and
+   * the promise resolves; with reduced motion a still outline stays until the next stop or clearRecapMarks.
+   */
+  private recapMarks: THREE.InstancedMesh | null = null;
+  private recapFrame = 0;
+  private recapDone: (() => void) | null = null;
+  get prefersReducedMotion(): boolean {
+    return this.reducedMotion;
+  }
+  showRecapMarks(cells: ReadonlyArray<readonly [number, number, number]>): Promise<void> {
+    this.clearRecapMarks();
+    const standing = cells.filter(([x, y, z]) => this.blockAt(x, y, z));
+    if (!standing.length) return Promise.resolve();
+    const material = new THREE.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: this.reducedMotion ? 0.35 : 0, depthWrite: false });
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.08, 1.08, 1.08), material, standing.length);
+    const m = new THREE.Matrix4();
+    standing.forEach(([x, y, z], i) => mesh.setMatrixAt(i, m.makeTranslation(x, y + 0.5, z)));
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 6;
+    this.recapMarks = mesh;
+    this.scene.add(mesh);
+    this.requestRender();
+    if (this.reducedMotion) return Promise.resolve();
+    return new Promise((resolve) => {
+      this.recapDone = resolve;
+      const started = performance.now();
+      const PULSE = 1100;
+      const PULSES = 3;
+      const step = (now: number) => {
+        this.recapFrame = 0;
+        const k = (now - started) / PULSE;
+        if (k >= PULSES || this.disposed) {
+          this.clearRecapMarks();
+          return;
+        }
+        material.opacity = 0.5 * Math.sin(Math.PI * (k % 1)) ** 2;
+        this.requestRender();
+        this.recapFrame = requestAnimationFrame(step);
+      };
+      this.recapFrame = requestAnimationFrame(step);
+    });
+  }
+  clearRecapMarks(): void {
+    if (this.recapFrame) cancelAnimationFrame(this.recapFrame);
+    this.recapFrame = 0;
+    if (this.recapMarks) {
+      this.scene.remove(this.recapMarks);
+      this.recapMarks.geometry.dispose();
+      (this.recapMarks.material as THREE.Material).dispose();
+      this.recapMarks.dispose();
+      this.recapMarks = null;
+      this.requestRender();
+    }
+    const done = this.recapDone;
+    this.recapDone = null;
+    done?.();
+  }
   /** TG_013 stage 11: the statistics tower; set once when the site is known, its screens are redrawn only when the shown figure changes */
   private tower: (TowerHandle & { key: string }) | null = null;
   setTower(site: { x0: number; z0: number } | null): void {
@@ -2095,6 +2236,9 @@ export class WorldEngine {
     this.machines.dispose();
     this.setTower(null);
     this.homeLife.dispose();
+    this.clearRecapMarks();
+    if (this.fxFrame) cancelAnimationFrame(this.fxFrame);
+    this.interactions.dispose();
     for (const { box } of this.flashes) (box.material as THREE.Material).dispose();
     this.flashes = [];
     this.mark(null);

@@ -106,3 +106,20 @@ describe("TG_013 stage 9: people at their homes", () => {
     expect((await db.prepare("SELECT home_key FROM world_presence WHERE viewer = ?1").bind(V1).first<{ home_key: string | null }>())!.home_key).toBeNull();
   });
 });
+
+describe("TG_013 stage 10: mailbox finishes", () => {
+  it("a finished home shows its earned finish to everybody; plain and unfinished homes show none", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await owner(app, clock);
+    expect((await plots(app))[0]).not.toHaveProperty("mailbox");
+    await db.prepare("UPDATE world_homes SET mailbox_finish = 'gold' WHERE owner_id = ?1").bind(a.id).run();
+    expect((await plots(app))[0]).toMatchObject({ mailbox: "gold" });
+    // like the residents and the lesson signs, an owner hidden from the board shows no finish
+    await db.prepare("UPDATE leaderboard SET hidden = 1 WHERE user_id = ?1").bind(a.id).run();
+    expect((await plots(app))[0]).not.toHaveProperty("mailbox");
+    await db.prepare("UPDATE leaderboard SET hidden = 0 WHERE user_id = ?1").bind(a.id).run();
+    await db.prepare("UPDATE world_homes SET status = 'building', completed_ms = NULL, expires_ms = ?2 WHERE owner_id = ?1").bind(a.id, clock.ms + 1e9).run();
+    expect((await plots(app))[0]).not.toHaveProperty("mailbox");
+  });
+});

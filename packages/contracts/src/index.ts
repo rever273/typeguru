@@ -435,7 +435,17 @@ export type TypingTestResult = z.infer<typeof TypingTestResultSchema>;
 // ---------- accounts ----------
 
 /** what the sign-in page may offer; the Turnstile site key is public by design */
-export const AuthConfigSchema = z.object({ google: z.boolean(), email: z.boolean(), turnstileSiteKey: z.string().nullable() }).strict();
+/** the sign-in providers a deployment may offer, in the order the login page shows them */
+export const SOCIAL_PROVIDERS = ["google", "github", "discord", "facebook", "twitter"] as const;
+export const SocialProviderSchema = z.enum(SOCIAL_PROVIDERS);
+export type SocialProvider = z.infer<typeof SocialProviderSchema>;
+/**
+ * The address of an account whose provider gave no verified e-mail: a stand-in under a reserved domain (RFC 2606), so it can never meet a
+ * real address (no linking, no e-mail code into it) and is never mailed or shown.
+ */
+export const NO_EMAIL_DOMAIN = "no-email.invalid";
+/** `google` stays for pages loaded before `providers` existed */
+export const AuthConfigSchema = z.object({ google: z.boolean(), providers: z.array(SocialProviderSchema), email: z.boolean(), turnstileSiteKey: z.string().nullable() }).strict();
 export type AuthConfig = z.infer<typeof AuthConfigSchema>;
 
 /** The display name: Unicode letters, digits, spaces and basic punctuation, 2-24 characters after trim and NFC. Not unique. */
@@ -722,6 +732,13 @@ export interface WorldHomePlaque {
   stats?: { chars: number; wpm: number | null; accuracy: number | null; level: number | null };
 }
 /** TG_013 stage 11: the typing tower: its fixed footprint (null = not shown) and the site-wide practice figures (UTC day), both public */
+/** TG_013 stage 8: "While you were away": surviving hand builds of other people since a revision, as at most five stops */
+export interface WorldRecap {
+  revision: number;
+  stops: Array<{ x: number; z: number; box: [number, number, number, number]; land: number; builds: number; home: boolean; cells: Array<[number, number, number]> }>;
+  /** the read was cut short at the newest builds (a long absence) */
+  sampled: boolean;
+}
 export interface WorldTower {
   site: { x0: number; z0: number; x1: number; z1: number } | null;
   summary: { day: string; charsToday: number; charsTotal: number; lessonsToday: number; asOf: string } | null;
@@ -756,6 +773,7 @@ export interface WorldHomeState {
 }
 /** a plot as everybody sees it: a key and a rectangle, nothing about its owner */
 export interface WorldHomePlot {
+  hideOutline?: true;
   key: string;
   plot: [number, number, number, number];
   status: "building" | "completed";
@@ -765,6 +783,8 @@ export interface WorldHomePlot {
   residents?: number;
   /** seconds since the owner's last finished lesson, only when it was within 15 minutes (warm windows, chimney smoke, plaque glow) */
   practisedAgo?: number;
+  /** TG_013 stage 10: the finish of the home's mailboxes, when the owner chose an earned one */
+  mailbox?: "bronze" | "silver" | "gold" | "crystal";
 }
 export interface WorldHomePlots {
   plots: WorldHomePlot[];
@@ -801,6 +821,20 @@ export type WorldPerfRequest = z.infer<typeof WorldPerfRequestSchema>;
 /** the heartbeat of an open world page: a random id made by the page, counted while fresh */
 export const WorldPresenceSchema = z.object({ viewer: z.string().regex(/^[0-9a-f]{16,32}$/) }).strict();
 export type WorldPresence = z.infer<typeof WorldPresenceSchema>;
+
+export const WorldBuildCelebrationSchema = z.object({
+  actionId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  x: Coord,
+  y: Level,
+  z: Coord,
+}).strict();
+export type WorldBuildCelebrationInput = z.infer<typeof WorldBuildCelebrationSchema>;
+export interface WorldBuildCelebration {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+}
 
 export const WorldPerfReportSchema = z
   .object({
@@ -993,6 +1027,7 @@ export interface CommunityStatus {
     total: number;
     /** the blocks this person's lessons placed in it */
     mine: number;
+    charsToNext: number;
     /** the cell at the middle of its zone, where "Look" opens the world for someone with no block in it yet */
     centre: [number, number];
     /** the newest block placed with this person's characters [x, y, z], or null */

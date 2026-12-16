@@ -34,6 +34,112 @@ async function googleSignIn(app: App, jar: Jar, state?: string) {
   return { begin, url, cb };
 }
 
+/** a stand-in for GitHub: the token endpoint, the profile and the e-mail list */
+function stubGitHub(profile: { id: number; email: string | null; avatar_url?: string }, emails: Array<{ email: string; primary: boolean; verified: boolean }>): void {
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.startsWith("https://github.com/login/oauth/access_token")) return Response.json({ access_token: "gho_test", token_type: "bearer", scope: "read:user,user:email" });
+    if (url === "https://api.github.com/user") return Response.json({ login: "octo", name: "Octo Cat", ...profile });
+    if (url === "https://api.github.com/user/emails") return Response.json(emails);
+    return realFetch(input, init);
+  }) as typeof fetch;
+}
+
+async function gitHubSignIn(app: App, jar: Jar) {
+  const begin = await raw(app, "POST", "/api/auth/sign-in/social", { jar, body: { provider: "github", callbackURL: "/" } });
+  const url = new URL(begin.body.url);
+  const cb = await raw(app, "GET", `/api/auth/callback/github?code=test-code&state=${url.searchParams.get("state")}`, { jar });
+  return { begin, url, cb };
+}
+
+describe("GitHub sign-in (stubbed): the other providers work the same way", () => {
+  it("asks only for the profile and the e-mail, and makes an account with our name, the GitHub picture and no tokens", async () => {
+    const app = makeApp(start());
+    stubGitHub({ id: 42, email: "octo@example.test", avatar_url: "https://avatars.githubusercontent.com/u/42?v=4" }, [{ email: "octo@example.test", primary: true, verified: true }]);
+    const jar = new Jar();
+    const { url, cb } = await gitHubSignIn(app, jar);
+    expect(url.origin).toBe("https://github.com");
+    expect(url.searchParams.get("scope")!.split(/[ +]/).sort()).toEqual(["user:email"]);
+    expect(url.searchParams.get("redirect_uri")).toBe("http://example.test/api/auth/callback/github");
+    expect(cb.status).toBe(302);
+    const me = (await raw(app, "GET", "/api/v1/me", { jar })).body;
+    expect(me.user).toMatchObject({ email: "octo@example.test", hasAvatar: true });
+    expect(me.user.name).toBe("Octo Cat");
+    expect(await env.DB.prepare("SELECT providerId, accountId, accessToken, refreshToken FROM account").first()).toEqual({ providerId: "github", accountId: "42", accessToken: null, refreshToken: null });
+    expect((await env.DB.prepare('SELECT image FROM "user"').first<{ image: string }>())!.image).toBe("https://avatars.githubusercontent.com/u/42?v=4");
+  });
+
+  it("links to the account of the same verified address, and refreshes the picture on the next sign-in", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    await signInByEmail(app, clock, "octo@example.test");
+    const id = (await env.DB.prepare('SELECT id FROM "user"').first<{ id: string }>())!.id;
+    stubGitHub({ id: 42, email: "octo@example.test", avatar_url: "https://avatars.githubusercontent.com/u/42?v=1" }, [{ email: "octo@example.test", primary: true, verified: true }]);
+    const other = new Jar();
+    await gitHubSignIn(app, other);
+    expect(await count('"user"')).toBe(1);
+    expect((await env.DB.prepare("SELECT userId FROM account WHERE providerId = 'github'").first<{ userId: string }>())!.userId).toBe(id);
+    stubGitHub({ id: 42, email: "octo@example.test", avatar_url: "https://avatars.githubusercontent.com/u/42?v=2" }, [{ email: "octo@example.test", primary: true, verified: true }]);
+    await gitHubSignIn(app, new Jar());
+    expect((await env.DB.prepare('SELECT image FROM "user"').first<{ image: string }>())!.image).toBe("https://avatars.githubusercontent.com/u/42?v=2");
+  });
+
+  it("an address GitHub did not verify is never kept: no linking, and an e-mail code to it opens a separate account", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    stubGitHub({ id: 7, email: "victim@example.test" }, [{ email: "victim@example.test", primary: true, verified: false }]);
+    const jar = new Jar();
+    expect((await gitHubSignIn(app, jar)).cb.status).toBe(302);
+    const stored = (await env.DB.prepare('SELECT id, email, emailVerified FROM "user"').first<{ id: string; email: string; emailVerified: number }>())!;
+    expect(stored.email).toMatch(/^unverified-[0-9a-f-]+@no-email\.invalid$/);
+    // the same GitHub account signs in again into the same user
+    await gitHubSignIn(app, new Jar());
+    expect(await count('"user"')).toBe(1);
+    // the real owner of the address gets an account of their own
+    const owner = await signInByEmail(app, clock, "victim@example.test");
+    expect(await count('"user"')).toBe(2);
+    expect((await raw(app, "GET", "/api/v1/me", { jar: owner })).body.user.email).toBe("victim@example.test");
+  });
+
+  it("takes the provider's name only when it is a valid display name", async () => {
+    const { initialDisplayName } = await import("../src/auth.js");
+    expect(initialDisplayName("Ada Lovelace")).toBe("Ada Lovelace");
+    expect(initialDisplayName("Maximilian Alexander von Habsburg-Lothringen")).toBe("Maximilian");
+    expect(initialDisplayName("Admin")).toMatch(/^Typist-[A-Z2-9]{4}$/);
+    expect(initialDisplayName("<b>x</b>")).toMatch(/^Typist-/);
+    expect(initialDisplayName("a\u200bb")).toMatch(/^Typist-/);
+    expect(initialDisplayName("")).toMatch(/^Typist-/);
+    expect(initialDisplayName(undefined)).toMatch(/^Typist-/);
+  });
+
+  it("an account without an address gets a random stand-in that no e-mail code can reach", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    stubGitHub({ id: 9, email: null }, []);
+    await gitHubSignIn(app, new Jar());
+    await gitHubSignIn(app, new Jar());
+    expect(await count('"user"')).toBe(1);
+    const { email } = (await env.DB.prepare('SELECT email FROM "user"').first<{ email: string }>())!;
+    expect(email).toMatch(/^unverified-[0-9a-f-]+@no-email\.invalid$/);
+    for (const [path, body] of [["/api/auth/email-otp/send-verification-otp", { email, type: "sign-in" }], ["/api/auth/sign-in/email-otp", { email, otp: "123456" }]] as const) {
+      expect((await raw(app, "POST", path, { jar: new Jar(), body })).status).toBe(400);
+    }
+    expect(mailSink.to(email)).toEqual([]);
+  });
+
+  it("an unverified address that already has an account is refused, not linked", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    await signInByEmail(app, clock, "taken@example.test");
+    stubGitHub({ id: 8, email: "taken@example.test" }, [{ email: "taken@example.test", primary: true, verified: false }]);
+    const jar = new Jar();
+    const { cb } = await gitHubSignIn(app, jar);
+    expect(cb.res.headers.get("Location")).toMatch(/^http:\/\/example\.test\/login\?error=/);
+    expect(jar.has("tg.session_token")).toBe(false);
+    expect(await count("account", "providerId = 'github'")).toBe(0);
+  });
+});
+
 describe("schema", () => {
   it("migration 0003 has every table and column the library expects (nothing to create or add)", async () => {
     const { getMigrations } = await import("better-auth/db/migration");
@@ -115,7 +221,7 @@ describe("Google sign-in (stubbed)", () => {
     const me = await raw(app, "GET", "/api/v1/me", { jar });
     expect(me.body.guest).toBe(false);
     expect(me.body.user.email).toBe("grace@example.test");
-    expect(me.body.user.name).toMatch(/^Typist-/);
+    expect(me.body.user.name).toBe("Grace Hopper");
     const acc = await env.DB.prepare("SELECT providerId, accessToken, idToken, refreshToken FROM account").first<Record<string, unknown>>();
     expect(acc).toEqual({ providerId: "google", accessToken: null, idToken: null, refreshToken: null });
     const user = await env.DB.prepare('SELECT id, image FROM "user"').first<{ id: string; image: string | null }>();
@@ -129,7 +235,7 @@ describe("Google sign-in (stubbed)", () => {
     const jar = new Jar();
     const { cb } = await googleSignIn(app, jar, "forged-state");
     expect(cb.status).toBe(302);
-    expect(cb.res.headers.get("Location")!.startsWith("http://example.test/login?error=google")).toBe(true);
+    expect(cb.res.headers.get("Location")!.startsWith("http://example.test/login?error=")).toBe(true);
     expect(jar.has("tg.session_token")).toBe(false);
     expect(await count("session")).toBe(0);
     expect(await count('"user"')).toBe(0);

@@ -30,9 +30,13 @@ export const LIMITS = {
   chatConnectPerIp: { scope: "chat-ws-ip", max: 40, windowSeconds: 600 },
   chatHistoryPerIp: { scope: "chat-hist-ip", max: 120, windowSeconds: 600 },
   /** TypeWorld paid changes per account, refused ones included (the trigger separately allows 8 successful changes per 2 seconds) */
+  worldBuildCelebration: { scope: "world-build-celebration", max: 4, windowSeconds: 60 },
+  worldGuestPerIp: { scope: "world-guest-ip", max: 45, windowSeconds: 3600 },
   worldPerAccount: { scope: "world-account", max: 600, windowSeconds: 300 },
   /** TypeWorld "who built this" lookups per IP (the page asks for the block under the cursor, once per block, after a pause) */
   worldInfoPerIp: { scope: "world-info-ip", max: 900, windowSeconds: 600 },
+  /** TG_013 stage 8: "While you were away" reads per IP (up to ~6,000 rows each; a page asks at most once, after a day away) */
+  worldRecapPerIp: { scope: "world-recap-ip", max: 6, windowSeconds: 600 },
   /** TypeWorld chunk snapshots per IP (up to 64 chunks each; a page keeps what it read, so it asks only for new ground) */
   worldChunksPerIp: { scope: "world-chunks-ip", max: 600, windowSeconds: 600 },
   /** TypeWorld tiles read from the database per IP (4×4 chunks each; tiles found in the cache are not counted) */

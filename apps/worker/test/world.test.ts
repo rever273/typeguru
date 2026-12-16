@@ -1,8 +1,9 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { blockType, destroyPrice, lessonText, unpackChunk } from "@typeguru/core";
-import { guestOwnerId } from "../src/guest.js";
+import { blockType, destroyPrice, lessonText, unpackChunk, WORLD_GUEST_BUILD_LIMIT } from "@typeguru/core";
+import { guestOwnerId, hmacHex } from "../src/guest.js";
 import { Jar, raw, signInByEmail } from "./authHelpers.js";
+import { LIMITS } from "../src/limits.js";
 import { slowPath } from "../src/app.js";
 import { count, makeApp, resetDb, typed, type App, type Clock } from "./helpers.js";
 
@@ -91,7 +92,7 @@ describe("TypeWorld points", () => {
     const state = (await raw(app, "GET", "/api/v1/world/state", { jar })).body;
     expect(state.wallet.balance).toBe(chars);
     expect(state.signedIn).toBe(false);
-    expect(state.canEdit).toBe(false);
+    expect(state.canEdit).toBe(true);
   });
 
   it("wrong keys add nothing, an interrupted lesson pays nothing, a lesson before the activation pays nothing", async () => {
@@ -138,10 +139,73 @@ describe("TypeWorld points", () => {
     expect((await wallet(u))!.balance).toBe(total);
     expect((await raw(app, "GET", "/api/v1/world/state", { jar })).body.wallet.balance).toBe(total);
   });
+
+  it("enforces guest placement limits and ownership, then transfers public blocks on sign-in", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const host = await player(app, clock, "host@example.test", 100);
+    const foreign = await build(app, clock, host, 0, 0, 0);
+    expect(foreign.status).toBe(201);
+    const jar = new Jar();
+    const lesson = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+    expect((await raw(app, "POST", `/api/v1/keys/${lesson.lessonId}/complete`, { jar, body: typed(clock, lesson, 150) })).status).toBe(200);
+    const guest = { jar, id: await guestOwnerId(jar.get("tg_guest")!) };
+    await give(guest.id, 2000);
+    const refused = await destroy(app, clock, guest, foreign.body.change[7], 0, 0, 0, "grass");
+    expect(refused.body.error.code).toBe("GUEST_FOREIGN_DESTROY");
+    expect((await build(app, clock, guest, 1, 0, 0, "grass", { admin: true })).status).toBe(403);
+    for (let x = 1; x < WORLD_GUEST_BUILD_LIMIT; x++) {
+      expect((await build(app, clock, guest, x, 0, 0)).status).toBe(201);
+    }
+
+    const requestId = nextId();
+    const last = WORLD_GUEST_BUILD_LIMIT;
+    const secondId = nextId();
+    const [first, second] = await Promise.all([
+      build(app, clock, guest, last, 0, 0, "grass", { requestId }),
+      build(app, clock, guest, last - 1, 0, 1, "grass", { requestId: secondId }),
+    ]);
+    const winner = first.status === 201 ? first : second;
+    const loser = first.status === 201 ? second : first;
+    expect(winner.status).toBe(201);
+    expect(loser.body.error.code).toBe("GUEST_BUILD_LIMIT");
+    const [x, , z] = winner.body.change.slice(2, 5);
+    expect((await build(app, clock, guest, x, 0, z, "grass", { requestId: first.status === 201 ? requestId : secondId })).body.replayed).toBe(true);
+    expect((await blockAt(x, 0, z))?.creator_id).toBe(guest.id);
+    expect((await raw(app, "GET", `/api/v1/world/block/${winner.body.change[7]}`, { jar })).body.mine).toBe(true);
+
+    const ip = "192.0.2.10";
+    const limit = LIMITS.worldGuestPerIp;
+    const key = await hmacHex(env.BETTER_AUTH_SECRET!, `${limit.scope}|${ip}`);
+    await db.prepare("INSERT INTO rate_limits(key, window_end, count) VALUES (?1, ?2, ?3)").bind(key, clock.ms + 3600000, limit.max).run();
+    const limited = await raw(app, "POST", "/api/v1/world/undo", { jar, ip, body: { requestId: nextId(), actionId: winner.body.change[7] } });
+    expect(limited.body.error.code).toBe("WORLD_RATE_LIMITED");
+
+    await signInByEmail(app, clock, "builder@example.test", jar);
+    for (let i = 0; i < 4; i++) await raw(app, "GET", "/api/v1/me", { jar });
+    const id = await userIdOf("builder@example.test");
+    expect((await blockAt(x, 0, z))?.creator_id).toBe(id);
+    expect((await blockAt(0, 0, 0))?.creator_id).toBe(host.id);
+    expect((await wallet(id))?.built).toBe(WORLD_GUEST_BUILD_LIMIT);
+    expect(await wallet(guest.id)).toBeNull();
+    expect((await build(app, clock, { id, jar }, x, 1, z)).status).toBe(201);
+    const fresh = await build(app, clock, { id, jar }, x, 2, z);
+    expect(fresh.status).toBe(201);
+    const free = await destroy(app, clock, { id, jar }, winner.body.change[7], x, 0, z, "grass");
+    expect(free.body.error.code).toBe("FOUNDATION_IN_USE");
+    // Remove both newer blocks, then the transferred build can still be undone at its original price.
+    expect((await destroy(app, clock, { id, jar }, fresh.body.change[7], x, 2, z, "red_brick")).status).toBe(201);
+    const above = (await blockAt(x, 1, z))!.id;
+    expect((await destroy(app, clock, { id, jar }, above, x, 1, z, "red_brick")).status).toBe(201);
+    const undo = await raw(app, "POST", "/api/v1/world/undo", { jar, body: { requestId: nextId(), actionId: winner.body.change[7] } });
+    expect(undo.status).toBe(201);
+    expect(await blockAt(x, 0, z)).toBeNull();
+  });
+
 });
 
 describe("TypeWorld map rules", () => {
-  it("an empty world gives nothing away; the first block is paid and only at the centre; guests cannot build", async () => {
+  it("an empty world gives nothing away; the first block is paid and only at the centre; visitors without a guest session cannot build", async () => {
     const clock = start();
     const app = makeApp(clock);
     for (let i = 0; i < 3; i++) await raw(app, "GET", "/api/v1/world/state?coast=1", { jar: new Jar() });
@@ -1057,6 +1121,32 @@ describe("TypeWorld online", () => {
     const code = digits ? Number(digits) : Array.from(a.id).reduce((v, ch) => (31 * v + ch.charCodeAt(0)) % 100, 0);
     expect(r.body.costumes).toEqual([17, 99, code].sort((x, y) => x - y));
     expect((await beat(app, "d".repeat(24))).body).toEqual({ online: 4 });
+  });
+
+  it("shares one anonymous, short-lived celebration per recent owned hand build", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const builder = await player(app, clock, "celebration@example.test", 100);
+    const other = await player(app, clock, "viewer@example.test");
+    const placed = await build(app, clock, builder, 0, 0, 0);
+    expect(placed.status).toBe(201);
+    const body = { actionId: Number(placed.body.change[7]), x: 1, y: 4, z: 2 };
+    const publish = (jar?: Jar, input = body) =>
+      raw(app, "POST", "/api/v1/world/build-celebration", { jar, body: input });
+    expect((await publish()).status).toBe(401);
+    expect((await publish(other.jar)).body.event).toBeNull();
+    expect((await publish(builder.jar, { ...body, x: 100 })).body.event).toBeNull();
+    const event = (await publish(builder.jar)).body.event;
+    expect(event).toEqual({ id: expect.stringMatching(/^[0-9a-f-]{36}$/), x: 1, y: 4, z: 2 });
+    expect((await publish(builder.jar, { ...body, z: 3 })).body.event).toEqual(event);
+    expect((await crowd(app, "e".repeat(24), other.jar)).body.builds).toEqual([event]);
+    expect((await crowd(app, "f".repeat(24))).body.builds).toEqual([event]);
+    const undone = await raw(app, "POST", "/api/v1/world/undo", { jar: builder.jar, body: { requestId: nextId(), actionId: body.actionId } });
+    expect(undone.status).toBe(201);
+    expect((await crowd(app, "f".repeat(24))).body.builds).toBeUndefined();
+    clock.ms += 151_000;
+    expect((await crowd(app, "f".repeat(24))).body.builds).toBeUndefined();
+    expect((await publish(builder.jar)).body.event).toBeNull();
   });
 
   it("a lesson that opens a letter sets the shared letter clock, which the crowd sees for 150 seconds", async () => {

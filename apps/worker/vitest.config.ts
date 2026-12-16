@@ -31,6 +31,8 @@ export default defineConfig(async () => {
             BETTER_AUTH_SECRET: "test-secret-test-secret-test-secret-0123456789",
             GOOGLE_CLIENT_ID: "test-google-client-id",
             GOOGLE_CLIENT_SECRET: "test-google-client-secret",
+            GITHUB_CLIENT_ID: "test-github-client-id",
+            GITHUB_CLIENT_SECRET: "test-github-client-secret",
           },
         },
       }),

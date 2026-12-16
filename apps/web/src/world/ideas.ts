@@ -1,4 +1,4 @@
-import { isWallDecor } from "@typeguru/core";
+import { blockType, isWallDecor } from "@typeguru/core";
 
 /**
  * D155: ideas for building in TypeWorld: small voxel plans made of the catalog's blocks, shown as pictures (never placed in the world).
@@ -395,7 +395,18 @@ const observatory = (): Plan => {
 
 export const INITIAL_IDEA_COUNT = 13;
 
+const gardenSeat = () => new Plan().put(0, 1, 0, "flowers_red").put(1, 1, 0, "bench").put(2, 1, 0, "flowers_yellow");
+const flowerCross = () => new Plan().put(1, 1, 1, "garden_path")
+  .put(0, 1, 1, "flowers_red").put(2, 1, 1, "flowers_red")
+  .put(1, 1, 0, "flowers_yellow").put(1, 1, 2, "flowers_yellow");
+const miniShelter = () => new Plan().put(0, 1, 0, "oak_log").put(2, 1, 0, "oak_log")
+  .put(0, 2, 0, "oak_log").put(2, 2, 0, "oak_log").fill(0, 3, 0, 2, 3, 0, "oak_planks")
+  .put(1, 1, 0, "bench");
+
 export const IDEAS: Idea[] = ([
+  { id: "gardenSeat", blocks: gardenSeat().blocks(), effort: "simple" },
+  { id: "flowerCross", blocks: flowerCross().blocks(), effort: "simple" },
+  { id: "miniShelter", blocks: miniShelter().blocks(), effort: "simple" },
   { id: "cottage", blocks: cottage().blocks(), effort: "simple", home: true },
   { id: "shop", blocks: shop().blocks(), effort: "simple" },
   { id: "modernHouse", blocks: modernHouse().blocks(), effort: "complex", home: true },
@@ -426,10 +437,18 @@ export type IdeaTab = "home" | "simple" | "complex";
 
 /** the plans of one tab: home candidates, then the rest by effort (a home candidate also stays in its effort tab, so ordinary projects remain discoverable) */
 export function ideasOfTab(tab: IdeaTab): Idea[] {
-  return IDEAS.filter((i) => (tab === "home" ? i.home : i.effort === tab));
+  const ideas = IDEAS.filter((i) => (tab === "home" ? i.home : i.effort === tab));
+  return tab === "home" ? ideas : ideas.sort((a, b) => a.blocks.length - b.blocks.length);
 }
 
 /** the base (the land under the plan) and the height, in blocks */
+/** the blocks of a plan and their price at base rates (the land a site still needs comes on top, so this is a lower bound) */
+export function ideaCost(idea: Idea): { blocks: number; points: number } {
+  let points = 0;
+  for (const b of idea.blocks) points += blockType(b.type)?.cost ?? 0;
+  return { blocks: idea.blocks.length, points };
+}
+
 export function ideaSize(idea: Idea): { width: number; depth: number; height: number } {
   let [x0, x1, z0, z1, h] = [Infinity, -Infinity, Infinity, -Infinity, 0];
   for (const b of idea.blocks) {

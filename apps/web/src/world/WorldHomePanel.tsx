@@ -1,6 +1,22 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { planHome } from '@typeguru/core';
+import type { WorldEngine } from './engine';
 import { useTranslation } from 'react-i18next';
 import type { WorldHomeState } from '@typeguru/contracts';
+
+export function CompletedHomePicture({ home, engine }: { home: WorldHomeState; engine: WorldEngine | null }) {
+    const { recipe, status } = home;
+    const picture = useMemo(() => {
+        if (status !== 'completed' || !engine || !recipe) return null;
+        try {
+            return engine.preview(planHome(recipe).elements, 840, 520);
+        } catch {
+            // A completed home can retain a recipe version this client cannot draw.
+            return null;
+        }
+    }, [engine, recipe, status]);
+    return picture ? <img className="world-completed-home-picture" src={picture} alt="" /> : null;
+}
 
 /**
  * TG_013 stage 7: the owner's home panel. Go home, continue building, a link to share, whether to open the world at home, the consent to show
@@ -8,6 +24,7 @@ import type { WorldHomeState } from '@typeguru/contracts';
  */
 export function WorldHomePanel({
     home,
+    engine,
     entryHome,
     guideHidden,
     onGo,
@@ -18,6 +35,7 @@ export function WorldHomePanel({
     onClose,
 }: {
     home: WorldHomeState;
+    engine: WorldEngine | null;
     entryHome: boolean;
     guideHidden: boolean;
     onGo: () => void;
@@ -46,6 +64,7 @@ export function WorldHomePanel({
                     <i className="pi pi-times" aria-hidden="true" />
                 </button>
             </div>
+            <CompletedHomePicture home={home} engine={engine} />
             <p className="muted">{t(`world.myHome.status.${home.status}`)}</p>
             <div className="world-try-actions">
                 <button type="button" className="btn btn-primary" onClick={onGo}>

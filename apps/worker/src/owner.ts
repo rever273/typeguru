@@ -65,7 +65,7 @@ export function liveGuest(c: Context<AppEnv>): Promise<string | null> {
       if (!id) return null;
       const s = c.get("store");
       const row = (await s.batch([mergedGuard(s, id)]))[0]!.results[0];
-      return row?.merged_into == null ? id : null;
+      return row && row.merged_into == null ? id : null;
     })();
     guests.set(c.req.raw, found);
   }
@@ -109,5 +109,6 @@ export async function readBatch(c: Context<AppEnv>, build: (owner: string) => D1
   const id = await guestOwner(c);
   if (!id) return { owner: null, results: [] };
   const [guard, ...results] = await s.batch([mergedGuard(s, id), ...build(id)]);
-  return guard!.results[0]?.merged_into == null ? { owner: id, results } : { owner: null, results: [] };
+  const row = guard!.results[0];
+  return row && row.merged_into == null ? { owner: id, results } : { owner: null, results: [] };
 }

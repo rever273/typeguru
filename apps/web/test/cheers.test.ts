@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TypingKeysResult } from "@typeguru/contracts";
-import { CHEERS_AT_ONCE, dailyGoalCheer, lessonCheers, levelCheer, MOST_CHEERS_AT_ONCE, pickCheers, type Cheer } from "../src/components/cheers";
+import { CHEERS_AT_ONCE, dailyGoalCheer, lessonCheers, levelCheer, MOST_CHEERS_AT_ONCE, pickCheers, QUICK_GAP, type Cheer } from "../src/components/cheers";
 import { resources } from "../src/i18n";
 
 const result = (over: Partial<TypingKeysResult> = {}) =>
@@ -52,12 +52,18 @@ describe("encouragement after a lesson", () => {
     expect(names(result({ lessonNumber: 4, activeMs: 30_000 }))).toEqual([]);
   });
 
-  it("says how quick a lesson was only after a few lessons and only when it was faster than the last one", () => {
-    expect(names(result({ lessonNumber: 4, activeMs: 30_000, cpm: 160, previousCpm: 150 }))).toEqual(["beginnerQuick"]);
-    expect(names(result({ lessonNumber: 4, activeMs: 30_000, cpm: 150, previousCpm: 150 }))).toEqual([]);
-    expect(names(result({ lessonNumber: 2, activeMs: 30_000, cpm: 160, previousCpm: 150, accuracy: 0.9 }))).not.toContain("beginnerQuick");
+  it("says how quick a lesson was only well above the usual pace, after a few lessons, and not after every one", () => {
+    const quick = (over: Partial<TypingKeysResult>, since = QUICK_GAP) => lessonCheers(result({ lessonNumber: 4, activeMs: 30_000, currentCpm: 150, ...over }), since).map((c) => c.text);
+    expect(quick({ cpm: 170 })).toEqual(["beginnerQuick"]);
+    // faster than the last lesson is not enough: it has to beat the typist's own median by a tenth
+    expect(quick({ cpm: 160, previousCpm: 140 })).toEqual([]);
+    expect(quick({ cpm: 170, activeMs: 70_000 })).toEqual([]);
+    expect(quick({ cpm: 170, lessonNumber: 2, accuracy: 0.9 })).not.toContain("beginnerQuick");
+    // a pause after the last one, and none without a count at all
+    expect(quick({ cpm: 170 }, QUICK_GAP - 1)).toEqual([]);
+    expect(names(result({ lessonNumber: 4, activeMs: 30_000, currentCpm: 150, cpm: 170 }))).toEqual([]);
     // a minor one gives way to anything else
-    expect(names(result({ lessonNumber: 7, activeMs: 30_000, cpm: 160, previousCpm: 150, errors: 0, lessonsToday: 5 }))).toEqual(["flawless", "today"]);
+    expect(quick({ lessonNumber: 7, cpm: 170, errors: 0, lessonsToday: 5 })).toEqual(["flawless", "today"]);
   });
 
   it("keeps the toasts of a lesson, a level and the daily goal together to the most important few", () => {

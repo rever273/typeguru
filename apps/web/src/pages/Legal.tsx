@@ -38,7 +38,7 @@ export function Privacy() {
       <h3>Accounts</h3>
       <p>
         If you log in we also store your email address, a display name (which you can change), sign-in sessions (which may include your browser's
-        description; a session ends after 60 days without use and is then deleted), a country code from the network you last signed in from, and an optional avatar. We use your Google profile picture if available or an image you upload; you can remove it in Settings. We do not store your Google name or access tokens. Google-hosted images are requested from Google by visitors who see them, so Google receives their network request.
+        description; a session ends after 60 days without use and is then deleted), a country code from the network you last signed in from, and an optional avatar. If you log in with Google, GitHub, Discord, Facebook or X, we use from that service only your account id there, your name, your email address and whether the service has verified it, and your profile picture. We ask only for basic profile access (X also requires read access to posts for this; we never use it), we cannot post on your behalf, and we discard the access tokens straight away. We keep the account id to recognise you next time, the email address only if the service has verified it, your name as the starting display name (when it fits our name rules; you can change it in Settings, and it is shown publicly like any display name), and the profile picture as your avatar unless you upload your own (if you use several of these services, the picture of the one you logged in with last); you can remove it in Settings. We do not store your IP address as part of your profile. Profile pictures hosted by these services are requested from them by visitors who see them, so the service receives their network request.
       </p>
       <h3>TypeWorld</h3>
       <p>
@@ -87,14 +87,14 @@ export function Privacy() {
       </p>
       <h3>Service providers</h3>
       <p>
-        Cloudflare hosts the site and protects it (including Turnstile, which checks that a visitor is not a bot). Google takes part if you choose
-        Google sign-in. Resend delivers sign-in codes by email. Quora receives the single report described above if you came from its advertisement. They may process technical data such as your IP address under their own policies.
+        Cloudflare hosts the site and protects it (including Turnstile, which checks that a visitor is not a bot). Google, GitHub, Discord, Meta
+        (Facebook) and X take part only if you choose to log in with them, under their own privacy policies. Resend delivers sign-in codes by email. Quora receives the single report described above if you came from its advertisement. They may process technical data such as your IP address under their own policies.
         We keep short-lived hashed counters of requests to limit abuse.
       </p>
-      <h3>Your choices</h3>
+      <h3 id="your-choices">Your choices</h3>
       <p>
-        You can delete your account and all its practice data in Settings. Copies in database recovery points disappear when those points expire
-        (currently up to 7 days). To ask for access to your data, a correction or deletion, write to <Contact />.
+        You can delete your account and all its practice data in Settings (Settings, then Delete account), whichever way you log in; this also removes the link to the service you logged in with, and you can revoke TypeGuru's access in that service's own settings. Copies in database recovery points disappear when those points expire
+        (currently up to 30 days). To ask for access to your data, a correction or deletion, write to <Contact />.
       </p>
     </section>
   );

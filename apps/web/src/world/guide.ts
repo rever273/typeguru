@@ -115,6 +115,7 @@ function nextStep(plan: TryPlan, anchor: { x: number; z: number }, world: FitWor
     land: 1,
     has: (x, y, z) => y === 0 ? world.ground(x, z) : !!world.at(x, y, z),
     typeAt: (x, y, z) => world.at(x, y, z)?.type,
+    decorRots: world.decorRots,
   };
   const [mx, mz] = centreOf(plan);
   const ordered = [...missing].sort((a, b) => a.y - b.y || dist(a.x, a.z) - dist(b.x, b.z));

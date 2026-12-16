@@ -5,7 +5,7 @@ import { errorNote, note as message, type Note } from '../i18n/errors';
 import type { TypingSettings } from '../api';
 import { TYPING_LANGUAGES, layoutRecord, MAX_TRAINING_WPM, MIN_UNLOCK_WPM, settingsForLayout, TRAINING_TARGET_FIELDS, type TrainingTargets, type TypingLanguage } from '@typeguru/contracts';
 import { TypingSwitch } from '../components/typingLanguages';
-import { checkDisplayName, DEFAULT_DAILY_GOAL_MINUTES, DEFAULT_GOAL_WPM, DISPLAY_NAME_MAX, DISPLAY_NAME_MIN } from '@typeguru/contracts';
+import { checkDisplayName, NO_EMAIL_DOMAIN, DEFAULT_DAILY_GOAL_MINUTES, DEFAULT_GOAL_WPM, DISPLAY_NAME_MAX, DISPLAY_NAME_MIN } from '@typeguru/contracts';
 import { readShowStats, saveShowStats, ShowStatsToggle } from './KeyBuilder';
 import { readTypingTextSize, saveTypingTextSize, MIN_TEXT_SIZE, MAX_TEXT_SIZE } from '../components/typingTextSize';
 import { readShowToasts, saveShowToasts } from '../components/cheers';
@@ -742,7 +742,7 @@ function AccountCard({ onNavigate }: { onNavigate: (path: string) => void }) {
                 </div>
                 <div className="account-session">
                     <p className="muted small">
-                        <Trans i18nKey="settings.signedInAs" values={{ email: me.user.email }} components={{ strong: <strong /> }} />
+                        <Trans i18nKey="settings.signedInAs" values={{ email: me.user.email.endsWith(`@${NO_EMAIL_DOMAIN}`) ? me.user.name : me.user.email }} components={{ strong: <strong /> }} />
                     </p>
                     <p>
                         <button type="button" className="btn" onClick={logOut} disabled={busy} data-testid="settings-log-out">

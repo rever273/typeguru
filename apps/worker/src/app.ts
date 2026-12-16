@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { layoutRecord, PracticeSettingsUpdateSchema, RecommendationActionSchema, settingsForLayout } from "@typeguru/contracts";
 import { currentKeysOf, issuedTrainingTargets, recommendTraining, trainingConfiguration, TRAINING_POLICY, type OwnerState } from "@typeguru/core";
-import { googleAvatar } from "./avatar.js";
+import { providerAvatar } from "./avatar.js";
 import { AcquisitionQuerySchema, AttributionRequestSchema, checkDisplayName, DeleteAccountRequestSchema, ProfileUpdateSchema, StatsDaysSchema, TypingAbortRequestSchema, TypingKeysCompleteRequestSchema, TypingSettingsSchema, TYPING_KEYS_STATE_RULES_VERSION, TYPING_KEYS_XP_VERSION, type TypingKeysResult, type TypingKeyToken, type TypingLanguage, TypingLanguageSchema, type TypingTestResult, type TypingTestStartResponse } from "@typeguru/contracts";
 import { abortCounters, completeLessonFrom, completeTest, planTestTokens, lessonText, dailyDelta, emptyState, filterReportKeySpeeds, isValidTimeZone, keysOverviewFrom, LessonRuleError, levelFromTotal, planLessonFrom, STATE_FORMAT_VERSION, statsFrom, STATS_LESSONS, windowStart } from "@typeguru/core";
 import type { ZodType } from "zod";
@@ -144,12 +144,13 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
     const id = await guestOwner(c);
     if (id) {
       const [guard, ...results] = await s.batch([mergedGuard(s, id), ...build(id)]);
-      if (guard!.results[0]?.merged_into == null) {
+      const row = guard!.results[0];
+      if (row && row.merged_into == null) {
         await issueGuest(c);
         return { owner: { id, kind: "guest" }, results };
       }
     }
-    // no cookie, a malformed one or a merged guest: a new guest (limited per IP) with its own read
+    // A missing, malformed or retired guest cookie starts a new guest (limited per IP).
     const owner = await writeOwner(c);
     return { owner, results: await s.batch(build(owner.id)) };
   };
@@ -671,7 +672,7 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
     if (!/^[0-9a-f]{24}$/.test(seed)) return c.notFound();
     const row = await c.get("store").prepare('SELECT u.image FROM user_profile p JOIN "user" u ON u.id = p.user_id JOIN owners o ON o.id = u.id WHERE p.avatar_seed = ?1 AND o.deleting_at IS NULL', seed).first<{ image: string | null }>();
     const image = row?.image;
-    const google = googleAvatar(image);
+    const google = providerAvatar(image);
     // kept by the browser so a page of avatars is not asked for again (Workers Free counts every request); a removal shows to others within this time
     const cache = "public, max-age=600";
     if (google) { c.header("Cache-Control", cache); return c.redirect(google, 302); }
