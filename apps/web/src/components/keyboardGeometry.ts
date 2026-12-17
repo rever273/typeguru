@@ -87,38 +87,49 @@ function standardKeys(rows: Rows, iso = false, angle = false, symmetric = false)
   return keys;
 }
 
-/** the finger of each of the 14 columns of the matrix: the ANSI zones with the stagger taken out */
+/** the finger of each of the 14 columns of the full ANSI grid; the matrix keeps the finger of a key's ANSI zone */
 const COLUMN_FINGERS: Finger[] = ["lp", "lp", "lr", "lm", "li", "li", "ri", "ri", "rm", "rr", "rp", "rp", "rp", "rp"];
 
-/**
- * Ortholinear (matrix): the same keys in a straight grid of 14 x 5 columns of 1 u, as on TypeMatrix-style boards: Q sits right above A
- * and A above Z. A key keeps the finger of its ANSI zone.
- */
-function matrixKeys(rows: Rows): KeyDef[] {
-  const { keys, add } = builder();
-  const run = (chars: string, row: number, col: number) => chars.split("").forEach((ch, i) => add(ch, ch, col + i, row, 1, COLUMN_FINGERS[col + i]!));
-  run(rows.digits, 0, 0);
-  add("backspace", "⌫", 13, 0, 1, null);
-  add("tab", "Tab", 0, 1, 1, null);
-  run(rows.top, 1, 1);
-  add(rows.backslash ?? "\\", rows.backslash ?? "\\", 13, 1, 1, "rp");
-  add("caps", "Caps", 0, 2, 1, null);
-  run(rows.home, 2, 1);
-  add("enter", "Enter", 12, 2, 2, null);
-  add("shift-l", "⇧", 0, 3, 1, "lp");
-  run(rows.bottom, 3, 1);
-  add("shift-r", "⇧", 11, 3, 3, "rp");
-  ["ctrl-l", "win-l", "alt-l"].forEach((id, i) => add(id, modLabel(id), i, 4, 1, null));
-  add(" ", "", 3, 4, 7, "th");
-  ["alt-r", "win-r", "menu", "ctrl-r"].forEach((id, i) => add(id, modLabel(id), 10 + i, 4, 1, null));
+/** keys moved so the leftmost one starts at 0 (a hidden edge column leaves no empty room) */
+function packed(keys: KeyDef[]): KeyDef[] {
+  const left = Math.min(...keys.map((k) => k.x));
+  if (left !== 0) for (const k of keys) k.x -= left;
   return keys;
 }
 
 /**
+ * Ortholinear (matrix): the keys in a straight grid of 1 u columns, Q right above A and A above Z, as two halves half a key apart
+ * (the five columns of each hand, the right one with the edge keys after them). The edge column keeps Tab, Caps Lock and Shift as
+ * landmarks; of the bottom row only a space bar under each half is left (and AltGr where the layout types letters with it). A key
+ * keeps the finger of its ANSI zone.
+ */
+const MATRIX_GAP = 0.5;
+function matrixKeys(rows: Rows, altGr: boolean): KeyDef[] {
+  const { keys, add } = builder();
+  // a letter column of the ANSI grid (Q is 0) on the matrix: the right half starts a gap further
+  const at = (col: number) => (col < 5 ? col : col + MATRIX_GAP);
+  const run = (chars: string, row: number) => chars.split("").forEach((ch, i) => add(ch, ch, at(i), row, 1, COLUMN_FINGERS[i + 1]!));
+  // the digit above each letter column, the first one (` on QWERTY) over the left edge
+  rows.digits.split("").forEach((ch, i) => add(ch, ch, i === 0 ? -1 : at(i - 1), 0, 1, COLUMN_FINGERS[i]!));
+  add("tab", "Tab", -1, 1, 1, null);
+  run(rows.top, 1);
+  add(rows.backslash ?? "\\", rows.backslash ?? "\\", at(rows.top.length), 1, 1, "rp");
+  add("caps", "Caps", -1, 2, 1, null);
+  run(rows.home, 2);
+  add("shift-l", "⇧", -1, 3, 1, "lp");
+  run(rows.bottom, 3);
+  add("shift-r", "⇧", at(rows.bottom.length), 3, 1, "rp");
+  add(" ", "", 1, 4, 4, "th");
+  add(SPACE_RIGHT, "", at(5), 4, 4, "th");
+  if (altGr) add("alt-r", "AltGr", at(9), 4, 1.5, null);
+  return packed(keys);
+}
+
+/**
  * Column-staggered split, in the manner of the Corne, Lily58 and Sofle boards: the columns of each half are in a straight line and
- * shifted down by the length of the finger that uses them (the middle finger's column highest, the pinky's lowest), with a cluster of
- * thumb keys and a space bar under each thumb. There is no standard: the offsets are the usual Corne-like ones, and the right half has
- * a seventh column for the keys a 6-column board puts on layers ([ ] ' and the Russian х ъ э).
+ * shifted down by the length of the finger that uses them (the middle finger's column highest, the pinky's lowest), with a space bar
+ * under each thumb. There is no standard: the offsets are the usual Corne-like ones, and the right half has a seventh column for the
+ * keys a 6-column board puts on layers ([ ] ' and the Russian х ъ э). Like the matrix it keeps Tab, Caps Lock and Shift as landmarks.
  */
 const SPLIT_LEFT_DROP = [0.375, 0.375, 0.125, 0, 0.125, 0.25];
 const SPLIT_RIGHT_DROP = [0.25, 0.125, 0, 0.125, 0.375, 0.375, 0.375];
@@ -128,40 +139,33 @@ const SPLIT_RIGHT_FINGERS: Finger[] = ["ri", "ri", "rm", "rr", "rp", "rp", "rp"]
 const SPLIT_RIGHT = 7.25;
 const SPLIT_THUMB_ROW = 4.5;
 
-function splitKeys(rows: Rows, altGr = false): KeyDef[] {
-  const { keys } = builder();
+function splitKeys(rows: Rows, altGr: boolean): KeyDef[] {
+  const keys: KeyDef[] = [];
   const put = (id: string, label: string, side: "l" | "r", col: number, row: number, finger: Finger | null) => {
     const drop = (side === "l" ? SPLIT_LEFT_DROP : SPLIT_RIGHT_DROP)[col]!;
     const u = side === "l" ? col : SPLIT_RIGHT + col;
     keys.push({ id, label, x: u * PITCH, y: (row + drop) * PITCH, w: KEY, finger });
   };
-  const half = (chars: string, row: number) => {
-    // the left half takes column 0 (an edge key or the first digit) and the five keys after it, the right half the rest
-    chars.split("").forEach((ch, i) => (i < 6 ? put(ch, ch, "l", i, row, SPLIT_LEFT_FINGERS[i]!) : put(ch, ch, "r", i - 6, row, SPLIT_RIGHT_FINGERS[i - 6]!)));
-  };
-  half(rows.digits, 0);
+  // the left half takes column 0 (an edge key or the first digit) and the five keys after it, the right half the rest
+  rows.digits.split("").forEach((ch, i) => (i < 6 ? put(ch, ch, "l", i, 0, SPLIT_LEFT_FINGERS[i]!) : put(ch, ch, "r", i - 6, 0, SPLIT_RIGHT_FINGERS[i - 6]!)));
+  const letters = (chars: string, row: number) =>
+    chars.split("").forEach((ch, i) => (i < 5 ? put(ch, ch, "l", i + 1, row, SPLIT_LEFT_FINGERS[i + 1]!) : put(ch, ch, "r", i - 5, row, SPLIT_RIGHT_FINGERS[i - 5]!)));
   put("tab", "Tab", "l", 0, 1, null);
-  rows.top.split("").forEach((ch, i) => (i < 5 ? put(ch, ch, "l", i + 1, 1, SPLIT_LEFT_FINGERS[i + 1]!) : put(ch, ch, "r", i - 5, 1, SPLIT_RIGHT_FINGERS[i - 5]!)));
+  letters(rows.top, 1);
   put("caps", "Caps", "l", 0, 2, null);
-  rows.home.split("").forEach((ch, i) => (i < 5 ? put(ch, ch, "l", i + 1, 2, SPLIT_LEFT_FINGERS[i + 1]!) : put(ch, ch, "r", i - 5, 2, SPLIT_RIGHT_FINGERS[i - 5]!)));
-  put("enter", "⏎", "r", 6, 2, null);
+  letters(rows.home, 2);
   put("shift-l", "⇧", "l", 0, 3, "lp");
-  rows.bottom.split("").forEach((ch, i) => (i < 5 ? put(ch, ch, "l", i + 1, 3, SPLIT_LEFT_FINGERS[i + 1]!) : put(ch, ch, "r", i - 5, 3, SPLIT_RIGHT_FINGERS[i - 5]!)));
+  letters(rows.bottom, 3);
   put(rows.backslash ?? "\\", rows.backslash ?? "\\", "r", 5, 3, "rp");
   put("shift-r", "⇧", "r", 6, 3, "rp");
   const thumb = (id: string, label: string, u: number, widthU: number, finger: Finger | null) =>
     keys.push({ id, label, x: u * PITCH, y: SPLIT_THUMB_ROW * PITCH, w: widthU * PITCH - GAP, finger });
-  thumb("ctrl-l", "Ctrl", 2.5, 1, null);
-  thumb("alt-l", "Alt", 3.5, 1, null);
   thumb(" ", "", 4.5, 1.5, "th");
   thumb(SPACE_RIGHT, "", SPLIT_RIGHT, 1.5, "th");
-  thumb("backspace", "⌫", SPLIT_RIGHT + 1.5, 1, null);
-  // a layout with AltGr letters gets the AltGr key in place of the right Ctrl
-  if (altGr) thumb("alt-r", "Alt", SPLIT_RIGHT + 2.5, 1, null);
-  else thumb("ctrl-r", "Ctrl", SPLIT_RIGHT + 2.5, 1, null);
-  return keys;
+  if (altGr) thumb("alt-r", "AltGr", SPLIT_RIGHT + 1.5, 1.25, null);
+  return packed(keys);
 }
-/** the second space bar of a split keyboard, under the right thumb */
+/** the second space bar of a flat board, under the right thumb: it lights together with the first one, as one key */
 export const SPACE_RIGHT = "space-r";
 const modLabel = (id: string): string => (id.startsWith("ctrl") ? "Ctrl" : id.startsWith("alt") ? "Alt" : "");
 
@@ -169,7 +173,7 @@ interface BuildOptions { angle: boolean; altGr: boolean; symmetric: boolean }
 const BUILDERS: Record<KeyboardGeometry, (rows: Rows, options: BuildOptions) => KeyDef[]> = {
   ansi: (rows, { angle, symmetric }) => standardKeys(rows, false, angle, symmetric),
   iso: (rows, { symmetric }) => standardKeys(rows, true, false, symmetric),
-  matrix: (rows) => matrixKeys(rows),
+  matrix: (rows, { altGr }) => matrixKeys(rows, altGr),
   split: (rows, { altGr }) => splitKeys(rows, altGr),
 };
 export interface KeyStroke { key: string; shift: boolean; altGraph?: boolean }
@@ -262,7 +266,7 @@ export function drawn(lang: TypingLanguage, layoutId: string, geometry: Keyboard
     const flat = at === "matrix" || at === "split";
     const iso = layout.geometries.includes("iso");
     const rows = !flat ? layout.rows : layout.flatRows ?? (iso ? flatOf(layout.rows) : layout.rows);
-    keys = BUILDERS[at](rows, { angle: !!layout.angle, altGr: !!layout.altGraph, symmetric });
+    keys = BUILDERS[at](rows, { angle: !!layout.angle, symmetric, altGr: !!layout.altGraph });
     // a character on two keys (the full stop of Statica): the first one is the key the hints use, the other one gets its own id
     const index = new Map<string, KeyDef>();
     for (const key of keys) {

@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
-import { readKeyboardSize } from "./keyboardSize";
+import { readKeyboardHands, readKeyboardSize } from "./keyboardSize";
 import { type TypingLanguage } from "@typeguru/contracts";
-import { drawn, fingersFor, firstGeometry, KEY, keyFor, keyOn, readKeyboardLayout, readKeyboardView, resolveLayout, sizeOf, SPACE_RIGHT, STANDARD_LAYOUT, thumbFor, type Finger, type KeyboardGeometry } from "./keyboardGeometry";
+import { drawn, fingersFor, firstGeometry, KEY, keyFor, keyOn, readKeyboardLayout, readKeyboardView, resolveLayout, sizeOf, SPACE_RIGHT, STANDARD_LAYOUT, thumbFor, type Finger, type KeyboardGeometry, type KeyDef } from "./keyboardGeometry";
 
 export * from "./keyboardGeometry";
 /**
@@ -117,6 +117,9 @@ function Hand({ side, active }: { side: "l" | "r"; active: Finger[] }) {
   );
 }
 
+/** a key the lessons never ask for (Tab, Caps Lock, Enter, Ctrl...): drawn faint, only for the shape; AltGr counts where it types letters */
+const idle = (k: KeyDef): boolean => !k.finger && k.label !== "AltGr";
+
 /** the widest drawing (ANSI) fills 880 px; the narrower shapes keep the same key size */
 const ANSI_WIDTH = HAND_W * 2 + 20 + sizeOf(drawn("en", STANDARD_LAYOUT, firstGeometry("en"))).w;
 const MAX_WIDTH_PX = 880;
@@ -124,9 +127,10 @@ const MAX_WIDTH_PX = 880;
 /** a letter to point at for a moment (a click on its chip): it replaces the lesson's next key; `at` restarts the animation */
 export interface KeyPeek { letter: string; at: number }
 
-export function TypingKeyboard({ next, prev = null, lang = "en", geometry = "ansi", layout, hands = true, peek = null }: { next: string | null; prev?: string | null; lang?: TypingLanguage; geometry?: KeyboardGeometry; layout?: string; hands?: boolean; peek?: KeyPeek | null }) {
+export function TypingKeyboard({ next, prev = null, lang = "en", geometry = "ansi", layout, hands = readKeyboardHands(), peek = null }: { next: string | null; prev?: string | null; lang?: TypingLanguage; geometry?: KeyboardGeometry; layout?: string; hands?: boolean; peek?: KeyPeek | null }) {
   const { id: layoutId, layout: physical } = resolveLayout(lang, layout ?? readKeyboardLayout(lang));
   const actualGeometry = physical.geometries.includes(geometry) ? geometry : physical.geometries[0];
+  const flat = actualGeometry === "matrix" || actualGeometry === "split";
   const keys = drawn(lang, layoutId, actualGeometry);
   const { w: KEYBOARD_W, h: KEYBOARD_H } = sizeOf(keys);
   const shown = peek ? peek.letter : next;
@@ -139,8 +143,8 @@ export function TypingKeyboard({ next, prev = null, lang = "en", geometry = "ans
   }
   const fingers = peek ? [] : fingersFor(next, lang, layoutId, actualGeometry);
   const thumb = thumbFor(prev, lang, layoutId);
-  // a split keyboard has a space bar under each thumb: light the one of the thumb that presses it
-  if (lit.has(" ") && actualGeometry === "split" && thumb === "r") { lit.delete(" "); lit.add(SPACE_RIGHT); }
+  // a flat board has a space bar under each thumb: both light, as one key
+  if (lit.has(" ") && flat) lit.add(SPACE_RIGHT);
   const [size] = useState(readKeyboardSize);
   const gap = 10;
   const handW = hands ? HAND_W + gap : 0;
@@ -157,10 +161,10 @@ export function TypingKeyboard({ next, prev = null, lang = "en", geometry = "ans
             const color = k.finger ? COLORS[k.finger] : null;
             // a peeked key takes its colour from the animation: a soft silver-white, which no finger zone has
             const style = !color || (on && peek) ? undefined : on ? { fill: color, filter: `drop-shadow(0 0 6px ${color})` } : { fill: `${color}26`, stroke: `${color}66` };
-            const textClass = `tk-text${on ? (peek ? " tk-peek-text" : " on") : ""}${k.label.length > 1 ? " tk-mod" : ""}`;
+            const textClass = `tk-text${on ? (peek ? " tk-peek-text" : " on") : idle(k) ? " tk-idle" : ""}${k.label.length > 1 ? " tk-mod" : ""}`;
             return (
               <g key={on && peek ? `${k.id}@${peek.at}` : k.id}>
-                <rect x={k.x} y={k.y} width={k.w} height={KEY} rx={5} className={on ? (peek ? "tk-key on tk-peek" : "tk-key on") : "tk-key"} style={style} />
+                <rect x={k.x} y={k.y} width={k.w} height={KEY} rx={5} className={on ? (peek ? "tk-key on tk-peek" : "tk-key on") : idle(k) ? "tk-key tk-idle" : "tk-key"} style={style} />
                 {hit?.prefix && (k.id === hit.prefix.key || k.id === hit.key) && <text x={k.x + 3} y={k.y + 9} className="tk-text on" style={{ fontSize: 8 }}>{k.id === hit.prefix.key ? "1" : "2"}</text>}
                 {k.label && <text x={k.x + k.w / 2} y={k.y + KEY / 2 + 4} textAnchor="middle" className={textClass}>{k.label}</text>}
                 {k.alt && <text x={k.x + k.w - 3} y={k.y + 9} textAnchor="end" className={`tk-text${on ? (peek ? " tk-peek-text" : " on") : ""}`} style={{ fontSize: 8 }}>{k.alt}</text>}
@@ -211,8 +215,8 @@ export function PairKeyboard({ pair, lang = "en" }: { pair: string; lang?: Typin
         const style = order ? { fill: color, filter: `drop-shadow(0 0 5px ${color})` } : { fill: `${color}1f`, stroke: `${color}55` };
         return (
           <g key={k.id}>
-            <rect x={k.x} y={k.y} width={k.w} height={KEY} rx={5} className={order ? "tk-key on" : "tk-key"} style={style} />
-            {k.label && <text x={k.x + k.w / 2} y={k.y + KEY / 2 + 4} textAnchor="middle" className={`tk-text${order ? " on" : ""}${k.label.length > 1 ? " tk-mod" : ""}`}>{k.label}</text>}
+            <rect x={k.x} y={k.y} width={k.w} height={KEY} rx={5} className={order ? "tk-key on" : idle(k) ? "tk-key tk-idle" : "tk-key"} style={style} />
+            {k.label && <text x={k.x + k.w / 2} y={k.y + KEY / 2 + 4} textAnchor="middle" className={`tk-text${order ? " on" : idle(k) ? " tk-idle" : ""}${k.label.length > 1 ? " tk-mod" : ""}`}>{k.label}</text>}
             {order && <text x={k.x + 3} y={k.y + 9} className="tk-text on" style={{ fontSize: 8 }}>{order}</text>}
           </g>
         );

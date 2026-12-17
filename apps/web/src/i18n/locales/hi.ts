@@ -755,6 +755,7 @@ const hi = {
     "keyboard_matrix": "ऑर्थोलीनियर (मैट्रिक्स)",
     "keyboard_split": "कॉलम-स्टैगर्ड (स्प्लिट)",
     "keyboardSize": "कीबोर्ड का आकार, %",
+    "keyboardHands": "हाथ दिखाएँ",
     "main": "मुख्य सेटिंग्स",
     "typingLanguage": "टाइपिंग की भाषा",
     "theme": "थीम",

@@ -640,20 +640,36 @@ kbd {
     stroke-width: 1;
     transition: fill 0.12s;
 }
+/* keys the lessons never ask for (Tab, Caps Lock, Enter, Ctrl...): kept faint, only to show the shape */
+.tk-key.tk-idle,
+.tk-text.tk-idle {
+    opacity: 0.35;
+}
 /* a key pointed at from its letter chip: a soft silver-white, which no finger zone uses, for two seconds, then it fades back */
 .tk-key.tk-peek {
     animation: tk-peek 2s ease-in-out forwards;
 }
 @keyframes tk-peek {
-    0% { fill: color-mix(in srgb, var(--peek-bg) 0%, transparent); }
-    15%, 70% { fill: var(--peek-bg); filter: drop-shadow(0 0 6px color-mix(in srgb, var(--peek-bg) 55%, transparent)); }
-    100% { fill: color-mix(in srgb, var(--peek-bg) 0%, transparent); }
+    0% {
+        fill: color-mix(in srgb, var(--peek-bg) 0%, transparent);
+    }
+    15%,
+    70% {
+        fill: var(--peek-bg);
+        filter: drop-shadow(0 0 6px color-mix(in srgb, var(--peek-bg) 55%, transparent));
+    }
+    100% {
+        fill: color-mix(in srgb, var(--peek-bg) 0%, transparent);
+    }
 }
 .tk-text.tk-peek-text {
     animation: tk-peek-text 2s ease-in-out forwards;
 }
 @keyframes tk-peek-text {
-    15%, 70% { fill: var(--peek-fg); }
+    15%,
+    70% {
+        fill: var(--peek-fg);
+    }
 }
 @media (prefers-reduced-motion: reduce) {
     .tk-key.tk-peek {
@@ -2407,47 +2423,71 @@ body.typing-focus .community-strip {
     pointer-events: none;
 }
 
-.world-goal-strip.is-ready { --goal-color: var(--tone-green); }
+.world-goal-strip.is-ready {
+    --goal-color: var(--tone-green);
+}
 .world-goal-strip {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: .65rem;
+    gap: 0.65rem;
     flex-wrap: wrap;
     max-width: 52rem;
-    margin: .45rem auto 0;
-    padding: .25rem .5rem;
+    margin: 0.45rem auto 0;
+    padding: 0.25rem 0.5rem;
     color: var(--muted);
-    font-size: .82rem;
+    font-size: 0.82rem;
     font-variant-numeric: tabular-nums;
 }
 .world-goal-strip progress {
     width: clamp(4rem, 12vw, 9rem);
-    height: .42rem;
+    height: 0.42rem;
     border: 0;
     border-radius: 1rem;
     overflow: hidden;
     background: var(--border);
     accent-color: var(--goal-color, var(--accent));
 }
-.world-goal-strip progress::-webkit-progress-bar { background: var(--border); }
-.world-goal-strip progress::-webkit-progress-value { background: var(--goal-color, var(--accent)); border-radius: 1rem; }
-.world-goal-strip progress::-moz-progress-bar { background: var(--goal-color, var(--accent)); }
+.world-goal-strip progress::-webkit-progress-bar {
+    background: var(--border);
+}
+.world-goal-strip progress::-webkit-progress-value {
+    background: var(--goal-color, var(--accent));
+    border-radius: 1rem;
+}
+.world-goal-strip progress::-moz-progress-bar {
+    background: var(--goal-color, var(--accent));
+}
 .world-goal-strip button {
     background: none;
     color: inherit;
     border: 0;
-    padding: .2rem;
+    padding: 0.2rem;
     cursor: pointer;
     font: inherit;
 }
-.world-goal-strip .world-goal-link { color: var(--goal-color, var(--accent)); font-weight: 600; }
-.world-goal-strip .world-goal-link:hover { text-decoration: underline; }
-.world-goal-strip .world-goal-remove { width: 1.8rem; height: 1.8rem; }
-body.typing-focus .world-goal-strip { visibility: hidden; }
+.world-goal-strip .world-goal-link {
+    color: var(--goal-color, var(--accent));
+    font-weight: 600;
+}
+.world-goal-strip .world-goal-link:hover {
+    text-decoration: underline;
+}
+.world-goal-strip .world-goal-remove {
+    width: 1.8rem;
+    height: 1.8rem;
+}
+body.typing-focus .world-goal-strip {
+    visibility: hidden;
+}
 @media (max-width: 540px) {
-    .world-goal-strip { gap: .25rem .45rem; }
-    .world-goal-strip progress { order: 1; width: 100%; }
+    .world-goal-strip {
+        gap: 0.25rem 0.45rem;
+    }
+    .world-goal-strip progress {
+        order: 1;
+        width: 100%;
+    }
 }
 /* a letter chip that shows its key on the keyboard when clicked */
 .keys-chip-cell.pickable,

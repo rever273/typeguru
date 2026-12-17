@@ -779,6 +779,7 @@ const es = {
     keyboard_matrix: "Ortolineal (matriz)",
     keyboard_split: "Escalonado por columnas (dividido)",
     keyboardSize: "Tamaño del teclado, %",
+    keyboardHands: "Mostrar manos",
     main: "Ajustes principales",
     typingLanguage: "Idioma de escritura",
     theme: "Tema",

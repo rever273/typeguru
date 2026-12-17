@@ -759,6 +759,7 @@ const zh = {
     keyboard_matrix: "直列（矩阵）",
     keyboard_split: "列错位（分体）",
     keyboardSize: "键盘大小，%",
+    keyboardHands: "显示双手",
     main: "基本设置",
     typingLanguage: "打字语言",
     theme: "主题",

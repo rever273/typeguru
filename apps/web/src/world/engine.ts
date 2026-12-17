@@ -697,6 +697,7 @@ export class WorldEngine {
     inChunk.add(b);
     if (isCoastLand(b.y, b.type)) this.coast.setLand(b.x, b.z, true);
     this.walkers.edit(b, true, this.blockAt);
+    if (b.y === 0) this.tower?.groundEdited(b.x, b.z, this.towerGround);
     this.mailboxEdited(b);
     this.life.edit(b, true);
     this.onPlotChange?.(chunkOf(b.x), chunkOf(b.z));
@@ -717,6 +718,7 @@ export class WorldEngine {
     this.byChunk.get(chunkKey(chunkOf(b.x), chunkOf(b.z)))?.delete(b);
     if (isCoastLand(b.y, b.type)) this.coast.setLand(b.x, b.z, false);
     this.walkers.edit(b, false, this.blockAt);
+    if (b.y === 0) this.tower?.groundEdited(b.x, b.z, this.towerGround);
     this.interactions.removed(b.x, b.y, b.z);
     this.mailboxEdited(b);
     this.life.edit(b, false);
@@ -1564,6 +1566,8 @@ export class WorldEngine {
   }
   /** TG_013 stage 11: the statistics tower; set once when the site is known, its screens are redrawn only when the shown figure changes */
   private tower: (TowerHandle & { key: string }) | null = null;
+  /** land built under the tower stands in for its own island there */
+  private readonly towerGround = (x: number, z: number): boolean => this.cells.has(cellKey(x, 0, z));
   setTower(site: { x0: number; z0: number } | null): void {
     const key = site ? `${site.x0},${site.z0}` : "";
     if ((this.tower?.key ?? "") === key) return;
@@ -1574,6 +1578,7 @@ export class WorldEngine {
     }
     if (site) {
       this.tower = Object.assign(buildTower(site), { key });
+      this.tower.ground(this.towerGround);
       this.scene.add(this.tower.group);
     }
     this.requestRender();

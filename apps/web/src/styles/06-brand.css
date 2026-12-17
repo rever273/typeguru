@@ -306,8 +306,19 @@ a.btn {
 .settings-keyboard-row {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 0.4rem;
-    max-width: 22rem;
+    max-width: 34rem;
+}
+.settings-keyboard-row select {
+    flex-basis: 12rem;
+}
+/* the hands checkbox stays on the row of the view and the size */
+.settings-card .settings-keyboard-row label.settings-keyboard-hands {
+    flex-direction: row;
+    align-items: center;
+    margin-left: 0.6rem;
+    white-space: nowrap;
 }
 .settings-card .settings-keyboard select {
     flex: 1;

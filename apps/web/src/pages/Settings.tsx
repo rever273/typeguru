@@ -14,7 +14,7 @@ import { readShowStats, saveShowStats, ShowStatsToggle } from './KeyBuilder';
 import { readTypingTextSize, saveTypingTextSize, MIN_TEXT_SIZE, MAX_TEXT_SIZE } from '../components/typingTextSize';
 import { readShowToasts, saveShowToasts } from '../components/cheers';
 import { defaultKeyboardLayout, KEY_ZONES, readKeyZones, saveKeyZones, keyboardLayoutGroups, keyboardLayouts, keyboardViews, readKeyboardLayout, readKeyboardView, saveKeyboardLayout, saveKeyboardView, STANDARD_LAYOUT, TypingKeyboard, type KeyboardGeometry, type KeyboardView } from '../components/TypingKeyboard';
-import { KEYBOARD_SIZE_STEP, MAX_KEYBOARD_SIZE, MIN_KEYBOARD_SIZE, readKeyboardSize, saveKeyboardSize } from '../components/keyboardSize';
+import { KEYBOARD_SIZE_STEP, MAX_KEYBOARD_SIZE, MIN_KEYBOARD_SIZE, readKeyboardHands, readKeyboardSize, saveKeyboardHands, saveKeyboardSize } from '../components/keyboardSize';
 import { DEFAULT_WORD_STYLE, readWordStyle, saveWordStyle, THEME_COLORS, type WordLook, type WordStyle } from '../components/typingWordStyle';
 import { Avatar, bumpAvatarVersion } from '../components/Avatar';
 import { stripAvatarMetadata } from '../components/avatarImage';
@@ -214,6 +214,7 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
     const [, refreshKeyboardView] = useState(0);
     const layoutName = (id: string) => t(id === STANDARD_LAYOUT ? `settings.layout_standard_${draft?.typingLanguage ?? 'en'}` : `settings.layout_${id.replace(/-/g, '_')}`);
     const [keyboardSize, setKeyboardSize] = useState(readKeyboardSize);
+    const [keyboardHands, setKeyboardHands] = useState(readKeyboardHands);
     const [showToasts, setShowToasts] = useState(readShowToasts);
     const [textSize, setTextSize] = useState(readTypingTextSize);
     const [wordStyle, setWordStyle] = useState<WordStyle>(readWordStyle);
@@ -583,6 +584,19 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
                                 data-testid="set-keyboard-size"
                             />
                             <span className="muted">%</span>
+                            <label className="check settings-keyboard-hands">
+                                <input
+                                    type="checkbox"
+                                    checked={keyboardHands}
+                                    disabled={readKeyboardView(draft.typingLanguage) === 'none'}
+                                    onChange={(e) => {
+                                        saveKeyboardHands(e.target.checked);
+                                        setKeyboardHands(e.target.checked);
+                                    }}
+                                    data-testid="set-keyboard-hands"
+                                />{' '}
+                                {t('settings.keyboardHands')}
+                            </label>
                             </span>
                             {readKeyboardView(draft.typingLanguage) !== 'none' && (
                                 <div className="settings-keyboard-preview" data-testid="keyboard-preview">

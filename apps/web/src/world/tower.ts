@@ -1,8 +1,11 @@
 import * as THREE from "three";
-import { TOWER } from "@typeguru/core";
+import { blockType, TOWER } from "@typeguru/core";
+import { shapeGeometry } from "./shapes";
+import { motionOf } from "./sky";
+import { faceMaterial } from "./textures";
 
 /**
- * TG_013 stage 11: the typing statistics tower. A fixed landmark on a small grass islet; four screens show the site's practice figures
+ * TG_013 stage 11: the typing statistics tower. A fixed landmark built of catalog blocks on a small island; four screens show the site's practice figures
  * in a voxel (LED-matrix) look. The group is built once per site and the screens are redrawn only when the shown text changes.
  */
 export interface TowerScreen {
@@ -112,75 +115,98 @@ export interface TowerHandle {
   group: THREE.Group;
   /** redraws the screens (all four share one texture) */
   show(s: TowerScreen): void;
+  /** hides the tower's own island where a block of land stands (`land(x, z)`: world cells at ground level) */
+  ground(land: (x: number, z: number) => boolean): void;
+  /** the same after a ground-level block at (x, z) came or went: only near the tower does anything change */
+  groundEdited(x: number, z: number, land: (x: number, z: number) => boolean): void;
   dispose(): void;
 }
 
 export function buildTower(site: { x0: number; z0: number }): TowerHandle {
   const group = new THREE.Group();
-  const geos: THREE.BufferGeometry[] = [];
-  const mats = new Map<string, THREE.Material>();
-  const material = (color: number, glow: boolean): THREE.Material => {
-    const key = `${color}${glow ? "g" : ""}`;
-    let m = mats.get(key);
-    if (!m) mats.set(key, (m = glow ? new THREE.MeshBasicMaterial({ color }) : new THREE.MeshLambertMaterial({ color })));
-    return m;
+  const meshes: THREE.InstancedMesh[] = [];
+  // The tower is built of catalog blocks like any player's building (the same shapes and surfaces), one cell each, on a little island of
+  // grass with a sandy shore. Cells are relative to the middle of the 5x7 footprint; the ground is at y = 0 (its top is y = 1), as in the world.
+  const cells = new Map<string, Array<[number, number, number, number]>>();
+  const put = (type: string, x: number, y: number, z: number, rot = 0) => {
+    const list = cells.get(type) ?? [];
+    list.push([x, y, z, rot]);
+    cells.set(type, list);
   };
-  const add = (g: THREE.BufferGeometry, color: number, glow: boolean, x: number, y: number, z: number): THREE.Mesh => {
-    geos.push(g);
-    const mesh = new THREE.Mesh(g, material(color, glow));
-    mesh.position.set(x, y, z);
-    group.add(mesh);
-    return mesh;
+  /** the outer cells of a square layer from -r..r (x) and -r..r (z) */
+  const ring = (y: number, r: number, type: (x: number, z: number) => string | null) => {
+    for (let x = -r; x <= r; x++) for (let z = -r; z <= r; z++) {
+      if (Math.abs(x) !== r && Math.abs(z) !== r) continue;
+      const t = type(x, z);
+      if (t) put(t, x, y, z);
+    }
   };
-  /** a box above the islet: y is the centre measured from the ground top (cell tops are at y=1) */
-  const part = (w: number, h: number, d: number, color: number, x: number, y: number, z: number, glow = false) => add(new THREE.BoxGeometry(w, h, d), color, glow, x, y + 1, z);
-
-  const STONE = 0x8d98a0, DARK = 0x2c3a40, CREAM = 0xe6dfc8, GOLD = 0xd8b75f, TEAL = 0x2f6f7a, WARM = 0xffe08a, CYAN = 0xbff6ff;
-
-  // the islet reaches below the water line so its base stands out of the sea (ground top is y=1, water 0.85); a stone rim runs round it
-  add(new THREE.BoxGeometry(TOWER.w + 0.2, 0.95, TOWER.d + 0.2), 0x7b7468, false, 0, 0.5, 0);
-  add(new THREE.BoxGeometry(TOWER.w, 1.4, TOWER.d), 0x5a9a4a, false, 0, 0.3, 0);
-  // the base, the hall and the steps
-  part(4.4, 0.5, 5.6, DARK, 0, 0.25, 0);
-  part(2.2, 0.25, 0.6, CREAM, 0, 0.12, 3.05);
-  part(1.6, 0.4, 0.45, CREAM, 0, 0.2, 2.85);
-  part(4.0, 3.3, 4.8, CREAM, 0, 2.15, 0);
-  part(1.0, 1.7, 0.1, DARK, 0, 1.4, 2.43);
-  part(1.3, 0.2, 0.16, GOLD, 0, 2.35, 2.43);
-  for (const x of [-1.5, 1.5]) part(0.5, 0.9, 0.1, WARM, x, 2.1, 2.43, true);
-  for (const s of [-1, 1]) for (const z of [-1.2, 0, 1.2]) part(0.1, 0.9, 0.5, WARM, s * 2.03, 2.2, z, true);
-  part(4.3, 0.25, 5.1, GOLD, 0, 3.9, 0);
-  // the shaft, with glowing slits, and its four corner buttresses
-  part(3.6, 3.1, 4.2, STONE, 0, 5.55, 0);
-  for (const x of [-0.9, 0, 0.9]) for (const s of [-1, 1]) part(0.28, 1.9, 0.1, CYAN, x, 5.6, s * 2.13, true);
-  for (const z of [-1.2, 0, 1.2]) for (const s of [-1, 1]) part(0.1, 1.9, 0.28, CYAN, s * 1.83, 5.6, z, true);
-  part(4.3, 0.25, 5.1, GOLD, 0, 7.2, 0);
-  // the screen level: a dark block between gold trims and corner posts
-  part(3.8, 2.8, 4.4, 0x0b2430, 0, 8.8, 0);
-  part(4.0, 0.2, 4.6, GOLD, 0, 10.3, 0);
-  for (const x of [-1.95, 1.95]) for (const z of [-2.25, 2.25]) part(0.3, 3.4, 0.3, DARK, x, 8.9, z);
-  for (const x of [-1.95, 1.95]) for (const z of [-2.25, 2.25]) part(0.36, 0.2, 0.36, GOLD, x, 10.7, z);
-  // the balcony and its posts
-  part(4.9, 0.25, 5.6, GOLD, 0, 10.55, 0);
-  for (let i = -2; i <= 2; i++) for (const z of [-2.65, 2.65]) part(0.16, 0.5, 0.16, GOLD, i * 0.95, 10.95, z);
-  for (let i = -2; i <= 2; i++) for (const x of [-2.3, 2.3]) part(0.16, 0.5, 0.16, GOLD, x, 10.95, i * 1.15);
-  // the lantern room and the roof
-  part(2.3, 1.6, 2.7, CYAN, 0, 11.6, 0, true);
-  for (const x of [-1.2, 1.2]) for (const z of [-1.4, 1.4]) part(0.22, 1.7, 0.22, DARK, x, 11.6, z);
-  part(2.7, 0.2, 3.1, GOLD, 0, 12.5, 0);
-  const roof = new THREE.ConeGeometry(2.1, 2.0, 4, 1).rotateY(Math.PI / 4).scale(0.95, 1, 1.1);
-  add(roof, TEAL, false, 0, 14.6, 0);
-  part(0.35, 0.35, 0.35, GOLD, 0, 14.85, 0);
-  part(0.12, 1.3, 0.12, DARK, 0, 15.5, 0);
-  part(0.9, 0.45, 0.05, GOLD, 0.5, 15.9, 0);
-  part(0.3, 0.3, 0.3, WARM, 0, 16.3, 0, true);
-  // the grounds: lamps at the front corners, bushes and flowers in the grass strips
-  for (const x of [-1.9, 1.9]) {
-    part(0.14, 1.0, 0.14, DARK, x, 0.5, 3.05);
-    part(0.32, 0.32, 0.32, WARM, x, 1.15, 3.05, true);
+  const half = { x: (TOWER.w - 1) / 2, z: (TOWER.d - 1) / 2 };
+  // the island: grass on the footprint, sand on the ring round it; where players have built land, theirs is shown instead (ground())
+  const island: Array<{ x: number; z: number; mesh?: THREE.InstancedMesh; i: number }> = [];
+  for (let x = -half.x - 1; x <= half.x + 1; x++) for (let z = -half.z - 1; z <= half.z + 1; z++) {
+    const type = Math.abs(x) <= half.x && Math.abs(z) <= half.z ? "grass" : "sand";
+    island.push({ x, z, i: cells.get(type)?.length ?? 0 });
+    put(type, x, 0, z);
   }
-  for (const [x, z] of [[-2.1, -3.0], [2.1, -3.0], [-2.1, 0.2], [2.1, 0.2], [-2.1, 2.9], [2.1, 2.9]] as const) part(0.5, 0.45, 0.5, 0x3f8f3a, x, 0.22, z);
-  for (const [x, z, c] of [[-1.5, 3.1, 0xf2a6c0], [1.4, 3.15, 0xffd54a], [-0.9, -3.1, 0xffd54a], [1.1, -3.1, 0xf2a6c0], [-2.1, -2.2, 0xffffff]] as const) part(0.12, 0.12, 0.12, c, x, 0.06, z);
+  const corner = (x: number, z: number) => Math.abs(x) === 2 && Math.abs(z) === 2;
+  // a stone plinth; the steps at the front lead up to the hall's door
+  ring(1, 2, () => "polished_stone");
+  // the hall: cream walls between stone corners, a door at the front (+z) and a row of windows
+  for (let y = 2; y <= 4; y++)
+    ring(y, 2, (x, z) => (corner(x, z) ? "stone_bricks" : y === 2 && z === 2 && x === 0 ? null : y === 3 ? "window_white" : "plaster_cream"));
+  put("door_wood", 0, 2, 2);
+  ring(5, 2, () => "gold_block");
+  // the shaft: stone with a column of windows up the middle of every side
+  for (let y = 6; y <= 9; y++) ring(y, 2, (x, z) => (corner(x, z) ? "polished_stone" : x === 0 || z === 0 ? "window_white" : "stone_bricks"));
+  ring(10, 2, () => "gold_block");
+  // the screen level (the screens hang on its four sides), a gold cornice and battlements
+  for (let y = 11; y <= 13; y++) ring(y, 2, (x, z) => (corner(x, z) ? "polished_stone" : "dark_concrete"));
+  ring(14, 2, () => "gold_block");
+  ring(15, 2, () => "battlement");
+  // the lantern: white columns round a beacon, a slate cap and a spire
+  ring(15, 1, (x, z) => (Math.abs(x) === 1 && Math.abs(z) === 1 ? "column_white" : "glass_block"));
+  put("lighthouse_lamp", 0, 15, 0);
+  for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) put("slate_tiles", x, 16, z);
+  put("spire_slate", 0, 17, 0);
+  // the grounds: steps up to the door between two lamps, a garden with a bench behind
+  for (const x of [-1, 0, 1]) put("stairs_stone", x, 1, 3);
+  for (const x of [-2, 2]) put("street_lamp", x, 1, 3);
+  for (const x of [-2, 2]) put("bush", x, 1, -3);
+  put("flowers_red", -1, 1, -3);
+  put("flowers_yellow", 1, 1, -3);
+  put("bench", 0, 1, -3, 2);
+
+  const pose = new THREE.Object3D();
+  const byType = new Map<string, THREE.InstancedMesh>();
+  for (const [id, list] of cells) {
+    const t = blockType(id);
+    if (!t) continue;
+    const materials = t.faces.map((f, i) => faceMaterial(f, false, motionOf(t.shape, i, f.p)));
+    const mesh = new THREE.InstancedMesh(shapeGeometry(t), materials, list.length);
+    list.forEach(([x, y, z, rot], i) => {
+      pose.position.set(x, y, z);
+      pose.rotation.set(0, (rot * Math.PI) / 2, 0);
+      pose.updateMatrix();
+      mesh.setMatrixAt(i, pose.matrix);
+    });
+    mesh.castShadow = mesh.receiveShadow = true;
+    byType.set(id, mesh);
+    meshes.push(mesh);
+    group.add(mesh);
+  }
+  const geos: THREE.BufferGeometry[] = [];
+  island.forEach((c) => (c.mesh = byType.get(Math.abs(c.x) <= half.x && Math.abs(c.z) <= half.z ? "grass" : "sand")));
+  const cx = site.x0 + half.x, cz = site.z0 + half.z;
+  const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+  const shown = new THREE.Matrix4();
+  const ground = (land: (x: number, z: number) => boolean) => {
+    for (const c of island) {
+      if (!c.mesh) continue;
+      c.mesh.setMatrixAt(c.i, land(cx + c.x, cz + c.z) ? hidden : shown.makeTranslation(c.x, 0, c.z));
+      c.mesh.instanceMatrix.needsUpdate = true;
+    }
+  };
 
   const canvas = document.createElement("canvas");
   canvas.width = W;
@@ -191,21 +217,22 @@ export function buildTower(site: { x0: number; z0: number }): TowerHandle {
   texture.anisotropy = 4;
   texture.magFilter = THREE.NearestFilter;
   const screenMat = new THREE.MeshBasicMaterial({ map: texture });
+  // a screen on each side of the screen level (cells y 11..13: from 11 to 14), a little off the wall
   const faces: Array<[number, number, number]> = [
-    [0, 2.2 + 0.01, 0],
-    [0, -2.2 - 0.01, Math.PI],
-    [1.9 + 0.01, 0, Math.PI / 2],
-    [-1.9 - 0.01, 0, -Math.PI / 2],
+    [0, 2.52, 0],
+    [0, -2.52, Math.PI],
+    [2.52, 0, Math.PI / 2],
+    [-2.52, 0, -Math.PI / 2],
   ];
-  const plane = new THREE.PlaneGeometry(3.4, 3.4 * (H / W));
+  const plane = new THREE.PlaneGeometry(3.9, 3.9 * (H / W));
   geos.push(plane);
   for (const [x, z, rot] of faces) {
     const m = new THREE.Mesh(plane, screenMat);
-    m.position.set(x, 9.8, z);
+    m.position.set(x, 12.5, z);
     m.rotation.y = rot;
     group.add(m);
   }
-  group.position.set(site.x0 + (TOWER.w - 1) / 2, 0, site.z0 + (TOWER.d - 1) / 2);
+  group.position.set(cx, 0, cz);
 
   let last = "";
   return {
@@ -217,9 +244,14 @@ export function buildTower(site: { x0: number; z0: number }): TowerHandle {
       drawTowerScreen(ctx, s);
       texture.needsUpdate = true;
     },
+    ground,
+    groundEdited(x, z, land) {
+      if (Math.abs(x - cx) <= half.x + 1 && Math.abs(z - cz) <= half.z + 1) ground(land);
+    },
     dispose() {
+      // block shapes and surfaces are shared with the world (shapes.ts, textures.ts): only the instance buffers are this tower's
+      for (const m of meshes) m.dispose();
       for (const g of geos) g.dispose();
-      for (const m of mats.values()) m.dispose();
       screenMat.dispose();
       texture.dispose();
     },

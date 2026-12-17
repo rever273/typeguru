@@ -914,6 +914,7 @@ const ru = {
         keyboard_matrix: 'Ортолинейная (матрица)',
         keyboard_split: 'Колоночный сдвиг (сплит)',
         keyboardSize: 'Размер клавиатуры, %',
+        keyboardHands: 'Показывать руки',
         main: 'Основные настройки',
         typingLanguage: 'Язык печати',
         theme: 'Тема',

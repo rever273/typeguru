@@ -884,6 +884,7 @@ const en = {
         keyboard_matrix: 'Ortholinear (matrix)',
         keyboard_split: 'Column-staggered (split)',
         keyboardSize: 'Keyboard size, %',
+        keyboardHands: 'Show hands',
         main: 'Main settings',
         typingLanguage: 'Typing language',
         theme: 'Theme',

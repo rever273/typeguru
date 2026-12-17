@@ -24,3 +24,20 @@ export function saveKeyboardSize(value: number): void {
         /* unavailable */
     }
 }
+
+/** whether the drawn keyboard has the hands on its sides, on this device; shown by default */
+const HANDS_KEY = 'tg_keyboard_hands';
+export function readKeyboardHands(): boolean {
+    try {
+        return localStorage.getItem(HANDS_KEY) !== '0';
+    } catch {
+        return true;
+    }
+}
+export function saveKeyboardHands(on: boolean): void {
+    try {
+        localStorage.setItem(HANDS_KEY, on ? '1' : '0');
+    } catch {
+        /* unavailable */
+    }
+}
