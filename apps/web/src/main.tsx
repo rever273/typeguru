@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import "./i18n";
 import { App } from "./App";
 import { canonicalAddress } from "./seo/site";
+import { applyTheme } from "./components/theme";
 import "primeicons/primeicons.css";
 import "./styles/01-base.css";
 import "./styles/02-shell-analytics.css";
@@ -18,6 +19,8 @@ import "./icons/typeguru.css";
 // static files are served without the Worker, so www and plain HTTP are sent to the site's address from the page itself
 const better = canonicalAddress(window.location);
 if (better) window.location.replace(better);
+
+applyTheme();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -1,5 +1,5 @@
 import { DEFAULT_MIN_ACCURACY, isKeyTiming, keyTimingCpm, lessonsToNextKey, minKeyLessons } from '@typeguru/core';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { DEFAULT_DAILY_GOAL_MINUTES, type TypingLanguage } from '@typeguru/contracts';
 import { TYPING_PROFILES, typingGoal } from "@typeguru/contracts";
@@ -16,7 +16,7 @@ import { ErrorMeter, ProgressBar, SpeedMeter, fmtSpeed, useSpeedUnit, type Speed
 import { SpeedUnitSwitch } from '../components/SpeedUnitSwitch';
 import { readTypingTextSize } from '../components/typingTextSize';
 import { readWordStyle, wordStyleVars } from '../components/typingWordStyle';
-import { TypingKeyboard, keyFor, readKeyboardView } from '../components/TypingKeyboard';
+import { TypingKeyboard, readKeyboardView, typedWithAltGraph, type KeyPeek } from '../components/TypingKeyboard';
 import { LoadingRing } from '../components/PracticeLoading';
 import { HOTKEYS, useEnterContinue } from '../components/hotkeys';
 import { playSound } from '../practiceSounds';
@@ -125,6 +125,7 @@ export function KeyChips({
     goalCpm,
     numbered = true,
     unit,
+    onPick,
 }: {
     keys: TypingKeyState[];
     previousKeys?: TypingKeyState[];
@@ -132,6 +133,8 @@ export function KeyChips({
     goalCpm: number;
     numbered?: boolean;
     unit: SpeedUnit;
+    /** a click on a chip: show where its letter is on the keyboard */
+    onPick?: (letter: string) => void;
 }) {
     const { t } = useTranslation();
     const minimumLessons = minKeyLessons(keys.filter((key) => key.included).length);
@@ -182,15 +185,16 @@ export function KeyChips({
                 );
                 if (!numbered)
                     return (
-                        <span key={k.letter} className="keys-chip-solo">
+                        <span key={k.letter} className={`keys-chip-solo${onPick ? ' pickable' : ''}`} onClick={onPick ? () => onPick(k.letter) : undefined}>
                             {chip}
                         </span>
                     );
                 return (
                     <span key={k.letter}
-                        className={`keys-chip-cell${idx === next ? ' is-next' : ''}${opened ? ' just-opened' : ''}${before !== percent ? ' changed' : ''}`}
+                        className={`keys-chip-cell${onPick ? ' pickable' : ''}${idx === next ? ' is-next' : ''}${opened ? ' just-opened' : ''}${before !== percent ? ' changed' : ''}`}
                         onPointerEnter={e => { if (e.pointerType !== 'touch') setHover(idx); }}
-                        onPointerUp={e => { if (e.pointerType === 'touch') setHover(idx); }}>
+                        onPointerUp={e => { if (e.pointerType === 'touch') setHover(idx); }}
+                        onClick={onPick ? () => onPick(k.letter) : undefined}>
                         {chip}
                         <span className="keys-chip-num">{idx + 1}</span>
                         {hover === idx && (
@@ -325,6 +329,19 @@ export function KeysGame({
     // the last report is opened over the lesson, which waits (paused) until it is closed
     const lang: TypingLanguage = plan.lang ?? 'en';
     const [keyboardView] = useState(() => readKeyboardView(lang));
+    // a click on a letter chip lights that letter's key for two seconds in place of the next key; typing ends it at once
+    const [peek, setPeek] = useState<KeyPeek | null>(null);
+    const pickLetter = useCallback((letter: string) => setPeek({ letter, at: Date.now() }), []);
+    useEffect(() => {
+        if (!peek) return;
+        const timer = window.setTimeout(() => setPeek(null), 2000);
+        const stop = () => setPeek(null);
+        window.addEventListener('keydown', stop, true);
+        return () => {
+            window.clearTimeout(timer);
+            window.removeEventListener('keydown', stop, true);
+        };
+    }, [peek]);
     const [textSize] = useState(readTypingTextSize);
     const [wordStyle] = useState(readWordStyle);
     const [reportOpen, setReportOpen] = useState(autoReport);
@@ -544,7 +561,7 @@ export function KeysGame({
     useEffect(() => {
         const onKey = (ev: KeyboardEvent) => {
             const altGraph = ev.getModifierState('AltGraph');
-            if (ev.metaKey || ev.isComposing || (altGraph ? !keyFor(ev.key, lang)?.altGraph : ev.ctrlKey || ev.altKey)) return;
+            if (ev.metaKey || ev.isComposing || (altGraph ? !typedWithAltGraph(ev.key, lang) : ev.ctrlKey || ev.altKey)) return;
             if (reportOpenRef.current) {
                 if (ev.key === 'Escape') {
                     ev.preventDefault();
@@ -611,6 +628,10 @@ export function KeysGame({
 
     const [touch] = useState(isTouchDevice);
     const [focusMode, setFocusMode] = useState(() => focusModeOn && !isTouchDevice());
+    // before the browser paints, so nothing that reacts to the class (the community strip) shows for a frame in the old layout
+    useLayoutEffect(() => {
+        document.body.classList.toggle(FOCUS_CLASS, focusMode);
+    }, [focusMode]);
     useEffect(() => {
         focusModeOn = focusMode;
         document.body.classList.toggle(FOCUS_CLASS, focusMode);
@@ -861,7 +882,7 @@ export function KeysGame({
                     </div>
                 )}
             </div>
-            {!test && <KeyChips keys={plan.keys} previousKeys={previousKeys} targetCpm={plan.targetCpm} goalCpm={plan.goalCpm} unit={unit} />}
+            {!test && <KeyChips keys={plan.keys} previousKeys={previousKeys} targetCpm={plan.targetCpm} goalCpm={plan.goalCpm} unit={unit} onPick={keyboardView !== 'none' && !touch ? pickLetter : undefined} />}
             <div className={`typing-stage${!test && finishing.current ? ' practice-finishing' : ''}`}>
                 <div
                     className={`keys-text${wrongFlash ? ' wrong' : ''}${!test && !introCompleted && plan.lessonNumber === 1 && e.pos === 0 && e.errors === 0 ? ' keys-text-intro' : ''}`}
@@ -923,7 +944,7 @@ export function KeysGame({
                 )}
             </div>
             {!test && !introCompleted && plan.lessonNumber === 1 && e.pos === 0 && e.errors === 0 && <p className="keys-intro">{t('game.firstLessonHint')}</p>}
-            {keyboardView !== 'none' && <TypingKeyboard next={paused ? null : next} prev={text[e.pos - 1] ?? null} lang={lang} geometry={keyboardView} />}
+            {keyboardView !== 'none' && <TypingKeyboard next={paused ? null : next} prev={text[e.pos - 1] ?? null} lang={lang} geometry={keyboardView} peek={peek} />}
             {reportOpen && test && testReport && (
                 <div className="keys-report-backdrop" role="dialog" aria-modal="true" aria-label={t('game.previousReport')}>
                     {testReport(closeReport)}
@@ -1136,10 +1157,10 @@ export function KeyPressChart({ letter, presses, targetCpm, unit }: { letter: st
             <Chart
                 ariaLabel={t('press.aria', { letter })}
                 height={220}
-                bars={{ color: '#ef7777', format: (v) => (v >= 1 ? t('press.wrong') : v === 0 ? '0' : ''), max: 1 }}
-                line={{ color: '#6ab7ff', format: (v) => fmtSpeed(v, unit), max: top }}
-                line2={{ color: '#f3c94d', format: (v) => fmtSpeed(v, unit) }}
-                line3={{ color: '#1d4ed8' }}
+                bars={{ color: 'var(--tone-red)', format: (v) => (v >= 1 ? t('press.wrong') : v === 0 ? '0' : ''), max: 1 }}
+                line={{ color: 'var(--tone-blue)', format: (v) => fmtSpeed(v, unit), max: top }}
+                line2={{ color: 'var(--tone-gold)', format: (v) => fmtSpeed(v, unit) }}
+                line3={{ color: 'var(--tone-deep-blue)' }}
                 connectGaps
                 points={points}
                 legend={t('press.legend', { target: fmtSpeed(targetCpm, unit) })}

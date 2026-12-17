@@ -15,7 +15,7 @@ export function CumulativeCharacters({ data }: { data: Day[] }) {
       <h4 className="chart-title">{label}</h4>
       <Chart
         ariaLabel={label}
-        line={{ color: "#b78bff", format: (v) => Math.round(v).toLocaleString(locale) }}
+        line={{ color: "var(--tone-purple)", format: (v) => Math.round(v).toLocaleString(locale) }}
         legend={t("stats.cumulativeLegend")}
         points={data.map((d) => ({ key: d.date, label: new Date(d.date + "T00:00:00").toLocaleDateString(locale, { day: "numeric", month: "short" }), line: d.cumulativeChars ?? 0, tip: [d.date, t("stats.total", { value: (d.cumulativeChars ?? 0).toLocaleString(locale) })] }))}
       />

@@ -169,6 +169,18 @@ describe("statistics from the state", () => {
     // and a short history is lesson by lesson for all time
     expect(buildStats(data, {}, records.slice(0, 40), { days: null, timezone: "UTC", now }).granularity).toBe("lesson");
   });
+
+  it("per-lesson series keep to the window; a window's days never repeat or skip across a daylight-saving change", () => {
+    const records = history(42, 120, 12);
+    const last = Date.parse(records.at(-1)!.endedAt);
+    const day = buildStats(data, {}, records, { days: 1, timezone: "UTC", now: new Date(last) });
+    expect(day.granularity).toBe("lesson");
+    const today = records.at(-1)!.endedAt.slice(0, 10);
+    for (const series of [day.series.duration, day.series.charStreak, day.series.keyProgress]) expect(series.every((p) => p.at.slice(0, 10) === today)).toBe(true);
+    // 31 March 2026 00:30 in Berlin: the clocks went forward on the 29th, so 24-hour steps back used to skip the 29th (and start on the 24th)
+    const dst = buildStats(data, {}, records, { days: 7, timezone: "Europe/Berlin", now: new Date("2026-03-30T22:30:00Z") });
+    expect(dst.series.daily.map((d) => d.date)).toEqual(["2026-03-25", "2026-03-26", "2026-03-27", "2026-03-28", "2026-03-29", "2026-03-30", "2026-03-31"]);
+  });
 });
 
 describe("word pools", () => {

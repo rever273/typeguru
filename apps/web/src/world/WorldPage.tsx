@@ -1,4 +1,5 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { WorldWelcome, previewWelcome } from './WorldWelcome';
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isTouchDevice } from '../components/touchTyping';
 import type { CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldChanges, WorldFigures, WorldHomeState, WorldLetters, WorldState, WorldWallet } from '@typeguru/contracts';
@@ -44,11 +45,18 @@ import {
 } from '@typeguru/core';
 import { cancelWorldHome, reportHomeVisit, fetchWorldLetters, collectWorldLetter, ApiRequestError, plantWorldTree, fetchHomePlaque, saveWorldHomeSettings, fetchWorldHome, fetchWorldHomes, startWorldHome, fetchCommunity, fetchCommunityLand, fetchSettings, fetchWorldBlock, fetchWorldChanges, fetchWorldChunks, fetchWorldTile, fetchWorldTileIndex, fetchWorldState, worldBuild, worldBuildCelebration, worldPresence, worldDestroy, worldUndo } from '../api';
 import { playGreeting } from '../practiceSounds';
-import { placementSound, playBlockSound } from './blockSounds';
+import { useProjectGoal, useWorldViewer } from './goals/projectGoal';
+import { HomeSuggestions, useHomeProgress, suggestionKey } from './goals/HomeSuggestionsPanel';
+import type { Suggestion } from './goals/homeThemes';
+import { WorldDailyTask } from './goals/WorldDailyTask';
+import { matchesGroup, type BlockGroup } from './goals/blockGroups';
+import { useDailyTask, previewDaily } from './goals/useDailyTask';
+import { placementSound, playBlockSound, playDailyApplause } from './blockSounds';
 import { currentLocale } from '../i18n';
 import { TOWER, TOWER_METRICS } from '@typeguru/core';
 import { refreshTower, towerSnapshot } from './towerFeed';
 import { interactionOf } from './interactions';
+import { guardWorldWheel } from './wheelGuard';
 import { mailboxFacts, mailboxFactFor } from './mailboxFacts';
 import { WorldEngine, type Block, type CameraView, type Hover } from './engine';
 import { lockShort, lockText } from './locks';
@@ -59,6 +67,8 @@ import { IDEAS, type IdeaTab } from './ideas';
 import { centreOf, evaluateFit, homeTry, ideaTry, type FitReport, type FitWorld, type TryPlan } from './homeFit';
 import { WorldTryPanel } from './WorldTryPanel';
 import { WorldGuidePanel } from './WorldGuidePanel';
+import { OFFER_HOME } from '../components/worldInvites';
+import { useIdeasNotice, previewIdeas } from './worldNotices';
 import { WorldRecap } from './WorldRecap';
 import { WorldPlantPicker, type PlantSpot } from './WorldPlantPicker';
 import { CompletedHomePicture, WorldHomePanel } from './WorldHomePanel';
@@ -87,6 +97,7 @@ interface Notice {
     tone: 'info' | 'bad';
     practice?: boolean;
     login?: boolean;
+    idea?: string;
 }
 
 const CAMERA_KEY = 'tg_world_camera';
@@ -99,6 +110,8 @@ const DRAG_KEY = 'tg_world_drag_rotate';
 const SOUND_KEY = 'tg_world_sound';
 // D145: a new key, so the plain look saved as a phone's old default is not kept; only a choice (or a slow device) is saved
 const QUALITY_KEY = 'tg_world_quality_v2';
+const PreviewHome = import.meta.env.DEV && ['home-themes','home-tight','home-pending'].includes(new URLSearchParams(location.search).get('goalPreview') ?? '')
+    ? lazy(() => import('./goals/PreviewHome')) : null;
 /** ?worldDebug in the address: the measurements panel over the map (technical, not translated; nothing is sent anywhere) */
 const DEBUG_PANEL = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('worldDebug');
 /** two small plain values (a hover line, a price tag) are the same */
@@ -106,9 +119,11 @@ const sameValue = (a: unknown, b: unknown): boolean => a === b || JSON.stringify
 // D151: an administrator's switch between admin mode and ordinary play, and the one-time note after a person's first block
 const ADMIN_KEY = 'tg_world_admin_mode';
 const FIRST_KEY = 'tg_world_first_block';
+const ALBUM_HINT_PREFIX = 'tg_world_album_hint.';
+const ALBUM_HINT_MS = 4_500;
 /** TG_013: the one-time invitation to design a home is dismissed for good on this device */
 const INVITE_KEY = 'tg_world_home_invite';
-const HOME_INVITE_IDLE_MS = 8_000;
+
 /** TG_013 stage 2/3: the home design being tried (kept so it survives closing the panel), and a try kept through signing in */
 const DRAFT_KEY = 'tg_world_home_draft';
 const TRY_KEY = 'tg_world_try_resume';
@@ -276,6 +291,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const infosRef = useRef(infos);
     infosRef.current = infos;
     const stage = useRef<HTMLDivElement>(null);
+    // the wheel over the map and the palette never scrolls the page (wheelGuard.ts)
+    useEffect(() => guardWorldWheel(), []);
     const asked = useRef(new Set<number>());
     const [rot, setRot] = useState(0);
     const [category, setCategory] = useState<BlockCategory | 'all'>('terrain');
@@ -335,16 +352,32 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         setAdminModeState(on);
     };
     const adminOn = Boolean(state?.admin && adminMode);
+    const [taskGroup, setTaskGroup] = useState<BlockGroup | null>(null);
+    const viewer = useWorldViewer(state?.signedIn);
+    const projectGoal = useProjectGoal(viewer);
+    const [requestedGoal] = useState(() => new URLSearchParams(location.search).get('goal') === '1');
+    const openGoal = useRef(requestedGoal);
+    const daily = useDailyTask(state, viewer, adminOn, (block) => {
+        engineRef.current?.playDailyCelebration(block);
+        if (soundRef.current) playDailyApplause();
+    });
+    const [yardGroup, setYardGroup] = useState<Suggestion | null>(null);
+    const group = yardGroup ?? (!daily.task?.done && daily.task?.rule.group === taskGroup ? taskGroup : null);
     const [adminOpen, setAdminOpen] = useState(false);
     const [ideasOpen, setIdeasOpen] = useState(false);
+    const [recapVisible, setRecapVisible] = useState(false);
+    const [featured, setFeatured] = useState<string>();
+    const [offer] = useState(() => new URLSearchParams(location.search).get('example') === OFFER_HOME);
+    useEffect(() => { if (!ideasOpen) setFeatured(undefined); }, [ideasOpen]);
     const [ideasTab, setIdeasTab] = useState<IdeaTab>('home');
-    // TG_013 stage 1: a compact, non-modal invitation once the map is usable; never over a direct link, a notice or another prompt
+    // The large welcome and its idle reminder share the original opt-out.
     const [inviteDismissed, setInviteDismissed] = useState(() => store.get<boolean>(INVITE_KEY, false));
-    const [homeInviteReady, setHomeInviteReady] = useState(false);
+
     const [editedWorld, setEditedWorld] = useState(false);
     const directLink = useRef(false);
     // TG_013 stage 2: the design in the My Home tab, kept across closing the panel and reloads
     const [draft, setDraftState] = useState<HomeRecipe>(() => {
+        if (offer) return defaultRecipe(OFFER_HOME);
         const saved = store.get<HomeRecipe | null>(DRAFT_KEY, null);
         try {
             if (saved && recipeProblem(saved) === null) return { ...saved, v: HOME_RECIPE_VERSION };
@@ -492,6 +525,23 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         if (ordinaryGuide) setGuide({ ...ordinaryGuide, ...patch });
         else setHomeGuide({ ...homeGuide, ...patch });
     };
+    useEffect(() => {
+        if (!openGoal.current || loading || !projectGoal.ready) return;
+        openGoal.current = false;
+        const project = projectGoal.goal?.project;
+        if (!project) return;
+        if (project.kind === 'home') {
+            setDraftState(project.recipe);
+            setIdeasTab('home');
+        } else setIdeasTab(IDEAS.find(i => i.id === project.id)?.effort ?? 'simple');
+        setIdeasOpen(true);
+    }, [loading, projectGoal.ready, projectGoal.goal]);
+    const savedProject = projectGoal.goal?.project;
+    useEffect(() => {
+        if (home?.status !== 'completed' || savedProject?.kind !== 'home' || !home.recipe) return;
+        const recipe = home.recipe;
+        if (Object.entries(savedProject.recipe).every(([k,v]) => sameValue(v, recipe[k as keyof typeof recipe]))) projectGoal.set(null);
+    }, [home, savedProject]);
     const homeKey = home?.key;
     const homeKeyRef = useRef(homeKey);
     homeKeyRef.current = homeKey;
@@ -593,9 +643,12 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     };
     // TG_013 stage 7: the home panel, the plaque being read, the plaques in view and the entry preference
     const [homePanel, setHomePanel] = useState(false);
+    const yard = useHomeProgress(home, viewer, loading ? null : engineRef.current, syncRef.current);
     const [plaqueKey, setPlaqueKey] = useState<string | null>(null);
     // TG_014: the letter album (a modal book); the map rests under it
     const [albumOpen, setAlbumOpen] = useState(false);
+    const [albumHintActive, setAlbumHintActive] = useState(false);
+    const albumSeen = useRef(false);
     useEffect(() => {
         engineRef.current?.setCovered(albumOpen);
     }, [albumOpen]);
@@ -712,7 +765,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         onNavigate('/login');
     };
     const dismissInvite = () => {
-        store.set(INVITE_KEY, true);
+        if (!previewWelcome) store.set(INVITE_KEY, true);
         setInviteDismissed(true);
     };
     const [reportOpen, setReportOpen] = useState(false);
@@ -778,7 +831,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         if (noticeTimer.current) clearTimeout(noticeTimer.current);
         lastNotice.current = { text, at: now };
         setNotice(n);
-        noticeTimer.current = setTimeout(() => setNotice(null), n.practice || n.login ? 9000 : 4500);
+        noticeTimer.current = setTimeout(() => setNotice(null), n.idea ? 12000 : n.practice || n.login ? 9000 : 4500);
     }, []);
     const noticeRef = useRef<(n: Notice | null) => void>(() => {});
     noticeRef.current = show;
@@ -805,7 +858,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     soundEnabled ??= fetchSettings().then(s => s.values.typingSoundsEnabled ?? true).catch(() => false);
                     playGreeting(voice, soundEnabled);
                 },
-                onHover: (h, at) => onHover.current(h, at),
+                onHover: (h, at, tree) => onHover.current(h, at, tree),
                 onClick: (h, touch, tree) => onClick.current(h, touch, tree),
                 onLetter: (id) => onLetter.current(id),
                 canGreet: () => live.current.mode === 'build' && !live.current.typeId,
@@ -851,7 +904,10 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             (c) => {
                 applyServer((c as WorldChanges & { stamp?: number }).stamp ?? 0, c.wallet, c.figures);
                 showActivity.current(c);
-                for (const ch of c.changes) if (ch[1] === 'destroy') restoreProject.current(ch[7]);
+                for (const ch of c.changes) if (ch[1] === 'destroy') {
+                    restoreProject.current(ch[7]);
+                    daily.removed(ch[7]);
+                }
                 // the machines go to the monument's new blocks (engine: only those on its land)
                 engine.construction(c.changes.filter((ch) => ch[1] === 'build').map((ch) => ({ x: ch[2], y: ch[3], z: ch[4] })));
             },
@@ -927,7 +983,11 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 const inWorld = (v: number) => Number.isSafeInteger(v) && Math.abs(v) <= WORLD.maxXZ;
                 // the place is used once: a reload opens the saved view again
                 const linkKey = asked.get('home');
-                directLink.current = asked.has('x') || asked.has('z') || linkKey !== null;
+                directLink.current = offer || asked.has('goal') || asked.has('x') || asked.has('z') || linkKey !== null;
+                if (offer) {
+                    setIdeasTab('home');
+                    setIdeasOpen(true);
+                }
                 if (directLink.current) window.history.replaceState(window.history.state, '', window.location.pathname);
                 // TG_013 stage 7: a home link (its opaque key) or, with the preference on, the account's own home; a link that no longer leads anywhere says so
                 const centreOfPlot = (p: number[]): [number, number] => [Math.round((p[0]! + p[2]!) / 2), Math.round((p[1]! + p[3]!) / 2)];
@@ -1161,7 +1221,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         return { price: buildPrice(bt) * factor, factor };
     };
     const priceOf = (target: Target): number => quoteOf(target).price;
-    const factorText = (f: number) => (f === 0.5 ? '½' : String(f));
+    const factorText = (f: number) => (f === 0.5 ? 'Р’Р…' : String(f));
     const placeTag = (el: HTMLElement) => {
         const at = cursor.current;
         if (!at) return;
@@ -1188,7 +1248,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 ? null
                 : rare
                   ? { text: t('world.rare.tag', { total: fmt(rare.total) }), bad: short }
-                  : { text: `${fmt(price)}${live.current.adminOn ? ' (admin)' : factor !== null ? ` (×${factorText(factor)})` : ''}`, bad: short },
+                  : { text: `${fmt(price)}${live.current.adminOn ? ' (admin)' : factor !== null ? ` (\u00d7${factorText(factor)})` : ''}`, bad: short },
         );
         if (target.kind === 'build') {
             engine.setGhost({
@@ -1250,6 +1310,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         }
     };
     const act = async (target: Target) => {
+        if (previewDaily || PreviewHome) return;
         const engine = engineRef.current;
         const sync = syncRef.current;
         const s = live.current.state;
@@ -1375,6 +1436,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         }
         inFlight.current.add(actionKey);
         const id = requestId();
+        const startedTask = daily.capture();
         // D151: an admin change names the plain price (the server charges nothing for it)
         const rot = target.kind === 'build' && blockType(tid!)?.rotatable ? target.rot : 0;
         // D152: the build appears now; the server's answer replaces it with the stored block or takes it away
@@ -1460,6 +1522,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     ownBuilt.current.set(blockId, Date.now());
                     mine.current.add(blockId);
                     if (!res.replayed) {
+                        if (!inviteDismissed) dismissInvite();
                         if (ordinaryGuide && guidePlan && !tryTarget) {
                             const [cx, cz] = centreOf(guidePlan);
                             if (guidePlan.elements.some(e => e.required && e.y === target.y
@@ -1469,6 +1532,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         }
                         // D152: one more build the Undo button can take back (the oldest of more than UNDO_BUILDS drops out)
                         const block: SyncBlock = { id: blockId, x: res.change[2], y: res.change[3], z: res.change[4], type: res.change[5], rot: res.change[6] };
+                        if (!admin) daily.placed(block, startedTask, p =>
+                            sync.isLoaded(chunkOf(p.x), chunkOf(p.z)) && engineRef.current?.blockById(p.id) == null);
                         undoable.current = [...undoable.current.filter((u) => u.block.id !== blockId), { block, at: Date.now() }].slice(-UNDO_BUILDS);
                         showBuildUndo();
                     }
@@ -1482,6 +1547,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     // D191: a rare piece taken back within its minute gives its letters back
                     if (blockType(target.block.type)?.letters) refreshOwnLetters.current();
                     sync.forget(target.block.id);
+                    daily.removed(target.block.id);
                     restoreProject.current(target.block.id);
                     ownBuilt.current.delete(target.block.id);
                     revisedRemovalPrices.current.delete(target.block.id);
@@ -1531,7 +1597,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         values: {
                             time: d?.retryAt
                                 ? new Date(d.retryAt).toLocaleString(currentLocale(), { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })
-                                : '—',
+                                : 'РІР‚вЂќ',
                         },
                         tone: 'bad',
                     });
@@ -1590,7 +1656,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const shiftRef = useRef(false);
     const toDestroyRef = useRef<() => void>(() => {});
     const releaseRef = useRef<() => void>(() => {});
-    const onHover = useRef<(h: Hover, at?: { x: number; y: number }) => void>(() => {});
+    const [treeTip, setTreeTip] = useState<Notice | null>(null);
+    const hoverTree = useRef<{x: number; z: number} | undefined>(undefined);
+    const onHover = useRef<(h: Hover, at?: { x: number; y: number }, tree?: {x: number; z: number}) => void>(() => {});
     const onClick = useRef<(h: Hover, touch: boolean, tree?: { x: number; z: number }) => void>(() => {});
     // TG_014: picking up one's own letter: it rises into the album; a letter already gone just disappears
     const onLetter = useRef<(id: number) => void>(() => {});
@@ -1703,7 +1771,31 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         };
     }, []);
     useEffect(() => placeMonument.current(), [monumentNow]);
-    onHover.current = (h, at) => {
+    const treeInfo = (cell?: {x:number;z:number}): Notice | undefined => {
+        if (cell && !tryingRef.current && !plantOpenRef.current) {
+            const tree = plotTrees.find(p => p.x === cell.x && p.z === cell.z);
+            if (tree) {
+                const mine = home?.tree?.x === cell.x && home.tree.z === cell.z;
+                const chars = mine ? state?.progress.chars : undefined;
+                const stage = Math.max(tree.stage, treeStage(chars ?? 0));
+                const next = TREE_STAGE_CHARS[stage + 1];
+                const remaining = next !== undefined && chars !== undefined && treeStage(chars) === stage ? next - chars : undefined;
+                return {
+                    key: next === undefined ? 'world.plant.full' : remaining === undefined ? 'world.plant.threshold' : 'world.plant.remaining',
+                    values: {
+                        species: t(`world.plant.sp.${tree.species}`), stage: stage + 1, total: TREE_STAGE_CHARS.length,
+                        next: next?.toLocaleString(), left: remaining?.toLocaleString(),
+                    },
+                    tone: 'info',
+                };
+            }
+        }
+    };
+    onHover.current = (h, at, tree) => {
+        if (at || !h) hoverTree.current = tree;
+        const looking = live.current.mode === 'build' && !live.current.typeId;
+        const info = looking ? treeInfo(hoverTree.current) : undefined;
+        setTreeTip(prev => sameValue(prev, info ?? null) ? prev : info ?? null);
         lastHover.current = h;
         // a design tried on the map follows the pointer; building is paused while it is shown
         if (tryingRef.current) {
@@ -1716,6 +1808,15 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             cursor.current = { x: at.x - (rect?.left ?? 0), y: at.y - (rect?.top ?? 0) };
             if (tagEl.current) placeTag(tagEl.current);
         } else if (!h) cursor.current = null;
+        if (info) {
+            if (cursor.current) tipPos.current = cursor.current;
+            if (tipEl.current) placeTip(tipEl.current);
+            setTipId(null);
+            host.current?.classList.add('interactive');
+            preview(null);
+            setHoverLine({ key: info.key, values: info.values, bad: false });
+            return;
+        }
         // looking around (no block chosen): the block under the cursor tells who built it and when
         // a hover re-run by the page (no pointer position, e.g. when the block's details arrive) keeps the tip where it is
         if (live.current.mode === 'build' && !live.current.typeId && h?.kind === 'block' && (at || cursor.current)) {
@@ -1747,25 +1848,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         el.style.transform = `translate(${wide ? x - 250 : x + 16}px, ${y + 18}px)`;
     };
     onClick.current = (h, touch, cell) => {
-        if (cell && !tryingRef.current && !plantOpenRef.current) {
-            const tree = plotTrees.find(p => p.x === cell.x && p.z === cell.z);
-            if (tree) {
-                const mine = home?.tree?.x === cell.x && home.tree.z === cell.z;
-                const chars = mine ? state?.progress.chars : undefined;
-                const stage = Math.max(tree.stage, treeStage(chars ?? 0));
-                const next = TREE_STAGE_CHARS[stage + 1];
-                const remaining = next !== undefined && chars !== undefined && treeStage(chars) === stage ? next - chars : undefined;
-                show({
-                    key: next === undefined ? 'world.plant.full' : remaining === undefined ? 'world.plant.threshold' : 'world.plant.remaining',
-                    values: {
-                        species: t(`world.plant.sp.${tree.species}`), stage: stage + 1, total: TREE_STAGE_CHARS.length,
-                        next: next?.toLocaleString(), left: remaining?.toLocaleString(),
-                    },
-                    tone: 'info',
-                });
-                return;
-            }
-        }
+        const info = treeInfo(cell);
+        if (info) { show(info); return; }
         // a click on the wall a name plaque hangs on (with no block chosen) reads the plaque: public and read-only
         if (h?.kind === 'block' && !live.current.typeId && !tryingRef.current) {
             const hit = plotPlaquesRef.current.find((p) => {
@@ -1949,6 +2033,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 show({ key: 'world.guide.finished', tone: 'info' });
                 if (last && last.project.id === ordinaryGuide.id && last.project.rot === ordinaryGuide.rot
                     && sameValue(last.project.anchor, ordinaryGuide.anchor) && engine.blockById(last.id)) {
+                    if (savedProject?.kind === 'idea' && savedProject.id === ordinaryGuide.id) projectGoal.set(null);
                     const now = Date.now();
                     for (const [id, entry] of completedProjects.current) if (entry.expires < now) completedProjects.current.delete(id);
                     completedProjects.current.set(last.id, { project: ordinaryGuide, expires: now + WORLD.freeRemovalMs + WORLD.freeRemovalGraceMs });
@@ -2156,6 +2241,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 const res = await worldUndo({ requestId: undoRequestId, actionId: entry.block.id });
                 sync.forget(entry.block.id);
                 sync.applyOwn(res.change);
+                daily.removed(entry.block.id);
                 ownBuilt.current.delete(entry.block.id);
                 applyServer(stamp, res.wallet, res.figures);
                 setEditedWorld(true);
@@ -2247,12 +2333,13 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             (b) =>
                 b.sale !== false &&
                 // a secret block shows only for its exact word (the TypeGuru Easter egg)
+                (!group || matchesGroup(b.id, group)) &&
                 (b.secret ? q === b.secret : q ? name(b.id).toLowerCase().includes(q) || b.id.includes(q) : category === 'all' || b.cat === category),
         );
         // the unique pieces and then the rare ones (D191) come last, as their tabs do
         const last = (b: (typeof found)[number]) => (b.cat === 'unique' ? 1 : b.cat === 'rare' ? 2 : 0);
         return found.map((b, i) => [b, i] as const).sort((x, y) => last(x[0]) - last(y[0]) || x[1] - y[1]).map(([b]) => b);
-    }, [search, category, name]);
+    }, [search, category, name, group]);
     useEffect(() => {
         iconPriority.current = [
             ...(typeId ? [typeId] : []),
@@ -2311,40 +2398,48 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         [shown, search, typeId, mode, icons, name, balance, progress, adminOn, fmt, t, albumHave],
     );
     const figures = state?.figures;
-    const guestRemaining = Math.max(0, WORLD_GUEST_BUILD_LIMIT - (state?.wallet.built ?? 0));
-    const canStartBuilding = !!state?.canEdit && (state.mode !== 'read_only' || adminOn)
-        && (state.signedIn || guestRemaining > 0)
-        && (adminOn || BLOCK_TYPES.some(b => b.sale !== false && !b.secret && !b.letters
-            && buildPrice(b) <= balance && (!isSpecial(b) || isUnlocked(b, progress))));
-    const homeInviteEligible = canStartBuilding && (!state?.signedIn || (!!home && (home.status === 'none' || home.expired)))
-        && !full && !ordinaryGuide && !editedWorld && !inviteDismissed && !directLink.current
-        && !loading && !failed && !firstBlock && !notice && !ideasOpen && !warnDestroy
-        && !tryTarget && !typeId && mode !== 'destroy' && !homePanel && !plaqueKey && !adminOpen && !reportOpen && !albumOpen;
+    const albumHintKey = state?.signedIn && state.albumHintKey && !editedWorld
+        && state.wallet.built === 0 && state.wallet.earned === 0
+        ? ALBUM_HINT_PREFIX + state.albumHintKey : null;
     useEffect(() => {
-        if (!homeInviteEligible) {
-            setHomeInviteReady(false);
+        if (!albumHintKey || loading || failed || albumOpen || albumSeen.current) {
+            setAlbumHintActive(false);
             return;
         }
-        const target = stage.current;
         let timer: number | undefined;
-        const waitForIdle = (event?: Event) => {
-            if (event?.target instanceof Element && event.target.closest('.world-invite')) return;
-            window.clearTimeout(timer);
-            setHomeInviteReady(false);
-            if (!document.hidden) timer = window.setTimeout(() => setHomeInviteReady(true), HOME_INVITE_IDLE_MS);
+        const showHint = () => {
+            if (document.hidden || store.get(albumHintKey, false)) return;
+            store.set(albumHintKey, true);
+            setAlbumHintActive(true);
+            timer = window.setTimeout(() => setAlbumHintActive(false), ALBUM_HINT_MS);
+            document.removeEventListener('visibilitychange', showHint);
         };
-        waitForIdle();
-        target?.addEventListener('pointerdown', waitForIdle);
-        target?.addEventListener('wheel', waitForIdle, { passive: true });
-        document.addEventListener('visibilitychange', waitForIdle);
+        document.addEventListener('visibilitychange', showHint);
+        showHint();
         return () => {
+            document.removeEventListener('visibilitychange', showHint);
             window.clearTimeout(timer);
-            target?.removeEventListener('pointerdown', waitForIdle);
-            target?.removeEventListener('wheel', waitForIdle);
-            document.removeEventListener('visibilitychange', waitForIdle);
         };
-    }, [homeInviteEligible]);
+    }, [albumHintKey, loading, failed, albumOpen]);
+    const guestRemaining = Math.max(0, WORLD_GUEST_BUILD_LIMIT - (state?.wallet.built ?? 0));
+    // Ideas can be previewed even before the first points are earned.
+    const homeInviteEligible = !previewIdeas && !PreviewHome && !previewDaily && (previewWelcome || (state?.canEdit && (state.mode !== 'read_only' || adminOn)
+        && (state.signedIn ? !!home && (home.status === 'none' || home.expired) : guestRemaining > 0)
+        && !editedWorld && !inviteDismissed && !directLink.current))
+        && !full && !ordinaryGuide
+        && !loading && !failed && !firstBlock && !notice && !ideasOpen && !warnDestroy
+        && !tryTarget && !typeId && mode !== 'destroy' && !homePanel && !plaqueKey && !adminOpen && !reportOpen && !albumOpen;
 
+    const ideasBusy = !!(loading || failed || firstBlock || warnDestroy || ideasOpen || tryTarget || typeId
+        || mode === 'destroy' || homePanel || plaqueKey || adminOpen || reportOpen || albumOpen || guideActive
+        || recapVisible || help || details || directLink.current);
+    useIdeasNotice(home?.status === 'completed' && !home.expired ? home.key : undefined,
+        ideasBusy || !!notice, ideasOpen, !!notice?.idea, idea => show({
+            key: 'world.hints.ideas', tone: 'info', idea: idea.id, values: { name: t('world.ideas.items.' + idea.id + '.name') },
+        }));
+    useEffect(() => {
+        if (ideasBusy && notice?.idea) show(null);
+    }, [ideasBusy, notice, show]);
 
     // the first switch to destroying explains its price and limit once
     const toDestroy = () => {
@@ -2358,6 +2453,19 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         setMode('build');
         const el = document.activeElement;
         if (el instanceof HTMLElement && el.closest('.world-palette')) el.blur();
+    };
+    const filterBlocks = (next: BlockGroup | null, yard: Suggestion | null = null) => {
+        release();
+        setPaletteOpen(true);
+        setCategory('all');
+        setSearch('');
+        setTaskGroup(next);
+        setYardGroup(yard);
+    };
+    const findHomeBlock = (id: Suggestion) => {
+        if (home?.plot && !PreviewHome) goToPlot(home.plot);
+        setHomePanel(false);
+        filterBlocks(null, id);
     };
     releaseRef.current = release;
     // a click on the chosen block lets go of it (back to looking around)
@@ -2534,6 +2642,14 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     </div>
                     {paletteOpen && (
                         <>
+                            {yardGroup ? (
+                                <button type="button" className="btn btn-sm world-task-filter" onClick={() => filterBlocks(null)}>
+                                    {t(suggestionKey(yardGroup))} <i className="pi pi-times" aria-hidden="true" />
+                                </button>
+                            ) : !loading && !failed && !previewWelcome && !PreviewHome && (!full || group) && (
+                                <WorldDailyTask daily={daily} filtered={!!group}
+                                    find={() => filterBlocks(group ? null : daily.task!.rule.group)} />
+                            )}
                             <input
                                 className="world-search"
                                 type="search"
@@ -2542,13 +2658,14 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                                 placeholder={t('world.search')}
                                 aria-label={t('world.search')}
                             />
-                            <div className="world-cats">
+                            {!group && <div className="world-cats">
                                 {(['all', ...BLOCK_CATEGORIES] as const).map((c) => (
                                     <button
                                         key={c}
                                         type="button"
                                         className={`world-cat${category === c && !search ? ' on' : ''}`}
                                         onClick={() => {
+                                            setTaskGroup(null);
                                             setCategory(c);
                                             setSearch('');
                                         }}
@@ -2556,8 +2673,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                                         <i className={`pi ${CATEGORY_ICONS[c]}`} aria-hidden="true" /> {t(`world.cat.${c}`)}
                                     </button>
                                 ))}
-                            </div>
-                            {recent.length > 0 && !search && (
+                            </div>}
+                            {!group && recent.length > 0 && !search && (
                                 <div className="world-recent" aria-label={t('world.recent')}>
                                     {recent.map((id) => (
                                         <button
@@ -2596,7 +2713,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     />
                     {ideasOpen && engineRef.current && <div className="world-ideas-backdrop" aria-hidden="true" onClick={() => setIdeasOpen(false)} />}
                     {mapOpen && state && engineRef.current && <WorldMiniMap engine={engineRef.current} subscribe={subscribeMap} onClose={() => setMapOpen(false)} homeAt={home && hasHome && home.plot ? plotCentre(home.plot) : null} />}
-                    {tipId !== null && (
+                    {(treeTip || tipId !== null) && (
                         <div
                             className="world-tip"
                             role="status"
@@ -2606,6 +2723,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             }}
                         >
                             {(() => {
+                                if (treeTip) return <span data-testid="world-tree-tip">{t(treeTip.key, treeTip.values ?? {})}</span>;
+                                if (tipId === null) return null;
                                 const info = infos[tipId];
                                 if (info === 'gone') return <span className="muted">{t('world.info.gone')}</span>;
                                 if (!info) return <span className="muted">{t('common.loading')}</span>;
@@ -2678,7 +2797,17 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         </div>
                     )}
                     <div className="world-admin-tools">
-                        <button type="button" className="btn world-album-open" onClick={() => setAlbumOpen(true)} aria-haspopup="dialog" title={t('world.album.title')}>
+                        <button
+                            type="button"
+                            className={`btn world-album-open${albumHintActive && albumHintKey ? ' world-album-hint' : ''}`}
+                            onClick={() => {
+                                albumSeen.current = true;
+                                if (albumHintKey) store.set(albumHintKey, true);
+                                setAlbumOpen(true);
+                            }}
+                            aria-haspopup="dialog"
+                            title={t('world.album.title')}
+                        >
                             <i className="pi pi-book" aria-hidden="true" /> <span className="world-tool-label">{t('world.album.button')}</span>
                         </button>
                         {state?.admin && (
@@ -2699,7 +2828,14 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             </>
                         )}
                     </div>
-                    <div className="world-tools">
+                    <div className="world-tools" data-world-invite-anchor="">
+                        {homeInviteEligible && (
+                            <WorldWelcome signedIn={!!state?.signedIn} onDismiss={dismissInvite} onChoose={() => {
+                                dismissInvite();
+                                setIdeasTab('home');
+                                setIdeasOpen(true);
+                            }} />
+                        )}
                     {undo && (
                         <div className="world-undo" role="status">
                             <button type="button" className="btn" onClick={() => void takeBack()} title="Ctrl+Z">
@@ -2815,7 +2951,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     )}
                     {adminOpen && state?.admin && <WorldAdmin onClose={() => setAdminOpen(false)} />}
                     {reportOpen && <WorldReport collect={collectReport} onClose={() => setReportOpen(false)} />}
-                    {ideasOpen && engineRef.current && <WorldIdeas
+                    {ideasOpen && engineRef.current && <WorldIdeas goal={projectGoal} featured={featured}
                         projects={(projects.items.length > 0 || unfinishedHome) && (
                             <div className="world-projects">
                                 <strong>{t('world.guide.projects')} {projects.items.length + Number(unfinishedHome)}/2</strong>
@@ -2864,32 +3000,14 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     {/* TG_013 stage 8: never on a shared link's visit (the next ordinary visit offers it) */}
                     {!directLink.current && (
                         <WorldRecap
+                            onVisible={setRecapVisible}
                             engine={() => engineRef.current}
                             ready={Boolean(state && !loading && !failed)}
                             revision={() => syncRef.current?.since ?? state?.revision ?? 0}
-                            busy={homeInviteEligible || firstBlock || ideasOpen || warnDestroy || Boolean(tryTarget) || Boolean(typeId) || mode === 'destroy' || homePanel || plaqueKey !== null}
+                            busy={!!notice?.idea || homeInviteEligible || firstBlock || ideasOpen || warnDestroy || Boolean(tryTarget) || Boolean(typeId) || mode === 'destroy' || homePanel || plaqueKey !== null}
                             ensure={(keys) => syncRef.current?.ensure(keys) ?? Promise.resolve()}
                             host={host.current}
                         />
-                    )}
-                    {homeInviteEligible && homeInviteReady && (
-                        <div className="world-invite" role="region" aria-label={t('world.invite.label')}>
-                            <span>{t(state?.signedIn ? 'world.invite.text' : 'world.invite.guestText')}</span>
-                            <button
-                                type="button"
-                                className="btn btn-primary"
-                                onClick={() => {
-                                    dismissInvite();
-                                    setIdeasTab('home');
-                                    setIdeasOpen(true);
-                                }}
-                            >
-                                {t(state?.signedIn ? 'world.invite.choose' : 'world.invite.guestChoose')}
-                            </button>
-                            <button type="button" className="btn" onClick={dismissInvite}>
-                                {t('world.invite.explore')}
-                            </button>
-                        </div>
                     )}
                     {firstBlock && (
                         <div className="world-warn world-first" role="alertdialog" aria-label={t('world.firstBlock.title')}>
@@ -2903,10 +3021,37 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             </div>
                         </div>
                     )}
+                    {albumOpen && (
+                        <LetterAlbum
+                            onClose={() => setAlbumOpen(false)}
+                            onBuildHome={() => {
+                                setAlbumOpen(false);
+                                setIdeasTab('home');
+                                setIdeasOpen(true);
+                            }}
+                            onRare={() => {
+                                setAlbumOpen(false);
+                                setSearch('');
+                                setTaskGroup(null);
+                                setYardGroup(null);
+                                setCategory('rare');
+                                setPaletteOpen(true);
+                                refreshOwnLetters.current();
+                            }}
+                        />
+                    )}
+                    {/* the side panels stack upwards from the bottom left; closing one lets those above it move down */}
+                    <div className="world-left-stack">
+                    {PreviewHome && !loading && !ideasOpen && (
+                        <Suspense fallback={null}><PreviewHome find={findHomeBlock} /></Suspense>
+                    )}
                     {homePanel && home && hasHome && home.plot && (
                         <WorldHomePanel
                             home={home}
                             engine={engineRef.current}
+                            suggestions={home.status === 'completed' && yard.identity && yard.plot !== 'done' && (
+                                <HomeSuggestions key={yard.identity} identity={yard.identity} plot={yard.plot} find={findHomeBlock} />
+                            )}
                             entryHome={entryHome}
                             guideHidden={homeGuide.hidden || Boolean(ordinaryGuide)}
                             onGo={() => {
@@ -2920,23 +3065,6 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             onSave={saveHomeSettings}
                             onCopy={() => home.key && copyHomeLink(home.key)}
                             onClose={() => setHomePanel(false)}
-                        />
-                    )}
-                    {albumOpen && (
-                        <LetterAlbum
-                            onClose={() => setAlbumOpen(false)}
-                            onBuildHome={() => {
-                                setAlbumOpen(false);
-                                setIdeasTab('home');
-                                setIdeasOpen(true);
-                            }}
-                            onRare={() => {
-                                setAlbumOpen(false);
-                                setSearch('');
-                                setCategory('rare');
-                                setPaletteOpen(true);
-                                refreshOwnLetters.current();
-                            }}
                         />
                     )}
                     {plaqueKey && <WorldPlaquePanel homeKey={plaqueKey} onGo={(p) => goToPlot(p.plot)} onCopy={copyHomeLink} onClose={() => setPlaqueKey(null)} />}
@@ -2985,6 +3113,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             }
                         />
                     )}
+                    </div>
                     {tryTarget && tryPlan && (
                         <WorldTryPanel
                             plan={tryPlan}
@@ -3004,8 +3133,19 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         />
                     )}
                     {notice && (
-                        <div className={`world-notice ${notice.tone}`} role="status" aria-live="polite">
+                        <div data-testid={notice.idea ? 'world-ideas-notice' : undefined} className={`world-notice ${notice.tone}`} role="status" aria-live="polite">
                             <span>{t(notice.key, notice.values ?? {})}</span>
+                            {notice.idea && (
+                                <button type="button" className="btn btn-primary" onClick={() => {
+                                    const project = IDEAS.find(i => i.id === notice.idea);
+                                    if (project) {
+                                        setFeatured(project.id);
+                                        setIdeasTab(project.effort);
+                                        setIdeasOpen(true);
+                                    }
+                                    show(null);
+                                }}>{t('world.goal.open')}</button>
+                            )}
                             {notice.practice && (
                                 <button type="button" className="btn btn-primary" onClick={() => onNavigate('/')}>
                                     {t('world.practice')}
@@ -3017,7 +3157,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                                 </button>
                             )}
                             <button type="button" className="world-notice-close" onClick={() => show(null)} aria-label={t('world.close')}>
-                                ×
+                                &times;
                             </button>
                         </div>
                     )}
@@ -3029,17 +3169,17 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     {mode === 'build' && typeId && selected ? (
                         <>
                             {icons[typeId] && <img src={icons[typeId]} alt="" />}
-                            <strong>{name(typeId)}</strong> ·{' '}
+                            <strong>{name(typeId)}</strong> Р’В·{' '}
                             {selected.letters ? (
                                 // D191: a rare piece shows only its letters
                                 <span className="world-letters-price">{t('world.rare.price', { total: fmt(selected.letters.total), kinds: fmt(selected.letters.kinds) })}</span>
                             ) : (
                                 <>
-                                    {t('world.priceBuild', { price: fmt(buildPrice(selected)) })} ·{' '}
+                                    {t('world.priceBuild', { price: fmt(buildPrice(selected)) })} Р’В·{' '}
                                     {t('world.priceDestroy', { own: fmt(destroyPrice(selected, true)), price: fmt(destroyPrice(selected)) })}
                                 </>
                             )}
-                            {selected.rotatable && <> · {t('world.rotation', { deg: rot * 90 })}</>}
+                            {selected.rotatable && <> Р’В· {t('world.rotation', { deg: rot * 90 })}</>}
                         </>
                     ) : mode === 'build' ? (
                         <strong>{t('world.lookingAround')}</strong>
@@ -3074,7 +3214,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 ) : (
                     <span className={`world-hover${hoverLine?.bad ? ' bad' : ''}`}>
                         {hoverLine
-                            ? t(hoverLine.key, hoverLine.values ?? {}) + (hoverLine.at ? ` · ${hoverLine.at.join(', ')}` : '')
+                            ? t(hoverLine.key, hoverLine.values ?? {}) + (hoverLine.at ? ` Р’В· ${hoverLine.at.join(', ')}` : '')
                             : t(mode === 'build' ? (typeId ? 'world.hintBuild' : 'world.hintLook') : 'world.hintDestroy', {
                                   drag: t(dragRotate ? 'world.dragTurns' : 'world.dragMoves'),
                               })}

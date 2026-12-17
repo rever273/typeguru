@@ -20,6 +20,8 @@ import { readKeyboardView, TypingKeyboard } from '../components/TypingKeyboard';
 import { lastKeys } from '../offline/lastKeys';
 import { BookmarkHint, bookmarkHintDue, markBookmarkHintShown } from '../components/BookmarkHint';
 import { inviteAfterLesson } from '../components/WorldInvite';
+import { WorldGoalStrip, usePracticeGoal } from '../components/WorldGoalStrip';
+import { goalViewer } from '../components/worldGoal';
 import { CommunityStrip } from '../components/CommunityStrip';
 import { followInterfaceLanguage, hasStartedTyping, setLayoutSwitching } from '../typingLanguageDefault';
 import i18n from '../i18n';
@@ -169,19 +171,32 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
     // a guest with a solid history is told plainly, at most once a day, that it lives only in this browser (D137)
     // the lessons, and the XP and level once they are read: what the guest would lose, in their own figures
     const [risk, setRisk] = useState<{ lessons: number; xp?: number; level?: number } | null>(null);
+    const [goalOwner, setGoalOwner] = useState<string>();
+    const showWorldStrips = !syncingLayout && (screen.kind === 'keys' || (screen.kind === 'overview' && (error || down)));
+    const firstGuestTag = goalOwner === 'visitor' && screen.kind === 'keys' ? screen.plan.ownerTag : undefined;
+    useEffect(() => {
+        if (firstGuestTag) setGoalOwner(goalViewer({ guest: true, ownerTag: firstGuestTag }) ?? undefined);
+    }, [firstGuestTag]);
+    const worldGoal = usePracticeGoal(goalOwner === 'visitor' && (!showWorldStrips || firstGuestTag) ? undefined : goalOwner);
     const guest = useRef(false);
     useEffect(() => {
-        const load = () =>
-            api
+        let generation = 0;
+        const load = () => {
+            const revision = ++generation;
+            setGoalOwner(undefined);
+            void api
                 .fetchMe()
                 .then((m) => {
+                    if (revision !== generation) return;
+                    setGoalOwner(goalViewer(m) ?? undefined);
                     guest.current = m.guest;
                     if (!m.guest) setRisk(null);
                 })
                 .catch(() => undefined);
-        void load();
+        };
+        load();
         window.addEventListener('tg:auth', load);
-        return () => window.removeEventListener('tg:auth', load);
+        return () => { generation++; window.removeEventListener('tg:auth', load); };
     }, []);
     const reminder =
         risk != null ? (
@@ -399,7 +414,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                                 setLastReport(report);
                                 saveLastReport(report);
                                 cheerLesson(result);
-                                void inviteAfterLesson(result.highlights?.charsTotal);
+                                void inviteAfterLesson(result.highlights?.charsTotal, worldGoal.refresh());
                                 if (result.lessonNumber === 1 && !showStatsRef.current) setHighlightReport(true);
                                 // the plain warning about losing a guest's progress takes the place of the softer 5th/10th-lesson reminder
                                 if (guest.current && shouldWarnGuest(result.lessonNumber)) {
@@ -424,7 +439,10 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
             </div>
             {/* D168: the shared monument, under the keyboard */}
             {/* only once the keyboard stands (or the start failed): while it loads the strip would sit at the top and jump down when the keyboard appears */}
-            {!syncingLayout && (screen.kind === 'keys' || (screen.kind === 'overview' && (error || down))) && <CommunityStrip onNavigate={onNavigate} />}
+            {showWorldStrips && <>
+                <CommunityStrip onNavigate={onNavigate} />
+                <WorldGoalStrip model={worldGoal} onNavigate={onNavigate} />
+            </>}
         </section>
     );
 }

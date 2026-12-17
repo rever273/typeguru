@@ -508,7 +508,10 @@ export function homeRoutes(app: Hono<AppEnv>, deps: Deps, h: HomeHelpers): void 
         `SELECT h.home_key, h.completed_ms, h.min_x, h.min_z, h.max_x, h.max_z, h.tree_species, h.tree_x, h.tree_z, h.tree_chars_hw, h.plaque_style, h.plaque_stats,
            u.name, l.hidden AS board_hidden, l.xp_total, l.speed_wpm, l.speed_acc,
            (SELECT COALESCE(SUM(chars_total), 0) FROM owner_state WHERE owner_id = h.owner_id) AS chars,
-           h.guests_total, (SELECT COUNT(*) FROM world_home_visits v WHERE v.home_id = h.id AND v.day = ?2) AS guests_today
+           (SELECT COALESCE(SUM(errors_total), 0) FROM owner_state WHERE owner_id = h.owner_id) AS errors,
+           h.guests_total, (SELECT COUNT(*) FROM world_home_visits v WHERE v.home_id = h.id AND v.day = ?2) AS guests_today,
+           (SELECT COALESCE(SUM(count), 0) FROM world_letter_album a WHERE a.owner_id = h.owner_id)
+             + (SELECT COALESCE(SUM(j.value), 0) FROM world_letter_spends p, json_each(p.paid_json) j WHERE p.owner_id = h.owner_id) AS letters
          FROM world_homes h JOIN owners o ON o.id = h.owner_id LEFT JOIN "user" u ON u.id = h.owner_id LEFT JOIN leaderboard l ON l.user_id = h.owner_id
          WHERE h.home_key = ?1 AND h.status = 'completed' AND o.deleting_at IS NULL AND o.merged_into IS NULL`,
         key,
@@ -524,11 +527,12 @@ export function homeRoutes(app: Hono<AppEnv>, deps: Deps, h: HomeHelpers): void 
       style: styleOf(r.plaque_style),
       plot: [n(r.min_x), n(r.min_z), n(r.max_x), n(r.max_z)],
       guests: { today: n(r.guests_today), total: n(r.guests_total) },
+      letters: n(r.letters),
     };
     const tree = treeOf(r as unknown as HomeRow);
     if (tree) out.tree = tree;
     if (n(r.plaque_stats) === 1 && r.board_hidden !== null && !hidden) {
-      out.stats = { chars: n(r.chars), wpm: r.speed_wpm == null ? null : Math.round(n(r.speed_wpm)), accuracy: r.speed_acc == null ? null : Math.round(n(r.speed_acc) * 10) / 10, level: n(r.xp_total) > 0 ? levelFromTotal(n(r.xp_total)).level : null };
+      out.stats = { chars: n(r.chars), wpm: r.speed_wpm == null ? null : Math.round(n(r.speed_wpm)), accuracy: n(r.chars) > 0 ? Math.round(((n(r.chars) - n(r.errors)) / n(r.chars)) * 1000) / 10 : null, level: n(r.xp_total) > 0 ? levelFromTotal(n(r.xp_total)).level : null };
     }
     return c.json(out, 200, { "Cache-Control": "no-store" });
   });

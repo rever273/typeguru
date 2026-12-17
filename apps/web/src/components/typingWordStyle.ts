@@ -11,8 +11,11 @@ export const DEFAULT_WORD_STYLE: WordStyle = {
   pseudo: { color: null, bold: false, italic: true },
   markPseudo: true,
 };
-/** what the theme paints a word with while the colour is not chosen (the colour picker needs some value to show) */
-export const THEME_COLORS = { real: "#2e9e6b", pseudo: "#7a6cf0" } as const;
+/** what each theme paints a word with while the colour is not chosen (the colour picker needs some value to show) */
+export const THEME_COLORS = {
+  dark: { real: "#2e9e6b", pseudo: "#7a6cf0" },
+  light: { real: "#176a3b", pseudo: "#2f6fd8" },
+} as const;
 
 const look = (v: unknown, fallback: WordLook): WordLook => {
   const o = (v ?? {}) as Record<string, unknown>;

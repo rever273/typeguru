@@ -340,6 +340,11 @@ describe("TG_013 stage 6: the tree completes the home", () => {
       expect(shown.body).toMatchObject({ key, style: "starter", plot: expect.any(Array) });
       expect(shown.body.completedAt).toMatch(/^2026-/);
       expect(shown.body.stats).toBeUndefined();
+      expect(shown.body.letters).toBe(0);
+      // TG_014: letters collected = those in the album plus those spent on rare pieces
+      await db.prepare("INSERT INTO world_letter_album(owner_id, lang, letter, count) VALUES (?1, 'en', 'e', 7), (?1, 'ru', 'я', 2)").bind(a.id).run();
+      await db.prepare("INSERT INTO world_letter_spends(action_id, owner_id, paid_json, created_ms) VALUES (999999, ?1, ?2, 0)").bind(a.id, JSON.stringify({ "en:q": 3, "ru:я": 1 })).run();
+      expect((await raw(app, "GET", `/api/v1/world/home/${key}/plaque`)).body.letters).toBe(13);
       const text = JSON.stringify(shown.body);
       expect(text).not.toContain(a.id);
       expect(text).not.toContain(email);
@@ -465,8 +470,10 @@ describe("TG_013 stage 6: the tree completes the home", () => {
       await board(a.id);
       expect((await raw(app, "GET", `/api/v1/world/home/${key}/plaque`)).body.stats).toBeUndefined();
       expect((await put(app, clock, a, { showStats: true })).body.settings.showStats).toBe(true);
+      // the accuracy is the average over every typed character (not the best lesson's), across languages
+      await db.prepare("UPDATE owner_state SET errors_total = 1200 WHERE owner_id = ?1").bind(a.id).run();
       const withStats = await raw(app, "GET", `/api/v1/world/home/${key}/plaque`);
-      expect(withStats.body.stats).toEqual({ chars: 12_000, wpm: 61, accuracy: 98.8, level: expect.any(Number) });
+      expect(withStats.body.stats).toEqual({ chars: 12_000, wpm: 61, accuracy: 90, level: expect.any(Number) });
       expect(withStats.body.name).toBeTruthy();
       await board(a.id, 1);
       const hidden = await raw(app, "GET", `/api/v1/world/home/${key}/plaque`);

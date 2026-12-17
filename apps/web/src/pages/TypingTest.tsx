@@ -154,9 +154,9 @@ function TestReport({ run, onNext, onDone }: { run: TestRun; onNext: (() => void
         <h4 className="chart-title">{t("test.speedChart")}</h4>
         <Chart
           ariaLabel={t("test.speedChart")}
-          bars={{ color: "#6ab7ff", format: (v) => `${Math.round(v)} ${unit.toUpperCase()}` }}
-          bars2={{ color: "#f3c94d", format: (v) => `${Math.round(v)} ${unit.toUpperCase()}` }}
-          line2={{ color: "#c9d4e5", format: (v) => `${Math.round(v)} ${unit.toUpperCase()}`, behind: true }}
+          bars={{ color: "var(--tone-blue)", format: (v) => `${Math.round(v)} ${unit.toUpperCase()}` }}
+          bars2={{ color: "var(--tone-gold)", format: (v) => `${Math.round(v)} ${unit.toUpperCase()}` }}
+          line2={{ color: "var(--tone-silver)", format: (v) => `${Math.round(v)} ${unit.toUpperCase()}`, behind: true }}
           labelWidth={18}
           points={keys.map((k) => ({
             key: k.letter,
@@ -173,9 +173,9 @@ function TestReport({ run, onNext, onDone }: { run: TestRun; onNext: (() => void
         <h4 className="chart-title">{t("test.accChart")}</h4>
         <Chart
           ariaLabel={t("test.accChart")}
-          bars={{ color: "#51b788", format: (v) => String(Math.round(v)) }}
-          bars2={{ color: "#ef7777", format: (v) => String(Math.round(v)) }}
-          line={{ color: "#c9a7ff", format: (v) => `${Math.round(v)}%`, max: 100 }}
+          bars={{ color: "var(--tone-mint)", format: (v) => String(Math.round(v)) }}
+          bars2={{ color: "var(--tone-red)", format: (v) => String(Math.round(v)) }}
+          line={{ color: "var(--tone-lavender)", format: (v) => `${Math.round(v)}%`, max: 100 }}
           labelWidth={18}
           points={keys.map((k) => ({
             key: k.letter,

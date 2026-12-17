@@ -27,6 +27,224 @@
     --idk-bg: #251d3d;
     --on-accent: #0b1220;
     --focus: #6ea8fe;
+
+    /* Every colour that depends on the theme has a name here, with its light value in the block below. Colours that stay the
+       same in both themes are left in place: brand marks, finger zones, toast edges, the XP tiers and everything drawn inside
+       TypeWorld's scene (parchment, the album, labels floating over the map). */
+
+    /* shadows and dimming: black on the dark theme, a soft ink on the light one; an alpha is written as calc(N% * var(--shadow-k)) */
+    --shadow-rgb: 0 0 0;
+    --shadow-k: 1;
+    --backdrop: rgb(0 0 0 / 55%);
+    --backdrop-dense: rgb(0 0 0 / 60%);
+    --backdrop-soft: rgb(0 0 0 / 30%);
+    /* a faint wash of the text colour over a surface (hover, empty tracks, key faces): rgb(var(--tint-rgb) / alpha) */
+    --tint-rgb: 255 255 255;
+    /* panels floating over TypeWorld's scene: rgb(var(--glass-rgb) / alpha) */
+    --glass-rgb: 15 18 24;
+    --glass-navy-rgb: 16 24 36;
+    --glass-solid: #11171f;
+    --border-strong: #44536b;
+
+    /* tones: the same hue in every place it is used, lighter on dark and deeper on light so text in it stays readable */
+    --tone-violet: #a98bff;
+    --tone-purple: #b78bff;
+    --tone-lavender: #c9a7ff;
+    --tone-orange: #f0a35b;
+    --tone-green: #4fd18b;
+    --tone-mint: #51b788;
+    --tone-lime: #7bd88f;
+    --tone-blue: #6ab7ff;
+    --tone-gold: #f3c94d;
+    --tone-red: #ef7777;
+    --tone-cyan: #57f1dc;
+    --tone-slate: #9aa4b8;
+    --tone-silver: #c9d4e5;
+    --tone-highlight: #ffbd59;
+    --tone-deep-blue: #1d4ed8;
+    /* a colour given at run time (an XP tier) is darkened by this much to be read as text */
+    --tier-shade: 0%;
+
+    /* named colours of single features */
+    --title: #bcab33;
+    --link: #80baff;
+    --amber: #e0b04a;
+    --warn-sign: #f5b942;
+    --gold-border: #c9a227;
+    --gold-fg: #ffe08a;
+    --points-fg: #ffd666;
+    --letters-fg: #b9a2ff;
+    --letters-short: #7c6fa3;
+    --bad-fg: #ff8a80;
+    --go: #47d16c;
+    --hint-fg: #b9dafa;
+    --muted-strong: #bdc9d6;
+    --recap-fg: #f4dc92;
+    --recap-border: #d8b75f;
+    --caution-border: #eef0b9;
+    --caution-fg: #d6c44e;
+    --accent-hover-soft: #acd4ff;
+    --icon-detail-default: #ac96ff;
+    --track: #272e3a;
+    --meter-track: #5e5e5e;
+    --calc-bg: #202b39;
+    --calc-input-bg: #111923;
+    --calc-input-border: #75859b;
+    --calc-input-fg: #fff;
+    /* TypeWorld's gold points button */
+    --points-bg-1: #3a2a08;
+    --points-bg-2: #4a3510;
+    --points-bg-3: #5a4214;
+    --points-border: #b8892a;
+    --points-btn-fg: #ffe08a;
+    --points-btn-hover-fg: #fff0b8;
+    /* the backdrop behind a rendered house or plan picture */
+    --render-1: #344955;
+    --render-2: #1c2834;
+
+    /* the on-screen keyboard: a key pointed at, the hand under it */
+    --peek-bg: #e2e8f2;
+    --peek-fg: #1b2233;
+    --hand-1: #8298b2;
+    --hand-2: #566b85;
+    --hand-3: #344359;
+    --hand-edge: #aabed9;
+
+    /* Key Builder key caps */
+    --cap-empty: #3f4756;
+    --cap-row-empty: #303b50;
+    --cap-tone: #607086;
+    --cap-edge: #53627a;
+    --cap-body: #101722;
+    --cap-off-empty: #222b39;
+    --cap-off-fg: #738096;
+    --cap-off-bg: #1c2330;
+    --cap-next-empty: #34465d;
+    --cap-next-fg: #d9e6fa;
+    --cap-next-border: #7091b5;
+    --cap-next-bg: #253549;
+    --cap-fresh: #5b6b8c;
+    --cap-fresh-row: #475b83;
+    --cap-num: #8592a7;
+    /* the lightness of a key's speed fill under its letter (the letter is in --text) */
+    --chip-fill-l: 42%;
+}
+
+/* the light theme: only the values change, every rule keeps using the names above */
+:root[data-theme='light'] {
+    color-scheme: light;
+    --bg: #f3f5f9;
+    --surface: #ffffff;
+    --surface-2: #eef1f6;
+    --surface-3: #e9e2f7;
+    --text: #1b2230;
+    --muted: #5b6676;
+    --border: #d5dbe4;
+    --accent: #2f6fd8;
+    --accent-strong: #1f5bbf;
+    --text-icon: #7448d6;
+    --ok-bg: #e2f5e9;
+    --ok-fg: #176a3b;
+    --ok: #24a35a;
+    --warn-bg: #fcf2d4;
+    --warn-fg: #765200;
+    --warn: #c98a0c;
+    --err-bg: #fde8e7;
+    --err-fg: #a8271f;
+    --err: #d8413a;
+    --info-bg: #e5eefc;
+    --con-bg: #cfe5ee;
+    --info-fg: #1d4f99;
+    --idk: #7c5ce0;
+    --idk-bg: #efe9fd;
+    --on-accent: #ffffff;
+    --focus: #2f6fd8;
+
+    --shadow-rgb: 22 32 52;
+    --shadow-k: 0.4;
+    --backdrop: rgb(20 28 45 / 42%);
+    --backdrop-dense: rgb(20 28 45 / 48%);
+    --backdrop-soft: rgb(20 28 45 / 22%);
+    --tint-rgb: 22 32 52;
+    --glass-rgb: 255 255 255;
+    --glass-navy-rgb: 255 255 255;
+    --glass-solid: #ffffff;
+    --border-strong: #b7c1cf;
+
+    --tone-violet: #6a45d6;
+    --tone-purple: #7c4ddf;
+    --tone-lavender: #8a5ad8;
+    --tone-orange: #b85f12;
+    --tone-green: #15895a;
+    --tone-mint: #2b8f62;
+    --tone-lime: #2e9a4c;
+    --tone-blue: #1f6fc4;
+    --tone-gold: #a77600;
+    --tone-red: #cc3b3b;
+    --tone-cyan: #0b968a;
+    --tone-slate: #7f8aa0;
+    --tone-silver: #9aa7bb;
+    --tone-highlight: #e08600;
+    --tone-deep-blue: #1d4ed8;
+    --tier-shade: 45%;
+
+    --title: #857512;
+    --link: #1d64c4;
+    --amber: #a8730c;
+    --warn-sign: #b26f00;
+    --gold-border: #c9a227;
+    --gold-fg: #6e4f00;
+    --points-fg: #946400;
+    --letters-fg: #6a45d6;
+    --letters-short: #9387b8;
+    --bad-fg: #c4372c;
+    --go: #22974a;
+    --hint-fg: #2a5e92;
+    --muted-strong: #4d5a6c;
+    --recap-fg: #7f6100;
+    --recap-border: #c9a23f;
+    --caution-border: #c9b13a;
+    --caution-fg: #7d6c00;
+    --accent-hover-soft: #1f5bbf;
+    --icon-detail-default: #8a6be8;
+    --track: #e2e6ed;
+    --meter-track: #cfd5de;
+    --calc-bg: #eef1f6;
+    --calc-input-bg: #ffffff;
+    --calc-input-border: #a7b2c2;
+    --calc-input-fg: #1b2230;
+    --points-bg-1: #fff4d1;
+    --points-bg-2: #ffe9a8;
+    --points-bg-3: #ffdf85;
+    --points-border: #d4a52c;
+    --points-btn-fg: #6b4a00;
+    --points-btn-hover-fg: #523800;
+    --render-1: #eef3f8;
+    --render-2: #cdd9e5;
+
+    --peek-bg: #263048;
+    --peek-fg: #f2f5fa;
+    --hand-1: #c6d1de;
+    --hand-2: #a3b3c7;
+    --hand-3: #8396ae;
+    --hand-edge: #7d93b0;
+
+    --cap-empty: #d3dae4;
+    --cap-row-empty: #7f8ca2;
+    --cap-tone: #7a879c;
+    --cap-edge: #66748b;
+    --cap-body: #4a566a;
+    --cap-off-empty: #e6eaf0;
+    --cap-off-fg: #8a95a7;
+    --cap-off-bg: #eef1f5;
+    --cap-next-empty: #d4e1f0;
+    --cap-next-fg: #24446b;
+    --cap-next-border: #6f90b5;
+    --cap-next-bg: #e3ecf7;
+    --cap-fresh: #5d72a0;
+    --cap-fresh-row: #5d72a0;
+    --cap-num: #7a8699;
+    --chip-fill-l: 66%;
 }
 
 * {

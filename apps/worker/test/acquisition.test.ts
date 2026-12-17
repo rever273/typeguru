@@ -568,7 +568,7 @@ describe("private activity dashboard", () => {
     await env.DB.prepare("UPDATE owners SET last_seen_at = '2026-03-01T08:00:00.000Z' WHERE id = 'guest-1'").run();
     const result = await raw<any>(app, "GET", "/api/v1/admin/activity", { jar });
     expect(result.status).toBe(200);
-    expect(result.body.summary).toMatchObject({ total: 3, guests: 2, guestsCompleted: 1, users: 1, active1: 2, active7: 3, active30: 3, lastSeen: at });
+    expect(result.body.summary).toMatchObject({ total: 3, guests: 2, guestsCompleted: 1, users: 1, active1: 2, active7: 3, active30: 3, activeNow: 2, activeHour: 2, lastSeen: at });
     expect(result.body.daily).toEqual([{ day: '2026-03-02', people: 1, lessons: 3, activeMs: 5400000 }]);
     await env.DB.prepare("DELETE FROM owner_daily WHERE owner_id = 'guest-1'").run();
     expect((await raw<any>(app, "GET", "/api/v1/admin/activity", { jar })).body.summary.guestsCompleted).toBe(1);

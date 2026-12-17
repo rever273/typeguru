@@ -65,3 +65,22 @@ export function decideInvite(s: InviteState, wallet: Pick<WorldWallet, "balance"
   const next = done ? 0 : charsTotal + (INVITE_MARKS[shown]! - wallet.balance);
   return { state: { shown, done, check: next }, invite: { points: wallet.balance, first: s.shown === 0 } };
 }
+
+// Display quote for the static preview. Tests compare this with the full plan, including land.
+export const OFFER_HOME = 'cottage';
+export const OFFER_COST = 1429;
+const VISITED = 'tg_world_visited';
+const OFFER_SHOWN = 'tg_world_home_toast';
+export function markWorldVisited() {
+  try { localStorage.setItem(VISITED, '1'); } catch { /* optional */ }
+}
+export function markHomeToast() {
+  try { localStorage.setItem(OFFER_SHOWN, '1'); } catch { /* optional */ }
+}
+export function canOfferHome(wallet: Pick<WorldWallet,'balance'|'buildSpent'|'built'>) {
+  if (wallet.balance < OFFER_COST || wallet.buildSpent || wallet.built) return false;
+  try {
+    return !localStorage.getItem(VISITED) && !localStorage.getItem(OFFER_SHOWN)
+      && !localStorage.getItem('tg_world_home_invite') && !localStorage.getItem('tg_world_welcome_seen');
+  } catch { return false; }
+}

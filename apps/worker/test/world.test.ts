@@ -73,6 +73,39 @@ describe("the starting island (migration 0021)", () => {
   });
 });
 
+it("offers the album hint only before a signed-in player's first typing or build", async () => {
+  const clock = start();
+  const app = makeApp(clock);
+  const a = await player(app, clock, "album-typing@example.test");
+  const b = await player(app, clock, "album-builder@example.test");
+  const state = async (jar: Jar) => (await raw(app, "GET", "/api/v1/world/state", { jar })).body;
+
+  expect((await state(new Jar())).albumHintKey).toBeUndefined();
+  const key = (await state(a.jar)).albumHintKey;
+  expect(key).toMatch(/^[a-f0-9]{24}$/);
+  expect((await state(a.jar)).albumHintKey).toBe(key);
+  expect((await state(b.jar)).albumHintKey).not.toBe(key);
+
+  const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar: a.jar, body: {} })).body;
+  expect((await state(a.jar)).albumHintKey).toBe(key);
+  const abort = await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/abort`, {
+    jar: a.jar, body: { activeMs: 1000, charsTyped: 2, errors: 0 },
+  });
+  expect(abort.status).toBe(200);
+  expect((await state(a.jar)).albumHintKey).toBeUndefined();
+
+  await db.prepare("INSERT INTO world_wallet(owner_id, balance, updated_at) VALUES (?1, 100, 'x')").bind(b.id).run();
+  const placed = await build(app, clock, b, 0, 0, 0);
+  expect(placed.status).toBe(201);
+  expect((await state(b.jar)).albumHintKey).toBeUndefined();
+  const undone = await raw(app, "POST", "/api/v1/world/undo", {
+    jar: b.jar, body: { requestId: nextId(), actionId: placed.body.change[0] },
+  });
+  expect(undone.status).toBe(201);
+  expect((await state(b.jar))).toMatchObject({ wallet: { built: 0, earned: 0 } });
+  expect((await state(b.jar)).albumHintKey).toBeUndefined();
+});
+
 describe("TypeWorld points", () => {
   it("a completed lesson pays its text length once, also to a guest who never opened the world; a replay pays nothing", async () => {
     const clock = start();
@@ -1031,6 +1064,26 @@ describe("D151: administrators, bans, fair removals, the first view and bridges"
     expect((await build(app, clock, a, 2, 0, 0, "bridge_stone", { rot: 1 })).status).toBe(201);
     expect((await build(app, clock, a, 3, 0, 0, "grass")).status).toBe(201);
     expect((await build(app, clock, a, 1, 1, 0)).body.error.code).toBe("ON_FLAT");
+  });
+
+  it("a boat or a buoy floats anywhere within four cells of land without touching it: further out, or carried by another boat, is refused; a bridge extends the land", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 1000);
+    await build(app, clock, a, 0, 0, 0);
+    expect((await build(app, clock, a, 3, 0, 0, "rowboat")).status).toBe(201);
+    expect((await build(app, clock, a, 4, 0, 4, "buoy")).status).toBe(201);
+    for (const [x, z] of [[5, 0], [4, 5], [7, 0]] as const) {
+      const far = await build(app, clock, a, x, z === 0 ? 0 : 0, z, "rowboat");
+      expect(far.status).toBe(422);
+      expect(far.body.error.code).toBe("TOO_FAR_FROM_LAND");
+    }
+    // a bridge is land for this rule: a boat floats four cells past its end, and no further
+    for (let z = 1; z <= 3; z++) expect((await build(app, clock, a, 0, 0, -z, "bridge_wood")).status).toBe(201);
+    expect((await build(app, clock, a, 0, 0, -7, "rowboat")).status).toBe(201);
+    expect((await build(app, clock, a, 0, 0, -8, "rowboat")).body.error.code).toBe("TOO_FAR_FROM_LAND");
+    // land still has to touch land
+    expect((await build(app, clock, a, 9, 0, 9)).body.error.code).toBe("NO_ADJACENT_LAND");
   });
 });
 

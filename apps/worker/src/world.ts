@@ -1,6 +1,6 @@
 import type { Context, Hono } from "hono";
 import { WorldBanRequestSchema, WorldBuildCelebrationSchema, type WorldBuildCelebration, WorldPresenceSchema, WorldPerfReportSchema, type WorldPerfReport, type WorldPerfReportRow, WorldBuildRequestSchema, WorldDestroyRequestSchema, WorldUndoRequestSchema, type WorldActionResult, type WorldAdminUser, type WorldBlockInfo, type WorldChangeTuple, type WorldChanges, type WorldChunks, type WorldFigures, type WorldMode, type WorldState, type WorldTile, type WorldTileIndex, type WorldWallet, WORLD_TILE_CHUNKS } from "@typeguru/contracts";
-import { ACHIEVEMENTS, blockType, letterPayment, buildFactor, isSpecial, isUnlocked, unlockNeed, unlockProgress, type UnlockProgress, buildPrice, buildShapeError, CATALOG_VERSION, cellKey, chunkOf, flatError, holdsDecor, isWallDecor, packChunk, removalKind, removalPrice, slotOf, wallBehind, wallError, wouldFloat, WORLD, type Neighbour, type NeighbourAt, type PlacedBlock } from "@typeguru/core";
+import { ACHIEVEMENTS, blockType, letterPayment, buildFactor, isSpecial, isUnlocked, unlockNeed, unlockProgress, type UnlockProgress, buildPrice, buildShapeError, CATALOG_VERSION, cellKey, chunkOf, flatError, holdsDecor, isWallDecor, packChunk, removalKind, removalPrice, slotOf, wallBehind, wallError, floatingTypeIds, isFloating, SEA_PIECE_REACH, wouldFloat, WORLD, type Neighbour, type NeighbourAt, type PlacedBlock } from "@typeguru/core";
 import type { ZodType } from "zod";
 import { isAdmin } from "./acquisition.js";
 import { communityForgetStatements, communityMergeStatements } from "./community.js";
@@ -147,6 +147,7 @@ const RULE_STATUS: Record<string, 403 | 409 | 422 | 429> = {
   ROTATION_INVALID: 422,
   BLOCK_LOCKED: 403,
   NOT_ENOUGH_LETTERS: 409,
+  TOO_FAR_FROM_LAND: 422,
   ZONE_RESERVED: 403,
   HOME_PROTECTED: 403,
   HOME_FIXTURE: 403,
@@ -172,6 +173,7 @@ const RULE_TEXT: Record<string, string> = {
   ROTATION_INVALID: "This block cannot be turned that way",
   BLOCK_LOCKED: "This piece is not open for this account yet",
   NOT_ENOUGH_LETTERS: "Not enough letters in the album for this piece",
+  TOO_FAR_FROM_LAND: "A boat or a buoy floats at most 4 cells from land",
   ZONE_RESERVED: "This place is kept for a shared monument",
   HOME_PROTECTED: "This is somebody's protected home plot",
   HOME_FIXTURE: "A home's tree and name plaque are permanent",
@@ -356,7 +358,15 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const account = await accountOf(c);
     const shared = [s.prepare(META_SQL)];
     // an account: moderation, admin mode and its last standing hand build for the first view
-    if (account) shared.push(s.prepare("SELECT 1 AS blocked FROM world_blocked WHERE owner_id = ?1", account.id), s.prepare("SELECT 1 AS admin FROM user_roles WHERE user_id = ?1 AND role = 'admin'", account.id));
+    if (account) shared.push(s.prepare(
+      `SELECT EXISTS(SELECT 1 FROM world_blocked WHERE owner_id = ?1) AS blocked,
+         CASE WHEN EXISTS(SELECT 1 FROM world_wallet WHERE owner_id = ?1 AND (acted > 0 OR earned > 0))
+           THEN 0 ELSE (
+             NOT EXISTS(SELECT 1 FROM key_lessons WHERE owner_id = ?1 AND chars_typed > 0)
+             AND NOT EXISTS(SELECT 1 FROM typing_tests WHERE owner_id = ?1 AND chars_typed > 0)
+           ) END AS album_hint`,
+      account.id,
+    ), s.prepare("SELECT 1 AS admin FROM user_roles WHERE user_id = ?1 AND role = 'admin'", account.id));
     if (account && coast) shared.push(s.prepare(
       // its newest hand build that still stands: a monument's blocks signed with the account are not its home (by the partial index of 0034)
       "SELECT b.x, b.z FROM world_blocks b JOIN world_actions a ON a.id = b.id WHERE b.creator_id = ?1 AND a.kind = 'build' AND a.community = 0 ORDER BY b.id DESC LIMIT 1",
@@ -366,7 +376,8 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const { shared: rows, wallet, progress } = await readWorld(c, shared, true);
     const meta = rows[0]!.results[0];
     const mode = (meta?.mode as WorldMode | undefined) ?? "open";
-    const blocked = account ? rows[1]!.results.length > 0 : false;
+    const accountFlags = account ? rows[1]!.results[0] : undefined;
+    const blocked = n(accountFlags?.blocked) === 1;
     const admin = account ? rows[2]!.results.length > 0 : false;
     const state: WorldState = {
       revision: n(meta?.revision),
@@ -381,6 +392,10 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
       catalogVersion: CATALOG_VERSION,
       foreignDestroyLimit: n(meta?.foreign_destroy_limit),
     };
+    if (account && n(accountFlags?.album_hint) === 1) {
+      const key = await s.publicSeed(account.id);
+      if (key) state.albumHintKey = key;
+    }
     const home = account && coast ? rows[3]!.results[0] : undefined;
     if (home) state.home = [n(home.x), n(home.z)];
     if (coast) state.landChunks = rows[rows.length - 1]!.results.map((r) => [n(r.cx), n(r.cz), n(r.land)]);
@@ -751,6 +766,21 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
       async () => {
         // D167: a special piece needs its group of letters (an administrator builds anything); the progress only grows, so a check before
         // the insert is enough
+        // a boat or a buoy floats at most SEA_PIECE_REACH cells from land (a bridge counts as land, another boat or buoy does not)
+        if (isFloating(body.type) && !admin) {
+          const ids = floatingTypeIds();
+          const land = await s
+            .prepare(
+              `SELECT 1 FROM world_blocks WHERE y = 0 AND x BETWEEN ?1 AND ?2 AND z BETWEEN ?3 AND ?4 AND type NOT IN (SELECT value FROM json_each(?5)) LIMIT 1`,
+              body.x - SEA_PIECE_REACH,
+              body.x + SEA_PIECE_REACH,
+              body.z - SEA_PIECE_REACH,
+              body.z + SEA_PIECE_REACH,
+              JSON.stringify(ids),
+            )
+            .first();
+          if (!land) throw ruleError("TOO_FAR_FROM_LAND");
+        }
         if (type.letters && !admin) {
           // D191: an account's album pays (a guest has none); the build's batch takes them again, atomically
           const rows = (await accountOf(c))

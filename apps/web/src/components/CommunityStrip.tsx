@@ -29,7 +29,11 @@ function useSteady(el: HTMLElement | null): boolean {
         if (!el) return;
         let last = Number.NaN;
         let timer: ReturnType<typeof setTimeout> | undefined;
+        // focus mode lays the page out anew and hides the strip: its place there says nothing, so it is neither measured nor re-settled; the
+        // strip comes back exactly as it left, unless its place really moved meanwhile
+        const focused = () => document.body.classList.contains('typing-focus');
         const check = () => {
+            if (focused()) return;
             // the place on the page, not in the window: scrolling does not move it
             const top = el.getBoundingClientRect().top + window.scrollY;
             if (Math.abs(top - last) < 1) return;
@@ -44,7 +48,10 @@ function useSteady(el: HTMLElement | null): boolean {
         watch.observe(document.documentElement);
         if (el.parentElement) watch.observe(el.parentElement);
         window.addEventListener('resize', check);
+        const mode = new MutationObserver(() => !focused() && requestAnimationFrame(check));
+        mode.observe(document.body, { attributes: true, attributeFilter: ['class'] });
         return () => {
+            mode.disconnect();
             clearTimeout(timer);
             watch.disconnect();
             window.removeEventListener('resize', check);

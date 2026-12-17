@@ -16,7 +16,7 @@
     mask: var(--glyph) center / contain no-repeat;
 }
 .pi:not(.pi-google, .pi-github, .pi-telegram, .pi-discord, .pi-facebook, .pi-twitter)::after {
-    background-color: var(--icon-detail, #ac96ff);
+    background-color: var(--icon-detail, var(--icon-detail-default));
     -webkit-mask-image: var(--detail, linear-gradient(transparent, transparent));
     mask-image: var(--detail, linear-gradient(transparent, transparent));
 }
@@ -24,7 +24,7 @@
     --icon-detail: currentColor;
 }
 .tab-on .pi {
-    --icon-detail: #57f1dc;
+    --icon-detail: var(--tone-cyan);
 }
 @media (forced-colors: active) {
     .pi::before, .pi::after {

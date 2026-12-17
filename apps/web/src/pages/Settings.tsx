@@ -5,17 +5,29 @@ import { errorNote, note as message, type Note } from '../i18n/errors';
 import type { TypingSettings } from '../api';
 import { TYPING_LANGUAGES, layoutRecord, MAX_TRAINING_WPM, MIN_UNLOCK_WPM, settingsForLayout, TRAINING_TARGET_FIELDS, type TrainingTargets, type TypingLanguage } from '@typeguru/contracts';
 import { TypingSwitch } from '../components/typingLanguages';
+import { Flag } from '../components/Flag';
+import { LANGUAGES, setLanguage } from '../i18n';
+import { THEMES } from '../components/theme';
+import { useTheme } from '../components/useTheme';
 import { checkDisplayName, NO_EMAIL_DOMAIN, DEFAULT_DAILY_GOAL_MINUTES, DEFAULT_GOAL_WPM, DISPLAY_NAME_MAX, DISPLAY_NAME_MIN } from '@typeguru/contracts';
 import { readShowStats, saveShowStats, ShowStatsToggle } from './KeyBuilder';
 import { readTypingTextSize, saveTypingTextSize, MIN_TEXT_SIZE, MAX_TEXT_SIZE } from '../components/typingTextSize';
 import { readShowToasts, saveShowToasts } from '../components/cheers';
-import { keyboardViews, readKeyboardView, saveKeyboardView, type KeyboardView } from '../components/TypingKeyboard';
+import { defaultKeyboardLayout, KEY_ZONES, readKeyZones, saveKeyZones, keyboardLayoutGroups, keyboardLayouts, keyboardViews, readKeyboardLayout, readKeyboardView, saveKeyboardLayout, saveKeyboardView, STANDARD_LAYOUT, TypingKeyboard, type KeyboardGeometry, type KeyboardView } from '../components/TypingKeyboard';
 import { KEYBOARD_SIZE_STEP, MAX_KEYBOARD_SIZE, MIN_KEYBOARD_SIZE, readKeyboardSize, saveKeyboardSize } from '../components/keyboardSize';
 import { DEFAULT_WORD_STYLE, readWordStyle, saveWordStyle, THEME_COLORS, type WordLook, type WordStyle } from '../components/typingWordStyle';
 import { Avatar, bumpAvatarVersion } from '../components/Avatar';
 import { stripAvatarMetadata } from '../components/avatarImage';
 import { sharedSettingsPath } from '../components/sharedSettings';
 import { TrainingHelp } from '../components/TrainingDialog';
+
+const keyboardViewIcons: Record<KeyboardView, string> = {
+    none: 'pi-keyboard-view-none',
+    ansi: 'pi-keyboard',
+    iso: 'pi-keyboard-view-iso',
+    matrix: 'pi-keyboard-view-matrix',
+    split: 'pi-keyboard-view-split',
+};
 
 /** Resize locally, discard metadata, and store a small JPEG without an editing step. */
 async function avatarImage(file: File): Promise<string> {
@@ -200,6 +212,7 @@ const Title = ({ icon, text }: { icon: string; text: string }) => (
 export function Settings({ onNavigate }: { onNavigate: (path: string) => void }) {
     const [showStats, setShowStats] = useState(readShowStats);
     const [, refreshKeyboardView] = useState(0);
+    const layoutName = (id: string) => t(id === STANDARD_LAYOUT ? `settings.layout_standard_${draft?.typingLanguage ?? 'en'}` : `settings.layout_${id.replace(/-/g, '_')}`);
     const [keyboardSize, setKeyboardSize] = useState(readKeyboardSize);
     const [showToasts, setShowToasts] = useState(readShowToasts);
     const [textSize, setTextSize] = useState(readTypingTextSize);
@@ -215,7 +228,8 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
     const [saving, setSaving] = useState(false);
     const [help, setHelp] = useState(false);
     const [msg, setMsg] = useState<Note | null>(null);
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
+    const [theme, setTheme] = useTheme();
 
     useEffect(() => {
         api.fetchPracticeSettings()
@@ -278,14 +292,41 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
     return (
         <section aria-label={t('nav.settings')} className="settings-page ym-hide-content">
             <div className="card settings-card">
-                <Title icon="pi-language" text={t('settings.layout')} />
-                <TypingSwitch
-                    value={draft.typingLanguage}
-                    onChange={(typingLanguage) => set({ typingLanguage, typingLanguageAuto: false })}
-                    label={t('settings.layout')}
-                    group="set-layout"
-                />
-                <p className="muted small">{t('settings.layoutHelp')}</p>
+                <Title icon="pi-sliders-h" text={t('settings.main')} />
+                <div className="settings-fields settings-fields-main">
+                    <div className="settings-main-field">
+                        <span className="settings-label"><i className="pi pi-keyboard" aria-hidden="true" /> {t('settings.typingLanguage')}</span>
+                        <TypingSwitch
+                            value={draft.typingLanguage}
+                            onChange={(typingLanguage) => set({ typingLanguage, typingLanguageAuto: false })}
+                            label={t('settings.typingLanguage')}
+                            group="set-layout"
+                        />
+                        <p className="muted small">{t('settings.layoutHelp')}</p>
+                    </div>
+                    <div className="settings-main-field">
+                        <span className="settings-label"><i className="pi pi-language" aria-hidden="true" /> {t('language.label')}</span>
+                        <div className="segmented interface-switch" role="radiogroup" aria-label={t('language.label')}>
+                            {LANGUAGES.map((language) => (
+                                <label key={language.code} className={i18n.language === language.code ? 'on' : ''} lang={language.code}>
+                                    <input type="radio" name="set-interface-language" checked={i18n.language === language.code} onChange={() => setLanguage(language.code)} data-testid={`set-interface-${language.code}`} />
+                                    <Flag code={language.flag} decorative /> {language.name}
+                                </label>
+                            ))}
+                        </div>
+                    </div>
+                    <div className="settings-main-field">
+                        <span className="settings-label"><i className="pi pi-theme-switch" aria-hidden="true" /> {t('settings.theme')}</span>
+                        <div className="segmented" role="radiogroup" aria-label={t('settings.theme')}>
+                            {THEMES.map((option) => (
+                                <label key={option} className={theme === option ? 'on' : ''}>
+                                    <input type="radio" name="set-theme" checked={theme === option} onChange={() => setTheme(option)} data-testid={`set-theme-${option}`} />
+                                    <i className={`pi ${option === 'dark' ? 'pi-moon' : 'pi-sun'}`} aria-hidden="true" /> {t(option === 'dark' ? 'settings.themeDark' : 'settings.themeLight')}
+                                </label>
+                            ))}
+                        </div>
+                    </div>
+                </div>
             </div>
             <div className="card settings-card">
                 <div className="training-heading">
@@ -412,7 +453,7 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
             </div>
             <div className="card settings-card">
                 <Title icon="pi-desktop" text={t('settings.display')} />
-                <div className="settings-fields">
+                <div className="settings-fields settings-fields-display">
                     <div className="settings-col">
                         <Slider
                             icon="pi-calendar-clock"
@@ -426,47 +467,6 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
                             onChange={(v) => set({ typingDailyGoalMinutes: v })}
                             testId="set-daily-goal"
                         />
-                        <div className="settings-keyboard">
-                            <label className="settings-label" htmlFor="set-keyboard-view">
-                                <i className="pi pi-keyboard" aria-hidden="true" /> {t('settings.keyboard')}
-                            </label>
-                            <span className="settings-keyboard-row">
-                            <select
-                                id="set-keyboard-view"
-                                value={readKeyboardView(draft.typingLanguage)}
-                                onChange={(e) => {
-                                    const view = e.target.value as KeyboardView;
-                                    saveKeyboardView(view, draft.typingLanguage);
-                                    refreshKeyboardView((v) => v + 1);
-                                }}
-                                data-testid="set-keyboard-view"
-                            >
-                                {keyboardViews(draft.typingLanguage).map((view) => (
-                                    <option key={view} value={view}>
-                                        {t(`settings.keyboard_${view}`)}
-                                    </option>
-                                ))}
-                            </select>
-                            <input
-                                type="number"
-                                className="settings-keyboard-size"
-                                min={MIN_KEYBOARD_SIZE}
-                                max={MAX_KEYBOARD_SIZE}
-                                step={KEYBOARD_SIZE_STEP}
-                                value={keyboardSize}
-                                aria-label={t('settings.keyboardSize')}
-                                title={t('settings.keyboardSize')}
-                                onChange={(e) => {
-                                    const value = Math.round(Number(e.target.value) / KEYBOARD_SIZE_STEP) * KEYBOARD_SIZE_STEP;
-                                    if (value < MIN_KEYBOARD_SIZE || value > MAX_KEYBOARD_SIZE) return;
-                                    saveKeyboardSize(value);
-                                    setKeyboardSize(value);
-                                }}
-                                data-testid="set-keyboard-size"
-                            />
-                            <span className="muted">%</span>
-                            </span>
-                        </div>
                         <ShowStatsToggle
                             showIcon
                             checked={showStats}
@@ -496,6 +496,107 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
                             />{' '}
                             <i className="pi pi-bell" aria-hidden="true" /> {t('settings.toasts')}
                         </label>
+                        <div className="settings-keyboard">
+                            <label className="settings-label" htmlFor="set-keyboard-view">
+                                <i className="pi pi-keyboard" aria-hidden="true" /> {t('settings.keyboard')}
+                            </label>
+                            {keyboardLayouts(draft.typingLanguage).length > 1 && (
+                                <span className="settings-keyboard-row">
+                                    <select
+                                        id="set-keyboard-layout"
+                                        value={readKeyboardLayout(draft.typingLanguage)}
+                                        aria-label={t('settings.keyboardLayout')}
+                                        title={t('settings.keyboardLayout')}
+                                        onChange={(e) => {
+                                            saveKeyboardLayout(e.target.value, draft.typingLanguage);
+                                            refreshKeyboardView((v) => v + 1);
+                                        }}
+                                        data-testid="set-keyboard-layout"
+                                    >
+                                        <optgroup label={t('settings.layoutGroupDefault')}>
+                                            <option value={defaultKeyboardLayout(draft.typingLanguage)}>{layoutName(defaultKeyboardLayout(draft.typingLanguage))}</option>
+                                        </optgroup>
+                                        {(['popular', 'more'] as const).map((group) => {
+                                            const ids = keyboardLayoutGroups(draft.typingLanguage)[group];
+                                            return ids.length === 0 ? null : (
+                                                <optgroup key={group} label={t(group === 'popular' ? 'settings.layoutGroupPopular' : 'settings.layoutGroupMore')}>
+                                                    {ids.map((id) => <option key={id} value={id}>{layoutName(id)}</option>)}
+                                                </optgroup>
+                                            );
+                                        })}
+                                    </select>
+                                    {(['ansi', 'iso'] as KeyboardView[]).includes(readKeyboardView(draft.typingLanguage)) && (
+                                        <span className="segmented key-zones" role="radiogroup" aria-label={t('settings.zones')}>
+                                            {KEY_ZONES.map((zones) => (
+                                                <label key={zones} className={readKeyZones() === zones ? 'on' : ''} title={t(zones === 'standard' ? 'settings.zonesStandard' : 'settings.zonesSymmetric')}>
+                                                    <input
+                                                        type="radio"
+                                                        name="set-key-zones"
+                                                        checked={readKeyZones() === zones}
+                                                        aria-label={t(zones === 'standard' ? 'settings.zonesStandard' : 'settings.zonesSymmetric')}
+                                                        onChange={() => {
+                                                            saveKeyZones(zones);
+                                                            refreshKeyboardView((v) => v + 1);
+                                                        }}
+                                                        data-testid={`set-key-zones-${zones}`}
+                                                    />
+                                                    <i className={`pi ${zones === 'standard' ? 'pi-zones-standard' : 'pi-zones-symmetric'}`} aria-hidden="true" />
+                                                </label>
+                                            ))}
+                                        </span>
+                                    )}
+                                </span>
+                            )}
+                            <span className="settings-keyboard-row">
+                            <select
+                                id="set-keyboard-view"
+                                value={readKeyboardView(draft.typingLanguage)}
+                                onChange={(e) => {
+                                    const view = e.target.value as KeyboardView;
+                                    saveKeyboardView(view, draft.typingLanguage);
+                                    refreshKeyboardView((v) => v + 1);
+                                }}
+                                data-testid="set-keyboard-view"
+                            >
+                                {keyboardViews(draft.typingLanguage).map((view) => (
+                                    <option key={view} value={view}>
+                                        <i className={`pi keyboard-view-icon ${keyboardViewIcons[view]}`} aria-hidden="true" />
+                                        {t(`settings.keyboard_${view}`)}
+                                    </option>
+                                ))}
+                            </select>
+                            <input
+                                type="number"
+                                className="settings-keyboard-size"
+                                min={MIN_KEYBOARD_SIZE}
+                                max={MAX_KEYBOARD_SIZE}
+                                step={KEYBOARD_SIZE_STEP}
+                                value={keyboardSize}
+                                aria-label={t('settings.keyboardSize')}
+                                title={t('settings.keyboardSize')}
+                                onChange={(e) => {
+                                    const value = Math.round(Number(e.target.value) / KEYBOARD_SIZE_STEP) * KEYBOARD_SIZE_STEP;
+                                    if (value < MIN_KEYBOARD_SIZE || value > MAX_KEYBOARD_SIZE) return;
+                                    saveKeyboardSize(value);
+                                    setKeyboardSize(value);
+                                }}
+                                data-testid="set-keyboard-size"
+                            />
+                            <span className="muted">%</span>
+                            </span>
+                            {readKeyboardView(draft.typingLanguage) !== 'none' && (
+                                <div className="settings-keyboard-preview" data-testid="keyboard-preview">
+                                    <TypingKeyboard
+                                        key={`${draft.typingLanguage}-${keyboardSize}`}
+                                        next={null}
+                                        hands={false}
+                                        lang={draft.typingLanguage}
+                                        geometry={readKeyboardView(draft.typingLanguage) as KeyboardGeometry}
+                                        layout={readKeyboardLayout(draft.typingLanguage)}
+                                    />
+                                </div>
+                            )}
+                        </div>
                     </div>
                     <div>
                         <Slider
@@ -520,7 +621,7 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
                             <WordLookRow
                                 label={t('settings.realWords')}
                                 look={wordStyle.real}
-                                themeColor={THEME_COLORS.real}
+                                themeColor={THEME_COLORS[theme].real}
                                 onChange={(real) => changeWordStyle({ ...wordStyle, real })}
                                 testId="set-style-real"
                             />
@@ -528,7 +629,7 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
                                 <WordLookRow
                                     label={t('settings.pseudoWords')}
                                     look={wordStyle.pseudo}
-                                    themeColor={THEME_COLORS.pseudo}
+                                    themeColor={THEME_COLORS[theme].pseudo}
                                     onChange={(pseudo) => changeWordStyle({ ...wordStyle, pseudo })}
                                     testId="set-style-pseudo"
                                 >
@@ -576,6 +677,14 @@ function AccountCard({ onNavigate }: { onNavigate: (path: string) => void }) {
     const [confirming, setConfirming] = useState(false);
     const [word, setWord] = useState('');
     const [busy, setBusy] = useState(false);
+    // the hint on the name field is for those who have not renamed themselves yet (remembered in this browser)
+    const [nameChosen, setNameChosen] = useState(() => {
+        try {
+            return localStorage.getItem('tg_name_chosen') === '1';
+        } catch {
+            return false;
+        }
+    });
 
     useEffect(() => {
         api.fetchMe()
@@ -606,6 +715,7 @@ function AccountCard({ onNavigate }: { onNavigate: (path: string) => void }) {
             </div>
         );
     }
+    const nameHint = nameChosen ? undefined : t('settings.nameHint');
     const checked = checkDisplayName(name);
     const changed = checked.ok && checked.name !== me.user.name;
     const save = () => {
@@ -614,6 +724,12 @@ function AccountCard({ onNavigate }: { onNavigate: (path: string) => void }) {
         api.saveDisplayName(checked.name)
             .then((r) => {
                 setName(r.name);
+                try {
+                    localStorage.setItem('tg_name_chosen', '1');
+                } catch {
+                    /* unavailable: the hint shows again next time */
+                }
+                setNameChosen(true);
                 setMe((m) => (m?.user ? { ...m, user: { ...m.user, name: r.name } } : m));
                 setNote(message('settings.nameSaved'));
                 api.announceAuth();
@@ -677,13 +793,14 @@ function AccountCard({ onNavigate }: { onNavigate: (path: string) => void }) {
             <Title icon="pi-user" text={t('settings.account')} />
             <div className="account-layout">
                 <div className="account-profile">
-                    <label htmlFor="account-display-name" className="settings-label account-label">
-                        <i className="pi pi-id-card" aria-hidden="true" /> {t('settings.displayName')}
+                    <label htmlFor="account-display-name" className="settings-label account-label" title={nameHint}>
+                        <i className="pi pi-id-card" aria-hidden="true" /> {t('settings.displayName')}{nameHint && <i className="pi pi-info-circle account-name-info" aria-hidden="true" />}
                     </label>
                     <div className="account-name-row">
                         <input
                             id="account-display-name"
                             className="ym-disable-keys"
+                            title={nameHint}
                             type="text"
                             value={name}
                             onChange={(e) => {
@@ -749,54 +866,54 @@ function AccountCard({ onNavigate }: { onNavigate: (path: string) => void }) {
                             <i className="pi pi-sign-out" aria-hidden="true" /> {t('common.logOut')}
                         </button>
                     </p>
+                    <div className="account-delete">
+                        <p><i className="pi pi-trash" aria-hidden="true" /> {t('settings.deleteTitle')}</p>
+                        <p className="muted small">{t('settings.deleteHelp')}</p>
+                        {!confirming ? (
+                            <p>
+                                <button type="button" className="btn" onClick={() => setConfirming(true)} data-testid="delete-open">
+                                    <i className="pi pi-trash" aria-hidden="true" /> {t('settings.deleteOpen')}
+                                </button>
+                            </p>
+                        ) : (
+                            <>
+                                <label className="account-delete-label">
+                                    {t('settings.deleteType')}
+                                    <input
+                                        className="ym-disable-keys"
+                                        type="text"
+                                        value={word}
+                                        onChange={(e) => setWord(e.target.value)}
+                                        autoComplete="off"
+                                        data-testid="delete-word"
+                                    />
+                                </label>
+                                <p>
+                                    <button
+                                        type="button"
+                                        className="btn btn-primary"
+                                        onClick={() => void remove()}
+                                        disabled={busy || word !== 'DELETE'}
+                                        data-testid="delete-confirm"
+                                    >
+                                        <i className="pi pi-trash" aria-hidden="true" /> {t('settings.deleteConfirm')}
+                                    </button>{' '}
+                                    <button
+                                        type="button"
+                                        className="btn"
+                                        onClick={() => {
+                                            setConfirming(false);
+                                            setWord('');
+                                        }}
+                                        disabled={busy}
+                                    >
+                                        <i className="pi pi-times" aria-hidden="true" /> {t('common.cancel')}
+                                    </button>
+                                </p>
+                            </>
+                        )}
+                    </div>
                 </div>
-            </div>
-            <div className="account-delete">
-                <Title icon="pi-trash" text={t('settings.deleteTitle')} />
-                <p className="muted small">{t('settings.deleteHelp')}</p>
-                {!confirming ? (
-                    <p>
-                        <button type="button" className="btn" onClick={() => setConfirming(true)} data-testid="delete-open">
-                            <i className="pi pi-trash" aria-hidden="true" /> {t('settings.deleteOpen')}
-                        </button>
-                    </p>
-                ) : (
-                    <>
-                        <label className="account-delete-label">
-                            {t('settings.deleteType')}
-                            <input
-                                className="ym-disable-keys"
-                                type="text"
-                                value={word}
-                                onChange={(e) => setWord(e.target.value)}
-                                autoComplete="off"
-                                data-testid="delete-word"
-                            />
-                        </label>
-                        <p>
-                            <button
-                                type="button"
-                                className="btn btn-primary"
-                                onClick={() => void remove()}
-                                disabled={busy || word !== 'DELETE'}
-                                data-testid="delete-confirm"
-                            >
-                                <i className="pi pi-trash" aria-hidden="true" /> {t('settings.deleteConfirm')}
-                            </button>{' '}
-                            <button
-                                type="button"
-                                className="btn"
-                                onClick={() => {
-                                    setConfirming(false);
-                                    setWord('');
-                                }}
-                                disabled={busy}
-                            >
-                                <i className="pi pi-times" aria-hidden="true" /> {t('common.cancel')}
-                            </button>
-                        </p>
-                    </>
-                )}
             </div>
             {note && (
                 <p className="muted small" role="status">

@@ -301,14 +301,36 @@ describe("D161: street, harbour and winter pieces", () => {
     for (const c of ["street", "harbor", "winter"] as const) expect(BLOCK_CATEGORIES).toContain(c);
     for (const t of fresh) expect(t.cost).toBeGreaterThan(0);
   });
-  it("boats and buoys float at sea level next to land, and nothing stands on them", () => {
+  it("boats and buoys float at sea level near land, and nothing stands on them", () => {
     for (const id of ["rowboat", "sailboat", "buoy"]) {
       expect(buildShapeError(id, 1, 0, 0, 0)).toBeNull();
       expect(buildShapeError(id, 1, 1, 0, 0)).toBe("ON_WATER_ONLY");
     }
     expect(placementError(sea(["0,0,0"]), "rowboat", 1, 0, 0, 0)).toBeNull();
-    expect(placementError(sea(["0,0,0"]), "rowboat", 3, 0, 0, 0)).toBe("NO_ADJACENT_LAND");
+    expect(placementError(sea(["0,0,0"]), "rowboat", 3, 0, 0, 0)).toBeNull();
+    expect(placementError(sea(["0,0,0"]), "rowboat", 5, 0, 0, 0)).toBe("TOO_FAR_FROM_LAND");
     expect(placementError(sea(["0,0,0", "1,0,0"]), "red_brick", 1, 1, 0, 0)).toBe("NOTHING_ON_TOP");
+  });
+  it("a boat or a buoy floats anywhere within four cells of land, no neighbour needed; another boat does not count as land, a bridge does", () => {
+    const world = (cells: Record<string, string>): MapView => ({ has: (x, y, z) => `${x},${y},${z}` in cells, typeAt: (x, y, z) => cells[`${x},${y},${z}`], land: Object.keys(cells).length });
+    const coast = world({ "0,0,0": "grass" });
+    for (const id of ["rowboat", "sailboat", "buoy"]) {
+      expect(placementError(coast, id, 1, 0, 0, 0)).toBeNull();
+      expect(placementError(coast, id, 4, 0, 0, 0)).toBeNull();
+      expect(placementError(coast, id, 4, 0, 4, 0)).toBeNull();
+      expect(placementError(coast, id, 5, 0, 0, 0)).toBe("TOO_FAR_FROM_LAND");
+      expect(placementError(coast, id, -3, 0, 5, 0)).toBe("TOO_FAR_FROM_LAND");
+    }
+    // another boat is not land: a boat at 4 does not carry the next one to 8
+    const chain = world({ "0,0,0": "grass", "4,0,0": "rowboat" });
+    expect(placementError(chain, "rowboat", 5, 0, 0, 0)).toBe("TOO_FAR_FROM_LAND");
+    // the end of a bridge is land: a boat floats four cells past it
+    const bridge = world({ "0,0,0": "grass", "1,0,0": "bridge_wood", "2,0,0": "bridge_wood", "3,0,0": "bridge_wood" });
+    expect(placementError(bridge, "rowboat", 7, 0, 0, 0)).toBeNull();
+    expect(placementError(bridge, "rowboat", 8, 0, 0, 0)).toBe("TOO_FAR_FROM_LAND");
+    // land itself still has to touch land; the administrator is free
+    expect(placementError(coast, "grass", 2, 0, 0, 0)).toBe("NO_ADJACENT_LAND");
+    expect(placementError(coast, "rowboat", 9, 0, 0, 0, true)).toBeNull();
   });
   it("street, harbour and winter things stand on land; a crate is a block that stacks anywhere", () => {
     for (const id of ["traffic_light", "barrel", "snowman", "christmas_tree"]) {

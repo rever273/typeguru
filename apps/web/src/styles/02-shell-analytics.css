@@ -11,7 +11,7 @@
     font-size: 1.5rem;
     margin: 0 auto 0.25rem;
     max-width: 76rem;
-    color: #bcab33;
+    color: var(--title);
 }
 .topbar nav {
     display: flex;
@@ -240,7 +240,7 @@ select {
 .account-session p { overflow-wrap: anywhere; }
 .account-name-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; width: 100%; }
 .account-name-row input { flex: 1 1 14rem; max-width: 24rem; min-width: 0; }
-.account-delete { border-top: 1px solid var(--border); padding-top: 0.75rem; }
+.account-delete { border-top: 1px solid var(--border); padding-top: 0.75rem; align-self: stretch; margin-top: 0.5rem; }
 .account-delete-label input { width: min(100%, 18rem); }
 @media (max-width: 700px) { .account-layout { grid-template-columns: 1fr; } }
 .settings-card input[type='number'],

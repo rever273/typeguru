@@ -1,0 +1,64 @@
+import { useEffect, useState } from 'react';
+import { blockType, planHome, recipeProblem } from '@typeguru/core';
+import { fetchMe } from '../../api';
+import { goalKey, goalViewer, readGoal, saveGoal, type ProjectRef, type GoalQuote } from '../../components/worldGoal';
+import { IDEAS, ideaCost } from '../ideas';
+
+export function quoteProject(project: ProjectRef): GoalQuote | null {
+    try {
+        if (project.kind === 'idea') {
+            const idea = IDEAS.find(i => i.id === project.id);
+            if (!idea || idea.blocks.some(b => blockType(b.type)?.letters)) return null;
+            return { project, points: ideaCost(idea).points };
+        }
+        if (recipeProblem(project.recipe)) return null;
+        const plan = planHome(project.recipe);
+        if (plan.elements.some(b => b.required && blockType(b.type)?.letters)) return null;
+        return { project, points: plan.cost.total };
+    } catch { return null; }
+}
+
+// Share the existing World identity read between the daily checklist and saved projects.
+export function useWorldViewer(signedIn?: boolean) {
+    const [viewer, setViewer] = useState<string | null>();
+    useEffect(() => {
+        if (signedIn === undefined) return;
+        let live = true;
+        const load = () => {
+            setViewer(undefined);
+            void fetchMe().then(me => {
+                if (live) setViewer(goalViewer(me));
+            }, () => { if (live) setViewer(null); });
+        };
+        load();
+        window.addEventListener('tg:auth', load);
+        return () => { live = false; window.removeEventListener('tg:auth', load); };
+    }, [signedIn]);
+    return viewer;
+}
+
+export function useProjectGoal(viewer?: string | null) {
+    const [stored, setStored] = useState<{ tag: string; goal: GoalQuote | null }>();
+    const [failed, setFailed] = useState(false);
+    useEffect(() => {
+        if (!viewer) return;
+        const load = () => {
+            const saved = readGoal(viewer);
+            const goal = saved && quoteProject(saved.project);
+            if (saved && saved.points !== goal?.points) saveGoal(viewer, goal);
+            setStored({ tag: viewer, goal });
+        };
+        const sync = (e: StorageEvent) => { if (e.key === goalKey(viewer)) load(); };
+        load();
+        window.addEventListener('storage', sync);
+        return () => window.removeEventListener('storage', sync);
+    }, [viewer]);
+    const goal = stored && stored.tag === viewer ? stored.goal : null;
+    const set = (next: GoalQuote | null) => {
+        if (!viewer) return;
+        const ok = saveGoal(viewer, next);
+        setFailed(!ok);
+        if (ok) setStored({ tag: viewer, goal: next });
+    };
+    return { goal, set, failed, ready: !!viewer && stored?.tag === viewer };
+}

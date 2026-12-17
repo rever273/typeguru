@@ -141,16 +141,17 @@ function keyProgressSeries(settings: KeySettings, rows: readonly Row[], inWindow
   return out;
 }
 
+/** a calendar day moved by whole days (pure date arithmetic: a daylight-saving change never skips or repeats a day) */
+const dayShift = (day: string, by: number): string => new Date(Date.parse(day + "T00:00:00Z") + by * 86_400_000).toISOString().slice(0, 10);
+
 /** the first calendar day of a window (null for all time) in the learner's time zone */
-export const windowStart = (days: number | null, timezone: string, now: Date): string | null => (days === null ? null : localDateIn(timezone, new Date(now.getTime() - (days - 1) * 86_400_000)));
+export const windowStart = (days: number | null, timezone: string, now: Date): string | null => (days === null ? null : dayShift(localDateIn(timezone, now), -(days - 1)));
 
 function dateList(days: number | null, timezone: string, now: Date, minDate: string | null): string[] {
   if (days !== null) {
+    const today = localDateIn(timezone, now);
     const out: string[] = [];
-    for (let i = days - 1; i >= 0; i--) {
-      const d = new Date(now.getTime() - i * 86_400_000);
-      out.push(localDateIn(timezone, d));
-    }
+    for (let i = days - 1; i >= 0; i--) out.push(dayShift(today, -i));
     return out;
   }
   if (!minDate) return [];
@@ -209,7 +210,7 @@ export function statsFrom(data: KeyData, settings: KeySettings, src: StatsSource
   let charStreak: Stats["series"]["charStreak"];
   let keyProgress: Stats["series"]["keyProgress"];
   if (perLesson) {
-    duration = finished.map((r) => ({ at: r.at, value: Math.round(r.rec.activeMs / 1000), status: r.rec.status as string }));
+    duration = finished.filter(inWindow).map((r) => ({ at: r.at, value: Math.round(r.rec.activeMs / 1000), status: r.rec.status as string }));
     charStreak = finished.filter(inWindow).map((r) => ({ at: r.at, value: r.rec.bestCharStreak, status: r.rec.status as string }));
     keyProgress = keyProgressSeries(settings, rows, inWindow);
   } else {

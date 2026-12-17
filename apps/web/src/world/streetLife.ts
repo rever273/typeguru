@@ -193,7 +193,7 @@ export function nextLane(lane: Lane, at: Lookup): Lane | undefined {
 
 /** Decorative street traffic and an occasional parrot. Only visible props occupy the shared batch. */
 export class StreetLife {
-  readonly mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshLambertMaterial(), maxCars * 10 + 14);
+  readonly mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshLambertMaterial(), maxCars * 10 + 24);
   private readonly streets = new Set<Block>();
   private readonly windows = new Set<Block>();
   private readonly cars: Car[] = [];
@@ -395,7 +395,16 @@ export class StreetLife {
       this.root.setPosition(w.x, w.y, w.z);
       this.box(0, 0.5, 0.506, 0.64, 0.59 * opening, 0.012, 0x222738);
       const tilt = opening * 1.32;
-      this.box(0, 0.795 - 0.295 * Math.cos(tilt), 0.523 + 0.295 * Math.sin(tilt), 0.655, 0.59, 0.03, 0x9bc5ce, -tilt);
+      // The sash copies the placed window: a frame in its own colour around four glass panes.
+      const frame = w.type === "window_wood" ? 0x8a5a3b : w.type === "window_shutters" ? 0x3f7a5a : 0xf4f4f0;
+      const cos = Math.cos(tilt), sin = Math.sin(tilt);
+      const part = (lx: number, ly: number, pw: number, ph: number, depth: number, colour: number) =>
+        this.box(lx, 0.795 + ly * cos + 0.015 * sin, 0.523 - ly * sin + 0.015 * cos, pw, ph, depth, colour, -tilt);
+      part(0, -0.295, 0.655, 0.59, 0.02, frame);
+      for (const [lx, ly] of [[-0.145, -0.1475], [0.145, -0.1475], [-0.145, -0.4425], [0.145, -0.4425]] as const)
+        part(lx, ly, 0.24, 0.245, 0.034, 0x8fcbe6);
+      part(0, -0.295, 0.05, 0.59, 0.04, frame);
+      part(0, -0.295, 0.655, 0.05, 0.04, frame);
     }
     if (t < 0.42) return;
     const flight = t - 0.42;

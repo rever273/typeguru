@@ -28,9 +28,9 @@ export function StatsSummary({ figures: s, unit }: { figures: SummaryFigures; un
       {/* the grid fills column by column: each pair below is one column, the first of the pair on the top row */}
       {stat(fmtTotalTime(s.totalActiveMs / 1000), t("stats.totalTime"))}
       {stat(String(s.completed), t("stats.completed"))}
-      {stat(fmtSpeed(s.currentCpm, unit, false), t("stats.current", { unit: u, goal: fmtSpeed(s.goalCpm, unit, false) }), t("stats.currentTitle"), true)}
+      {stat(fmtSpeed(s.currentCpm, unit, false), t("stats.current", { unit: u, goal: fmtSpeed(s.goalCpm, unit, false) }), t("stats.currentTitle"))}
       {stat(s.avgAccuracy === null ? "—" : `${Math.round(s.avgAccuracy)}%`, t("stats.avgAccuracy"))}
-      {stat(s.avgWpm === null ? "—" : fmtSpeed(s.avgWpm * 5, unit, false), t("stats.avgSpeed", { unit: u }))}
+      {stat(s.avgWpm === null ? "—" : fmtSpeed(s.avgWpm * 5, unit, false), t("stats.avgSpeed", { unit: u }), t("stats.avgSpeedTitle"), true)}
       {stat(s.totalChars.toLocaleString(currentLocale()), t("stats.chars"), t("stats.charsTitle"))}
       {stat(s.maxWpm === null ? "—" : fmtSpeed(s.maxWpm * 5, unit, false), t("stats.bestSpeed", { unit: u }))}
       {stat(String(s.bestCharStreak ?? "?"), t("stats.streak"), t("stats.streakTitle"))}

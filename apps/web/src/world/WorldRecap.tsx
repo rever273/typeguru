@@ -23,6 +23,7 @@ export function WorldRecap({
     ready,
     revision,
     busy,
+    onVisible,
     ensure,
     host,
 }: {
@@ -33,6 +34,7 @@ export function WorldRecap({
     revision: () => number;
     /** a shared link, a placement or another first-run prompt is in the way */
     busy: boolean;
+    onVisible: (shown: boolean) => void;
     ensure: (keys: Array<[number, number]>) => Promise<void>;
     host: HTMLElement | null;
 }) {
@@ -142,6 +144,11 @@ export function WorldRecap({
         [],
     );
 
+    const visible = Boolean(stops && phase !== 'done' && (phase !== 'prompt' || !busy));
+    useEffect(() => {
+        onVisible(visible);
+        return () => onVisible(false);
+    }, [visible, onVisible]);
     if (!stops || phase === 'done') return null;
     if (phase === 'prompt') {
         if (busy) return null;

@@ -113,8 +113,8 @@ details summary {
     gap: 0.5rem 0.9rem;
 }
 .xp-track {
-    --c: #6ea8fe;
-    --c2: #3d8bfd;
+    --c: var(--accent);
+    --c2: var(--accent-strong);
     position: relative;
     display: flex;
     align-items: center;
@@ -178,7 +178,7 @@ details summary {
     border-radius: 0.55rem;
     background: var(--surface);
     border: 1px solid color-mix(in srgb, var(--c) 50%, var(--border));
-    box-shadow: 0 8px 22px rgb(0 0 0 / 45%);
+    box-shadow: 0 8px 22px rgb(var(--shadow-rgb) / calc(45% * var(--shadow-k)));
     font-size: 0.78rem;
     line-height: 1.45;
     opacity: 0;
@@ -195,7 +195,7 @@ details summary {
     position: relative;
     display: inline-flex;
     margin-left: 0.3rem;
-    color: #f5b942;
+    color: var(--warn-sign);
     cursor: help;
 }
 .xp-guest .pi {
@@ -210,8 +210,8 @@ details summary {
     padding: 0.5rem 0.65rem;
     border-radius: 0.55rem;
     background: var(--surface);
-    border: 1px solid #f5b942;
-    box-shadow: 0 8px 22px rgb(0 0 0 / 45%);
+    border: 1px solid var(--warn-sign);
+    box-shadow: 0 8px 22px rgb(var(--shadow-rgb) / calc(45% * var(--shadow-k)));
     color: var(--text, inherit);
     font-size: 0.78rem;
     font-weight: 500;
@@ -582,20 +582,13 @@ details summary {
     align-items: center;
     justify-content: center;
     padding: 1rem;
-    background: rgba(0, 0, 0, 0.55);
+    background: var(--backdrop);
 }
 .top-card {
     width: 100%;
     max-width: 46rem;
     max-height: 90vh;
     overflow-y: auto;
-}
-.top-card .stat-grid-2 .stat {
-    background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
-}
-.top-card .stat-grid-2 .stat .stat-num {
-    color: var(--accent);
 }
 /* the card is a scrolling column: its parts keep their height (the layout switch was squeezed to nothing on short screens) */
 .top-card > * {
@@ -655,8 +648,17 @@ details summary {
 }
 
 .activity-dialog { width: min(760px, 95vw); max-height: 90vh; overflow: auto; padding: 1.25rem; }
+/* the dialog is a scrolling flex column: its parts keep their height instead of being squeezed (the charts vanished on short screens) */
+.activity-dialog > * { flex-shrink: 0; }
 .activity-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .activity-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; }
+/* the second row: the five "active in" figures side by side (two columns on a narrow screen) */
+.activity-grid-active { grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: .6rem; }
+@media (max-width: 640px) { .activity-grid-active { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* the figure on top, the label under it: the figures line up whatever the label's length, and every label gets room for two lines */
+.activity-grid-active .activity-metric { padding: .6rem .7rem; gap: .25rem; }
+.activity-grid-active .activity-metric strong { order: -1; font-size: 1.7rem; line-height: 1.1; }
+.activity-grid-active .activity-metric span { font-size: .8rem; line-height: 1.25; min-height: 2.5em; color: var(--muted); }
 .activity-metric span { overflow-wrap: anywhere; }
 .activity-metric { border: 1px solid var(--border, #bbb); border-radius: .5rem; padding: .7rem; display: flex; flex-direction: column; }
 .activity-metric strong { font-size: 1.6rem; }

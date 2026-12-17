@@ -49,3 +49,26 @@ export function playBlockSound(effect: keyof typeof effects) {
   const ready = ctx.state === "running" ? Promise.resolve() : ctx.resume();
   void ready.then(play).catch(() => {});
 }
+
+/** A short local crowd clap, generated once per completion with no external sample. */
+export function playDailyApplause() {
+  const ctx = sharedAudioContext();
+  if (!ctx || ctx.state !== "running") return;
+  const sample = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+  const out = sample.getChannelData(0);
+  for (let i = 0; i < 48; i++) {
+    const start = Math.floor(Math.random() * out.length * 0.86);
+    const level = 0.08 * (1 - start / out.length);
+    for (let j = 0; j < ctx.sampleRate * 0.09; j++) {
+      out[start + j] = out[start + j]! + (Math.random() * 2 - 1) * level * Math.exp(-j / (ctx.sampleRate * 0.021));
+    }
+  }
+  const source = ctx.createBufferSource();
+  source.buffer = sample;
+  const filter = ctx.createBiquadFilter();
+  filter.type = "bandpass";
+  filter.frequency.value = 1450;
+  filter.Q.value = 0.65;
+  source.connect(filter).connect(ctx.destination);
+  source.start();
+}

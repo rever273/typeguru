@@ -111,7 +111,7 @@
     font-size: 0.75rem;
     font-weight: 700;
     line-height: 1;
-    color: var(--tier);
+    color: color-mix(in srgb, var(--tier), #000 var(--tier-shade));
     white-space: nowrap;
 }
 .topbar .xp-bar > span {
@@ -216,7 +216,7 @@
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 0.6rem;
-    box-shadow: 0 10px 28px rgb(0 0 0 / 45%);
+    box-shadow: 0 10px 28px rgb(var(--shadow-rgb) / calc(45% * var(--shadow-k)));
 }
 .hdr-dropdown button {
     display: flex;

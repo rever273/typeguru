@@ -732,6 +732,8 @@ export interface WorldHomePlaque {
   stats?: { chars: number; wpm: number | null; accuracy: number | null; level: number | null };
   /** walkers of open pages who knocked and went in: distinct visitors today (UTC) and all visits so far (one per visitor and day) */
   guests: { today: number; total: number };
+  /** TG_014: letters the owner has picked up so far (those in the album plus those spent on rare pieces) */
+  letters: number;
 }
 /** TG_014: the caller's letter album. A guest or an account without a finished home has an empty album and no letters around */
 export interface WorldLetters {
@@ -940,6 +942,8 @@ export interface WorldState {
   revision: number;
   figures: WorldFigures;
   wallet: WorldWallet;
+  /** Opaque account key for the one-time album hint, present before any saved typing or world edits. */
+  albumHintKey?: string;
   /** a signed-in account (guests see the world and earn points; building needs an account) */
   signedIn: boolean;
   /** the account may edit now (signed in, not blocked, world not read-only) */

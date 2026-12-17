@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { HOME_MATERIALS, ridgeOf, FAMILY_SPECS, HOME_FAMILIES, planHome, randomRecipe, recipeProblem, seededRandom, type HomeFamily, type HomeRecipe } from '@typeguru/core';
 import type { WorldEngine } from './engine';
+import { GoalButton, type GoalControl } from './goals/GoalButton';
 
 type Patch = Partial<HomeRecipe>;
 
@@ -16,10 +17,10 @@ const range = (lo: number, hi: number): number[] => Array.from({ length: hi - lo
 
 /**
  * TG_013 stage 2: the home designer (the "My Home" tab). A large live picture of the saved-style recipe, a few contextual controls that
- * only offer combinations that work, material swatches of compatible pieces, and "Another design". Local only: nothing is saved
- * or built here; "Try on the map" hands the recipe to the map preview.
+ * only offer combinations that work, material swatches of compatible pieces, and "Another design".
+ * A saved target stays in this browser. "Try on the map" hands the recipe to the map preview.
  */
-export function WorldHome({ engine, recipe, onChange, onTry, cancelChoice }: { cancelChoice?: ReactNode; engine: WorldEngine; recipe: HomeRecipe; onChange: (r: HomeRecipe) => void; onTry: () => void }) {
+export function WorldHome({ goal, engine, recipe, onChange, onTry, cancelChoice }: { goal: GoalControl; cancelChoice?: ReactNode; engine: WorldEngine; recipe: HomeRecipe; onChange: (r: HomeRecipe) => void; onTry: () => void }) {
     const { t } = useTranslation();
     const spec = FAMILY_SPECS[recipe.family];
     // the picture does not change with the turn of the whole home
@@ -138,6 +139,7 @@ export function WorldHome({ engine, recipe, onChange, onTry, cancelChoice }: { c
             </div>
             </div><div className="world-home-actions">
                 {cancelChoice}
+                <GoalButton control={goal} project={{ kind: 'home', recipe }} />
                 <button type="button" className="btn" onClick={another}>
                     <i className="pi pi-refresh" aria-hidden="true" /> {t('world.home.another')}
                 </button>

@@ -320,7 +320,8 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
       s.prepare(`SELECT COUNT(*) total, SUM(o.kind = 'guest') guests, SUM(o.kind = 'user') users,
         SUM(CASE WHEN o.kind = 'guest' AND EXISTS (SELECT 1 FROM key_lessons l WHERE l.owner_id = o.id AND l.status = 'completed') THEN 1 ELSE 0 END) guestsCompleted,
         SUM(o.last_seen_at >= ?1) active1, SUM(o.last_seen_at >= ?2) active7, SUM(o.last_seen_at >= ?3) active30,
-        MAX(CASE WHEN NOT EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = o.id AND r.role = 'admin') THEN o.last_seen_at END) lastSeen FROM owners o WHERE ${filter}`, since(1), since(7), since(30)),
+        SUM(o.last_seen_at >= ?4) activeNow, SUM(o.last_seen_at >= ?5) activeHour,
+        MAX(CASE WHEN NOT EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = o.id AND r.role = 'admin') THEN o.last_seen_at END) lastSeen FROM owners o WHERE ${filter}`, since(1), since(7), since(30), new Date(now.getTime() - 10 * 60_000).toISOString(), new Date(now.getTime() - 60 * 60_000).toISOString()),
       s.prepare(`SELECT d.day, COUNT(DISTINCT d.owner_id) people, SUM(d.lessons) lessons, SUM(d.active_ms) activeMs
         FROM owner_daily d JOIN owners o ON o.id = d.owner_id
         WHERE ${filter} AND d.day >= ?1 AND d.day <= ?2 AND d.lessons > 0 GROUP BY d.day ORDER BY d.day`, day, today),

@@ -36,6 +36,7 @@ export interface Cheer {
   to?: string;
   /** how long it stays, when longer than usual */
   ms?: number;
+  homeOffer?: { guest: boolean; preview?: boolean };
 }
 
 export const CHAR_MILESTONES = [1000, 2500, 5000, 10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000] as const;

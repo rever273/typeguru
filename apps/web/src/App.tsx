@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from './components/LanguageSwitcher';
 import './i18n';
 import { AccountBar } from './components/AccountBar';
+import { useTheme } from './components/useTheme';
 import { WorldAbout } from './world/WorldAbout';
 import { XpBadge } from './components/XpBadge';
 import { About } from './components/About';
@@ -75,6 +76,7 @@ const pageAtPath = (pathname: string): Page =>
 
 export function App() {
     const { t, i18n } = useTranslation();
+    const [theme] = useTheme();
     const home = HOME_PATHS[i18n.language as SiteLanguage] ?? '/';
     const [page, setPage] = useState<Page>(() => pageAtPath(window.location.pathname));
     const go = (path: string) => {
@@ -120,7 +122,7 @@ export function App() {
                 <div className="topbar-inner">
                     <a className="brand" href={home} onClick={link(home)} aria-label={t('nav.home', { site: SITE_NAME })}>
                         <img className="brand-mark" src="/brand/logo-mark.svg" alt="" />
-                        <img className="brand-wordmark" src="/brand/logo-text.svg" alt="TypeGuru" width={216} height={48} />
+                        <img className="brand-wordmark" src={theme === 'light' ? '/brand/logo-text-light.svg' : '/brand/logo-text.svg'} alt="TypeGuru" width={216} height={48} />
                     </a>
                     <nav aria-label={t('nav.main')}>
                         <div className="tab-group">

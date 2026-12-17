@@ -1,34 +1,48 @@
-import * as THREE from "three";
-import { CHUNK_CELLS, COAST_SIZE, CoastMask, FAR_SIZE, FAR_STEP } from "./coast";
-import { cloudShader } from "./sky";
+import * as THREE from 'three';
+import { CHUNK_CELLS, COAST_SIZE, CoastMask, FAR_SIZE, FAR_STEP } from './coast';
+import { cloudShader } from './sky';
 
 /** Add coast colour to the existing Lambert material so Three still handles fog and lighting. */
 export function coastalWater(map: THREE.Texture, mask: CoastMask) {
-  const texture = new THREE.DataTexture(mask.data, COAST_SIZE, COAST_SIZE, THREE.RGBAFormat);
-  texture.magFilter = texture.minFilter = THREE.LinearFilter;
-  texture.needsUpdate = true;
-  const origin = { value: new THREE.Vector2(mask.x, mask.z) };
-  // D165: the far sea, one texel per chunk, blended between chunk centres
-  const farTexture = new THREE.DataTexture(mask.far, FAR_SIZE, FAR_SIZE, THREE.RedFormat);
-  farTexture.magFilter = farTexture.minFilter = THREE.LinearFilter;
-  farTexture.needsUpdate = true;
-  const farOrigin = { value: new THREE.Vector2(mask.farDataX, mask.farDataZ) };
-  const waveTime = { value: 0 };
-  const material = new THREE.MeshLambertMaterial({ color: 0x9fe3ff, map });
-  const shallow = { value: new THREE.Color(0x46cfbc) };
-  const deep = { value: new THREE.Color(0x1f63a8) };
-  const open = { value: new THREE.Color(0x154a8a) };
-  const abyss = { value: new THREE.Color(0x061c3e) };
-  const sky = new THREE.Color(0xa9dcf2);
-  material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, {
-      coastMask: { value: texture }, coastOrigin: origin, shallowTint: shallow, deepTint: deep, openTint: open, abyssTint: abyss, waveTime, farMask: { value: farTexture }, farOrigin,
-    });
-    shader.vertexShader = "varying vec2 waterXZ;\n" + shader.vertexShader.replace("#include <begin_vertex>", `
+    const texture = new THREE.DataTexture(mask.data, COAST_SIZE, COAST_SIZE, THREE.RGBAFormat);
+    texture.magFilter = texture.minFilter = THREE.LinearFilter;
+    texture.needsUpdate = true;
+    const origin = { value: new THREE.Vector2(mask.x, mask.z) };
+    // D165: the far sea, one texel per chunk, blended between chunk centres
+    const farTexture = new THREE.DataTexture(mask.far, FAR_SIZE, FAR_SIZE, THREE.RedFormat);
+    farTexture.magFilter = farTexture.minFilter = THREE.LinearFilter;
+    farTexture.needsUpdate = true;
+    const farOrigin = { value: new THREE.Vector2(mask.farDataX, mask.farDataZ) };
+    const waveTime = { value: 0 };
+    const material = new THREE.MeshLambertMaterial({ color: 0x9fe3ff, map });
+    const shallow = { value: new THREE.Color(0x46cfbc) };
+    const deep = { value: new THREE.Color(0x1f63a8) };
+    const open = { value: new THREE.Color(0x154a8a) };
+    const abyss = { value: new THREE.Color(0x061c3e) };
+    const sky = new THREE.Color(0xa9dcf2);
+    material.onBeforeCompile = (shader) => {
+        Object.assign(shader.uniforms, {
+            coastMask: { value: texture },
+            coastOrigin: origin,
+            shallowTint: shallow,
+            deepTint: deep,
+            openTint: open,
+            abyssTint: abyss,
+            waveTime,
+            farMask: { value: farTexture },
+            farOrigin,
+        });
+        shader.vertexShader =
+            'varying vec2 waterXZ;\n' +
+            shader.vertexShader.replace(
+                '#include <begin_vertex>',
+                `
       #include <begin_vertex>
       waterXZ = (modelMatrix * vec4(position, 1.0)).xz;
-    `);
-    shader.fragmentShader = `
+    `,
+            );
+        shader.fragmentShader =
+            `
       varying vec2 waterXZ;
       uniform sampler2D coastMask;
       uniform vec2 coastOrigin;
@@ -39,7 +53,10 @@ export function coastalWater(map: THREE.Texture, mask: CoastMask) {
       uniform sampler2D farMask;
       uniform vec2 farOrigin;
       uniform float waveTime;
-    ` + shader.fragmentShader.replace("#include <map_fragment>", `
+    ` +
+            shader.fragmentShader.replace(
+                '#include <map_fragment>',
+                `
       #include <map_fragment>
       vec2 uvCoast = (waterXZ - coastOrigin + 0.5) / ${COAST_SIZE}.0;
       vec4 painted = texture2D(coastMask, uvCoast);
@@ -63,31 +80,73 @@ export function coastalWater(map: THREE.Texture, mask: CoastMask) {
       float tide = sin(waveTime * 1.2 + waterXZ.x * 0.85 + waterXZ.y * 0.58);
       float edge = coast.g + 0.018 * tide + 0.05 * crest;
       float band = smoothstep(0.74, 0.79, edge) * (1.0 - smoothstep(0.80, 0.84, edge));
-      diffuseColor.rgb = mix(diffuseColor.rgb, shallowTint, smoothstep(0.0, 0.96, coast.r) * 0.72);
+      // Trace a short refracted ray through submerged block columns near land.
+      float footprint = max(fwidth(waterXZ.x), fwidth(waterXZ.y));
+      float detail = (1.0 - smoothstep(0.10, 0.32, footprint)) * smoothstep(0.84, 0.90, mask.b);
+      float shallows = smoothstep(0.0, 0.96, coast.r) * 0.31;
+      vec3 bedColor = diffuseColor.rgb;
+      if (detail > 0.0) {
+        vec2 ray = -vec2(viewMatrix[0].z, viewMatrix[2].z) / max(viewMatrix[1].z, 0.78);
+        vec2 start = waterXZ + 0.5;
+        vec2 cell = floor(start);
+        vec2 strideXZ = 1.0 / max(abs(ray), vec2(0.00001));
+        vec2 boundary = (0.5 + sign(ray) * (cell + 0.5 - start)) * strideXZ;
+        float entry = 0.0;
+        float sideLight = 1.0;
+        for (int i = 0; i < 4; ++i) {
+          float leave = min(boundary.x, boundary.y);
+          vec2 cellUV = (cell - coastOrigin + 0.5) / ${COAST_SIZE}.0;
+          vec4 tile = texture2D(coastMask, cellUV);
+          // Two level terraces, with more water visible over the deeper row.
+          bool innerShelf = tile.r > 0.65;
+          float depth = tile.b > 0.98 ? 0.0 : (innerShelf ? 0.34 : 0.82);
+          if (tile.a > 0.5 && tile.r > 0.27 && depth < leave) {
+            float hit = max(entry, depth);
+            vec2 local = abs(start + ray * hit - cell - 0.5);
+            float rim = smoothstep(0.45 - footprint, 0.5, max(local.x, local.y));
+            float light = entry > depth ? sideLight : 1.0 - 0.08 * rim;
+            vec3 surface = mix(bedColor, shallowTint, 0.49);
+            float opacity = (innerShelf ? 0.35 : 0.25) * (1.0 - smoothstep(depth + 0.12, depth + 0.77, hit));
+            bedColor = mix(bedColor, surface * light, opacity);
+            break;
+          }
+          if (leave >= 1.59) break;
+          entry = leave;
+          vec2 axis = boundary.x < boundary.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+          sideLight = axis.x > 0.5 ? 0.50 : 0.68;
+          cell += axis * sign(ray);
+          boundary += axis * strideXZ;
+        }
+      }
+      diffuseColor.rgb = mix(mix(diffuseColor.rgb, shallowTint, shallows), bedColor, detail);
       float foam = band * max(0.0, 0.055 + 0.17 * tide + 0.16 * crest);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.99, 0.97), foam + crest * (0.22 + 0.18 * tide));
-    `);
-    // the drifting cloud shadows reach the sea too (sky.ts)
-    cloudShader(shader);
-  };
-  return {
-    material, texture,
-    farTexture,
-    updateOrigin: () => {
-      origin.value.set(mask.x, mask.z);
-      farOrigin.value.set(mask.farDataX, mask.farDataZ);
-      farTexture.needsUpdate = true;
-    },
-    // All orthographic sight lines share one angle. Tint existing uniforms when the
-    // view changes rather than computing a reflection per fragment.
-    setViewAngle: (polar: number) => {
-      const light = (1 - Math.cos(polar)) ** 2;
-      material.color.setHex(0x9fe3ff).lerp(sky, light);
-      shallow.value.setHex(0x46cfbc).lerp(sky, light * 0.42);
-      deep.value.setHex(0x1f63a8).lerp(sky, light * 0.35);
-      open.value.setHex(0x154a8a).lerp(sky, light * 0.23);
-      abyss.value.setHex(0x061c3e).lerp(sky, light * 0.1);
-    },
-    setTime: (seconds: number) => { waveTime.value = seconds; },
-  };
+    `,
+            );
+        // the drifting cloud shadows reach the sea too (sky.ts)
+        cloudShader(shader);
+    };
+    return {
+        material,
+        texture,
+        farTexture,
+        updateOrigin: () => {
+            origin.value.set(mask.x, mask.z);
+            farOrigin.value.set(mask.farDataX, mask.farDataZ);
+            farTexture.needsUpdate = true;
+        },
+        // All orthographic sight lines share one angle. Tint existing uniforms when the
+        // view changes rather than computing a reflection per fragment.
+        setViewAngle: (polar: number) => {
+            const light = (1 - Math.cos(polar)) ** 2;
+            material.color.setHex(0x9fe3ff).lerp(sky, light);
+            shallow.value.setHex(0x46cfbc).lerp(sky, light * 0.42);
+            deep.value.setHex(0x1f63a8).lerp(sky, light * 0.35);
+            open.value.setHex(0x154a8a).lerp(sky, light * 0.23);
+            abyss.value.setHex(0x061c3e).lerp(sky, light * 0.1);
+        },
+        setTime: (seconds: number) => {
+            waveTime.value = seconds;
+        },
+    };
 }

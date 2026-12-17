@@ -7,7 +7,7 @@ const at = (x: number, y = 1, z = 0, type = "street_lamp") => ({ x, y, z, rot: 0
 
 describe("TG_013 stage 10: pieces that react", () => {
   it("knows only real catalog pieces", () => {
-    for (const id of ["mailbox", "street_lamp", "great_bell", "fountain", "door_wood", "lighthouse_lamp", "telescope", "rocket", "globe", "wall_clock"]) expect(interactionOf(id)).toBeDefined();
+    for (const id of ["mailbox", "street_lamp", "great_bell", "fountain", "door_wood", "lighthouse_lamp", "telescope", "rocket", "globe", "wall_clock", "treasure_chest", "torch", "snowman", "wise_owl", "robot", "dragon_egg", "typewriter", "gift_box", "rubber_duck", "hot_air_balloon", "mushroom_red", "cactus", "manhole_cover", "fire_hydrant"]) expect(interactionOf(id)).toBeDefined();
     for (const id of ["grass", "red_brick", "cat", "piano", "vending_machine", undefined]) expect(interactionOf(id)).toBeUndefined();
   });
 
@@ -29,6 +29,45 @@ describe("TG_013 stage 10: pieces that react", () => {
     expect(fx.play(at(50, 1, 0, "great_bell"), true, 0)).toBe(true);
     for (let i = 0; i < 20; i++) fx.update(0.1);
     expect(fx.playing).toBe(0);
+    fx.dispose();
+  });
+});
+
+describe("small pieces", () => {
+  it("each plays to its end and cleans up", () => {
+    const fx = new Interactions();
+    ["torch", "snowman", "wise_owl", "robot", "dragon_egg", "typewriter", "gift_box", "rubber_duck", "hot_air_balloon", "mushroom_red", "mushroom_brown", "cactus", "manhole_cover", "fire_hydrant", "great_bell"].forEach((type, x) => {
+      expect(fx.play(at(x, 1, 0, type), false, 0)).toBe(true);
+      for (let i = 0; i < 40; i++) fx.update(0.1);
+      expect(fx.playing).toBe(0);
+      expect(fx.play(at(x, 1, 0, type), true, 5000)).toBe(true);
+      for (let i = 0; i < 20; i++) fx.update(0.1);
+      expect(fx.playing).toBe(0);
+    });
+    expect(fx.group.children).toHaveLength(0);
+    fx.dispose();
+  });
+});
+
+describe("treasure chest", () => {
+  it("opens with a different surprise each time, runs to the end and cleans up, also with reduced motion", () => {
+    const fx = new Interactions();
+    const chest = at(3, 1, 4, "treasure_chest");
+    const seen = new Set<number>();
+    let now = 0;
+    for (let i = 0; i < 6; i++) {
+      expect(fx.play(chest, false, now)).toBe(true);
+      const variants = (fx as unknown as { effects: Array<{ variant?: number }> }).effects.map((e) => e.variant);
+      seen.add(variants[variants.length - 1]!);
+      for (let j = 0; j < 40; j++) fx.update(0.1);
+      expect(fx.playing).toBe(0);
+      now += COOLDOWN_MS + 1;
+    }
+    expect([...seen].sort()).toEqual([0, 1, 2]);
+    expect(fx.play(chest, true, now)).toBe(true);
+    for (let i = 0; i < 20; i++) fx.update(0.1);
+    expect(fx.playing).toBe(0);
+    expect(fx.group.children).toHaveLength(0);
     fx.dispose();
   });
 });
@@ -85,4 +124,31 @@ it("plays a build celebration at its world position and disposes it when it ends
   expect(interactions.playBuild(21, 4, 3, true)).toBe(true);
   expect(interactions.update(1.3)).toBe(false);
   interactions.dispose();
+});
+
+describe("pieces drawn in moving parts", () => {
+  it("hides the standing block, plays with its own pieces and puts the block back", async () => {
+    const { vi } = await import("vitest");
+    vi.resetModules();
+    vi.doMock("../src/world/textures", async () => {
+      const THREE = await import("three");
+      return { faceMaterial: () => new THREE.MeshBasicMaterial() };
+    });
+    const mod = await import("../src/world/interactions");
+    const fx = new mod.Interactions();
+    const log: string[] = [];
+    fx.hooks.suppress = (b, on) => log.push(`${b.type}:${on}`);
+    const types = ["wise_owl", "great_bell", "rubber_duck", "gift_box", "mushroom_red", "cactus", "manhole_cover", "treasure_chest"];
+    types.forEach((type, x) => {
+      expect(fx.play(at(x, 1, 0, type), false, 0)).toBe(true);
+      const effect = (fx as unknown as { effects: Array<{ rep?: Record<string, unknown>; chest?: unknown }> }).effects.at(-1)!;
+      expect(effect.rep !== undefined || effect.chest !== undefined).toBe(true);
+      for (let i = 0; i < 45; i++) fx.update(0.1);
+      expect(fx.playing).toBe(0);
+    });
+    expect(log.filter((l) => l.endsWith(":true"))).toHaveLength(types.length);
+    expect(log.filter((l) => l.endsWith(":false"))).toHaveLength(types.length);
+    fx.dispose();
+    vi.doUnmock("../src/world/textures");
+  });
 });

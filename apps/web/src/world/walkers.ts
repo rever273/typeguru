@@ -166,7 +166,7 @@ function spawn(from: Path, code: number) {
     height: 0.88 + (code * 7 % 11) * 0.02, width: 0.9 + (code * 3 % 11) * 0.02,
     gesture: null as Gesture | null, elapsed: 0, duration: 0, cooldown: 0,
     fixture: null as Fixture | null, reply: false,
-    facing: 0, targetX: 0, targetZ: 0, seatHeight: 0,
+    facing: 0, heading: NaN, targetX: 0, targetZ: 0, seatHeight: 0,
   };
 }
 
@@ -177,14 +177,20 @@ type Person = ReturnType<typeof spawn> & {
   /** this page's own walker: only its visits are reported */
   own?: boolean;
   visit?: Visit;
+  /** a U-turn at a dead end: the walker circles the end of the path on its lane instead of side-stepping across it */
+  turn?: { lx: number; lz: number; s: number; a: number };
   /** home key -> UTC day of this walker's last visit there */
   visited?: Map<string, number>;
 };
 const laneX = (p: Person) => (p.to.z - p.from.z) * p.lane;
 const laneZ = (p: Person) => (p.from.x - p.to.x) * p.lane;
-const worldX = (p: Person) => p.from.x + (p.to.x - p.from.x) * p.progress +
+const turnAt = (p: Person) => {
+  const t = p.turn!, c = Math.cos(t.s * t.a), n = Math.sin(t.s * t.a);
+  return { x: t.lx * c - t.lz * n, z: t.lx * n + t.lz * c };
+};
+const worldX = (p: Person) => p.turn ? p.from.x + turnAt(p).x : p.from.x + (p.to.x - p.from.x) * p.progress +
   THREE.MathUtils.lerp(p.offsetX, laneX(p), THREE.MathUtils.smoothstep(p.progress, 0, 0.36));
-const worldZ = (p: Person) => p.from.z + (p.to.z - p.from.z) * p.progress +
+const worldZ = (p: Person) => p.turn ? p.from.z + turnAt(p).z : p.from.z + (p.to.z - p.from.z) * p.progress +
   THREE.MathUtils.lerp(p.offsetZ, laneZ(p), THREE.MathUtils.smoothstep(p.progress, 0, 0.36));
 
 function pause(p: Person, gesture: Gesture, duration: number, facing: number) {
@@ -529,7 +535,15 @@ export class Walkers {
         if (p.elapsed >= p.duration) resume(p);
       } else {
         p.cooldown = Math.max(0, p.cooldown - dt);
-        p.progress += dt * p.speed;
+        if (p.turn) {
+          p.turn.a += dt * p.speed / Math.hypot(p.turn.lx, p.turn.lz);
+          if (p.turn.a >= Math.PI) {
+            p.offsetX = -p.turn.lx;
+            p.offsetZ = -p.turn.lz;
+            p.turn = undefined;
+            p.progress = 0;
+          }
+        } else p.progress += dt * p.speed;
       }
       if (p.progress >= 1) {
         p.progress--;
@@ -539,9 +553,17 @@ export class Walkers {
         const next = options.length ? pick(options) : p.from;
         p.offsetX = laneX(p);
         p.offsetZ = laneZ(p);
+        const dead = next === p.from;
+        if (dead) {
+          // tangent at the start of the circle must point along the walking direction
+          const lx = p.offsetX, lz = p.offsetZ;
+          const along = (p.to.x - p.from.x) * -lz + (p.to.z - p.from.z) * lx;
+          p.turn = { lx, lz, s: along >= 0 ? 1 : -1, a: 0 };
+        }
         p.from = p.to;
         p.to = next;
-        if (this.knockIn(p)) p.progress = 0;
+        if (dead) p.progress = 0;
+        else if (this.knockIn(p)) p.progress = 0;
         else if (p.cooldown === 0 && Math.random() < 0.2) {
           p.progress = 0;
           this.stop(p);
@@ -560,7 +582,18 @@ export class Walkers {
       const returning = p.fixture && remaining < 0.85;
       const stumble = p.gesture === "stumble" ? p.elapsed / p.duration : 0;
       const glance = stumble > 0.4 ? Math.sin((stumble - 0.4) * Math.PI / 0.6) * 2.35 : 0;
-      const angle = visit ? p.facing + (visit.out ? Math.PI : 0) : p.gesture ? p.facing + Math.PI * (returning ? 1 : sit) + glance : Math.atan2(dx, dz);
+      // on the road the heading eases round the shortest way, so a turn at a corner or a dead end is a smooth turn, not a snap
+      let wanted = Math.atan2(dx, dz);
+      if (p.turn) {
+        const o = turnAt(p);
+        wanted = Math.atan2(-p.turn.s * o.z, p.turn.s * o.x);
+      }
+      if (!Number.isFinite(p.heading) || visit || p.gesture || p.turn) p.heading = wanted;
+      else {
+        const diff = Math.atan2(Math.sin(wanted - p.heading), Math.cos(wanted - p.heading));
+        p.heading += diff * Math.min(1, dt * 9);
+      }
+      const angle = visit ? p.facing + (visit.out ? Math.PI : 0) : p.gesture ? p.facing + Math.PI * (returning ? 1 : sit) + glance : p.heading;
       this.root.makeRotationY(angle);
       this.root.scale(this.size.set(p.width, p.height, p.width));
       const lift = sit * (p.seatHeight - 0.17 * p.height);

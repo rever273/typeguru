@@ -237,7 +237,7 @@ export function Chart({ points, bars, bars2, line, line2, ariaLabel, legend, sec
             return (
               <g key={p.key}>
                 {p.band && <line x1={x(i)} x2={x(i)} y1={yOf(p.band.low, lineAxis)} y2={yOf(p.band.high, lineAxis)} stroke={line.color} strokeWidth={2} opacity={0.4} />}
-                <circle cx={x(i)} cy={cy} r={p.highlight ? (hover === i ? 7 : 6) : hover === i ? 5.5 : n > 40 ? 2 : 3.2} fill={p.highlight ? "#ffbd59" : p.muted ? "var(--surface)" : line.color} stroke={p.highlight ? "var(--surface)" : line.color} strokeWidth={p.highlight ? 2 : p.muted ? 1.8 : 0} opacity={p.muted && hover !== i ? 0.7 : 1} />
+                <circle cx={x(i)} cy={cy} r={p.highlight ? (hover === i ? 7 : 6) : hover === i ? 5.5 : n > 40 ? 2 : 3.2} fill={p.highlight ? "var(--tone-highlight)" : p.muted ? "var(--surface)" : line.color} stroke={p.highlight ? "var(--surface)" : line.color} strokeWidth={p.highlight ? 2 : p.muted ? 1.8 : 0} opacity={p.muted && hover !== i ? 0.7 : 1} />
               </g>
             );
           })}

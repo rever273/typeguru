@@ -65,7 +65,7 @@ export interface CameraView {
 
 interface Events {
   /** `at`: where the pointer is on the screen (absent when it left) */
-  onHover(h: Hover, at?: { x: number; y: number }): void;
+  onHover(h: Hover, at?: { x: number; y: number }, tree?: { x: number; z: number }): void;
   onClick(h: Hover, touch: boolean, tree?: { x: number; z: number }): void;
   canGreet?(): boolean;
   onGreet?(voice: number): void;
@@ -88,7 +88,7 @@ const SUN_DISTANCE = 120;
 const SHADOW_HALF = 48;
 /** cells the sun's shadow area moves by (see placeSun) */
 const SHADOW_STEP = 8;
-/** cells per side of a mesh region (4×4 chunks) */
+/** cells per side of a mesh region (4Г—4 chunks) */
 const REGION = 64;
 const SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
 
@@ -313,9 +313,21 @@ export class WorldEngine {
       // The in-memory set still works when tab storage is unavailable.
     }
   }
+  /** cells whose standing piece is out of the scene while an animated copy of it plays (a treasure chest opening) */
+  private readonly suppressed = new Set<string>();
   private fxFrame = 0;
   private fxLast = 0;
   interact(b: { x: number; y: number; z: number; rot: number; type: string }): boolean {
+    this.interactions.hooks.suppress ??= (spot, on) => {
+      const key = cellKey(spot.x, spot.y, spot.z);
+      if (on) this.suppressed.add(key);
+      else this.suppressed.delete(key);
+      const block = this.cells.get(key);
+      if (!block) return;
+      this.looks.delete(block);
+      this.dirty.add(this.groupOf(block));
+      this.requestRender();
+    };
     if (!this.interactions.play(b, this.reducedMotion)) return false;
     this.startEffects();
     return true;
@@ -338,6 +350,12 @@ export class WorldEngine {
       // A blocked storage write must not interrupt the effect.
     }
     this.startEffects();
+  }
+
+  playDailyCelebration(block?: { x: number; y: number; z: number }): void {
+    if (this.disposed || this.reducedMotion) return;
+    const p = block ?? this.controls.target;
+    if (this.interactions.playBuild(p.x, p.y + 1, p.z, false, true)) this.startEffects();
   }
 
   private startEffects(): void {
@@ -581,7 +599,7 @@ export class WorldEngine {
     return n;
   }
 
-  /** a block type and a region of REGION×REGION cells: the unit of a mesh, so the camera skips regions out of view */
+  /** a block type and a region of REGIONГ—REGION cells: the unit of a mesh, so the camera skips regions out of view */
   private groupOf(b: { x: number; z: number; type: string }): string {
     // A portal may straddle a region boundary. Regroup only this rare type on edits.
     if (b.type === "magic_portal") return "magic_portal|0:0";
@@ -681,6 +699,7 @@ export class WorldEngine {
     this.walkers.edit(b, true, this.blockAt);
     this.mailboxEdited(b);
     this.life.edit(b, true);
+    this.onPlotChange?.(chunkOf(b.x), chunkOf(b.z));
     this.touch(b);
     this.requestRender();
   }
@@ -701,6 +720,7 @@ export class WorldEngine {
     this.interactions.removed(b.x, b.y, b.z);
     this.mailboxEdited(b);
     this.life.edit(b, false);
+    this.onPlotChange?.(chunkOf(b.x), chunkOf(b.z));
     this.touch(b);
     this.requestRender();
   }
@@ -711,6 +731,7 @@ export class WorldEngine {
     if (!b || this.byId.has(to)) return false;
     this.byId.delete(from);
     b.id = to;
+    this.onPlotChange?.(chunkOf(b.x), chunkOf(b.z));
     this.byId.set(to, b);
     const entry = this.meshes.get(this.groupOf(b));
     const i = entry ? entry.ids.indexOf(from) : -1;
@@ -723,7 +744,10 @@ export class WorldEngine {
     return [...(this.byChunk.get(chunkKey(cx, cz)) ?? [])];
   }
 
+  // Installed only while the owner is inspecting the completed plot.
+  onPlotChange?: (cx: number, cz: number) => void;
   setChunkKnown(cx: number, cz: number, known: boolean): void {
+    this.onPlotChange?.(cx, cz);
     this.coast.setKnown(cx, cz, known);
     this.requestRender();
   }
@@ -739,6 +763,7 @@ export class WorldEngine {
 
   /** a block closed on all six sides by solid cubes is never seen (the bottom of the ground level faces the sea floor) */
   private hidden(b: Block): boolean {
+    if (this.suppressed.size && this.suppressed.has(cellKey(b.x, b.y, b.z))) return true;
     for (const [dx, dy, dz] of SIDES) {
       if (dy === -1 && b.y === 0) continue;
       const n = this.cells.get(cellKey(b.x + dx, b.y + dy, b.z + dz));
@@ -1420,17 +1445,20 @@ export class WorldEngine {
   }
   /** TG_013 stage 6: planted trees in view, the tree being chosen, and the cells it may be planted in; each set is replaced as a whole */
   private treeGroup: THREE.Group | null = null;
+  private treeBounds: { object: THREE.Object3D; box: THREE.Box3 }[] = [];
   private readonly plantedTreeCells = new Set<string>();
   private spotGroup: THREE.Group | null = null;
   setTrees(trees: ReadonlyArray<{ species: TreeSpecies; stage: number; x: number; z: number; ghost?: boolean }>): void {
     if (this.treeGroup) this.scene.remove(this.treeGroup);
     this.treeGroup = null;
+    this.treeBounds = [];
     this.plantedTreeCells.clear();
     if (trees.length) {
       const group = new THREE.Group();
       for (const t of trees) {
         const tree = buildTree(t.species, t.stage, t.x, t.z, !!t.ghost, type => this.materialsOf(type));
         if (!t.ghost) {
+          this.treeBounds.push({ object: tree, box: new THREE.Box3().setFromObject(tree) });
           this.plantedTreeCells.add(cellKey(t.x, 0, t.z));
           this.groundLife.invalidate(t.x, t.z);
           tree.traverse(node => { node.userData.homeTree = { x: t.x, z: t.z }; });
@@ -1639,7 +1667,7 @@ export class WorldEngine {
     // the far view covers more ground: its shadows reach further, a little softer
     const want = Math.min(this.overviewOn ? 360 : 220, SHADOW_HALF / Math.max(0.3, this.camera.zoom) * Math.max(1, this.camera.right / (VIEW_HEIGHT / 2)));
     // the step doubles for a wide area (zoomed out): panning there redraws the shadow map half as often; its margin (one step) makes
-    // that area 3–8% wider, so far shadows are only that much softer
+    // that area 3вЂ“8% wider, so far shadows are only that much softer
     const step = want >= 12 * SHADOW_STEP ? 2 * SHADOW_STEP : SHADOW_STEP;
     const sx = Math.round(t.x / step) * step;
     const sz = Math.round(t.z / step) * step;
@@ -1734,6 +1762,33 @@ export class WorldEngine {
   // ---------- picking ----------
 
   /** the first block along the ray through a screen point, else the water cell under it */
+  /** Use the same ray as the map hit. Skip detailed geometry outside the tree bounds. */
+  private pickHomeTree(hit: Hover): { x: number; z: number } | undefined {
+    if (!this.treeGroup || !this.events.canGreet?.()) return;
+    const ray = this.raycaster.ray;
+    let closest = Infinity;
+    let tree: { x: number; z: number } | undefined;
+    for (const {object, box} of this.treeBounds) {
+      if (!ray.intersectsBox(box)) continue;
+      const first = this.raycaster.intersectObject(object, true)[0];
+      if (first && first.distance < closest) {
+        closest = first.distance;
+        tree = first.object.userData.homeTree;
+      }
+    }
+    if (!tree || hit?.kind !== "block") return tree;
+    const b = hit.block;
+    const front = ray.intersectBox(new THREE.Box3(
+      new THREE.Vector3(b.x - .5, b.y, b.z - .5), new THREE.Vector3(b.x + .5, b.y + 1, b.z + .5)
+    ), new THREE.Vector3());
+    return !front || closest <= front.distanceTo(ray.origin) + .01 ? tree : undefined;
+  }
+
+  private hoverAt(at: { x: number; y: number }) {
+    const hit = this.pick(at.x, at.y);
+    this.events.onHover(hit, { ...at }, this.pickHomeTree(hit));
+  }
+
   pick(clientX: number, clientY: number): Hover {
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.raycaster.setFromCamera(new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1), this.camera);
@@ -2265,7 +2320,7 @@ export class WorldEngine {
     if (!this.dragMoved) return;
     this.dragMoved = false;
     // the preview comes back under the pointer where the view stopped
-    if (this.lastPointer) this.events.onHover(this.pick(this.lastPointer.x, this.lastPointer.y), { ...this.lastPointer });
+    if (this.lastPointer) this.hoverAt(this.lastPointer);
   };
 
   private onControls = (): void => {
@@ -2313,7 +2368,7 @@ export class WorldEngine {
     this.hoverFrame = requestAnimationFrame(() => {
       this.hoverFrame = 0;
       if (!this.lastPointer || e.pointerType === "touch" || this.dragMoved) return;
-      this.events.onHover(this.pick(this.lastPointer.x, this.lastPointer.y), { x: this.lastPointer.x, y: this.lastPointer.y });
+      this.hoverAt(this.lastPointer);
     });
   };
   private onPointerDown = (e: PointerEvent): void => {
@@ -2334,18 +2389,10 @@ export class WorldEngine {
         return;
       }
     }
-    if (this.treeGroup && this.events.canGreet?.()) {
-      const first = this.raycaster.intersectObject(this.treeGroup, true)[0];
-      if (first?.object.userData.homeTree) {
-        const b = hit?.kind === "block" ? hit.block : null;
-        const front = b && this.raycaster.ray.intersectBox(new THREE.Box3(
-          new THREE.Vector3(b.x - .5, b.y, b.z - .5), new THREE.Vector3(b.x + .5, b.y + 1, b.z + .5)
-        ), new THREE.Vector3());
-        if (!front || first.distance <= front.distanceTo(this.raycaster.ray.origin) + .01) {
-          this.events.onClick(hit, d.touch, first.object.userData.homeTree);
-          return;
-        }
-      }
+    const tree = this.pickHomeTree(hit);
+    if (tree) {
+      this.events.onClick(hit, d.touch, tree);
+      return;
     }
     if (this.events.canGreet?.() && this.ambientOn) {
       const ray = this.raycaster.ray;

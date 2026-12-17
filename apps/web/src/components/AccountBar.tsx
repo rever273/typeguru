@@ -5,6 +5,7 @@ import type { Me } from '../api';
 import { Avatar } from './Avatar';
 import { usePopover } from './usePopover';
 import { LoadingRing } from './PracticeLoading';
+import { useTheme } from './useTheme';
 
 /**
  * The account corner of the header: "Log in" for a guest; for an account its avatar and name (they open Settings) and an arrow
@@ -15,6 +16,7 @@ export function AccountBar({ onNavigate }: { onNavigate: (path: string) => void 
     const [busy, setBusy] = useState(false);
     const { open, setOpen, toggle, root } = usePopover();
     const { t } = useTranslation();
+    const [theme, setTheme] = useTheme();
 
     useEffect(() => {
         let off = false;
@@ -79,6 +81,11 @@ export function AccountBar({ onNavigate }: { onNavigate: (path: string) => void 
             </a>
             {open && (
                 <ul className="hdr-dropdown" role="menu" aria-label={t('account.menu')}>
+                    <li role="none">
+                        <button type="button" role="menuitem" onClick={() => { setTheme(theme === 'dark' ? 'light' : 'dark'); setOpen(false); }} data-testid="theme-switch">
+                            <i className="pi pi-theme-switch" aria-hidden="true" /> {t(theme === 'dark' ? 'settings.themeSwitchToLight' : 'settings.themeSwitchToDark')}
+                        </button>
+                    </li>
                     <li role="none">
                         <button type="button" role="menuitem" onClick={logOut} disabled={busy} data-testid="log-out">
                             <i className="pi pi-sign-out" aria-hidden="true" /> {t('common.logOut')}

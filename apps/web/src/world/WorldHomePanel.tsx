@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { planHome } from '@typeguru/core';
 import type { WorldEngine } from './engine';
 import { useTranslation } from 'react-i18next';
@@ -25,6 +25,7 @@ export function CompletedHomePicture({ home, engine }: { home: WorldHomeState; e
 export function WorldHomePanel({
     home,
     engine,
+    suggestions,
     entryHome,
     guideHidden,
     onGo,
@@ -36,6 +37,7 @@ export function WorldHomePanel({
 }: {
     home: WorldHomeState;
     engine: WorldEngine | null;
+    suggestions?: ReactNode;
     entryHome: boolean;
     guideHidden: boolean;
     onGo: () => void;
@@ -79,6 +81,7 @@ export function WorldHomePanel({
                     <i className="pi pi-link" aria-hidden="true" /> {t('world.myHome.copy')}
                 </button>
             </div>
+            {suggestions}
             <label className="world-home-check">
                 <input type="checkbox" checked={entryHome} onChange={(e) => onEntry(e.target.checked)} /> {t('world.myHome.entry')}
             </label>

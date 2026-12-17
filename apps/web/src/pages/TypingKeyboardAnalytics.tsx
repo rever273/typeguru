@@ -151,9 +151,9 @@ export function KeyboardSection({ data, unit, lang = "en" }: { data: TypingKeybo
             ) : (
               <Chart
                 ariaLabel={t("keyboard.curveAria", { letter: key.letter })}
-                zone={{ from: speedValue(goal, unit), color: "#51b788", label: t("keyboard.goal") }}
-                bars={{ color: "#9aa4b8", format: speedLabel, max: speedValue(Math.max(goal, ...key.curve.map((p) => p.cpm)) * 1.1, unit) }}
-                line={{ color: "#6ab7ff", format: speedLabel, max: speedValue(Math.max(goal, ...key.curve.map((p) => p.cpm)) * 1.1, unit) }}
+                zone={{ from: speedValue(goal, unit), color: "var(--tone-mint)", label: t("keyboard.goal") }}
+                bars={{ color: "var(--tone-slate)", format: speedLabel, max: speedValue(Math.max(goal, ...key.curve.map((p) => p.cpm)) * 1.1, unit) }}
+                line={{ color: "var(--tone-blue)", format: speedLabel, max: speedValue(Math.max(goal, ...key.curve.map((p) => p.cpm)) * 1.1, unit) }}
                 points={key.curve.map((p, i) => ({ key: `${p.at}-${i}`, label: fmtDay(p.at), bar: speedValue(p.cpm, unit), line: speedValue(p.smoothed, unit), tip: [fmtDay(p.at), t("keyboard.tipThis", { value: fmtSpeed(p.cpm, unit) }), t("keyboard.tipSmoothed", { value: fmtSpeed(p.smoothed, unit) }), t("keyboard.tipGoal", { value: fmtSpeed(goal, unit) })] }))}
                 legend={t("keyboard.curveLegend", { goal: fmtSpeed(goal, unit) })}
               />
@@ -168,8 +168,8 @@ export function KeyboardSection({ data, unit, lang = "en" }: { data: TypingKeybo
               <h4 className="chart-title">{t("keyboard.againstGoal")}</h4>
               <Chart
                 ariaLabel={t("keyboard.againstGoalAria")}
-                bars={{ color: "#6ab7ff", format: speedLabel, max: top }}
-                line={{ color: "#f3c94d", format: speedLabel, max: top }}
+                bars={{ color: "var(--tone-blue)", format: speedLabel, max: top }}
+                line={{ color: "var(--tone-gold)", format: speedLabel, max: top }}
                 connectGaps
                 points={known.map((k) => ({
                   key: k.letter,
@@ -186,8 +186,8 @@ export function KeyboardSection({ data, unit, lang = "en" }: { data: TypingKeybo
               <h4 className="chart-title">{t("keyboard.wrongPerKey")}</h4>
               <Chart
                 ariaLabel={t("keyboard.wrongPerKeyAria")}
-                bars={{ color: "#ef7777", format: (v) => `${Math.round(v * 10) / 10}%` }}
-                line2={{ color: "#f3c94d", format: (v) => `${Math.round(v * 10) / 10}%` }}
+                bars={{ color: "var(--tone-red)", format: (v) => `${Math.round(v * 10) / 10}%` }}
+                line2={{ color: "var(--tone-gold)", format: (v) => `${Math.round(v * 10) / 10}%` }}
                 points={known.map((k) => ({
                   key: k.letter,
                   label: k.letter.toUpperCase(),

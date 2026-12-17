@@ -31,7 +31,7 @@
 input,
 textarea,
 select {
-    color-scheme: dark;
+    color-scheme: inherit;
 }
 input:not([type='checkbox']):not([type='radio']):not([type='range']) {
     font: inherit;
@@ -87,18 +87,19 @@ textarea {
     gap: 0.5rem;
     margin: 0.75rem 0 1rem;
 }
-/* each total is a quiet tile: a surface, no edge; the main result is the one coloured number */
+/* each total is a tile with a faint edge; the one that matters most (the average speed) has a stronger edge, tint and coloured number */
 .stat-grid-2 .stat {
     padding: 0.7rem 0.5rem;
     border: 0;
     border-radius: 0.6rem;
     background: var(--surface);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 12%, transparent);
     min-width: 0;
     overflow-wrap: anywhere;
 }
 .stat-grid-2 .stat-main {
-    background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+    background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 .stat-grid-2 .stat-main .stat-num {
     color: var(--accent);

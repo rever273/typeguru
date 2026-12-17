@@ -912,7 +912,8 @@ export type WorldRuleCode =
   | "TOPLESS_UNDER_BLOCK"
   | "BRIDGE_AT_SEA_LEVEL"
   | "ON_GROUND_ONLY"
-  | "ON_WATER_ONLY";
+  | "ON_WATER_ONLY"
+  | "TOO_FAR_FROM_LAND";
 
 /** thin shapes: nothing stands on them (it would hang in the air above their top) */
 export const isFlat = (typeId: string | undefined): boolean => {
@@ -941,6 +942,12 @@ export const restsOnFloor = (typeId: string | undefined, floorId: string | undef
 export const isBridge = (typeId: string | undefined): boolean => byId.get(typeId ?? "")?.shape === "bridge";
 /** D161: a piece built on the water at sea level (a bridge, a boat, a buoy): it stands where land would and carries nothing but a bridge's flat deck */
 export const isSeaLevel = (typeId: string | undefined): boolean => SEA_LEVEL.has(byId.get(typeId ?? "")?.shape as BlockShape);
+/** 2026-12-17 (owner): a boat or a buoy floats at most this many cells from land (a square around it, no neighbour needed; a bridge counts as land, another boat does not) */
+export const SEA_PIECE_REACH = 4;
+/** the pieces that float (boats and buoys, not a bridge): they are limited by the reach above and do not count as land for it */
+const FLOATING = new Set<BlockShape>(["boat", "sailboat", "buoy"]);
+export const isFloating = (typeId: string | undefined): boolean => FLOATING.has(byId.get(typeId ?? "")?.shape as BlockShape);
+export const floatingTypeIds = (): string[] => BLOCK_TYPES.filter((t) => FLOATING.has(t.shape)).map((t) => t.id);
 
 /**
  * D148: shapes without a flat top (plants, trees, lamps, spires, pyramid tops, domes, monuments...): nothing stands on them, and they do
@@ -1036,7 +1043,15 @@ export function placementError(map: MapView, typeId: string, x: number, y: numbe
   if (map.has(x, y, z) && !(map.decorRots && isWallDecor(typeId) && isWallDecor(map.typeAt?.(x, y, z)) && !map.decorRots(x, y, z).includes(rot))) return "CELL_OCCUPIED";
   if (y === 0 && admin) return null;
   if (map.land === 0) return y === 0 && x === 0 && z === 0 ? null : "FIRST_BLOCK_AT_CENTRE";
-  if (y === 0) return map.has(x + 1, 0, z) || map.has(x - 1, 0, z) || map.has(x, 0, z + 1) || map.has(x, 0, z - 1) ? null : "NO_ADJACENT_LAND";
+  if (y === 0) {
+    // a boat or a buoy needs no neighbour: it floats anywhere within reach of land
+    if (isFloating(typeId)) {
+      for (let dx = -SEA_PIECE_REACH; dx <= SEA_PIECE_REACH; dx++)
+        for (let dz = -SEA_PIECE_REACH; dz <= SEA_PIECE_REACH; dz++) if (map.has(x + dx, 0, z + dz) && !(map.typeAt && isFloating(map.typeAt(x + dx, 0, z + dz)))) return null;
+      return "TOO_FAR_FROM_LAND";
+    }
+    return map.has(x + 1, 0, z) || map.has(x - 1, 0, z) || map.has(x, 0, z + 1) || map.has(x, 0, z - 1) ? null : "NO_ADJACENT_LAND";
+  }
   if (!map.has(x, 0, z)) return "NO_FOUNDATION";
   const touches = map.has(x, y - 1, z) || map.has(x, y + 1, z) || map.has(x + 1, y, z) || map.has(x - 1, y, z) || map.has(x, y, z + 1) || map.has(x, y, z - 1);
   if (!touches) return "NO_SUPPORT";

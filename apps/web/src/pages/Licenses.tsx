@@ -13,6 +13,8 @@ export function Licenses() {
       <p><Trans i18nKey="licences.typeguru" components={{ agpl: external("https://www.gnu.org/licenses/agpl-3.0.html"), repo: external(SOURCE_URL) }} /></p>
       <h3>Keybr</h3>
       <p><Trans i18nKey="licences.keybr" components={{ a: external("https://github.com/aradzie/keybr.com") }} /></p>
+      <h3>xkeyboard-config</h3>
+      <p><Trans i18nKey="licences.xkb" components={{ a: external("https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config") }} /></p>
       <h3>{t("licences.wordListTitle")}</h3>
       <p>{t("licences.wordList")}</p>
       <h3>{t("licences.soundsTitle")}</h3>
