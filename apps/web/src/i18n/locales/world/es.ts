@@ -425,6 +425,8 @@ const world = {
       "nextBlocked": "Aún no se puede colocar <material>{{name}}</material> en {{x}}, {{y}}, {{z}}.",
       "nextTree": "Elige un árbol abajo, selecciona una casilla iluminada del patio y pulsa Plantar.",
       "nextDone": "todo está en su sitio.",
+      "wrong": "Bloques colocados que no encajan con el plan: {{count}}. No se cuentan. Sustituye los marcados en rojo.",
+      "plantLocked": "Plantar el árbol se abre cuando todos los bloques necesarios están colocados y contados. Faltan: {{n}}.",
       "finished": "¡Buen trabajo! Tu construcción está lista.",
       "show": "Mostrar",
       "options": "Otros materiales válidos: {{list}}.",
@@ -483,6 +485,7 @@ const world = {
     },
     "myHome": {
       "title": "Mi casa",
+      "unfinished": "Casa sin terminar: faltan {{n}}",
       "button": "Casa",
       "settings": "Ajustes de la casa",
       "status": {

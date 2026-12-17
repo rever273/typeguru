@@ -9,6 +9,7 @@ import { Jar, raw, signInByEmail } from "./authHelpers.js";
 import { makeApp, resetDb, typed, type App, type Clock } from "./helpers.js";
 
 const start = (): Clock => ({ ms: Date.parse("2026-12-02T12:00:00Z") });
+const orderSql = (env as unknown as { TEST_MIGRATIONS: Array<{ name: string; queries: string[] }> }).TEST_MIGRATIONS.find((m) => m.name === "0050_community_order.sql")!.queries.join("\n");
 const db = env.DB;
 const store = () => new Store(env.DB, env);
 const migrationSql = (env as unknown as { TEST_MIGRATIONS: Array<{ name: string; queries: string[] }> }).TEST_MIGRATIONS.find((m) => m.name === "0034_community_builds.sql")!.queries.join("\n");
@@ -31,7 +32,11 @@ beforeEach(async () => {
 describe("shared monuments (D168)", () => {
   it("the zones of the migration are the zones of the core, and every monument's cells lie in its zone, bottom-up, once each", () => {
     const sql = migrationSql;
-    for (const m of MONUMENTS) expect(sql).toContain(`('${m.slug}', ${m.ord}, ${m.zone.x0}, ${m.zone.z0}, ${m.zone.x1}, ${m.zone.z1})`);
+    for (const m of MONUMENTS) expect(sql).toMatch(new RegExp(`\\('${m.slug}', \\d+, ${m.zone.x0}, ${m.zone.z0}, ${m.zone.x1}, ${m.zone.z1}\\)`));
+    // the order is the one of the later migration 0050 (community_builds.ord decides what is built next)
+    const order = orderSql;
+    for (const m of MONUMENTS) expect(order).toContain(`WHEN '${m.slug}' THEN ${m.ord}`);
+    expect(MONUMENTS.map((m) => m.ord)).toEqual([1, 2, 3, 4, 5]);
     for (const m of MONUMENTS.filter((m) => monumentCells(m.slug).length > 0)) {
     const cells = monumentCells(m.slug);
     expect(cells.length, m.slug).toBeGreaterThan(5_000);
@@ -276,10 +281,10 @@ describe("shared monuments (D168)", () => {
     const b = (await builds("babel"))!;
     const price = b.price as number;
     expect(price).toBe(monumentPrice(MONUMENTS[0]!, b.total as number));
-    // the pace is slower than the first one (a block costs 1/0.3 as much)
-    expect(COMMUNITY.slower).toBe(0.3);
+    // the pace is slower than the first one (a block costs 1/0.24 as much)
+    expect(COMMUNITY.slower).toBe(0.24);
     const before = Math.round((COMMUNITY.dailyChars * COMMUNITY.baseDays) / (MONUMENTS[0]!.priceCells ?? (b.total as number)));
-    expect(Math.abs(price - before / 0.3)).toBeLessThanOrEqual(1);
+    expect(Math.abs(price - (COMMUNITY.dailyChars * COMMUNITY.baseDays) / (MONUMENTS[0]!.priceCells ?? (b.total as number)) / 0.24)).toBeLessThanOrEqual(1);
     // a monument started at the earlier price: its blocks so far stay, the next run charges the current one and stores it
     await db.prepare("UPDATE community_builds SET price = ?2 WHERE slug = ?1").bind("babel", before).run();
     await db.prepare("INSERT INTO community_queue(owner_id, chars, created_at) VALUES (?1, ?2, ?3)").bind(id, before * 5, new Date(clock.ms).toISOString()).run();

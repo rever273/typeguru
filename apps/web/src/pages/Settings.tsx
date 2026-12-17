@@ -13,7 +13,7 @@ import { checkDisplayName, NO_EMAIL_DOMAIN, DEFAULT_DAILY_GOAL_MINUTES, DEFAULT_
 import { readShowStats, saveShowStats, ShowStatsToggle } from './KeyBuilder';
 import { readTypingTextSize, saveTypingTextSize, MIN_TEXT_SIZE, MAX_TEXT_SIZE } from '../components/typingTextSize';
 import { readShowToasts, saveShowToasts } from '../components/cheers';
-import { defaultKeyboardLayout, KEY_ZONES, readKeyZones, saveKeyZones, keyboardLayoutGroups, keyboardLayouts, keyboardViews, readKeyboardLayout, readKeyboardView, saveKeyboardLayout, saveKeyboardView, STANDARD_LAYOUT, TypingKeyboard, type KeyboardGeometry, type KeyboardView } from '../components/TypingKeyboard';
+import { defaultKeyboardLayout, KEY_ZONES, readKeyZones, saveKeyZones, keyboardLayoutGroups, keyboardLayouts, keyboardViews, readKeyboardLayout, readKeyboardView, saveKeyboardLayout, saveKeyboardView, HandSample, STANDARD_LAYOUT, TypingKeyboard, type KeyboardGeometry, type KeyboardView } from '../components/TypingKeyboard';
 import { KEYBOARD_SIZE_STEP, MAX_KEYBOARD_SIZE, MIN_KEYBOARD_SIZE, readKeyboardHands, readKeyboardSize, saveKeyboardHands, saveKeyboardSize } from '../components/keyboardSize';
 import { DEFAULT_WORD_STYLE, readWordStyle, saveWordStyle, THEME_COLORS, type WordLook, type WordStyle } from '../components/typingWordStyle';
 import { Avatar, bumpAvatarVersion } from '../components/Avatar';
@@ -25,8 +25,7 @@ const keyboardViewIcons: Record<KeyboardView, string> = {
     none: 'pi-keyboard-view-none',
     ansi: 'pi-keyboard',
     iso: 'pi-keyboard-view-iso',
-    matrix: 'pi-keyboard-view-matrix',
-    split: 'pi-keyboard-view-split',
+    matrix: 'pi-keyboard-view-split',
 };
 
 /** Resize locally, discard metadata, and store a small JPEG without an editing step. */
@@ -608,6 +607,8 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
                                         geometry={readKeyboardView(draft.typingLanguage) as KeyboardGeometry}
                                         layout={readKeyboardLayout(draft.typingLanguage)}
                                     />
+                                    {/* the room on the right is kept either way, so the keys do not move when the hands are switched */}
+                                    <span className="settings-keyboard-hand">{keyboardHands && <HandSample />}</span>
                                 </div>
                             )}
                         </div>

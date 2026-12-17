@@ -124,6 +124,10 @@ describe("TG_013 stage 5: the building guide", () => {
     const wrong = guideView(plan, at, world(cells), 0, "missing", null);
     expect(wrong.phases.structure.done).toBe(wrong.phases.structure.total - 1);
     expect(wrong.report.obstructions.length).toBeGreaterThan(0);
+    // every placed block the plan does not accept is listed (to be framed in red), whatever the block is: any fitting material is fine
+    expect(wrong.report.wrong).toHaveLength(1);
+    expect(wrong.report.wrong[0]).toMatchObject({ type: "water" });
+    expect(guideView(plan, at, world(stand(plan, at)), 0, "missing", null).report.wrong).toEqual([]);
     cells[key] = { type: cells[key]!.type, mine: false };
     const foreign = guideView(plan, at, world(cells), 0, "missing", null);
     expect(foreign.phases.structure.done).toBe(foreign.phases.structure.total - 1);

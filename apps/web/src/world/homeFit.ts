@@ -86,6 +86,8 @@ export interface FitReport {
   obstructions: Obstruction[];
   /** required elements: total, already standing (compatible and this person's own), and left to place */
   blocks: { total: number; have: number; left: number };
+  /** the required cells where something stands that the plan does not accept (any other block of the right kind would do, this one is of another kind): it is not counted */
+  wrong: Array<{ x: number; y: number; z: number; type: string }>;
   /** remaining cost in characters: missing land and the blocks still to place at base prices (a lower bound: prices depend on neighbours) */
   cost: { land: number; structure: number; total: number };
   /** characters still missing given the balance (0 when affordable) */
@@ -156,6 +158,7 @@ export function evaluateFit(plan: TryPlan, anchor: { x: number; z: number }, wor
   let total = 0;
   let have = 0;
   let structure = 0;
+  const wrong: FitReport["wrong"] = [];
   const ghost: FitReport["ghost"] = [];
   for (const e of plan.elements) {
     const wx = e.x + ox;
@@ -169,7 +172,10 @@ export function evaluateFit(plan: TryPlan, anchor: { x: number; z: number }, wor
       continue;
     }
     if (found && (plan.kind === "idea" || !(blockType(found.type)?.cat === "decor" && blockType(e.type)?.cat === "decor"))) {
-      if (e.required) note({ kind: found.mine ? "occupied" : "foreign", x: wx, y: e.y, z: wz, type: found.type }, `${wx},${wz}`);
+      if (e.required) {
+        note({ kind: found.mine ? "occupied" : "foreign", x: wx, y: e.y, z: wz, type: found.type }, `${wx},${wz}`);
+        wrong.push({ x: wx, y: e.y, z: wz, type: found.type });
+      }
       continue;
     }
     if (e.required) structure += cost;
@@ -228,6 +234,7 @@ export function evaluateFit(plan: TryPlan, anchor: { x: number; z: number }, wor
     detached,
     obstructions: obstructions.slice(0, SHOWN_OBSTRUCTIONS),
     blocks: { total, have, left: blocksLeft },
+    wrong,
     cost: { land: landCost, structure, total: totalCost },
     missingCharacters: Math.max(0, totalCost - balance),
     tree,

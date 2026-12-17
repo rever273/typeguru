@@ -1588,6 +1588,44 @@ export class WorldEngine {
     this.tower.show(s);
     this.requestRender();
   }
+  /** red frames round the placed blocks a plan does not accept (the building guide): visible through walls, so a wrong block inside a roof or a wall is not hidden */
+  private wrongMarks: THREE.Group | null = null;
+  private wrongKey = "";
+  setWrongBlocks(cells: ReadonlyArray<{ x: number; y: number; z: number }>): void {
+    const shown = cells.slice(0, 80);
+    const key = shown.map((c) => `${c.x},${c.y},${c.z}`).join(";");
+    if (key === this.wrongKey) return;
+    this.wrongKey = key;
+    if (this.wrongMarks) {
+      this.scene.remove(this.wrongMarks);
+      this.wrongMarks.traverse((o) => {
+        if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) {
+          o.geometry.dispose();
+          (o.material as THREE.Material).dispose();
+        }
+      });
+      this.wrongMarks = null;
+    }
+    if (shown.length) {
+      const group = new THREE.Group();
+      const box = new THREE.BoxGeometry(1.04, 1.04, 1.04);
+      const fill = new THREE.MeshBasicMaterial({ color: 0xff3b30, transparent: true, opacity: 0.3, depthTest: false, depthWrite: false });
+      const line = new THREE.LineBasicMaterial({ color: 0xff3b30, depthTest: false, transparent: true });
+      const edges = new THREE.EdgesGeometry(box);
+      for (const c of shown) {
+        const m = new THREE.Mesh(box, fill);
+        m.position.set(c.x, c.y + 0.5, c.z);
+        m.renderOrder = 30;
+        const e = new THREE.LineSegments(edges, line);
+        e.position.copy(m.position);
+        e.renderOrder = 31;
+        group.add(m, e);
+      }
+      this.scene.add(group);
+      this.wrongMarks = group;
+    }
+    this.requestRender();
+  }
   private planMarkGeometry: THREE.BufferGeometry | null = null;
   private planMarkMaterial: THREE.Material | null = null;
 
@@ -2422,6 +2460,7 @@ export class WorldEngine {
     this.homeLife.dispose();
     this.clearRecapMarks();
     if (this.fxFrame) cancelAnimationFrame(this.fxFrame);
+    this.setWrongBlocks([]);
     this.interactions.dispose();
     for (const { box } of this.flashes) (box.material as THREE.Material).dispose();
     this.flashes = [];

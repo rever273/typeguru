@@ -23,6 +23,7 @@ export function WorldGuidePanel({
     onCollapse,
     onClose,
     onShow,
+    onShowWrong,
     onPalette,
     onPractise,
     onDismissMilestone,
@@ -45,6 +46,8 @@ export function WorldGuidePanel({
     onCollapse: () => void;
     onClose: () => void;
     onShow: () => void;
+    /** the camera goes to the first block the plan does not accept */
+    onShowWrong: () => void;
     onPalette?: (from: string, to: string) => void;
     onPractise: () => void;
     onDismissMilestone: () => void;
@@ -101,6 +104,17 @@ export function WorldGuidePanel({
                         {phaseRow('planting')}
                     </ul>
                     {home && <p className="muted world-guide-note">{t('world.guide.serverCounts')}</p>}
+                    {report.wrong.length > 0 && (
+                        <p className="world-guide-wrong" role="alert">
+                            <i className="pi pi-exclamation-triangle" aria-hidden="true" /> {t('world.guide.wrong', { count: report.wrong.length })}{' '}
+                            <button type="button" className="btn" onClick={onShowWrong}>
+                                {t('world.guide.show')}
+                            </button>
+                        </p>
+                    )}
+                    {home && phases.planting.total > 0 && phases.structure.done < phases.structure.total && (
+                        <p className="muted world-guide-note">{t('world.guide.plantLocked', { n: phases.structure.total - phases.structure.done })}</p>
+                    )}
                     <p className="world-guide-next" role="status" aria-live="polite">
                         <strong>{t('world.guide.next')}</strong>{' '}
                         {next.kind === 'land' && t('world.guide.nextLand', { x: next.x, z: next.z })}

@@ -48,15 +48,17 @@ export interface Monument {
  * Owner, 2026-12-14: about 40% slower (`slower`: the building speed × 0.6, a block costs 1/0.6 as much); blocks already placed stay, the
  * monument being built takes the new price from its next run (worker community.ts).
  * Owner, 2026-12-15: half as fast again (0.6 -> 0.3): Babel's rooms left fewer blocks, and the typing volume grew to about 150 000 a day.
+ * Owner, 2026-12-18: 20% slower again (0.3 -> 0.24) and a new order and factors (migration 0050): Babel (being built) 1, Petra 1 (the same speed),
+ * Colossus 1.3, the Great Wall 1.6 and the Colosseum 2, all against Babel's new pace.
  */
-export const COMMUNITY = { dailyChars: 120_000, baseDays: 7, slower: 0.3 } as const;
+export const COMMUNITY = { dailyChars: 120_000, baseDays: 7, slower: 0.24 } as const;
 
 export const MONUMENTS: readonly Monument[] = [
   { slug: "babel", ord: 1, zone: { x0: -173, z0: -35, x1: -92, z1: 49 }, shift: { x: 42, z: 160 }, factor: 1, ready: true, priceCells: 67_602 },
-  { slug: "colosseum", ord: 2, zone: { x0: -77, z0: 89, x1: 12, z1: 164 }, shift: { x: -28, z: 312 }, factor: 1.3, ready: true },
-  { slug: "petra", ord: 3, zone: { x0: 73, z0: 112, x1: 127, z1: 178 }, shift: { x: 198, z: 40 }, factor: 1.5, ready: true },
-  { slug: "colossus", ord: 4, zone: { x0: 78, z0: -24, x1: 174, z1: 61 }, shift: { x: 72, z: -177 }, factor: 1.8, ready: true },
-  { slug: "great_wall", ord: 5, zone: { x0: -98, z0: -144, x1: 166, z1: -69 }, shift: { x: 69, z: 208 }, factor: 2.1, ready: true },
+  { slug: "petra", ord: 2, zone: { x0: 73, z0: 112, x1: 127, z1: 178 }, shift: { x: 198, z: 40 }, factor: 1, ready: true },
+  { slug: "colossus", ord: 3, zone: { x0: 78, z0: -24, x1: 174, z1: 61 }, shift: { x: 72, z: -177 }, factor: 1.3, ready: true },
+  { slug: "great_wall", ord: 4, zone: { x0: -98, z0: -144, x1: 166, z1: -69 }, shift: { x: 69, z: 208 }, factor: 1.6, ready: true },
+  { slug: "colosseum", ord: 5, zone: { x0: -77, z0: 89, x1: 12, z1: 164 }, shift: { x: -28, z: 312 }, factor: 2, ready: true },
 ];
 export const monument = (slug: string): Monument | undefined => MONUMENTS.find((m) => m.slug === slug);
 export const inZone = (m: Monument, x: number, z: number): boolean => x >= m.zone.x0 && x <= m.zone.x1 && z >= m.zone.z0 && z <= m.zone.z1;

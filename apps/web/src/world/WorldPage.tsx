@@ -2011,6 +2011,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         if (!engine) return;
         if (!guideActive || !guidePlan || !guideAnchor) {
             if (!tryingRef.current) engine.setPlanGhost(null);
+            engine.setWrongBlocks([]);
             setGuideSeen(null);
             return;
         }
@@ -2051,6 +2052,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             previousBlocked = next.kind === 'blocked' ? next : null;
             setGuideSeen((prev) => (sameValue(prev, display) ? prev : display));
             engine.setPlanGhost({ blocks: view.ghost, marks: [], tone: 'ok' });
+            engine.setWrongBlocks(view.report.wrong);
             // the yard cells a tree could stand in: ground, nothing in the reserved column (read from the loaded chunks)
             if (!ordinaryGuide && guidePlan.treeCells.length) {
                 const [pcx, pcz] = centreOf(guidePlan);
@@ -2062,7 +2064,10 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         };
         read();
         const timer = setInterval(() => document.visibilityState === 'visible' && read(), 1000);
-        return () => clearInterval(timer);
+        return () => {
+            clearInterval(timer);
+            engine.setWrongBlocks([]);
+        };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [guideActive, guidePlan, guideAnchor, balanceNow, guideMode, guideLayer, ideasOpen]);
     // coming back from practising: one dismissible note when the whole remaining cost has become affordable since leaving
@@ -2129,6 +2134,14 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const practiseFromGuide = () => {
         if (guideSeen) store.set(GUIDE_BACK_KEY, { balance: balanceNow, remaining: guideSeen.report.cost.total });
         onNavigate('/');
+    };
+    /** the first placed block the plan does not accept: the camera goes there and the red frame flashes */
+    const showWrong = () => {
+        const w = guideSeen?.report.wrong[0];
+        if (!w) return;
+        const engine = engineRef.current;
+        engine?.setView({ x: w.x, z: w.z });
+        engine?.flash({ x: w.x, y: w.y, z: w.z });
     };
     const showNext = () => {
         const nx = guideSeen?.next;
@@ -3045,6 +3058,14 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     {PreviewHome && !loading && !ideasOpen && (
                         <Suspense fallback={null}><PreviewHome find={findHomeBlock} /></Suspense>
                     )}
+                    {home?.status === 'building' && home.progress && !guideActive && !homePanel && (() => {
+                        const left = home.progress.structure.total - home.progress.structure.done + home.progress.land.total - home.progress.land.done;
+                        return left > 0 ? (
+                            <button type="button" className="btn world-home-chip" onClick={() => resumeProject(null)}>
+                                <i className="pi pi-home" aria-hidden="true" /> {t('world.myHome.unfinished', { n: left })}
+                            </button>
+                        ) : null;
+                    })()}
                     {homePanel && home && hasHome && home.plot && (
                         <WorldHomePanel
                             home={home}
@@ -3088,6 +3109,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                                 setHomeGuide({ ...homeGuide, hidden: true });
                             }}
                             onShow={showNext}
+                            onShowWrong={showWrong}
                             onPalette={ordinaryGuide ? (from, to) => {
                                 // keyed by the idea's own material; choosing it again clears the swap
                                 const palette = { ...ordinaryGuide.palette };

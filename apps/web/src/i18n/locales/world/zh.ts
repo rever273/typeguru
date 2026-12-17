@@ -425,6 +425,8 @@ const world = {
       "nextBlocked": "暂时无法在 {{x}}, {{y}}, {{z}} 放置<material>{{name}}</material>。",
       "nextTree": "在下方选择树种，点选院子里高亮的格子，再点击种植。",
       "nextDone": "这里的一切都已就位。",
+      "wrong": "放置的方块与方案不符：{{count}} 个。它们不计入进度。请替换红色标出的方块。",
+      "plantLocked": "所有必需方块都放好并计入后，才能种树。还差：{{n}}。",
       "finished": "做得好！你的建筑已经完成。",
       "show": "带我去",
       "options": "其他合适的材料：{{list}}。",
@@ -483,6 +485,7 @@ const world = {
     },
     "myHome": {
       "title": "我的家园",
+      "unfinished": "房子未完成：还差 {{n}}",
       "button": "家园",
       "settings": "家园设置",
       "status": {

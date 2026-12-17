@@ -2,9 +2,9 @@ import { layoutRecord, TYPING_PROFILES, type TypingLanguage } from "@typeguru/co
 import { LETTER_LAYOUTS } from "./keyboardLetterLayouts";
 
 /**
- * The model of the on-screen keyboard, without React: the shapes (ANSI, ISO, matrix, split), the letter layouts drawn on them, the key
+ * The model of the on-screen keyboard, without React: the shapes (ANSI, ISO, the ergonomic sheet), the letter layouts drawn on them, the key
  * and the fingers for each character, and the display preferences. Every layout is drawn on every shape of its kind (a staggered one,
- * the matrix and the split board), so a Statica or a Colemak typist can see their letters on the keyboard they have. A drawing is built
+ * and the ergonomic sheet), so a Statica or a Colemak typist can see their letters on the keyboard they have. A drawing is built
  * once per language, layout and shape and kept, with an index of its keys, so a keystroke only does map lookups.
  */
 export type Finger = "lp" | "lr" | "lm" | "li" | "ri" | "rm" | "rr" | "rp" | "th";
@@ -19,6 +19,8 @@ export interface KeyDef {
   finger: Finger | null;
   /** a second letter on the key, typed with AltGr (the Russian hard sign on the soft sign key of the Statica layout) */
   alt?: string;
+  /** an outline other than the usual rectangle (the L-shaped ISO Enter); x, y and w are then its upper part */
+  d?: string;
 }
 
 /**
@@ -54,13 +56,26 @@ const GAP = PITCH - KEY;
 
 /** what the settings offer: no keyboard, or one of the drawn shapes */
 export type KeyboardView = "none" | KeyboardGeometry;
-export type KeyboardGeometry = "ansi" | "iso" | "matrix" | "split";
-const LEGACY_KEYBOARD_VIEWS: readonly KeyboardView[] = ["none", "ansi", "matrix", "split"];
+/** "matrix" is the ergonomic view (D194; the id is kept for saved choices); the former column-staggered "split" view became it too */
+export type KeyboardGeometry = "ansi" | "iso" | "matrix";
+const LEGACY_KEYBOARD_VIEWS: readonly string[] = ["none", "ansi", "matrix", "split"];
+/** a saved view as it is now: the old split view is the ergonomic one */
+const currentView = (saved: string | null): string | null => (saved === "split" ? "matrix" : saved);
 
 type Add = (id: string, label: string, u: number, row: number, widthU: number, finger: Finger | null) => void;
 function builder(): { keys: KeyDef[]; add: Add } {
   const keys: KeyDef[] = [];
   return { keys, add: (id, label, u, row, widthU, finger) => keys.push({ id, label, x: u * PITCH, y: row * PITCH, w: widthU * PITCH - GAP, finger }) };
+}
+
+/** the ISO Enter: one L-shaped key over two rows, 1.5 u wide at the top and 1.25 u below */
+function isoEnter(): KeyDef {
+  const x = 13.5 * PITCH, y = PITCH, w = 1.5 * PITCH - GAP, right = x + w, inner = 13.75 * PITCH, bottom = y + PITCH + KEY, r = 5;
+  const d = [
+    `M${x + r} ${y}H${right - r}Q${right} ${y} ${right} ${y + r}V${bottom - r}Q${right} ${bottom} ${right - r} ${bottom}`,
+    `H${inner + r}Q${inner} ${bottom} ${inner} ${bottom - r}V${y + KEY}H${x + r}Q${x} ${y + KEY} ${x} ${y + KEY - r}V${y + r}Q${x} ${y} ${x + r} ${y}Z`,
+  ].join("");
+  return { id: "enter", label: "Enter", x, y, w, finger: null, d };
 }
 
 function standardKeys(rows: Rows, iso = false, angle = false, symmetric = false): KeyDef[] {
@@ -71,11 +86,11 @@ function standardKeys(rows: Rows, iso = false, angle = false, symmetric = false)
   add("backspace", "⌫", 13, 0, 2, null);
   add("tab", "Tab", 0, 1, 1.5, null);
   run(rows.top, 1, 1.5, LETTER_FINGERS);
-  if (iso) add("enter-top", "", 13.5, 1, 1.5, null);
-  else add(rows.backslash ?? "\\", rows.backslash ?? "\\", 13.5, 1, 1.5, "rp");
+  if (!iso) add(rows.backslash ?? "\\", rows.backslash ?? "\\", 13.5, 1, 1.5, "rp");
   add("caps", "Caps", 0, 2, 1.75, null);
   run(rows.home, 2, 1.75, LETTER_FINGERS);
-  add("enter", "Enter", iso ? 13.75 : 12.75, 2, iso ? 1.25 : 2.25, null);
+  if (iso) keys.push(isoEnter());
+  else add("enter", "Enter", 12.75, 2, 2.25, null);
   add("shift-l", "⇧", 0, 3, iso ? 1.25 : 2.25, "lp");
   const bottom = angle || symmetric ? ANGLE_BOTTOM_FINGERS : LETTER_FINGERS;
   run(rows.bottom, 3, iso ? 1.25 : 2.25, iso ? ["lp", ...bottom] : bottom);
@@ -87,94 +102,40 @@ function standardKeys(rows: Rows, iso = false, angle = false, symmetric = false)
   return keys;
 }
 
-/** the finger of each of the 14 columns of the full ANSI grid; the matrix keeps the finger of a key's ANSI zone */
-const COLUMN_FINGERS: Finger[] = ["lp", "lp", "lr", "lm", "li", "li", "ri", "ri", "rm", "rr", "rp", "rp", "rp", "rp"];
+/** the finger of each column of the letter block: five per hand, the right pinky also takes the edge columns after them */
+const COLUMN_FINGERS: Finger[] = ["lp", "lr", "lm", "li", "li", "ri", "ri", "rm", "rr", "rp", "rp", "rp", "rp"];
 
-/** keys moved so the leftmost one starts at 0 (a hidden edge column leaves no empty room) */
-function packed(keys: KeyDef[]): KeyDef[] {
-  const left = Math.min(...keys.map((k) => k.x));
-  if (left !== 0) for (const k of keys) k.x -= left;
+/**
+ * The ergonomic view (D194): a split ortholinear sheet of the letter block. Boards with straight or staggered columns (Corne, Ferris,
+ * Sofle, Planck, Moonlander...) share only the 3x5 block of each hand and a thumb key; everything else (digits, symbols, Shift, Enter)
+ * sits on layers that differ from one keymap to the next, so the sheet draws the 3x5 block, the keys beyond it that the language's
+ * letters need (the Russian х ъ э, the Spanish accent key), and one space key per half, both lit as one key. A character typed on a
+ * layer lights nothing: where it lies depends on the person's own keymap. A key keeps the finger of its column.
+ */
+const ERGO_GAP = 1;
+function ergoKeys(rows: Rows, needed: ReadonlySet<string>): KeyDef[] {
+  const { keys, add } = builder();
+  // a column of the letter block (Q is 0): the right half starts a gap further
+  const at = (col: number) => (col < 5 ? col : col + ERGO_GAP);
+  const run = (chars: string[], row: number) => chars.forEach((ch, i) => {
+    if (i < 10 || needed.has(ch)) add(ch, ch, at(i), row, 1, COLUMN_FINGERS[i]!);
+  });
+  run([...rows.top, rows.backslash ?? "\\"], 0);
+  run([...rows.home], 1);
+  run([...rows.bottom], 2);
+  add(" ", "", 2, 3, 3, "th");
+  add(SPACE_RIGHT, "", at(5), 3, 3, "th");
   return keys;
 }
-
-/**
- * Ortholinear (matrix): the keys in a straight grid of 1 u columns, Q right above A and A above Z, as two halves half a key apart
- * (the five columns of each hand, the right one with the edge keys after them). The edge column keeps Tab, Caps Lock and Shift as
- * landmarks; of the bottom row only a space bar under each half is left (and AltGr where the layout types letters with it). A key
- * keeps the finger of its ANSI zone.
- */
-const MATRIX_GAP = 0.5;
-function matrixKeys(rows: Rows, altGr: boolean): KeyDef[] {
-  const { keys, add } = builder();
-  // a letter column of the ANSI grid (Q is 0) on the matrix: the right half starts a gap further
-  const at = (col: number) => (col < 5 ? col : col + MATRIX_GAP);
-  const run = (chars: string, row: number) => chars.split("").forEach((ch, i) => add(ch, ch, at(i), row, 1, COLUMN_FINGERS[i + 1]!));
-  // the digit above each letter column, the first one (` on QWERTY) over the left edge
-  rows.digits.split("").forEach((ch, i) => add(ch, ch, i === 0 ? -1 : at(i - 1), 0, 1, COLUMN_FINGERS[i]!));
-  add("tab", "Tab", -1, 1, 1, null);
-  run(rows.top, 1);
-  add(rows.backslash ?? "\\", rows.backslash ?? "\\", at(rows.top.length), 1, 1, "rp");
-  add("caps", "Caps", -1, 2, 1, null);
-  run(rows.home, 2);
-  add("shift-l", "⇧", -1, 3, 1, "lp");
-  run(rows.bottom, 3);
-  add("shift-r", "⇧", at(rows.bottom.length), 3, 1, "rp");
-  add(" ", "", 1, 4, 4, "th");
-  add(SPACE_RIGHT, "", at(5), 4, 4, "th");
-  if (altGr) add("alt-r", "AltGr", at(9), 4, 1.5, null);
-  return packed(keys);
-}
-
-/**
- * Column-staggered split, in the manner of the Corne, Lily58 and Sofle boards: the columns of each half are in a straight line and
- * shifted down by the length of the finger that uses them (the middle finger's column highest, the pinky's lowest), with a space bar
- * under each thumb. There is no standard: the offsets are the usual Corne-like ones, and the right half has a seventh column for the
- * keys a 6-column board puts on layers ([ ] ' and the Russian х ъ э). Like the matrix it keeps Tab, Caps Lock and Shift as landmarks.
- */
-const SPLIT_LEFT_DROP = [0.375, 0.375, 0.125, 0, 0.125, 0.25];
-const SPLIT_RIGHT_DROP = [0.25, 0.125, 0, 0.125, 0.375, 0.375, 0.375];
-const SPLIT_LEFT_FINGERS: Finger[] = ["lp", "lp", "lr", "lm", "li", "li"];
-const SPLIT_RIGHT_FINGERS: Finger[] = ["ri", "ri", "rm", "rr", "rp", "rp", "rp"];
-/** where the right half starts, in u: 6 columns of the left half and the gap between the halves */
-const SPLIT_RIGHT = 7.25;
-const SPLIT_THUMB_ROW = 4.5;
-
-function splitKeys(rows: Rows, altGr: boolean): KeyDef[] {
-  const keys: KeyDef[] = [];
-  const put = (id: string, label: string, side: "l" | "r", col: number, row: number, finger: Finger | null) => {
-    const drop = (side === "l" ? SPLIT_LEFT_DROP : SPLIT_RIGHT_DROP)[col]!;
-    const u = side === "l" ? col : SPLIT_RIGHT + col;
-    keys.push({ id, label, x: u * PITCH, y: (row + drop) * PITCH, w: KEY, finger });
-  };
-  // the left half takes column 0 (an edge key or the first digit) and the five keys after it, the right half the rest
-  rows.digits.split("").forEach((ch, i) => (i < 6 ? put(ch, ch, "l", i, 0, SPLIT_LEFT_FINGERS[i]!) : put(ch, ch, "r", i - 6, 0, SPLIT_RIGHT_FINGERS[i - 6]!)));
-  const letters = (chars: string, row: number) =>
-    chars.split("").forEach((ch, i) => (i < 5 ? put(ch, ch, "l", i + 1, row, SPLIT_LEFT_FINGERS[i + 1]!) : put(ch, ch, "r", i - 5, row, SPLIT_RIGHT_FINGERS[i - 5]!)));
-  put("tab", "Tab", "l", 0, 1, null);
-  letters(rows.top, 1);
-  put("caps", "Caps", "l", 0, 2, null);
-  letters(rows.home, 2);
-  put("shift-l", "⇧", "l", 0, 3, "lp");
-  letters(rows.bottom, 3);
-  put(rows.backslash ?? "\\", rows.backslash ?? "\\", "r", 5, 3, "rp");
-  put("shift-r", "⇧", "r", 6, 3, "rp");
-  const thumb = (id: string, label: string, u: number, widthU: number, finger: Finger | null) =>
-    keys.push({ id, label, x: u * PITCH, y: SPLIT_THUMB_ROW * PITCH, w: widthU * PITCH - GAP, finger });
-  thumb(" ", "", 4.5, 1.5, "th");
-  thumb(SPACE_RIGHT, "", SPLIT_RIGHT, 1.5, "th");
-  if (altGr) thumb("alt-r", "AltGr", SPLIT_RIGHT + 1.5, 1.25, null);
-  return packed(keys);
-}
-/** the second space bar of a flat board, under the right thumb: it lights together with the first one, as one key */
+/** the second space key of the ergonomic view, under the right thumb: it lights together with the first one, as one key */
 export const SPACE_RIGHT = "space-r";
 const modLabel = (id: string): string => (id.startsWith("ctrl") ? "Ctrl" : id.startsWith("alt") ? "Alt" : "");
 
-interface BuildOptions { angle: boolean; altGr: boolean; symmetric: boolean }
+interface BuildOptions { angle: boolean; symmetric: boolean; needed: ReadonlySet<string> }
 const BUILDERS: Record<KeyboardGeometry, (rows: Rows, options: BuildOptions) => KeyDef[]> = {
   ansi: (rows, { angle, symmetric }) => standardKeys(rows, false, angle, symmetric),
   iso: (rows, { symmetric }) => standardKeys(rows, true, false, symmetric),
-  matrix: (rows, { altGr }) => matrixKeys(rows, altGr),
-  split: (rows, { altGr }) => splitKeys(rows, altGr),
+  matrix: (rows, { needed }) => ergoKeys(rows, needed),
 };
 export interface KeyStroke { key: string; shift: boolean; altGraph?: boolean }
 interface PhysicalLayout {
@@ -191,17 +152,17 @@ interface PhysicalLayout {
   angle?: boolean;
 }
 const KEYBOARD_LAYOUTS: Record<TypingLanguage, PhysicalLayout> = {
-  en: { rows: ROWS_EN, geometries: ["ansi", "matrix", "split"], home: ["f", "j"], shifted: {
+  en: { rows: ROWS_EN, geometries: ["ansi", "iso", "matrix"], home: ["f", "j"], shifted: {
     "~": "`", "!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6", "&": "7", "*": "8", "(": "9", ")": "0", "_": "-", "+": "=",
     "{": "[", "}": "]", "|": "\\", ":": ";", '"': "'", "<": ",", ">": ".", "?": "/",
   } },
-  ru: { rows: ROWS_RU, geometries: ["ansi", "matrix", "split"], home: ["а", "о"], shifted: {
+  ru: { rows: ROWS_RU, geometries: ["ansi", "iso", "matrix"], home: ["а", "о"], shifted: {
     "!": "1", '"': "2", "№": "3", ";": "4", "%": "5", ":": "6", "?": "7", "*": "8", "(": "9", ")": "0", "_": "-", "+": "=",
     "/": "\\", ",": ".",
   } },
   es: {
     rows: { digits: "º1234567890\u0027¡", top: "qwertyuiop`+", home: "asdfghjklñ´ç", bottom: "<zxcvbnm,.-" },
-    geometries: ["iso", "matrix", "split"],
+    geometries: ["iso", "matrix"],
     home: ["f", "j"],
     shifted: { "!": "1", '"': "2", "·": "3", "$": "4", "%": "5", "&": "6", "/": "7", "(": "8", ")": "9", "=": "0", "?": "'", "¿": "¡", ";": ",", ":": ".", "_": "-", ">": "<" },
     altGraph: { "@": "2", "#": "3", "~": "4", "€": "e", "[": "`", "]": "+", "{": "´", "}": "ç", "|": "1", "\\": "º" },
@@ -221,7 +182,8 @@ const LAYOUT_SETS = layoutRecord((lang) => {
   const { deadKeys } = KEYBOARD_LAYOUTS[lang];
   const sets: Record<string, Layout> = { [STANDARD_LAYOUT]: KEYBOARD_LAYOUTS[lang] };
   for (const [id, { iso, ...layout }] of Object.entries(LETTER_LAYOUTS)) {
-    if (layout.lang === lang) sets[id] = { ...layout, deadKeys, geometries: [iso ? "iso" : "ansi", "matrix", "split"] };
+    // an ANSI layout is also drawn on an ISO board (most of Europe and Russia), except an angle mod, which is made for ANSI rows
+    if (layout.lang === lang) sets[id] = { ...layout, deadKeys, geometries: iso ? ["iso", "matrix"] : layout.angle ? ["ansi", "matrix"] : ["ansi", "iso", "matrix"] };
   }
   return sets;
 });
@@ -251,6 +213,15 @@ const flatOf = (rows: Rows): Rows => {
   return { ...rows, home: home.slice(0, 11).join(""), bottom: [...rows.bottom].slice(1).join(""), backslash: home[11] };
 };
 
+/**
+ * An ANSI layout on an ISO board: the backslash key (or what the layout puts there) moves down beside the tall Enter, and the extra key
+ * left of Z types the same character, as the system layouts do on such a board.
+ */
+const isoOf = (rows: Rows): Rows => {
+  const backslash = rows.backslash ?? "\\";
+  return { digits: rows.digits, top: rows.top, home: rows.home + backslash, bottom: backslash + rows.bottom };
+};
+
 const DRAWN = new Map<string, KeyDef[]>();
 const INDEX = new WeakMap<KeyDef[], Map<string, KeyDef>>();
 /** the key with this id on a drawing */
@@ -263,10 +234,10 @@ export function drawn(lang: TypingLanguage, layoutId: string, geometry: Keyboard
   const cacheKey = `${lang}/${id}/${at}${symmetric ? "/symmetric" : ""}`;
   let keys = DRAWN.get(cacheKey);
   if (!keys) {
-    const flat = at === "matrix" || at === "split";
-    const iso = layout.geometries.includes("iso");
-    const rows = !flat ? layout.rows : layout.flatRows ?? (iso ? flatOf(layout.rows) : layout.rows);
-    keys = BUILDERS[at](rows, { angle: !!layout.angle, symmetric, altGr: !!layout.altGraph });
+    const flat = at === "matrix";
+    const iso = layout.geometries[0] === "iso";
+    const rows = flat ? layout.flatRows ?? (iso ? flatOf(layout.rows) : layout.rows) : at === "iso" && !iso ? isoOf(layout.rows) : layout.rows;
+    keys = BUILDERS[at](rows, { angle: !!layout.angle, symmetric, needed: flat ? alphabetKeys(lang, id) : new Set() });
     // a character on two keys (the full stop of Statica): the first one is the key the hints use, the other one gets its own id
     const index = new Map<string, KeyDef>();
     for (const key of keys) {
@@ -287,6 +258,17 @@ export function drawn(lang: TypingLanguage, layoutId: string, geometry: Keyboard
   return keys;
 }
 export const firstGeometry = (lang: TypingLanguage, layoutId: string = DEFAULT_LAYOUTS[lang]): KeyboardGeometry => resolveLayout(lang, layoutId).layout.geometries[0];
+
+/** the keys the alphabet of a language is typed with on a layout (a letter's own key, the key it shares, an accent's dead key) */
+function alphabetKeys(lang: TypingLanguage, layoutId: string): Set<string> {
+  const keys = new Set<string>();
+  for (const letter of [...TYPING_PROFILES[lang].alphabet, ...Object.keys(resolveLayout(lang, layoutId).layout.deadKeys ?? {})]) {
+    const hit = keyFor(letter, lang, layoutId);
+    if (hit) keys.add(hit.key);
+    if (hit?.prefix) keys.add(hit.prefix.key);
+  }
+  return keys;
+}
 
 /** the letters of the alphabet without a key of their own, with the key they share (under AltGr, or under Shift: the hard sign of Statica, of the phonetic layout and of Diktor) */
 function extraLetters(lang: TypingLanguage, layout: PhysicalLayout): [string, string][] {
@@ -365,6 +347,8 @@ export function fingersFor(ch: string | null, lang: TypingLanguage = "en", layou
     const finger = keyOn(keys, stroke.key)?.finger;
     if (!finger) continue;
     fingers.add(finger);
+    // the ergonomic view does not know where Shift and AltGr are: they are on the person's own layers
+    if (geometry === "matrix") continue;
     if (stroke.shift) fingers.add(finger.startsWith("l") ? "rp" : "lp");
     if (stroke.altGraph) fingers.add("th");
   }
@@ -384,11 +368,12 @@ export const readKeyboardView = (lang: TypingLanguage = "en"): KeyboardView => {
   try {
     const isLegacy = KEYBOARD_LAYOUTS[lang].geometries.includes("ansi");
     if (!isLegacy) {
-      const own = localStorage.getItem(KEYBOARD_VIEW_KEY + "." + lang) as KeyboardView | null;
+      const own = currentView(localStorage.getItem(KEYBOARD_VIEW_KEY + "." + lang)) as KeyboardView | null;
       if (own && keyboardViews(lang).includes(own)) return own;
     }
-    const saved = localStorage.getItem(KEYBOARD_VIEW_KEY) as KeyboardView | null;
-    if (saved && (LEGACY_KEYBOARD_VIEWS.includes(saved) || saved === "iso")) return keyboardViews(lang).includes(saved) ? saved : firstGeometry(lang, readKeyboardLayout(lang));
+    const raw = localStorage.getItem(KEYBOARD_VIEW_KEY);
+    const saved = currentView(raw) as KeyboardView | null;
+    if (saved && raw && (LEGACY_KEYBOARD_VIEWS.includes(raw) || raw === "iso")) return keyboardViews(lang).includes(saved) ? saved : firstGeometry(lang, readKeyboardLayout(lang));
     return localStorage.getItem(KEYBOARD_VISIBILITY_KEY) === "0" ? "none" : firstGeometry(lang, readKeyboardLayout(lang));
   } catch { return firstGeometry(lang, readKeyboardLayout(lang)); }
 };

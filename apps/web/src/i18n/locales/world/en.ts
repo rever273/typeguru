@@ -425,6 +425,8 @@ const world = {
       "nextBlocked": "<material>{{name}}</material> at {{x}}, {{y}}, {{z}} cannot be placed yet.",
       "nextTree": "Choose a tree below, select a highlighted yard cell and press Plant.",
       "nextDone": "everything here is in place.",
+      "wrong": "Placed blocks that do not match the plan: {{count}}. They are not counted. Replace the ones marked in red.",
+      "plantLocked": "Planting the tree opens once every required block is in place and counted. Left: {{n}}.",
       "finished": "Great work! Your build is complete.",
       "show": "Show me",
       "options": "Other fitting materials: {{list}}.",
@@ -483,6 +485,7 @@ const world = {
     },
     "myHome": {
       "title": "My home",
+      "unfinished": "Home not finished: {{n}} left",
       "button": "Home",
       "settings": "Home settings",
       "status": {

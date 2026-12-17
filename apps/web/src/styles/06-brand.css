@@ -563,8 +563,8 @@ a.btn {
     --toast: #ff6b9d;
 }
 .toasts .toast-home {
-    padding: .65rem .45rem .65rem .6rem;
-    gap: .25rem;
+    padding: 0.65rem 0.45rem 0.65rem 0.6rem;
+    gap: 0.25rem;
 }
 .toast-home button {
     background: transparent;
@@ -579,14 +579,28 @@ a.btn {
     display: grid;
     grid-template-columns: 3.25rem 1fr;
     align-items: center;
-    gap: .55rem;
+    gap: 0.55rem;
     flex: 1;
 }
-.toast-home-open img { width: 100%; height: auto; }
-.toast-home-open .toast-text { display: block; margin-top: .35rem; }
-.toast-home-open:hover strong { text-decoration: underline; }
-.toast-home .toast-home-close { align-self: flex-start; padding: .3rem; color: var(--muted); }
-.toast-home .toast-home-close:hover { color: var(--text); }
+.toast-home-open img {
+    width: 100%;
+    height: auto;
+}
+.toast-home-open .toast-text {
+    display: block;
+    margin-top: 0.35rem;
+}
+.toast-home-open:hover strong {
+    text-decoration: underline;
+}
+.toast-home .toast-home-close {
+    align-self: flex-start;
+    padding: 0.3rem;
+    color: var(--muted);
+}
+.toast-home .toast-home-close:hover {
+    color: var(--text);
+}
 .toast-world {
     --toast: #3fa7ff;
 }
@@ -1113,9 +1127,26 @@ body.typing-focus:has(.keys-game) .lesson-progress-spark {
     }
 }
 /* the chosen keyboard, without hands, under its choices so a change shows at once */
+/* the keys and, on their right, a small sample of the hand the practice draws (the room stays when the hands are off) */
+.settings-keyboard-preview {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+}
 .settings-keyboard-preview .typing-keyboard {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+}
+.settings-keyboard-hand {
+    flex: none;
+    width: 4rem;
+}
+.settings-keyboard-hand .tk-hand-sample {
+    display: block;
     width: 100%;
-    margin: 0.5rem 0 0;
+    height: auto;
 }
 /* the layout list: the group names are not choices, so they are small, grey and italic */
 #set-keyboard-layout optgroup {

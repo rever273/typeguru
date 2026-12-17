@@ -643,7 +643,7 @@ kbd {
 /* keys the lessons never ask for (Tab, Caps Lock, Enter, Ctrl...): kept faint, only to show the shape */
 .tk-key.tk-idle,
 .tk-text.tk-idle {
-    opacity: 0.35;
+    opacity: 0.4;
 }
 /* a key pointed at from its letter chip: a soft silver-white, which no finger zone uses, for two seconds, then it fades back */
 .tk-key.tk-peek {

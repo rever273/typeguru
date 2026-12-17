@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TYPING_LANGUAGES, TYPING_PROFILES } from "@typeguru/contracts";
-import { fingersFor, keyboardLayouts, keyboardViews, keyFor, readKeyboardLayout, saveKeyZones, thumbFor, typedWithAltGraph, typingKeyboardRows } from "../src/components/TypingKeyboard";
+import { drawn, fingersFor, keyboardLayouts, keyboardViews, keyFor, readKeyboardLayout, saveKeyZones, thumbFor, typedWithAltGraph, typingKeyboardRows } from "../src/components/TypingKeyboard";
 
 describe("thumb for the space bar", () => {
   it("is on the hand opposite to the previous character", () => {
@@ -37,18 +37,34 @@ describe("letter layouts", () => {
     expect(typingKeyboardRows("en", "workman")[0]).toBe("qdrwbjfup");
   });
 
-  it("draws every layout on a staggered board, the matrix and the split one", () => {
-    expect(keyboardViews("en", "standard")).toEqual(["none", "ansi", "matrix", "split"]);
-    expect(keyboardViews("en", "uk")).toEqual(["none", "iso", "matrix", "split"]);
-    expect(keyboardViews("ru", "statica")).toEqual(["none", "ansi", "matrix", "split"]);
-    expect(keyboardViews("es", "standard")).toEqual(["none", "iso", "matrix", "split"]);
-    expect(keyboardViews("es", "latam")).toEqual(["none", "iso", "matrix", "split"]);
-    // the ISO key left of Z is not on a flat board
+  it("draws every layout on a staggered board and the ergonomic sheet", () => {
+    expect(keyboardViews("en", "standard")).toEqual(["none", "ansi", "iso", "matrix"]);
+    expect(keyboardViews("en", "uk")).toEqual(["none", "iso", "matrix"]);
+    expect(keyboardViews("ru", "statica")).toEqual(["none", "ansi", "iso", "matrix"]);
+    expect(keyboardViews("en", "colemak-dh")).toEqual(["none", "ansi", "matrix"]);
+    // on an ISO board the backslash is beside Enter and left of Z
+    expect(fingersFor("\\", "en", "standard", "iso")).toEqual(["rp"]);
+    expect(drawn("en", "standard", "iso").filter((k) => k.label === "\\")).toHaveLength(2);
+    expect(keyboardViews("es", "standard")).toEqual(["none", "iso", "matrix"]);
+    expect(keyboardViews("es", "latam")).toEqual(["none", "iso", "matrix"]);
+    // the ISO key left of Z is not on the ergonomic sheet
     expect(fingersFor("<", "es", "latam", "iso")).toEqual(["lp"]);
     expect(fingersFor("<", "es", "latam", "matrix")).toEqual([]);
-    expect(fingersFor("\u00f1", "es", "latam", "split")).toEqual(["rp"]);
+    expect(fingersFor("\u00f1", "es", "latam", "matrix")).toEqual(["rp"]);
     expect(keyFor("\u00a3", "en", "uk")).toEqual({ key: "3", shift: true });
     expect(keyFor("q", "en", "sturdy")).not.toBeNull();
+  });
+
+  it("draws only the letter block on the ergonomic sheet, with the keys beyond it that letters need", () => {
+    const ids = (lang: "en" | "ru" | "es", layout: string) => drawn(lang, layout, "matrix").map((k) => k.id);
+    const en = ids("en", "standard");
+    expect(en).toHaveLength(32); // 3x10 and a space key per half
+    for (const gone of ["1", "tab", "caps", "shift-l", "[", "'", "\\"]) expect(en).not.toContain(gone);
+    expect(ids("ru", "standard")).toEqual(expect.arrayContaining(["\u0445", "\u044a", "\u0436", "\u044d"]));
+    expect(ids("es", "latam")).toContain(keyFor("\u00e1", "es", "latam")!.prefix!.key);
+    // digits and Shift are on the person's own layers: nothing to point at
+    expect(fingersFor("1", "en", "standard", "matrix")).toEqual([]);
+    expect(fingersFor("Q", "en", "standard", "matrix")).toEqual(["lp"]);
   });
 
   it("types the Russian hard sign and shcha with AltGr on Statica", () => {
