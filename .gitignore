@@ -52,3 +52,4 @@ packages/core/test/baseline.gen.ts
 /apps/web/public/brand/
 /apps/web/public/llms.txt
 /apps/web/public/sitemap.xml
+/apps/web/public/media/

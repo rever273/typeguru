@@ -801,6 +801,7 @@ const zh = {
     TOP_UNAVAILABLE: "排行榜暂时不可用。",
     CHAT_UNAVAILABLE: "聊天室目前不可用。",
   },
+  blogUi: {"topics": "分类", "layout": "布局", "highlight": "高亮", "trace": "跟踪一个单词", "clear": "清除", "hideLetters": "隐藏字母", "fingersPrompt": "选一个键，先说出你会用哪根手指，再核对答案。", "legend": "手指分区", "fingerOf": "{{key}}：{{finger}}", "handChanges": "换手次数：{{count}}", "rowChanges": "换行次数：{{count}}", "shiftLayer": "显示按住 Shift 时的字符", "padLabel": "练习框：在这里输入示例", "padHint": "输入的内容只留在本页，不会保存，也不会发送。", "padClear": "清空", "padCount": "{{count}} 个字符", "toLesson": "在 TypeGuru 课程中继续练习", "toLessonNote": "课程会自己挑选单词。请先在上面的练习框里完成这个练习，再到课程中巩固同样的习惯。", "withShift": "Shift + {{key}}", "fingers": {"lp": "左手小指", "lr": "左手无名指", "lm": "左手中指", "li": "左手食指", "ri": "右手食指", "rm": "右手中指", "rr": "右手无名指", "rp": "右手小指", "th": "拇指"}, "landed": "右手食指落在", "landLeft": "H，偏左一个键", "landHome": "J，原位", "landRight": "K，偏右一个键", "youType": "实际打出的内容", "tallyFinger": "按 {{letter}} 时换手指的次数", "tallyGlance": "看键盘的次数", "add": "加一", "remove": "减一", "reset": "重置", "tallyNote": "只有你自己能看到手指和视线。计数只留在本页，不会保存。", "presses": "按键", "back": "上一步", "next": "下一步", "step": "第 {{n}} 次按键，共 {{total}} 次", "start": "第一次按键之前", "attempts": "尝试", "correct": "正确", "accuracy": "准确率", "resultCorrect": "已接受，光标前进", "resultMiss": "计为一次尝试，光标停住", "resultIgnored": "没有可删除的内容，不计数", "find": "找到 {{letter}}", "guessHint": "选出你认为它所在的格子，然后查看答案。", "reveal": "查看答案", "rowTop": "上排", "rowMiddle": "中排", "rowBottom": "下排", "place": "{{row}}第 {{n}} 格", "yourGuess": "你的选择：{{place}}", "answer": "{{letter}} 在{{place}}", "grid": "空白键盘，分别有 10、9、7 个格子"},
   ...world,
 };
 

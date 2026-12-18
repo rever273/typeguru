@@ -230,6 +230,14 @@ export class LetterDrops {
     }
   }
 
+  /** near, the glow is a fixed spot; from afar it shrinks with the ground (about a block) and fades out, or it reads as a lamp */
+  scale(pxPerUnit: number): void {
+    const m = this.glow.material as THREE.PointsMaterial;
+    m.size = Math.min(22, pxPerUnit);
+    m.opacity = Math.min(1, Math.max(0, (pxPerUnit - 6) / 14));
+    this.glow.visible = m.opacity > 0;
+  }
+
   dispose(): void {
     if (this.mesh) {
       this.mesh.geometry.dispose();

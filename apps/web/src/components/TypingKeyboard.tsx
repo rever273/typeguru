@@ -18,6 +18,7 @@ import {
     type Finger,
     type KeyboardGeometry,
     type KeyDef,
+    type KeyZones,
 } from './keyboardGeometry';
 
 export * from './keyboardGeometry';
@@ -266,6 +267,8 @@ export function TypingKeyboard({
     hands = readKeyboardHands(),
     highlight = readKeyboardHighlight(),
     peek = null,
+    zones,
+    size: fixedSize,
 }: {
     position?: number;
     next: string | null;
@@ -277,11 +280,15 @@ export function TypingKeyboard({
     /** off: the next key and finger are not lit (a letter the person clicks to look up still is) */
     highlight?: boolean;
     peek?: KeyPeek | null;
+    /** the finger zones to draw (the person's choice when absent); the blog's figures always use the standard ones */
+    zones?: KeyZones;
+    /** the drawing's size in percent (the person's choice when absent) */
+    size?: number;
 }) {
     const { id: layoutId, layout: physical } = resolveLayout(lang, layout ?? readKeyboardLayout(lang));
     const actualGeometry = physical.geometries.includes(geometry) ? geometry : physical.geometries[0];
     const flat = actualGeometry === 'matrix';
-    const keys = drawn(lang, layoutId, actualGeometry);
+    const keys = drawn(lang, layoutId, actualGeometry, zones);
     const { w: KEYBOARD_W, h: KEYBOARD_H } = sizeOf(keys);
     const shown = peek ? peek.letter : highlight ? next : null;
     const hit = keyFor(shown, lang, layoutId);
@@ -292,11 +299,12 @@ export function TypingKeyboard({
             if (stroke.shift) lit.add(keyOn(keys, stroke.key)?.finger?.startsWith('l') ? 'shift-r' : 'shift-l');
             if (stroke.altGraph) lit.add('alt-r');
         }
-    const fingers = peek || !highlight ? [] : fingersFor(next, lang, layoutId, actualGeometry);
+    const fingers = peek || !highlight ? [] : fingersFor(next, lang, layoutId, actualGeometry, zones);
     const thumb = thumbFor(prev, lang, layoutId);
     // the ergonomic view has a space key under each thumb: both light, as one key
     if (lit.has(' ') && flat) lit.add(SPACE_RIGHT);
-    const [size] = useState(readKeyboardSize);
+    const [savedSize] = useState(readKeyboardSize);
+    const size = fixedSize ?? savedSize;
     const gap = 10;
     const handW = hands ? HAND_W + gap : 0;
     const totalW = handW + KEYBOARD_W + handW;
@@ -424,6 +432,74 @@ export function PairKeyboard({ pair, lang = 'en' }: { pair: string; lang?: Typin
                         )}
                     </g>
                 );
+            })}
+        </svg>
+    );
+}
+
+/** the colour of a finger zone, for a legend beside a drawing */
+export const fingerColor = (finger: Finger): string => COLORS[finger];
+
+/**
+ * A keyboard without hands for the blog's figures: every key in its finger zone's colour (or plain), some keys lit with an optional mark
+ * (the order in a traced word), the letters shown or left blank. It only draws; the figure around it gives the text equivalent.
+ */
+export function KeyMap({
+    layout,
+    geometry = 'ansi',
+    lit,
+    zones = true,
+    blank = false,
+    shifted,
+    label,
+}: {
+    layout: string;
+    geometry?: KeyboardGeometry;
+    /** the lit keys (by key id) and the small mark in their corner, if any */
+    lit: ReadonlyMap<string, string>;
+    /** colour every key by its finger zone */
+    zones?: boolean;
+    /** hide the letters (the bumps on the home keys stay) */
+    blank?: boolean;
+    /** the Shift layer: the label each key shows instead of its own (a letter key shows its capital) */
+    shifted?: ReadonlyMap<string, string>;
+    label: string;
+}) {
+    const { id, layout: physical } = resolveLayout('en', layout);
+    const at = physical.geometries.includes(geometry) ? geometry : physical.geometries[0];
+    const keys = drawn('en', id, at, 'standard');
+    const { w, h } = sizeOf(keys);
+    return (
+        <svg viewBox={`-2 -2 ${w + 4} ${h + 4}`} className="tk-svg tk-map" role="img" aria-label={label} data-layout={id}>
+            {keys.map((k) => {
+                const mark = lit.get(k.id);
+                const on = mark !== undefined;
+                const color = k.finger ? COLORS[k.finger] : '#8aa0c8';
+                const style = on ? { fill: color, filter: `drop-shadow(0 0 5px ${color})` } : zones && k.finger ? { fill: `${color}26`, stroke: `${color}66` } : undefined;
+                return (
+                    <g key={k.id}>
+                        <KeyOutline k={k} className={on ? 'tk-key on' : idle(k) ? 'tk-key tk-idle' : 'tk-key'} style={style} />
+                        {k.label && (!blank || idle(k)) && (
+                            <text
+                                x={k.x + k.w / 2}
+                                y={k.y + KEY / 2 + 4}
+                                textAnchor="middle"
+                                className={`tk-text${on ? ' on' : idle(k) ? ' tk-idle' : ''}${k.label.length > 1 ? ' tk-mod' : ''}`}
+                            >
+                                {shifted && !idle(k) ? (shifted.get(k.id) ?? k.label.toUpperCase()) : k.label}
+                            </text>
+                        )}
+                        {mark && (
+                            <text x={k.x + 3} y={k.y + 9} className="tk-text on" style={{ fontSize: 8 }}>
+                                {mark}
+                            </text>
+                        )}
+                    </g>
+                );
+            })}
+            {physical.home.map((home) => {
+                const k = keyOn(keys, home);
+                return !k ? null : <rect key={home} x={k.x + KEY / 2 - 4} y={k.y + KEY - 6} width={8} height={2} rx={1} className="tk-bump" />;
             })}
         </svg>
     );

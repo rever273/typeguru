@@ -14,6 +14,8 @@ export function coastalWater(map: THREE.Texture, mask: CoastMask) {
     farTexture.needsUpdate = true;
     const farOrigin = { value: new THREE.Vector2(mask.farDataX, mask.farDataZ) };
     const waveTime = { value: 0 };
+    // the seabed detail near the shore, shown only in a near view (set from the camera: a phone's dense screen fakes a near view to fwidth)
+    const detailFade = { value: 1 };
     const material = new THREE.MeshLambertMaterial({ color: 0x9fe3ff, map });
     const shallow = { value: new THREE.Color(0x46cfbc) };
     const deep = { value: new THREE.Color(0x1f63a8) };
@@ -29,6 +31,7 @@ export function coastalWater(map: THREE.Texture, mask: CoastMask) {
             openTint: open,
             abyssTint: abyss,
             waveTime,
+            detailFade,
             farMask: { value: farTexture },
             farOrigin,
         });
@@ -53,6 +56,7 @@ export function coastalWater(map: THREE.Texture, mask: CoastMask) {
       uniform sampler2D farMask;
       uniform vec2 farOrigin;
       uniform float waveTime;
+      uniform float detailFade;
     ` +
             shader.fragmentShader.replace(
                 '#include <map_fragment>',
@@ -82,14 +86,14 @@ export function coastalWater(map: THREE.Texture, mask: CoastMask) {
       float band = smoothstep(0.74, 0.79, edge) * (1.0 - smoothstep(0.80, 0.84, edge));
       // Trace a short refracted ray through submerged block columns near land.
       float footprint = max(fwidth(waterXZ.x), fwidth(waterXZ.y));
-      float detail = (1.0 - smoothstep(0.10, 0.32, footprint)) * smoothstep(0.84, 0.90, mask.b);
+      float detail = detailFade * smoothstep(0.84, 0.90, mask.b);
       float shallows = smoothstep(0.0, 0.96, coast.r) * 0.31;
       vec3 bedColor = diffuseColor.rgb;
       if (detail > 0.0) {
         vec2 ray = -vec2(viewMatrix[0].z, viewMatrix[2].z) / max(viewMatrix[1].z, 0.78);
         vec2 start = waterXZ + 0.5;
         vec2 cell = floor(start);
-        vec2 strideXZ = 1.0 / max(abs(ray), vec2(0.00001));
+        vec2 strideXZ = 1.0 / max(abs(ray), vec2(0.001));
         vec2 boundary = (0.5 + sign(ray) * (cell + 0.5 - start)) * strideXZ;
         float entry = 0.0;
         float sideLight = 1.0;
@@ -144,6 +148,11 @@ export function coastalWater(map: THREE.Texture, mask: CoastMask) {
             deep.value.setHex(0x1f63a8).lerp(sky, light * 0.35);
             open.value.setHex(0x154a8a).lerp(sky, light * 0.23);
             abyss.value.setHex(0x061c3e).lerp(sky, light * 0.1);
+        },
+        /** the ground one CSS pixel covers, in cells */
+        setFootprint: (cells: number) => {
+            const k = Math.min(1, Math.max(0, (cells - 0.1) / 0.22));
+            detailFade.value = 1 - k * k * (3 - 2 * k);
         },
         setTime: (seconds: number) => {
             waveTime.value = seconds;

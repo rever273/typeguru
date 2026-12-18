@@ -880,9 +880,21 @@ kbd {
 /* the other cursor looks (Settings, word style): a thin bar before the letter, or only the line under it */
 .keys-text[data-cursor='bar'] .keys-char.cursor,
 .keys-text[data-cursor='bar'] .keys-char.cursor.space {
+    position: relative;
     background: none;
+    border-radius: 0;
     border-bottom-color: transparent;
-    box-shadow: inset 2px 0 var(--tone-cyan);
+    box-shadow: none;
+}
+/* a straight bar in the gap before the letter, so it never touches the letter (italic ones lean into it) */
+.keys-text[data-cursor='bar'] .keys-char.cursor::before {
+    content: '';
+    position: absolute;
+    left: -0.05em;
+    top: 0.05em;
+    bottom: 0.05em;
+    width: 2px;
+    background: var(--tone-cyan);
 }
 .keys-text[data-cursor='underline'] .keys-char.cursor {
     background: none;

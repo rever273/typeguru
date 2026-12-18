@@ -2437,6 +2437,7 @@ export class WorldEngine {
       this.walkers.turnLetters(this.controls.getAzimuthalAngle());
     }
     this.clipMaterials();
+    this.drops.scale((this.renderer.domElement.height * this.camera.zoom) / (this.camera.top - this.camera.bottom));
     this.renderer.render(this.scene, this.camera);
     keepLast(this.perf.renders, performance.now() - r0);
   }
@@ -2471,6 +2472,9 @@ export class WorldEngine {
   private updateAtmosphere(): void {
     const polar = this.controls.getPolarAngle();
     this.waterLook.setViewAngle(polar);
+    // the ground one CSS pixel covers (a phone's denser screen must not count as a closer view)
+    const cssHeight = Math.max(1, this.renderer.domElement.clientHeight);
+    this.waterLook.setFootprint((this.camera.top - this.camera.bottom) / this.camera.zoom / cssHeight / Math.max(0.34, Math.cos(polar)));
     if (this.scene.fog instanceof THREE.Fog)
       groundHaze(this.scene.fog, this.camera.position.distanceTo(this.controls.target), polar, this.camera.top / this.camera.zoom);
   }

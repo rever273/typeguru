@@ -38,7 +38,7 @@ const ANGLE_BOTTOM_FINGERS: Finger[] = ["lr", "lm", "li", "li", "li", "ri", "ri"
  */
 const SYMMETRIC_ROW_FINGERS: Finger[] = ["lp", "lp", "lr", "lm", "lm", "li", "li", "ri", "rm", "rm", "rr", "rp", "rp"];
 /** how the fingers share a staggered board: the usual diagonal columns, or the symmetric zones */
-type KeyZones = "standard" | "symmetric";
+export type KeyZones = "standard" | "symmetric";
 export const KEY_ZONES: readonly KeyZones[] = ["standard", "symmetric"];
 const LETTER_FINGERS: Finger[] = ["lp", "lr", "lm", "li", "li", "ri", "ri", "rm", "rr", "rp", "rp", "rp"];
 interface Rows {
@@ -338,10 +338,10 @@ export function typedWithAltGraph(ch: string, lang: TypingLanguage): boolean {
   return [...likely].some((id) => !!keyFor(ch, lang, id)?.altGraph);
 }
 
-export function fingersFor(ch: string | null, lang: TypingLanguage = "en", layoutId: string = readKeyboardLayout(lang), geometry: KeyboardGeometry = firstGeometry(lang, layoutId)): Finger[] {
+export function fingersFor(ch: string | null, lang: TypingLanguage = "en", layoutId: string = readKeyboardLayout(lang), geometry: KeyboardGeometry = firstGeometry(lang, layoutId), zones: KeyZones = readKeyZones()): Finger[] {
   const hit = keyFor(ch, lang, layoutId);
   if (!hit) return [];
-  const keys = drawn(lang, layoutId, geometry);
+  const keys = drawn(lang, layoutId, geometry, zones);
   const fingers = new Set<Finger>();
   for (const stroke of hit.prefix ? [hit.prefix, hit] : [hit]) {
     const finger = keyOn(keys, stroke.key)?.finger;

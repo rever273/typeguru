@@ -34,6 +34,12 @@ function syncPrivateFiles(): void {
   const names = readdirSync(brand);
   for (const name of names) put(path.join(brand, name), path.join(target, name));
   if (existsSync(target)) for (const name of readdirSync(target)) if (!names.includes(name)) rmSync(path.join(target, name));
+  // the blog's pictures (private/blog/images), served at /media/blog/<slug>.webp
+  const pictures = path.join(privateDir, "blog", "images");
+  const media = path.join(web, "public", "media", "blog");
+  const shown = existsSync(pictures) ? readdirSync(pictures).filter((name) => name.endsWith(".webp")) : [];
+  for (const name of shown) put(path.join(pictures, name), path.join(media, name));
+  if (existsSync(media)) for (const name of readdirSync(media)) if (!shown.includes(name)) rmSync(path.join(media, name));
   for (const name of ["llms.txt", "sitemap.xml"]) {
     const from = path.join(privateDir, "public", name);
     if (existsSync(from)) put(from, path.join(web, "public", name));
@@ -91,14 +97,21 @@ const searchPages = (): Plugin => ({
         const description = article?.description ?? text.intro;
         const translations = (Object.keys(HOME_PATHS) as SiteLanguage[]).filter((l) => parseBlogPath(blogPath(l, slug), blog));
         const alternates = translations.length > 1 ? translations.map((l) => `<link rel="alternate" hreflang="${l}" href="https://typeguru.org${blogPath(l, slug)}" />`).join("") + `<link rel="alternate" hreflang="x-default" href="https://typeguru.org${blogPath("en", slug)}" />` : "";
-        const schema = article ? `<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@type": "Article", headline: article.title, description, inLanguage: lang, mainEntityOfPage: `https://typeguru.org${address}`, author: { "@type": "Organization", name: "TypeGuru", url: "https://typeguru.org/" } }).replaceAll("<", "\\u003c")}</script>` : "";
+        const image = article?.image ? `https://typeguru.org${article.image.src}` : null;
+        const schema = article ? `<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@type": "Article", headline: article.title, description, inLanguage: lang, mainEntityOfPage: `https://typeguru.org${address}`, ...(image ? { image } : {}), author: { "@type": "Organization", name: "TypeGuru", url: "https://typeguru.org/" } }).replaceAll("<", "\\u003c")}</script>` : "";
         const body = renderToStaticMarkup(createElement(Blog, { lang, slug, content: blog }));
-        const html = plainPage(template, address, title, description).replace(/<html lang="[^"]*">/, `<html lang="${lang === "zh" ? "zh-CN" : lang}">`).replace("</head>", `${alternates}${schema}</head>`).replace('<div id="root"></div>', `<div id="root"><main class="shell">${body}</main></div>`);
+        let page = plainPage(template, address, title, description);
+        if (image) page = page.replace(/<meta property="og:image" content="[^"]*" \/>/, `<meta property="og:image" content="${image}" />`).replace(/<meta name="twitter:image" content="[^"]*" \/>/, `<meta name="twitter:image" content="${image}" />`);
+        const html = page.replace(/<html lang="[^"]*">/, `<html lang="${lang === "zh" ? "zh-CN" : lang}">`).replace("</head>", `${alternates}${schema}</head>`).replace('<div id="root"></div>', `<div id="root"><main class="shell">${body}</main></div>`);
         const dir = path.join(out, address);
         mkdirSync(dir, { recursive: true });
         writeFileSync(path.join(dir, "index.html"), html);
       }
     }
+    // a picture is published only with its article: one drawn ahead for an unpublished guide stays out of the build
+    const shownPictures = new Set(Object.values(blog).flatMap((text) => text!.articles.flatMap((article) => (article.image ? [path.basename(article.image.src.split("?")[0]!)] : []))));
+    const media = path.join(out, "media", "blog");
+    if (existsSync(media)) for (const name of readdirSync(media)) if (!shownPictures.has(name)) rmSync(path.join(media, name));
   },
 });
 

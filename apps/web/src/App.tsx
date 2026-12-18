@@ -76,15 +76,22 @@ export function App() {
     const [theme] = useTheme();
     const home = HOME_PATHS[i18n.language as SiteLanguage] ?? '/';
     const [page, setPage] = useState<Page>(() => pageAtPath(window.location.pathname));
+    // the address itself: one blog article to the next stays on the 'blog' page and still has to render again
+    const [pathname, setPathname] = useState(window.location.pathname);
     const go = (path: string) => {
         // a path may carry a query (the world opened at a place: /world?x=..&z=..); the page is chosen by its path alone
-        setPage(pageAtPath(path.split(/[?#]/)[0]!));
+        const target = path.split(/[?#]/)[0]!;
+        setPage(pageAtPath(target));
+        setPathname(target);
         if (window.location.pathname + window.location.search !== path) window.history.pushState(null, '', path);
         window.scrollTo(0, 0);
     };
     // the Back and Forward buttons of the browser move between pages
     useEffect(() => {
-        const onPop = () => setPage(pageAtPath(window.location.pathname));
+        const onPop = () => {
+            setPage(pageAtPath(window.location.pathname));
+            setPathname(window.location.pathname);
+        };
         window.addEventListener('popstate', onPop);
         return () => window.removeEventListener('popstate', onPop);
     }, []);
@@ -97,7 +104,7 @@ export function App() {
     }, [page]);
     // the legal pages keep their own titles (the ones written into their built files)
     useEffect(() => {
-        const selected = parseBlogPath(window.location.pathname);
+        const selected = parseBlogPath(pathname);
         const text = selected ? blogContent?.[selected.lang] : undefined;
         const article = selected && text?.articles.find((item) => item.slug === selected.slug);
         document.title = selected
@@ -107,7 +114,7 @@ export function App() {
             document.documentElement.lang = selected.lang === 'zh' ? 'zh-CN' : selected.lang;
             document.querySelector('meta[name="description"]')?.setAttribute('content', article?.description ?? text?.intro ?? '');
         }
-    }, [page, t, i18n.language]);
+    }, [page, pathname, t, i18n.language]);
     const link = (path: string) => (e: React.MouseEvent) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
         e.preventDefault();
@@ -180,7 +187,7 @@ export function App() {
                 ) : page === 'privacy' ? (
                     <Privacy />
                 ) : page === 'blog' ? (
-                    <Blog {...parseBlogPath(window.location.pathname)!} />
+                    <Blog {...parseBlogPath(pathname)!} onNavigate={go} />
                 ) : page === 'terms' ? (
                     <Terms />
                 ) : (

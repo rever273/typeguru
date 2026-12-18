@@ -433,7 +433,10 @@ export function KeysGame({
             }
             if (ev.key === 'Escape') {
                 ev.preventDefault();
-                if (!ev.repeat) togglePause();
+                if (ev.repeat) return;
+                // the text opened to the whole screen: Esc leaves that mode (a pause would only hide it); in the normal page it pauses
+                if (document.body.classList.contains(FOCUS_CLASS) && !pausedRef.current) setFocusMode(false);
+                else togglePause();
                 return;
             }
             if (ev.key === 'Enter' && pausedRef.current) {
@@ -487,11 +490,13 @@ export function KeysGame({
         const onHide = () => {
             if (document.visibilityState === 'hidden') pauseNow();
         };
-        // no key for a while: pause
+        // no key and no use of the page (mouse, wheel, zoom, resizing) for a while: pause
         let lastKeyAt = Date.now();
         const onAnyKey = () => {
             lastKeyAt = Date.now();
         };
+        const activity = ['pointermove', 'pointerdown', 'wheel', 'resize'] as const;
+        for (const name of activity) window.addEventListener(name, onAnyKey, { passive: true });
         const idleTimer = window.setInterval(() => {
             if (!reportOpenRef.current && !finishing.current && Date.now() - lastKeyAt > IDLE_PAUSE_MS) pauseNow();
         }, 1000);
@@ -502,6 +507,7 @@ export function KeysGame({
         return () => {
             setTouchHandler(null);
             window.clearInterval(idleTimer);
+            for (const name of activity) window.removeEventListener(name, onAnyKey);
             window.removeEventListener('keydown', onAnyKey, { capture: true });
             window.removeEventListener('keydown', onKey, { capture: true });
             window.removeEventListener('blur', onBlur);

@@ -1962,6 +1962,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         role="application"
                         aria-label={t('world.viewLabel')}
                     />
+                    {/* on a touch screen the map takes every drag: these side strips scroll the page instead */}
+                    <div className="world-scroll-edge world-scroll-edge-left" aria-hidden="true" />
+                    <div className="world-scroll-edge world-scroll-edge-right" aria-hidden="true" />
                     {ideasOpen && engineRef.current && <div className="world-ideas-backdrop" aria-hidden="true" onClick={() => setIdeasOpen(false)} />}
                     {cut && (
                         <div className="world-cut" role="group" aria-label={t('world.cut.button')} ref={cutPanel} title={t('world.cut.layer', { layer: cut.y })}>

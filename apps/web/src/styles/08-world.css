@@ -2375,3 +2375,102 @@ body:has(.shell-wide) .topbar {
 .world-sign-error {
     color: var(--err);
 }
+
+/* A phone: a compact bar, page scrolling past the map at its sides, and room for the blocks under it */
+.world-scroll-edge {
+    display: none;
+}
+@media (max-width: 760px) {
+    .world-title {
+        font-size: 1.1rem;
+    }
+    .world-wallet {
+        margin-left: auto;
+        gap: 0.35rem;
+    }
+    .world-wallet .btn {
+        padding: 0.3rem 0.6rem;
+        min-height: 0;
+        font-size: 0.85rem;
+    }
+    .world-points span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+    .world-points strong {
+        font-size: 1rem;
+    }
+    .world-figures {
+        order: 3;
+        flex-basis: 100%;
+        gap: 0.15rem 0.75rem;
+    }
+    .world-figures dt {
+        font-size: 0.7rem;
+    }
+    .world-figures dt .pi {
+        font-size: 0.8rem;
+    }
+    .world-figures dd {
+        font-size: 0.8rem;
+    }
+    .world-details {
+        order: 4;
+    }
+    .world-palette,
+    .world-palette:has(.world-daily) {
+        max-height: none;
+        overflow: visible;
+    }
+    .world-palette .world-grid {
+        flex: none;
+        min-height: 0;
+        max-height: min(60vh, 28rem);
+    }
+    /* the blocks' list hands the scroll on to the page at its ends */
+    .world .world-grid {
+        overscroll-behavior-y: auto;
+    }
+}
+@media (max-width: 760px) and (pointer: coarse) {
+    .world-scroll-edge {
+        display: block;
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 2.25rem;
+        z-index: 3;
+        touch-action: pan-y;
+    }
+    /* the stage clips its overlays (overflow: hidden makes it a scroll container): it must hand a swipe on its sides to the page */
+    .world .world-stage {
+        overscroll-behavior: auto;
+    }
+    /* the tool bars and notes near the sides stay over the strips */
+    .world-stage > :is(.world-tools, .world-warn, .world-help, .world-guest, .world-undo) {
+        z-index: 4;
+    }
+    .world-scroll-edge-left {
+        left: 0;
+        background: linear-gradient(to right, rgb(0 0 0 / 0.22), transparent);
+    }
+    .world-scroll-edge-right {
+        right: 0;
+        background: linear-gradient(to left, rgb(0 0 0 / 0.22), transparent);
+    }
+    .world-scroll-edge::after {
+        content: "";
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: 0.2rem;
+        height: 2.5rem;
+        border-radius: 1rem;
+        background: rgb(255 255 255 / 0.6);
+        transform: translate(-50%, -50%);
+    }
+}
