@@ -8,5 +8,5 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
     with:
-      push_number: ${{ github.run_number }}
+      push_number: ${{ fromJSON(github.run_number) }}
     secrets: inherit
