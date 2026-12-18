@@ -205,7 +205,12 @@ describe("TypeWorld points", () => {
     const [x, , z] = winner.body.change.slice(2, 5);
     expect((await build(app, clock, guest, x, 0, z, "grass", { requestId: first.status === 201 ? requestId : secondId })).body.replayed).toBe(true);
     expect((await blockAt(x, 0, z))?.creator_id).toBe(guest.id);
-    expect((await raw(app, "GET", `/api/v1/world/block/${winner.body.change[7]}`, { jar })).body.mine).toBe(true);
+    const guestInfo = (await raw(app, "GET", `/api/v1/world/block/${winner.body.change[7]}`, { jar })).body;
+    expect(guestInfo.mine).toBe(true);
+    // a guest's block is signed as a guest's, with the Top-board guest name when the guest has one (not as a deleted account)
+    expect(guestInfo.guest).toBe(true);
+    const guestSeed = await db.prepare("SELECT seed FROM leaderboard WHERE user_id = ?1").bind(guest.id).first<{ seed: string }>();
+    expect(guestInfo.creatorName).toBe(guestSeed ? `Guest-${guestSeed.seed.slice(1, 11).toUpperCase()}` : null);
 
     const ip = "192.0.2.10";
     const limit = LIMITS.worldGuestPerIp;

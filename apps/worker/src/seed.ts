@@ -18,3 +18,6 @@ export async function publicSeed(env: Pick<Env, "BETTER_AUTH_SECRET" | "APP_ENV"
   }
   return (await hmacHex(key, `top-seed|${userId}`)).slice(0, 24);
 }
+
+/** the name a guest goes by on the Top boards and in the world: its random public seed ("g" + hex), shortened */
+export const guestDisplayName = (seed: string): string => `Guest-${seed.slice(1, 11).toUpperCase()}`;

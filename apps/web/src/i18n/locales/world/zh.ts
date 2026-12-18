@@ -144,6 +144,12 @@ const world = {
     "rotateHint": "旋转方块（R）",
     "centre": "世界中心",
     "coast": "探索海岸",
+    "cut": {
+      "button": "分层",
+      "hint": "查看建筑内部：隐藏所选层以上的一切。只有你能看到；可以在显示的层上继续建造。",
+      "layer": "第 {{layer}} 层",
+      "off": "显示全部"
+    },
     "map": {
       "title": "世界地图",
       "hint": "点击即可移动视角到那里",
@@ -564,6 +570,33 @@ const world = {
       "letters": "已收集字母：{{n}}",
       "visit": "前往"
     },
+    "sign": {
+      "title": "名称牌",
+      "gone": "这块牌子已经不在这里了。",
+      "empty": "这块牌子上还没有写字。",
+      "by": "由 {{name}} 书写",
+      "byYou": "这是你写的。",
+      "byUnknown": "由一位建造者书写",
+      "placeholder": "简短的名称，例如建筑的名字",
+      "firstNote": "第一个书写的人拥有这段文字：之后只有你能修改它。",
+      "ownNote": "只有你可以修改或擦除这段文字。",
+      "save": "书写",
+      "erase": "擦除",
+      "reasons": {
+        "SIGN_IN_REQUIRED": "登录后才能在牌子上书写。",
+        "EMAIL_NOT_VERIFIED": "请先确认你的电子邮箱地址，才能在牌子上书写。",
+        "WORLD_BLOCKED": "此账户目前不能在牌子上书写。"
+      },
+      "errors": {
+        "SIGN_TAKEN": "已经有其他人在这块牌子上写过了。",
+        "SIGN_TEXT_BLOCKED": "不允许使用这段文字，请换一些词。",
+        "SIGN_TEXT_INVALID": "最多 32 个字母、数字和简单标点，不能包含链接。",
+        "STALE_TARGET": "这块牌子已经不在这里了。",
+        "SIGN_IN_REQUIRED": "登录后才能在牌子上书写。",
+        "EMAIL_NOT_VERIFIED": "请先确认你的电子邮箱地址，才能在牌子上书写。",
+        "WORLD_RATE_LIMITED": "修改太频繁，请稍后再试。"
+      }
+    },
     "try": {
       "label": "在地图上试放设计",
       "hint": "点击固定位置。方向键微调，R 旋转，Esc 返回创意。",
@@ -777,6 +810,7 @@ const world = {
       "communityGuest": "由一位访客的练习为共同工程建造",
       "admin": "由 admin 建造",
       "by": "建造者：{{name}}",
+      "guest": "由访客建造",
       "island": "起始岛屿的一部分",
       "unknown": "建造者未知（账户已删除）",
       "gone": "这个方块已不存在"
@@ -1094,6 +1128,7 @@ const world = {
     "mailbox": "邮箱",
     "traffic_light": "红绿灯",
     "road_sign": "交通标志",
+    "name_board": "名称牌",
     "bus_stop": "公交车站",
     "fire_hydrant": "消防栓",
     "food_cart": "小吃车",

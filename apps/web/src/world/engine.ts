@@ -6,7 +6,7 @@ import type { WorldCrowd } from "../api";
 import { Butterflies } from "./butterflies";
 import { perchOf, Pigeon, type Perch } from "./pigeon";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { blockType, cellKey, chunkKey, chunkOf, FLOOR_HEIGHT, restsOnFloor, slotOf, slotsClash, wallBehind, WORLD, type BlockType } from "@typeguru/core";
+import { blockType, cellKey, chunkKey, chunkOf, FLOOR_HEIGHT, isNameBoard, restsOnFloor, slotOf, slotsClash, wallBehind, WORLD, type BlockType } from "@typeguru/core";
 import { cornerGeometry, disposeShapes, plainCubeGeometry, shapeGeometry } from "./shapes";
 import { HomeLife, type FinishedHome, type LitHome } from "./homeLife";
 import { Interactions } from "./interactions";
@@ -19,6 +19,7 @@ import { Birds, cornerLight, RING, disposeAmbient, groundHaze, hasTufts, landSha
 import { CoastMask, isCoastLand } from "./coast";
 import { coastalWater } from "./water";
 import { SeaLife, type SeaPlaces } from "./sealife";
+import { SignLabels } from "./signLabels";
 import { animalOn, GroundLife, wildlifePatch, type GroundLifeSpot } from "./groundLife";
 import { chooseViews, disposeOverview, OVERVIEW_ZOOM, OVERVIEW_ZOOM_OUT, overviewMesh, viewSwitch } from "./overview";
 import { CLOUD_SHADE, cloudStrength, daylight, disposeSky, motionOf, setSkyTime, worldMotion, type Daylight } from "./sky";
@@ -201,6 +202,13 @@ export class WorldEngine {
   /** D161: tufts of grass on the open tops of grass, one mesh per mesh region of a kind of grass */
   private readonly tufts = new Map<string, THREE.InstancedMesh>();
   private tuftsShown = true;
+  /** D196: the name boards that are loaded, the texts known for them and their drawn writing (redrawn on the next frame when either changes) */
+  private readonly boards = new Set<Block>();
+  private signTexts: ReadonlyMap<number, string> = new Map();
+  private readonly signLabels = new SignLabels();
+  private labelsDirty = false;
+  /** D196: called when a name board appears, goes or takes another id (the page then asks for the texts it does not know) */
+  onBoardsChange?: () => void;
   private readonly birds = new Birds();
   private readonly walkers = new Walkers();
   /** TG_014: the letters lying around the homes in view */
@@ -505,6 +513,7 @@ export class WorldEngine {
     this.scene.add(this.interactions.group);
     this.seaLife.group.visible = false;
     this.scene.add(this.seaLife.group);
+    this.scene.add(this.signLabels.group);
     this.scene.add(this.groundLife.group);
     this.butterflies.group.visible = false;
     this.scene.add(this.butterflies.group);
@@ -637,8 +646,10 @@ export class WorldEngine {
       look = HIDDEN;
     } else {
       const upKey = cellKey(b.x, b.y + 1, b.z);
-      const above = this.cells.get(upKey);
-      const covered = !!above || this.decor.has(upKey);
+      // a cutaway: the top layer shown looks as if nothing stood on it
+      const capped = this.overCut(b.y + 1);
+      const above = capped ? undefined : this.cells.get(upKey);
+      const covered = !capped && (!!above || this.decor.has(upKey));
       // D162: roof pieces and stairs at a corner, and turf under a solid cap, are drawn by their own meshes (`form`)
       let form = "";
       if (t.faces[1]?.p === "grassSide") {
@@ -651,7 +662,7 @@ export class WorldEngine {
       let near = covered ? 2 : 0;
       let sky = 0;
       let warm = above ? warmCorners(above.type, 8) : 0;
-      for (let j = 0; j < RING.length; j++) {
+      for (let j = 0; j < (capped ? 0 : RING.length); j++) {
         const [dx, dz] = RING[j]!;
         const key = cellKey(b.x + dx, b.y + 1, b.z + dz);
         const neighbour = this.cells.get(key);
@@ -699,6 +710,7 @@ export class WorldEngine {
     this.walkers.edit(b, true, this.blockAt);
     if (b.y === 0) this.tower?.groundEdited(b.x, b.z, this.towerGround);
     this.mailboxEdited(b);
+    if (isNameBoard(b.type)) this.boardsEdited(b, true);
     this.life.edit(b, true);
     this.onPlotChange?.(chunkOf(b.x), chunkOf(b.z));
     this.touch(b);
@@ -721,6 +733,7 @@ export class WorldEngine {
     if (b.y === 0) this.tower?.groundEdited(b.x, b.z, this.towerGround);
     this.interactions.removed(b.x, b.y, b.z);
     this.mailboxEdited(b);
+    if (isNameBoard(b.type)) this.boardsEdited(b, false);
     this.life.edit(b, false);
     this.onPlotChange?.(chunkOf(b.x), chunkOf(b.z));
     this.touch(b);
@@ -738,7 +751,25 @@ export class WorldEngine {
     const entry = this.meshes.get(this.groupOf(b));
     const i = entry ? entry.ids.indexOf(from) : -1;
     if (i >= 0) entry!.ids[i] = to;
+    if (this.boards.has(b)) this.boardsEdited(b, true);
     return true;
+  }
+
+  private boardsEdited(b: Block, present: boolean): void {
+    if (present) this.boards.add(b);
+    else this.boards.delete(b);
+    this.labelsDirty = true;
+    this.onBoardsChange?.();
+  }
+  /** D196: the ids of the loaded name boards the server knows (an own build not yet confirmed has a temporary id below 0) */
+  nameBoardIds(): number[] {
+    return [...this.boards].map((b) => b.id).filter((id) => id > 0);
+  }
+  /** D196: the texts of name boards (block id -> text); boards without one are blank */
+  setSignTexts(texts: ReadonlyMap<number, string>): void {
+    this.signTexts = texts;
+    this.labelsDirty = true;
+    this.requestRender();
   }
 
   /** every block of a chunk (to replace it with a newer snapshot or to forget it) */
@@ -768,6 +799,8 @@ export class WorldEngine {
     if (this.suppressed.size && this.suppressed.has(cellKey(b.x, b.y, b.z))) return true;
     for (const [dx, dy, dz] of SIDES) {
       if (dy === -1 && b.y === 0) continue;
+      // a cutaway: what stands above the cut covers nothing (the top of the layer is open to view)
+      if (dy === 1 && this.overCut(b.y + 1)) return false;
       const n = this.cells.get(cellKey(b.x + dx, b.y + dy, b.z + dz));
       if (!n || !solid(n.type)) return false;
     }
@@ -1589,6 +1622,63 @@ export class WorldEngine {
     this.requestRender();
   }
   /** red frames round the placed blocks a plan does not accept (the building guide): visible through walls, so a wrong block inside a roof or a wall is not hidden */
+  // ---------- cutaway by layers ----------
+
+  /** the highest layer shown (null: the whole world); everything above it is clipped away, for this page only */
+  private cutY: number | null = null;
+  private readonly cutPlanes = [new THREE.Plane(new THREE.Vector3(0, -1, 0), 0)];
+  get cut(): number | null {
+    return this.cutY;
+  }
+  private overCut(y: number): boolean {
+    return this.cutY !== null && y > this.cutY;
+  }
+  /**
+   * Blocks stand on whole heights, so a plane at the top of layer `y` hides every block above it whole. The plane is set on the
+   * materials (local clipping), not on the renderer: three.js leaves the renderer's planes out of the shadow pass, and the sun would still
+   * cast the shadows of the hidden blocks.
+   */
+  setCut(y: number | null): void {
+    if (y === this.cutY) return;
+    // the blocks of the old and the new top layer under something: a block closed in on all sides is not drawn, and the top layer
+    // shown is open now (or no longer), so their looks are worked out again
+    const layers = new Set([this.cutY, y].filter((v): v is number => v !== null));
+    for (const b of this.cells.values()) {
+      if (!layers.has(b.y) || !this.cells.has(cellKey(b.x, b.y + 1, b.z))) continue;
+      this.looks.delete(b);
+      this.dirty.add(this.groupOf(b));
+    }
+    this.cutY = y;
+    // a hair above the layer's top: the faces lying on it stay drawn
+    this.cutPlanes[0]!.constant = y === null ? 0 : y + 1 + 0.002;
+    this.renderer.localClippingEnabled = y !== null;
+    this.clipMaterials();
+    this.shadowDirty = true;
+    this.requestRender();
+  }
+  /** puts the cut plane on every material in the scene (meshes built since the last call included; cheap, only while cutting) */
+  private clipMaterials(): void {
+    if (this.cutY === null) return;
+    const clip = (one: THREE.Material) => {
+      if (one.clippingPlanes === this.cutPlanes) return;
+      one.clippingPlanes = this.cutPlanes;
+      // the shadow pass clips only materials that ask for it
+      one.clipShadows = true;
+    };
+    this.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      const m = mesh.material as THREE.Material | THREE.Material[] | undefined;
+      if (m) for (const one of Array.isArray(m) ? m : [m]) clip(one);
+      if (mesh.customDepthMaterial) clip(mesh.customDepthMaterial);
+    });
+  }
+  /** the highest layer with a block in the loaded area (where a cutaway starts) */
+  topLayer(): number {
+    let top = 0;
+    for (const b of this.cells.values()) if (b.y > top) top = b.y;
+    return top;
+  }
+
   private wrongMarks: THREE.Group | null = null;
   private wrongKey = "";
   setWrongBlocks(cells: ReadonlyArray<{ x: number; y: number; z: number }>): void {
@@ -1837,7 +1927,8 @@ export class WorldEngine {
     this.raycaster.setFromCamera(new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1), this.camera);
     const o = this.raycaster.ray.origin;
     const d = this.raycaster.ray.direction;
-    const top = 64;
+    // a cutaway: the ray starts at the cut, so a block above it is never hit
+    const top = this.cutY === null ? 64 : this.cutY + 1;
     let t = 0;
     if (o.y > top) {
       if (d.y >= 0) return null;
@@ -1849,7 +1940,7 @@ export class WorldEngine {
     const py = o.y + d.y * t;
     const pz = o.z + d.z * t + 0.5;
     let i = Math.floor(px);
-    let j = Math.min(63, Math.floor(py));
+    let j = Math.min(top - 1, Math.floor(py));
     let k = Math.floor(pz);
     const sx = Math.sign(d.x);
     const sy = Math.sign(d.y);
@@ -1864,7 +1955,8 @@ export class WorldEngine {
     let tIn = t;
     for (let n = 0; n < 1500; n++) {
       if (j < 0) return water();
-      const b = this.cells.get(cellKey(i, j, k));
+      const above = this.cutY !== null && j > this.cutY;
+      const b = above ? undefined : this.cells.get(cellKey(i, j, k));
       const next = Math.min(tx, ty, tz);
       if (b) {
         // a low block is hit only by its own height: a ray passing over a road or flowers goes on to the cell behind it
@@ -1873,11 +1965,11 @@ export class WorldEngine {
         if (h >= 1) return { kind: "block", block: b, normal };
         const yIn = o.y + d.y * tIn - j;
         if (Math.min(yIn, o.y + d.y * next - j) <= h) return { kind: "block", block: b, normal: yIn > h ? [0, 1, 0] : normal };
-        const resting = this.cells.get(cellKey(i, j + 1, k));
+        const resting = this.cutY !== null && j + 1 > this.cutY ? undefined : this.cells.get(cellKey(i, j + 1, k));
         if (resting && this.drop(resting)) return { kind: "block", block: resting, normal };
       } else {
         // D154: wall decor is hit only near its wall, so a ray past it reaches the other wall of an inner corner
-        for (const p of this.decor.get(cellKey(i, j, k)) ?? []) {
+        for (const p of above ? [] : this.decor.get(cellKey(i, j, k)) ?? []) {
           const bt = blockType(p.type);
           const [wx, wz] = wallBehind(p.rot);
           const out = (s: number) => 0.5 - (wx * (o.x + d.x * s - i) + wz * (o.z + d.z * s - k));
@@ -1945,7 +2037,11 @@ export class WorldEngine {
     worldMotion.value = cloudStrength.value = 0;
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.clear();
+    // a cutaway is a view of the world, never of an icon (the icons share the world's materials)
+    const clipping = this.renderer.localClippingEnabled;
+    this.renderer.localClippingEnabled = false;
     this.renderer.render(scene, cam);
+    this.renderer.localClippingEnabled = clipping;
     const pixels = new Uint8Array(width * height * 4);
     this.renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels);
     worldFade.value = fade;
@@ -2262,6 +2358,11 @@ export class WorldEngine {
       this.tuftsShown = tufts;
       for (const mesh of this.tufts.values()) mesh.visible = tufts;
     }
+    if (this.labelsDirty) {
+      this.labelsDirty = false;
+      const places = [...this.boards].map((b) => ({ id: b.id, x: b.x, y: b.y, z: b.z, rot: b.rot, drop: this.drop(b) }));
+      this.signLabels.set(places, this.signTexts, this.controls.target);
+    }
     this.coast.center(this.controls.target.x, this.controls.target.z);
     const coast = this.coast.update();
     if (coast.changed) {
@@ -2350,6 +2451,7 @@ export class WorldEngine {
       this.walkers.sync(this.online, this.blockAt, this.costumes, this.residents);
       this.walkers.turnLetters(this.controls.getAzimuthalAngle());
     }
+    this.clipMaterials();
     this.renderer.render(this.scene, this.camera);
     keepLast(this.perf.renders, performance.now() - r0);
   }
@@ -2496,6 +2598,7 @@ export class WorldEngine {
     this.drops.dispose();
     cancelAnimationFrame(this.dropFrame);
     this.seaLife.dispose();
+    this.signLabels.dispose();
     this.butterflies.dispose();
     this.groundLife.dispose();
     this.pigeon.dispose();

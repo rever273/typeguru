@@ -35,6 +35,8 @@ export const LIMITS = {
   worldPerAccount: { scope: "world-account", max: 600, windowSeconds: 300 },
   /** TypeWorld "who built this" lookups per IP (the page asks for the block under the cursor, once per block, after a pause) */
   worldInfoPerIp: { scope: "world-info-ip", max: 900, windowSeconds: 600 },
+  /** D196: name board texts written, changed or erased per account (refused ones included) */
+  worldSignPerAccount: { scope: "world-sign-account", max: 20, windowSeconds: 3600 },
   /** TG_013 stage 8: "While you were away" reads per IP (up to ~6,000 rows each; a page asks at most once, after a day away) */
   worldRecapPerIp: { scope: "world-recap-ip", max: 6, windowSeconds: 600 },
   /** TypeWorld chunk snapshots per IP (up to 64 chunks each; a page keeps what it read, so it asks only for new ground) */

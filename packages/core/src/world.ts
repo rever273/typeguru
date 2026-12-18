@@ -164,7 +164,9 @@ export type BlockShape =
   | "carousel"
   | "armillary"
   | "crown"
-  | "goldenRing";
+  | "goldenRing"
+  // D196: a name board on two posts, standing on the ground next to a building; anybody signed in may write its short text once
+  | "nameBoard";
 
 /** a procedural surface: pattern, base colour, accent colour */
 export type Pattern =
@@ -634,6 +636,10 @@ str("trash_bin", "bin", [f("metal", "#3f7a4a", "#2f6238"), f("metal", "#2f6238",
 str("mailbox", "mailbox", [f("metal", "#c23a35", "#a3302c"), f("planks", "#8a5a3b", "#6e4630"), f("plain", "#f2d24a")]);
 str("traffic_light", "trafficLight", [DARK_METAL, f("light", "#ff6a5a", "#e8322a"), f("light", "#ffd86a", "#f2a91a"), f("light", "#8affa0", "#2ac85a")]);
 str("road_sign", "roadSign", [f("plain", "#d2453a"), f("metal", "#9aa0a6", "#7c8288"), f("plain", "#f4f4f0")]);
+// D196: a name board (a light board (0) on two dark posts (1)); its text is written by the first account to sign it (world_sign_texts)
+str("name_board", "nameBoard", [f("planks", "#dcbf8e", "#c9a873"), f("planks", "#6e4630", "#5a3a26")]);
+// owner (2026-12-18): a name board costs 50 points
+list[list.length - 1]!.cost = 50;
 str("bus_stop", "busStop", [f("metal", "#5a8ac2", "#4a76a8"), f("glass", "#bfe6f2", "#ffffff"), f("metal", "#8a9096", "#6f757b")]);
 str("fire_hydrant", "hydrant", [f("metal", "#d2453a", "#b03a30"), f("metal", "#e8e4da", "#cfcabd")]);
 str("food_cart", "cart", [f("plaster", "#f2d24a", "#e0be3a"), DARK_METAL, f("fabric", "#f4f1ea", "#d2453a")]);
@@ -923,7 +929,7 @@ export const isFlat = (typeId: string | undefined): boolean => {
 /** D162: the height of a floor-shaped block (a road, a pavement, a floor): what rests on it stands this high in the cell below */
 export const FLOOR_HEIGHT = 0.125;
 /** D162: street furniture (the street pieces, a street lamp, a bench) may stand on a floor-shaped block: it is drawn resting on its top */
-const ON_FLOOR = new Set<BlockShape>(["bin", "mailbox", "trafficLight", "roadSign", "busStop", "hydrant", "cart", "lamp", "bench"]);
+const ON_FLOOR = new Set<BlockShape>(["bin", "mailbox", "trafficLight", "roadSign", "busStop", "hydrant", "cart", "lamp", "bench", "nameBoard"]);
 export const isFloorShape = (typeId: string | undefined): boolean => byId.get(typeId ?? "")?.shape === "floor";
 /** D163: a roadway: a floor whose top is asphalt (roads, their markings, crossings, a bike lane) */
 const ROADWAY = new Set<Pattern>(["asphalt", "line", "zebra"]);
@@ -937,6 +943,11 @@ export const restsOnFloor = (typeId: string | undefined, floorId: string | undef
   if (!t || !isFloorShape(floorId)) return false;
   return !!t.vehicle || (ON_FLOOR.has(t.shape) && !isRoadway(floorId));
 };
+
+/** D196: a name board, the piece that carries a short text (world_sign_texts) */
+export const isNameBoard = (typeId: string | undefined): boolean => byId.get(typeId ?? "")?.shape === "nameBoard";
+/** D196: the longest text of a name board, in characters (code points) */
+export const SIGN_TEXT_MAX = 32;
 
 /** D151: a bridge deck at sea level */
 export const isBridge = (typeId: string | undefined): boolean => byId.get(typeId ?? "")?.shape === "bridge";
@@ -954,7 +965,7 @@ export const floatingTypeIds = (): string[] => BLOCK_TYPES.filter((t) => FLOATIN
  * not go under a block (it would hang above a flower or pierce a tree)
  */
 const TOPLESS = new Set<BlockShape>(["treeOak", "treePine", "treeBirch", "treePalm", "bush", "flowers", "boulder", "lamp", "bench", "letter", "keyboard", "roof", "battlement", "spire", "pyramid", "obelisk", "torch", "crystal", "mushroom", "deadTree", "cactus", "dome", "antenna", "saucer", "floodlight", "chimney",
-  "bin", "mailbox", "trafficLight", "roadSign", "busStop", "hydrant", "cart", "bicycle", "boat", "sailboat", "buoy", "anchor", "barrel", "snowman", "xmasTree", "gift", "drift", "iceSculpture", "sled", "car", "taxi", "van",
+  "bin", "mailbox", "trafficLight", "roadSign", "nameBoard", "busStop", "hydrant", "cart", "bicycle", "boat", "sailboat", "buoy", "anchor", "barrel", "snowman", "xmasTree", "gift", "drift", "iceSculpture", "sled", "car", "taxi", "van",
   "fountain", "windmill", "balloon", "ferrisWheel", "beacon", "chest", "sphinx", "dragonEgg", "runeStone", "bell", "rocket", "satellite", "robot", "teleporter", "telescope", "trophy", "globe", "crystalTree", "meteorite", "typewriter", "quill", "alphabetTree", "stopwatch", "raceFlag", "bolt", "comet", "gem", "laurel", "books", "owl", "scroll", "abcBlocks",
   // 2026-12-16 (owner): nothing stands on a fence (its thin rails carry no block), and a fence does not go under one
   "fence"]);

@@ -144,6 +144,12 @@ const world = {
     "rotateHint": "Girar el bloque (R)",
     "centre": "Centro del mundo",
     "coast": "Explorar la costa",
+    "cut": {
+      "button": "Capas",
+      "hint": "Mira dentro de los edificios: oculta todo lo que está por encima de la capa elegida. Solo lo ves tú; puedes construir en las capas visibles.",
+      "layer": "Capa {{layer}}",
+      "off": "Mostrar todo"
+    },
     "map": {
       "title": "Mapa del mundo",
       "hint": "Haz clic para ir allí",
@@ -564,6 +570,33 @@ const world = {
       "letters": "Letras recogidas: {{n}}",
       "visit": "Ir allí"
     },
+    "sign": {
+      "title": "Letrero",
+      "gone": "Este letrero ya no está aquí.",
+      "empty": "Este letrero todavía no tiene nada escrito.",
+      "by": "Escrito por {{name}}",
+      "byYou": "Lo escribiste tú.",
+      "byUnknown": "Escrito por un constructor",
+      "placeholder": "Un nombre corto, como el del edificio",
+      "firstNote": "El texto es de quien lo escribe primero: solo tú podrás cambiarlo.",
+      "ownNote": "Solo tú puedes cambiar o borrar este texto.",
+      "save": "Escribir",
+      "erase": "Borrar",
+      "reasons": {
+        "SIGN_IN_REQUIRED": "Inicia sesión para escribir en un letrero.",
+        "EMAIL_NOT_VERIFIED": "Confirma tu dirección de correo para escribir en los letreros.",
+        "WORLD_BLOCKED": "Ahora mismo esta cuenta no puede escribir en los letreros."
+      },
+      "errors": {
+        "SIGN_TAKEN": "Otra persona ya ha escrito en este letrero.",
+        "SIGN_TEXT_BLOCKED": "Este texto no está permitido. Elige otras palabras.",
+        "SIGN_TEXT_INVALID": "Usa hasta 32 letras, números y signos de puntuación sencillos, sin enlaces.",
+        "STALE_TARGET": "Este letrero ya no está aquí.",
+        "SIGN_IN_REQUIRED": "Inicia sesión para escribir en un letrero.",
+        "EMAIL_NOT_VERIFIED": "Confirma tu dirección de correo para escribir en los letreros.",
+        "WORLD_RATE_LIMITED": "Demasiados cambios. Inténtalo más tarde."
+      }
+    },
     "try": {
       "label": "Probando un diseño en el mapa",
       "hint": "Pulsa para fijar el diseño. Usa las flechas para moverlo, R para girar y Esc para volver a Ideas.",
@@ -777,6 +810,7 @@ const world = {
       "communityGuest": "Construido con las lecciones de un invitado para el monumento común",
       "admin": "Construido por admin",
       "by": "Construido por {{name}}",
+      "guest": "Construido por un invitado",
       "island": "Parte de la isla inicial",
       "unknown": "Constructor desconocido (la cuenta se eliminó)",
       "gone": "Este bloque ya no existe"
@@ -1094,6 +1128,7 @@ const world = {
     "mailbox": "Buzón",
     "traffic_light": "Semáforo",
     "road_sign": "Señal de tráfico",
+    "name_board": "Letrero con nombre",
     "bus_stop": "Parada de autobús",
     "fire_hydrant": "Hidrante",
     "food_cart": "Carrito de comida",

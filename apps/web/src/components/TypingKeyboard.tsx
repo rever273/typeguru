@@ -7,20 +7,22 @@ export * from "./keyboardGeometry";
 /**
  * Compact QWERTY hint for touch typing: the key to press next lights up and so does the finger that should press it.
  * It only reads the next character; it never takes input and has no effect on the games.
- * The finger zones and their colours follow the standard touch-typing scheme used by vkeyboardhand (MIT,
+ * The finger zones follow the standard touch-typing scheme used by vkeyboardhand (MIT,
  * https://github.com/ayuday/vkeyboardhand); the keyboard and hands are drawn here as plain SVG so nothing else is shipped.
+ * Colours mirror across the hands: the same finger has the same colour on both, the two index fingers differ slightly
+ * so the middle columns do not merge, and no two different fingers share a colour.
  */
 
 const COLORS: Record<Finger, string> = {
   lp: "#ff9f43",
   lr: "#f368e0",
-  lm: "#17c0eb",
+  lm: "#a29bfe",
   li: "#1dd1a1",
-  ri: "#0abde3",
+  ri: "#17c0eb",
   rm: "#a29bfe",
-  rr: "#fd79a8",
-  rp: "#fdcb6e",
-  th: "#9b8cff",
+  rr: "#f368e0",
+  rp: "#ff9f43",
+  th: "#8fa3b8",
 };
 
 const HAND_W = 115;

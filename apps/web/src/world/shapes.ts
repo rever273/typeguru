@@ -9,7 +9,21 @@ import type { BlockShape, BlockType } from "@typeguru/core";
  */
 
 class Builder {
-  private readonly slots = new Map<number, number[]>();
+  /** the triangles of each named piece (see part), by material slot */
+  private readonly pieces = new Map<string, Map<number, number[]>>();
+  private slots = new Map<number, number[]>();
+  constructor() {
+    this.pieces.set("base", this.slots);
+  }
+  /**
+   * What follows belongs to the named piece of an animated block (ANIM_PIECES), until the next call; "base" is the rest. A plain build
+   * joins all pieces, so naming them changes nothing in the standing block.
+   */
+  part(name: string): void {
+    let slots = this.pieces.get(name);
+    if (!slots) this.pieces.set(name, (slots = new Map()));
+    this.slots = slots;
+  }
   private push(slot: number, p: THREE.Vector3[], n: THREE.Vector3, uv?: (v: THREE.Vector3) => readonly [number, number]): void {
     const list = this.slots.get(slot) ?? [];
     this.slots.set(slot, list);
@@ -66,15 +80,18 @@ class Builder {
     if (g !== geometry) g.dispose();
   }
   /** `remap` joins slots that use the same material, so a block draws in as few calls as it has different surfaces */
-  build(remap: readonly number[] = []): THREE.BufferGeometry {
+  build(remap: readonly number[] = [], only?: string): THREE.BufferGeometry {
     const data: number[] = [];
     const geometry = new THREE.BufferGeometry();
     const joined = new Map<number, number[]>();
-    for (const [slot, list] of this.slots) {
-      const to = remap[slot] ?? slot;
-      const into = joined.get(to) ?? [];
-      for (let i = 0; i < list.length; i++) into.push(list[i]!);
-      joined.set(to, into);
+    for (const [name, slots] of this.pieces) {
+      if (only !== undefined && name !== only) continue;
+      for (const [slot, list] of slots) {
+        const to = remap[slot] ?? slot;
+        const into = joined.get(to) ?? [];
+        for (let i = 0; i < list.length; i++) into.push(list[i]!);
+        joined.set(to, into);
+      }
     }
     let start = 0;
     for (const slot of [...joined.keys()].sort((a, b) => a - b)) {
@@ -149,8 +166,9 @@ function steps(b: Builder, kind?: "outer" | "inner", side = 1): void {
   }
 }
 
-function make(shape: BlockShape | "canopy" | "portal" | "chestBase" | "chestLid", glyph: NonNullable<BlockType["glyph"]> = [], remap: readonly number[] = [], letterPedestal = true): THREE.BufferGeometry {
+function make(shape: BlockShape | "canopy" | "portal" | "chestBase" | "chestLid", glyph: NonNullable<BlockType["glyph"]> = [], remap: readonly number[] = [], letterPedestal = true, keep?: { builder?: Builder }): THREE.BufferGeometry {
   const b = new Builder();
+  if (keep) keep.builder = b;
   switch (shape) {
     case "cube":
       b.box(-0.5, 0, -0.5, 0.5, 1, 0.5, cubeSlots);
@@ -726,6 +744,15 @@ function make(shape: BlockShape | "canopy" | "portal" | "chestBase" | "chestLid"
       b.mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.03, 16), 0, at(0, 0.72, 0.035, 1, 1, 1, 0, 0, Math.PI / 2));
       b.box(-0.13, 0.69, 0.05, 0.13, 0.75, 0.056, () => 2);
       b.mesh(new THREE.CylinderGeometry(0.052, 0.09, 0.1, 8), 1, at(0, 0.05, 0));
+      break;
+    case "nameBoard":
+      // D196: a free-standing name board: a wide board (0) with a frame and a little roof on two posts (1); its text is drawn on both faces
+      // by signLabels.ts (the board's faces are at z = ±0.04, its writing area x -0.43..0.43, y 0.37..0.71)
+      for (const x of [-0.42, 0.42]) b.box(x - 0.035, 0, -0.035, x + 0.035, 0.8, 0.035, () => 1);
+      b.box(-0.46, 0.34, -0.04, 0.46, 0.74, 0.04, one);
+      b.box(-0.47, 0.32, -0.045, 0.47, 0.35, 0.045, () => 1);
+      b.box(-0.47, 0.73, -0.045, 0.47, 0.76, 0.045, () => 1);
+      b.mesh(new THREE.BoxGeometry(1.02, 0.03, 0.15), 1, at(0, 0.79, 0));
       break;
     case "busStop":
       // a shelter: a roof and posts (0), glass at the back and the side (1), a bench (2)
@@ -1442,7 +1469,11 @@ function make(shape: BlockShape | "canopy" | "portal" | "chestBase" | "chestLid"
     case "scooter": {
       // a kick scooter: a blue deck and stem (0), black wheels (1), red grips (2)
       b.box(-0.07, 0.07, -0.36, 0.07, 0.11, 0.26, one, 0.01);
-      for (const z of [-0.36, 0.33]) b.mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.05, 14), 1, at(0, 0.075, z, 1, 1, 1, 0, Math.PI / 2));
+      for (const z of [-0.36, 0.33]) {
+        b.part(z < 0 ? "wheelBack" : "wheelFront");
+        b.mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.05, 14), 1, at(0, 0.075, z, 1, 1, 1, 0, Math.PI / 2));
+      }
+      b.part("base");
       b.box(-0.02, 0.06, -0.44, 0.02, 0.15, -0.3, one);
       rodIn(b, 0, new THREE.Vector3(0, 0.08, 0.33), new THREE.Vector3(0, 0.88, 0.25), 0.025);
       rodIn(b, 0, new THREE.Vector3(-0.2, 0.88, 0.25), new THREE.Vector3(0.2, 0.88, 0.25), 0.02);
@@ -1455,6 +1486,7 @@ function make(shape: BlockShape | "canopy" | "portal" | "chestBase" | "chestLid"
       b.profile(0, 14, [[0.001, 0.04], [0.2, 0.04], [0.25, 0.1], [0.25, 0.27], [0.17, 0.36], [0.09, 0.4], [0.09, 0.46], [0.001, 0.46]]);
       b.mesh(new THREE.TorusGeometry(0.095, 0.018, 4, 14), 2, at(0, 0.44, 0, 1, 1, 1, 0, 0, Math.PI / 2));
       const from = new THREE.Vector3(0.01, 0.38, 0), to = new THREE.Vector3(0.24, 0.98, -0.08);
+      b.part("quill");
       rodIn(b, 1, from, to, 0.01);
       const dir = to.clone().sub(from).normalize();
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
@@ -1474,8 +1506,11 @@ function make(shape: BlockShape | "canopy" | "portal" | "chestBase" | "chestLid"
           const a = (k * Math.PI) / 6;
           b.mesh(new THREE.BoxGeometry(0.012, k % 3 ? 0.022 : 0.04, 0.004), 2, at(Math.sin(a) * 0.125, hub + Math.cos(a) * 0.125, z * 1.04, 1, 1, 1, 0, -a));
         }
+        b.part("hour");
         b.mesh(new THREE.BoxGeometry(0.016, 0.08, 0.005), 2, at(Math.sin(1.4) * 0.04, hub + Math.cos(1.4) * 0.04, z * 1.08, 1, 1, 1, 0, -1.4));
+        b.part("minute");
         b.mesh(new THREE.BoxGeometry(0.011, 0.11, 0.005), 2, at(0, hub + 0.055, z * 1.1));
+        b.part("base");
       }
       b.mesh(new THREE.IcosahedronGeometry(0.035, 0), 3, at(0, 0.98, 0));
       break;
@@ -1502,6 +1537,7 @@ function make(shape: BlockShape | "canopy" | "portal" | "chestBase" | "chestLid"
         b.box(s * 0.31 - 0.014, 0.08, -0.012, s * 0.31 + 0.014, 0.78, 0.012, one);
       }
       b.box(-0.08, 0.04, -0.34, 0.08, 0.08, -0.3, one);
+      b.part("phone");
       b.box(-0.07, 0.45, -0.3, 0.07, 0.6, -0.24, () => 3);
       break;
     }
@@ -1539,8 +1575,10 @@ function make(shape: BlockShape | "canopy" | "portal" | "chestBase" | "chestLid"
       // a gramophone: a wooden box (0), a black record (2) on the turntable, a golden arm and a big golden horn (1)
       b.box(-0.27, 0, -0.24, 0.27, 0.22, 0.24, one, 0.02);
       b.box(-0.24, 0.22, -0.21, 0.24, 0.24, 0.21, one);
+      b.part("record");
       b.mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.015, 24), 2, at(-0.03, 0.25, 0.02));
       b.mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.02, 10), 1, at(-0.03, 0.262, 0.02));
+      b.part("base");
       b.mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.08, 10), 1, at(0.2, 0.28, -0.16));
       rodIn(b, 1, new THREE.Vector3(0.2, 0.32, -0.16), new THREE.Vector3(0.05, 0.3, 0.12), 0.012);
       // the crank on the side
@@ -1560,6 +1598,7 @@ function make(shape: BlockShape | "canopy" | "portal" | "chestBase" | "chestLid"
       b.box(-0.25, 0.12, -0.19, 0.25, 0.16, 0.19, () => 1);
       b.mesh(new THREE.SphereGeometry(1, 14, 8), 2, at(0, 0.2, 0, 0.42, 0.07, 0.3));
       const y = 0.29;
+      b.part("key");
       b.mesh(new THREE.TorusGeometry(0.1, 0.032, 6, 18), 0, at(-0.24, y, 0, 1, 1, 1, 0, 0, Math.PI / 2));
       b.mesh(new THREE.TorusGeometry(0.045, 0.014, 4, 12), 0, at(-0.24, y + 0.005, 0, 1, 1, 1, 0, 0, Math.PI / 2));
       b.mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.46, 10), 0, at(0.08, y, 0, 1, 1, 1, 0, Math.PI / 2));
@@ -1573,12 +1612,14 @@ function make(shape: BlockShape | "canopy" | "portal" | "chestBase" | "chestLid"
       // a golden genie lamp (0) on a purple cushion (1), a wisp of magic (2) curling out of its spout
       b.box(-0.3, 0, -0.26, 0.3, 0.12, 0.26, () => 1, 0.04);
       for (const [x, z] of [[-0.28, -0.24], [0.28, -0.24], [-0.28, 0.24], [0.28, 0.24]] as const) b.mesh(new THREE.ConeGeometry(0.025, 0.08, 6), 0, at(x, 0.07, z, 1, 1, 1, 0, Math.PI));
+      b.part("lamp");
       b.profile(0, 12, [[0.08, 0.12], [0.1, 0.15], [0.05, 0.18]]);
       b.mesh(new THREE.SphereGeometry(1, 16, 10), 0, at(0, 0.25, 0, 0.2, 0.1, 0.15));
       b.mesh(new THREE.ConeGeometry(0.045, 0.32, 10), 0, at(0.27, 0.3, 0, 1, 1, 1, 0, -1.15));
       b.mesh(new THREE.TorusGeometry(0.075, 0.018, 4, 12, Math.PI * 1.3), 0, at(-0.21, 0.27, 0, 1, 1, 1, 0, Math.PI * 0.35));
       b.profile(0, 12, [[0.001, 0.34], [0.09, 0.34], [0.06, 0.38], [0.02, 0.42], [0.001, 0.45]]);
       b.mesh(new THREE.IcosahedronGeometry(0.025, 0), 0, at(0, 0.46, 0));
+      b.part("wisp");
       for (const [x, y, z, r] of [[0.43, 0.42, 0, 0.05], [0.46, 0.55, 0.04, 0.065], [0.38, 0.68, -0.02, 0.075], [0.3, 0.8, 0.05, 0.07], [0.36, 0.92, 0, 0.05]] as const)
         b.mesh(new THREE.IcosahedronGeometry(r, 1), 2, at(x, y, z));
       break;
@@ -1599,11 +1640,13 @@ function make(shape: BlockShape | "canopy" | "portal" | "chestBase" | "chestLid"
       // the shape is drawn in x and -z, then stood up: its depth becomes the height
       const body = new THREE.ExtrudeGeometry(outline(), { depth: 0.17, bevelEnabled: false, curveSegments: 10 });
       b.mesh(body, 0, at(0, 0.46, 0, 1, 1, 1, 0, 0, -Math.PI / 2));
+      b.part("lid");
       const lid = new THREE.ExtrudeGeometry(outline(), { depth: 0.02, bevelEnabled: false, curveSegments: 10 });
       // hinged along the straight bass side (x = -0.42) and lifted on the curved side
       const hinge = new THREE.Matrix4().makeTranslation(-0.42, 0.63, 0).multiply(new THREE.Matrix4().makeRotationZ(0.42)).multiply(new THREE.Matrix4().makeTranslation(0.42, 0, 0));
       b.mesh(lid, 0, hinge.multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2)));
       rodIn(b, 2, new THREE.Vector3(0.3, 0.63, 0.1), new THREE.Vector3(0.24, 0.9, 0.1), 0.01);
+      b.part("base");
       for (const [x, z] of [[-0.36, 0.3], [0.36, 0.3], [-0.3, -0.38]] as const) b.mesh(new THREE.CylinderGeometry(0.035, 0.028, 0.46, 8), 0, at(x, 0.23, z));
       b.box(-0.08, 0, 0.18, 0.08, 0.04, 0.24, () => 0);
       for (const x of [-0.04, 0, 0.04]) b.box(x - 0.012, 0.04, 0.22, x + 0.012, 0.05, 0.27, () => 2);
@@ -1630,12 +1673,14 @@ function make(shape: BlockShape | "canopy" | "portal" | "chestBase" | "chestLid"
         b.mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.7, 6), 1, at(x, 0.43, z));
         // a horse facing along the ride (the tangent (-sin a, cos a): a box turned by -a), raised on its pole; `along` is along the ride
         const y = 0.3 + (k % 2) * 0.08;
+        b.part(`horse${k}`);
         const m = (up: number, along: number, w: number, h: number, d: number) =>
           b.mesh(new THREE.BoxGeometry(w, h, d), 2, at(x - Math.sin(a) * along, y + up, z + Math.cos(a) * along, 1, 1, 1, -a));
         m(0, 0, 0.07, 0.09, 0.2);
         m(0.08, 0.1, 0.06, 0.12, 0.06);
         m(0.13, 0.14, 0.05, 0.05, 0.08);
         for (const s of [-0.07, 0.07]) m(-0.08, s, 0.05, 0.1, 0.03);
+        b.part("base");
       }
       break;
     }
@@ -1646,6 +1691,7 @@ function make(shape: BlockShape | "canopy" | "portal" | "chestBase" | "chestLid"
       const c = new THREE.Vector3(0, 0.62, 0);
       // the meridian holding it, the axis tilted, the equator and the ecliptic about it
       b.mesh(new THREE.TorusGeometry(0.33, 0.016, 4, 32), 0, at(c.x, c.y, c.z));
+      b.part("sphere");
       const tilt = new THREE.Euler(0, 0, 0.41);
       const rot = (ry: number, rx: number) => new THREE.Matrix4().makeTranslation(c.x, c.y, c.z).multiply(new THREE.Matrix4().makeRotationFromEuler(tilt)).multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, 0)));
       b.mesh(new THREE.TorusGeometry(0.29, 0.014, 4, 32), 1, rot(0, Math.PI / 2));
@@ -1662,6 +1708,7 @@ function make(shape: BlockShape | "canopy" | "portal" | "chestBase" | "chestLid"
       // a royal crown (0) set with red gems (1), on a blue velvet cushion (2) with golden tassels
       b.box(-0.32, 0, -0.32, 0.32, 0.16, 0.32, () => 2, 0.05);
       for (const x of [-0.31, 0.31]) for (const z of [-0.31, 0.31]) b.mesh(new THREE.ConeGeometry(0.03, 0.1, 6), 0, at(x, 0.08, z, 1, 1, 1, 0, Math.PI));
+      b.part("crown");
       b.profile(0, 24, [[0.2, 0.16], [0.21, 0.2], [0.2, 0.32], [0.215, 0.34]]);
       for (let k = 0; k < 8; k++) {
         const a = (k * Math.PI) / 4;
@@ -1683,6 +1730,7 @@ function make(shape: BlockShape | "canopy" | "portal" | "chestBase" | "chestLid"
       b.box(-0.3, 0, -0.18, 0.3, 0.1, 0.18, () => 2, 0.025);
       b.box(-0.18, 0.1, -0.12, 0.18, 0.14, 0.12, () => 2);
       const c = 0.49;
+      b.part("ring");
       b.mesh(new THREE.TorusGeometry(0.31, 0.055, 10, 36), 0, at(0, c, 0, 1, 1, 1, 0.3));
       const top = c + 0.31 + 0.04;
       for (let k = 0; k < 4; k++) {
@@ -1946,15 +1994,55 @@ const ANIM: Readonly<Record<string, readonly PartDef[]>> = {
   ],
 };
 
+/**
+ * D191 rare pieces: the pieces are named in the shape itself (Builder.part), so they always add up to the standing block. Each lists its
+ * pieces with their hinges; "base" is everything not named. Parents come before their children.
+ */
+type PieceDef = { name: string; pivot: readonly [number, number, number]; parent?: string };
+const ANIM_PIECES: Readonly<Record<string, readonly PieceDef[]>> = {
+  scooter: [{ name: "base", pivot: [0, 0, 0] }, { name: "wheelBack", pivot: [0, 0.075, -0.36], parent: "base" }, { name: "wheelFront", pivot: [0, 0.075, 0.33], parent: "base" }],
+  inkwell: [{ name: "base", pivot: [0, 0, 0] }, { name: "quill", pivot: [0.01, 0.38, 0] }],
+  streetClock: [{ name: "base", pivot: [0, 0, 0] }, { name: "hour", pivot: [0, 0.77, 0] }, { name: "minute", pivot: [0, 0.77, 0] }],
+  phoneBooth: [{ name: "base", pivot: [0, 0, 0] }, { name: "phone", pivot: [0, 0.525, -0.27] }],
+  vending: [{ name: "base", pivot: [0, 0, 0] }],
+  hourglass: [{ name: "base", pivot: [0, 0.5, 0] }],
+  gramophone: [{ name: "base", pivot: [0, 0, 0] }, { name: "record", pivot: [-0.03, 0.25, 0.02] }],
+  goldenKey: [{ name: "base", pivot: [0, 0, 0] }, { name: "key", pivot: [0.03, 0.29, 0] }],
+  magicLamp: [{ name: "base", pivot: [0, 0, 0] }, { name: "lamp", pivot: [0, 0.12, 0] }, { name: "wisp", pivot: [0.43, 0.42, 0], parent: "lamp" }],
+  piano: [{ name: "base", pivot: [0, 0, 0] }, { name: "lid", pivot: [-0.42, 0.63, 0] }],
+  carousel: [
+    { name: "base", pivot: [0, 0, 0] },
+    ...[0, 1, 2, 3].map((k): PieceDef => {
+      const a = (k * Math.PI) / 2 + Math.PI / 4;
+      return { name: `horse${k}`, pivot: [Math.cos(a) * 0.32, 0.3 + (k % 2) * 0.08, Math.sin(a) * 0.32], parent: "base" };
+    }),
+  ],
+  armillary: [{ name: "base", pivot: [0, 0, 0] }, { name: "sphere", pivot: [0, 0.62, 0] }],
+  crown: [{ name: "base", pivot: [0, 0, 0] }, { name: "crown", pivot: [0, 0.16, 0] }],
+  goldenRing: [{ name: "base", pivot: [0, 0, 0] }, { name: "ring", pivot: [0, 0.49, 0] }],
+};
+
 const animCache = new Map<string, AnimPart[]>();
-/** the pieces of a block that plays an animation of its own parts, or undefined (see ANIM) */
+/** the pieces of a block that plays an animation of its own parts, or undefined (see ANIM and ANIM_PIECES) */
 export function animParts(t: BlockType): AnimPart[] | undefined {
+  const pieces = ANIM_PIECES[t.shape];
   const defs = ANIM[t.shape];
-  if (!defs) return undefined;
+  if (!defs && !pieces) return undefined;
   const remap = slotsOf(t);
   const key = `${t.id}|${remap.join(",")}`;
   let parts = animCache.get(key);
-  if (!parts) {
+  if (!parts && pieces) {
+    const keep: { builder?: Builder } = {};
+    make(t.shape, t.glyph, remap, true, keep).dispose();
+    parts = pieces.map((d) => {
+      const geometry = keep.builder!.build(remap, d.name).translate(-d.pivot[0], -d.pivot[1], -d.pivot[2]);
+      geometry.computeBoundingSphere();
+      geometry.computeBoundingBox();
+      return { name: d.name, geometry, pivot: d.pivot, parent: d.parent };
+    });
+    animCache.set(key, parts);
+  }
+  if (!parts && defs) {
     parts = defs.map((d) => {
       const b = new Builder();
       d.build(b);

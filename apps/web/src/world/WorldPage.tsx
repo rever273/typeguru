@@ -43,7 +43,7 @@ import {
     type NeighbourAt,
     type UnlockProgress,
 } from '@typeguru/core';
-import { cancelWorldHome, reportHomeVisit, fetchWorldLetters, collectWorldLetter, ApiRequestError, plantWorldTree, fetchHomePlaque, saveWorldHomeSettings, fetchWorldHome, fetchWorldHomes, startWorldHome, fetchCommunity, fetchCommunityLand, fetchSettings, fetchWorldBlock, fetchWorldChanges, fetchWorldChunks, fetchWorldTile, fetchWorldTileIndex, fetchWorldState, worldBuild, worldBuildCelebration, worldPresence, worldDestroy, worldUndo } from '../api';
+import { cancelWorldHome, reportHomeVisit, fetchWorldLetters, collectWorldLetter, ApiRequestError, plantWorldTree, fetchHomePlaque, saveWorldHomeSettings, fetchWorldHome, fetchWorldHomes, startWorldHome, fetchCommunity, fetchCommunityLand, fetchSettings, fetchWorldBlock, fetchWorldSignTexts, fetchWorldChanges, fetchWorldChunks, fetchWorldTile, fetchWorldTileIndex, fetchWorldState, worldBuild, worldBuildCelebration, worldPresence, worldDestroy, worldUndo } from '../api';
 import { playGreeting } from '../practiceSounds';
 import { useProjectGoal, useWorldViewer } from './goals/projectGoal';
 import { HomeSuggestions, useHomeProgress, suggestionKey } from './goals/HomeSuggestionsPanel';
@@ -53,7 +53,7 @@ import { matchesGroup, type BlockGroup } from './goals/blockGroups';
 import { useDailyTask, previewDaily } from './goals/useDailyTask';
 import { placementSound, playBlockSound, playDailyApplause } from './blockSounds';
 import { currentLocale } from '../i18n';
-import { TOWER, TOWER_METRICS } from '@typeguru/core';
+import { TOWER, TOWER_METRICS, isNameBoard } from '@typeguru/core';
 import { refreshTower, towerSnapshot } from './towerFeed';
 import { interactionOf } from './interactions';
 import { guardWorldWheel } from './wheelGuard';
@@ -73,6 +73,8 @@ import { WorldRecap } from './WorldRecap';
 import { WorldPlantPicker, type PlantSpot } from './WorldPlantPicker';
 import { CompletedHomePicture, WorldHomePanel } from './WorldHomePanel';
 import { WorldPlaquePanel } from './WorldPlaquePanel';
+import { WorldSignPanel } from './WorldSignPanel';
+import { SignTextLoader } from './signTexts';
 import { LetterAlbum } from './LetterAlbum';
 import type { DropHome } from './letterDrops';
 import { TREE_CLEAR_HEIGHT, type TreeSpecies } from '@typeguru/core';
@@ -645,6 +647,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const [homePanel, setHomePanel] = useState(false);
     const yard = useHomeProgress(home, viewer, loading ? null : engineRef.current, syncRef.current);
     const [plaqueKey, setPlaqueKey] = useState<string | null>(null);
+    // D196: the name board whose text panel is open, and the texts of the boards in view
+    const [signId, setSignId] = useState<number | null>(null);
+    const signLoader = useRef<SignTextLoader | null>(null);
     // TG_014: the letter album (a modal book); the map rests under it
     const [albumOpen, setAlbumOpen] = useState(false);
     const [albumHintActive, setAlbumHintActive] = useState(false);
@@ -771,6 +776,36 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const [reportOpen, setReportOpen] = useState(false);
     // D153: the small map of the world; it redraws its frame when the view moves
     const [mapOpen, setMapOpenState] = useState(() => store.get<boolean>(MAP_KEY, false));
+    // a cutaway by layers (only this page's view): the highest layer shown and the top of the slider
+    const [cut, setCutState] = useState<{ y: number; max: number } | null>(null);
+    const setCut = (next: { y: number; max: number } | null) => {
+        setCutState(next);
+        engineRef.current?.setCut(next ? next.y : null);
+    };
+    // the mouse wheel over the slider moves it a layer a notch (a native listener: React's wheel listeners cannot stop the page scrolling)
+    const cutPanel = useRef<HTMLDivElement | null>(null);
+    const cutRef = useRef(cut);
+    cutRef.current = cut;
+    const cutOn = cut !== null;
+    useEffect(() => {
+        const panel = cutPanel.current;
+        if (!cutOn || !panel) return;
+        const onWheel = (e: WheelEvent) => {
+            const now = cutRef.current;
+            if (!now || e.deltaY === 0) return;
+            e.preventDefault();
+            const y = Math.max(0, Math.min(now.max, now.y + (e.deltaY < 0 ? 1 : -1)));
+            if (y !== now.y) setCut({ y, max: now.max });
+        };
+        panel.addEventListener('wheel', onWheel, { passive: false });
+        return () => panel.removeEventListener('wheel', onWheel);
+    }, [cutOn]);
+    const toggleCut = () => {
+        const engine = engineRef.current;
+        if (cut || !engine) return setCut(null);
+        const max = Math.max(1, Math.min(WORLD.maxY, engine.topLayer()));
+        setCut({ y: max, max });
+    };
     const setMapOpen = (on: boolean) => {
         store.set(MAP_KEY, on);
         setMapOpenState(on);
@@ -873,6 +908,10 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         engine.setOwnHome(homeKeyRef.current);
         // guests: this page's own walker went into a finished home it passed; the server counts one per visitor, home and day
         engine.onHomeVisit = (key) => recordHomeVisit.current(key);
+        const signs = new SignTextLoader(engine, fetchWorldSignTexts);
+        signs.start();
+        signLoader.current = signs;
+        engine.onBoardsChange = () => signs.boardsChanged();
         if (reservedRuns.current) engine.setReserved(reservedRuns.current);
         const log = new RequestLog();
         log.start();
@@ -1099,6 +1138,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             wakeIcons.current = () => {};
             document.removeEventListener('visibilitychange', wake);
             sync.stop();
+            signs.stop();
+            signLoader.current = null;
             for (const timer of [loadTimer, saveTimer, iconTimer]) if (timer) clearTimeout(timer);
             if (debugTimer) clearInterval(debugTimer);
             log.stop();
@@ -1157,6 +1198,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const [nx, ny, nz] = h.normal;
         const y = h.block.y + ny;
         if (y < 0 || y > WORLD.maxY) return null;
+        // a cutaway: building goes on in the layers shown, never in the hidden ones above
+        const cut = engineRef.current?.cut;
+        if (cut != null && y > cut) return null;
         return cell(h.block.x + nx, y, h.block.z + nz, ny === 0 ? wallRot(nx, nz) : null);
     };
 
@@ -1861,6 +1905,11 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 return;
             }
         }
+        // D196: looking around (nothing chosen), a click on a name board opens its text (read by anybody, written by the first account)
+        if (h?.kind === 'block' && live.current.mode === 'build' && !live.current.typeId && !tryingRef.current && !plantOpenRef.current && isNameBoard(h.block.type) && h.block.id > 0) {
+            setSignId(h.block.id);
+            return;
+        }
         // TG_013 stage 10: looking around (nothing chosen), a click on a piece that reacts plays its small local effect; a mailbox also tells
         // one fact (its own, random, the same for an hour). A tap still shows the block's details as before.
         if (h?.kind === 'block' && live.current.mode === 'build' && !live.current.typeId && !tryingRef.current && !plantOpenRef.current && interactionOf(h.block.type)) {
@@ -2441,10 +2490,10 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         && !editedWorld && !inviteDismissed && !directLink.current))
         && !full && !ordinaryGuide
         && !loading && !failed && !firstBlock && !notice && !ideasOpen && !warnDestroy
-        && !tryTarget && !typeId && mode !== 'destroy' && !homePanel && !plaqueKey && !adminOpen && !reportOpen && !albumOpen;
+        && !tryTarget && !typeId && mode !== 'destroy' && !homePanel && !plaqueKey && signId === null && !adminOpen && !reportOpen && !albumOpen;
 
     const ideasBusy = !!(loading || failed || firstBlock || warnDestroy || ideasOpen || tryTarget || typeId
-        || mode === 'destroy' || homePanel || plaqueKey || adminOpen || reportOpen || albumOpen || guideActive
+        || mode === 'destroy' || homePanel || plaqueKey || signId !== null || adminOpen || reportOpen || albumOpen || guideActive
         || recapVisible || help || details || directLink.current);
     useIdeasNotice(home?.status === 'completed' && !home.expired ? home.key : undefined,
         ideasBusy || !!notice, ideasOpen, !!notice?.idea, idea => show({
@@ -2725,6 +2774,24 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         aria-label={t('world.viewLabel')}
                     />
                     {ideasOpen && engineRef.current && <div className="world-ideas-backdrop" aria-hidden="true" onClick={() => setIdeasOpen(false)} />}
+                    {cut && (
+                        <div className="world-cut" role="group" aria-label={t('world.cut.button')} ref={cutPanel} title={t('world.cut.layer', { layer: cut.y })}>
+                            <button type="button" className="world-notice-close" onClick={() => setCut(null)} title={t('world.cut.off')} aria-label={t('world.cut.off')}>
+                                ×
+                            </button>
+                            <input
+                                type="range"
+                                min={0}
+                                max={cut.max}
+                                step={1}
+                                value={cut.y}
+                                onChange={(e) => setCut({ y: Number(e.target.value), max: cut.max })}
+                                aria-label={t('world.cut.layer', { layer: cut.y })}
+                                aria-valuetext={t('world.cut.layer', { layer: cut.y })}
+                            />
+                            <span className="world-cut-value" aria-hidden="true">{cut.y}</span>
+                        </div>
+                    )}
                     {mapOpen && state && engineRef.current && <WorldMiniMap engine={engineRef.current} subscribe={subscribeMap} onClose={() => setMapOpen(false)} homeAt={home && hasHome && home.plot ? plotCentre(home.plot) : null} />}
                     {(treeTip || tipId !== null) && (
                         <div
@@ -2753,6 +2820,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                                                     : t('world.info.communityGuest')
                                                 : info.creatorName
                                                 ? t('world.info.by', { name: info.creatorName })
+                                                : info.guest
+                                                ? t('world.info.guest')
                                                 : info.island
                                                   ? t('world.info.island')
                                                   : t('world.info.unknown')}
@@ -2895,6 +2964,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         </button>
                         <button type="button" className="btn" onClick={() => void coast()} title={t('world.coast')}>
                             <i className="pi pi-ocean" aria-hidden="true" /> <span className="world-tool-label">{t('world.coast')}</span>
+                        </button>
+                        <button type="button" className={`btn world-toggle${cut ? ' on' : ''}`} onClick={toggleCut} aria-pressed={!!cut} title={t('world.cut.hint')}>
+                            <i className="pi pi-layers" aria-hidden="true" /> <span className="world-tool-label">{t('world.cut.button')}</span>
                         </button>
                         <button type="button" className="btn" onClick={() => setMapOpen(!mapOpen)} aria-pressed={mapOpen} title={t(mapOpen ? 'world.map.hide' : 'world.map.show')}>
                             <i className="pi pi-map" aria-hidden="true" /> <span className="world-tool-label">{t(mapOpen ? 'world.map.hide' : 'world.map.show')}</span>
@@ -3088,6 +3160,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             onClose={() => setHomePanel(false)}
                         />
                     )}
+                    {signId !== null && <WorldSignPanel id={signId} onSaved={(id, text) => signLoader.current?.set(id, text)} onClose={() => setSignId(null)} />}
                     {plaqueKey && <WorldPlaquePanel homeKey={plaqueKey} onGo={(p) => goToPlot(p.plot)} onCopy={copyHomeLink} onClose={() => setPlaqueKey(null)} />}
                     {guideActive && guidePlan && guideSeen && (
                         <WorldGuidePanel

@@ -6,12 +6,14 @@ import { isAdmin } from "./acquisition.js";
 import { communityForgetStatements, communityMergeStatements } from "./community.js";
 import { homeRoutes } from "./worldHomes.js";
 import { letterRoutes } from "./worldLetters.js";
+import { signRoutes } from "./worldSigns.js";
 import { ApiError } from "./errors.js";
 import { hit, LIMITS } from "./limits.js";
 import { PROGRESS_SQL, progressOf } from "./worldProgress.js";
 import { towerRoutes } from "./worldTower.js";
 import { recapRoutes } from "./worldRecap.js";
 import { accountOf, liveGuest, readBatch, readOwner } from "./owner.js";
+import { guestDisplayName } from "./seed.js";
 import type { Store } from "./store.js";
 import type { AppEnv, Deps, TileCache } from "./types.js";
 
@@ -100,6 +102,8 @@ export function worldForgetStatements(s: Store, owner: string): D1PreparedStatem
     s.prepare("UPDATE world_actions SET owner_id = NULL WHERE owner_id = ?1", owner),
     s.prepare("UPDATE world_actions SET block_creator = NULL WHERE block_creator = ?1", owner),
     s.prepare("DELETE FROM world_perf_reports WHERE owner_id = ?1", owner),
+    // D196: the texts the account wrote on name boards (the boards stay, empty)
+    s.prepare("DELETE FROM world_sign_texts WHERE author_id = ?1", owner),
     // TG_013: the account's home plot and its chunk rows go (its blocks stay, anonymised above); a public marker disappears with the row
     // TG_014: the letter album, its progress and the letters lying around the home
     s.prepare("DELETE FROM world_letter_drops WHERE owner_id = ?1", owner),
@@ -557,7 +561,7 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     // D151: a block an administrator built in admin mode is signed "admin" (the build action of the block has the same id)
     // the block and the session side by side (one round trip less)
     const [row, owner] = await Promise.all([
-      c.get("store").prepare('SELECT b.id, b.type, b.created_at, b.creator_id, u.name, a.rule, a.community, a.id AS action_id FROM world_blocks b LEFT JOIN "user" u ON u.id = b.creator_id LEFT JOIN world_actions a ON a.id = b.id WHERE b.id = ?1', id).first<Record<string, unknown>>(),
+      c.get("store").prepare('SELECT b.id, b.type, b.created_at, b.creator_id, u.name, o.kind, l.seed, a.rule, a.community, a.id AS action_id FROM world_blocks b LEFT JOIN "user" u ON u.id = b.creator_id LEFT JOIN owners o ON o.id = b.creator_id AND u.id IS NULL LEFT JOIN leaderboard l ON l.user_id = o.id LEFT JOIN world_actions a ON a.id = b.id WHERE b.id = ?1', id).first<Record<string, unknown>>(),
       readOwner(c),
     ]);
     if (!row) throw new ApiError(404, "STALE_TARGET", "This block is gone");
@@ -565,6 +569,11 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     // a block with no build action at all (id above 0) was put into the table by the operator, as a seeded landscape: it is signed "admin" too
     const byAdmin = row.rule === "admin" || (id > 0 && row.action_id == null);
     const info: WorldBlockInfo = { id, type: String(row.type), createdAt: String(row.created_at), creatorName: row.name == null || byAdmin ? null : String(row.name), island: id < 0, mine: Boolean(owner && String(row.creator_id) === owner) };
+    // a guest has no display name: the Top boards' guest name when it has a row there, otherwise just "a guest" (a deleted guest's blocks lose their creator)
+    if (!byAdmin && row.name == null && row.kind === "guest") {
+      info.guest = true;
+      if (typeof row.seed === "string" && row.seed.startsWith("g")) info.creatorName = guestDisplayName(row.seed);
+    }
     if (byAdmin) info.admin = true;
     if (Number(row.community) === 1) info.community = true;
     return c.json(info);
@@ -648,6 +657,8 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
   homeRoutes(app, deps, { actor, limited, smallBody, ruleError, gate });
   // TG_014: the letter album
   letterRoutes(app, deps, ruleError);
+  // D196: name board texts
+  signRoutes(app, deps, (c, schema) => smallBody(c, schema));
   // TG_013 stage 11: the typing tower
   towerRoutes(app, deps, ruleError);
   recapRoutes(app, deps, ruleError);

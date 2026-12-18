@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { BLOCK_TYPES, blockType } from "@typeguru/core";
 import { COOLDOWN_MS, Interactions, MAX_EFFECTS, interactionOf } from "../src/world/interactions";
+import { animParts, shapeGeometry } from "../src/world/shapes";
 import { MAILBOX_HOUR_MS, mailboxFactFor, mailboxFacts, resetMailboxFacts } from "../src/world/mailboxFacts";
 import { mailboxBeside } from "../src/world/streetLife";
 
@@ -8,7 +10,7 @@ const at = (x: number, y = 1, z = 0, type = "street_lamp") => ({ x, y, z, rot: 0
 describe("TG_013 stage 10: pieces that react", () => {
   it("knows only real catalog pieces", () => {
     for (const id of ["mailbox", "street_lamp", "great_bell", "fountain", "door_wood", "lighthouse_lamp", "telescope", "rocket", "globe", "wall_clock", "treasure_chest", "torch", "snowman", "wise_owl", "robot", "dragon_egg", "typewriter", "gift_box", "rubber_duck", "hot_air_balloon", "mushroom_red", "cactus", "manhole_cover", "fire_hydrant"]) expect(interactionOf(id)).toBeDefined();
-    for (const id of ["grass", "red_brick", "cat", "piano", "vending_machine", undefined]) expect(interactionOf(id)).toBeUndefined();
+    for (const id of ["grass", "red_brick", "cat", "piano", undefined]) expect(interactionOf(id)).toBeUndefined();
   });
 
   it("plays, ends and cleans up; a block cools down; at most a few at once; a removed block's effect stops", () => {
@@ -126,6 +128,24 @@ it("plays a build celebration at its world position and disposes it when it ends
   interactions.dispose();
 });
 
+const RARE = BLOCK_TYPES.filter((t) => t.cat === "rare").map((t) => t.id);
+
+describe("D191 rare pieces", () => {
+  it("every rare piece plays something, in pieces that add up to the standing block", () => {
+    expect(RARE.length).toBeGreaterThanOrEqual(16);
+    for (const id of RARE) {
+      expect(interactionOf(id), id).toBeDefined();
+      const t = blockType(id)!;
+      const parts = animParts(t);
+      expect(parts, id).toBeDefined();
+      // the duck and the manhole have pieces of their own drawing (a jaw hidden in the bill); the rest are cut out of the shape itself
+      if (id === "rubber_duck" || id === "manhole_cover") continue;
+      const count = parts!.reduce((n, part) => n + part.geometry.getAttribute("position").count, 0);
+      expect(count, id).toBe(shapeGeometry(t).getAttribute("position").count);
+    }
+  });
+});
+
 describe("pieces drawn in moving parts", () => {
   it("hides the standing block, plays with its own pieces and puts the block back", async () => {
     const { vi } = await import("vitest");
@@ -138,7 +158,7 @@ describe("pieces drawn in moving parts", () => {
     const fx = new mod.Interactions();
     const log: string[] = [];
     fx.hooks.suppress = (b, on) => log.push(`${b.type}:${on}`);
-    const types = ["wise_owl", "great_bell", "rubber_duck", "gift_box", "mushroom_red", "cactus", "manhole_cover", "treasure_chest"];
+    const types = ["wise_owl", "great_bell", "rubber_duck", "gift_box", "mushroom_red", "cactus", "manhole_cover", "treasure_chest", ...RARE];
     types.forEach((type, x) => {
       expect(fx.play(at(x, 1, 0, type), false, 0)).toBe(true);
       const effect = (fx as unknown as { effects: Array<{ rep?: Record<string, unknown>; chest?: unknown }> }).effects.at(-1)!;

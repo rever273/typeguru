@@ -52,6 +52,12 @@ The word-list build checks candidate spellings using [RLA-ES](https://github.com
 `nspell@2.1.5`. The spelling dictionary and checker are local build inputs and are not bundled. Spanish dictionary words retain accents.
 The optional transition-model build uses base letters for invented words.
 
+The TypeWorld name-board filter `apps/worker/src/signWords.ts` is derived from the
+[List of Dirty, Naughty, Obscene, and Otherwise Bad Words](https://github.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words)
+(English, Spanish, Russian, Hindi and Chinese lists), Copyright Shutterstock, Inc. and contributors, licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: harmless everyday words were removed and the entries were normalised
+(lower case, ё written as е, apostrophes dropped). It is used only on the server and is not bundled into the web page.
+
 ## Sounds: `apps/web/public/sounds`
 
 Kenney "Interface Sounds" (https://kenney.nl/assets/interface-sounds), CC0 1.0. See `apps/web/public/sounds/CREDITS.txt`.

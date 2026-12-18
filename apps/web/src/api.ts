@@ -133,6 +133,10 @@ export const fetchWorldTileIndex = (tiles: ReadonlyArray<readonly [number, numbe
 export const fetchWorldTile = (tx: number, tz: number, key: string) => send<WorldTile>("GET", `/api/v1/world/tile/${tx}/${tz}/${key}`);
 export const fetchWorldChanges = (since: number) => send<WorldChanges>("GET", `/api/v1/world/changes?since=${since}`);
 export const fetchWorldBlock = (id: number) => send<WorldBlockInfo>("GET", `/api/v1/world/block/${id}`);
+// D196: name boards: the texts of boards in view, one board with what the session may do, and writing (an empty text erases)
+export const fetchWorldSignTexts = (ids: readonly number[]) => send<import("@typeguru/contracts").WorldSignTexts>("GET", `/api/v1/world/signs?ids=${ids.join(",")}`);
+export const fetchWorldSign = (id: number) => send<import("@typeguru/contracts").WorldSign>("GET", `/api/v1/world/sign/${id}`);
+export const saveWorldSign = (id: number, text: string) => send<import("@typeguru/contracts").WorldSign>("POST", "/api/v1/world/sign", { id, text });
 // TG_013 stage 4: the caller's own home, the protecting plots of some chunks (public rectangles), and the choice of a design and place
 export const fetchWorldHome = () => send<WorldHomeState>("GET", "/api/v1/world/home");
 export const fetchWorldHomes = (keys: ReadonlyArray<readonly [number, number]>) => send<WorldHomePlots>("GET", `/api/v1/world/homes?keys=${keys.map(([cx, cz]) => `${cx}:${cz}`).join(",")}`);

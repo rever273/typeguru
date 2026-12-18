@@ -144,6 +144,12 @@ const world = {
     "rotateHint": "Turn the block (R)",
     "centre": "World centre",
     "coast": "Explore coast",
+    "cut": {
+      "button": "Layers",
+      "hint": "Look inside buildings: hide everything above the chosen layer. Only you see it; building goes on in the layers shown.",
+      "layer": "Layer {{layer}}",
+      "off": "Show everything"
+    },
     "map": {
       "title": "World map",
       "hint": "Click to move the view there",
@@ -564,6 +570,33 @@ const world = {
       "letters": "Letters collected: {{n}}",
       "visit": "Go there"
     },
+    "sign": {
+      "title": "Name board",
+      "gone": "This board is not here any more.",
+      "empty": "Nothing is written on this board yet.",
+      "by": "Written by {{name}}",
+      "byYou": "You wrote this.",
+      "byUnknown": "Written by a builder",
+      "placeholder": "A short name, like the building's",
+      "firstNote": "The first person to write here owns the text: only you will be able to change it.",
+      "ownNote": "Only you can change or erase this text.",
+      "save": "Write",
+      "erase": "Erase",
+      "reasons": {
+        "SIGN_IN_REQUIRED": "Log in to write on a board.",
+        "EMAIL_NOT_VERIFIED": "Confirm your e-mail address to write on a board.",
+        "WORLD_BLOCKED": "Writing on boards is not available for this account right now."
+      },
+      "errors": {
+        "SIGN_TAKEN": "Somebody else has already written on this board.",
+        "SIGN_TEXT_BLOCKED": "This text is not allowed. Please choose other words.",
+        "SIGN_TEXT_INVALID": "Use up to 32 letters, digits and simple punctuation, without links.",
+        "STALE_TARGET": "This board is not here any more.",
+        "SIGN_IN_REQUIRED": "Log in to write on a board.",
+        "EMAIL_NOT_VERIFIED": "Confirm your e-mail address to write on a board.",
+        "WORLD_RATE_LIMITED": "Too many changes. Try again later."
+      }
+    },
     "try": {
       "label": "Trying a design on the map",
       "hint": "Click to pin the design. Click again to move it. Arrows adjust, R rotates, Esc returns to Ideas.",
@@ -777,6 +810,7 @@ const world = {
       "communityGuest": "Built by a guest's lessons for the shared monument",
       "admin": "Built by admin",
       "by": "Built by {{name}}",
+      "guest": "Built by a guest",
       "island": "Part of the starting island",
       "unknown": "Builder unknown (the account was deleted)",
       "gone": "This block is gone"
@@ -1094,6 +1128,7 @@ const world = {
     "mailbox": "Mailbox",
     "traffic_light": "Traffic light",
     "road_sign": "Road sign",
+    "name_board": "Name board",
     "bus_stop": "Bus stop",
     "fire_hydrant": "Fire hydrant",
     "food_cart": "Food cart",

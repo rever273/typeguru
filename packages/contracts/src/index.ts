@@ -817,6 +817,28 @@ export interface WorldHomePlots {
 export const WorldUndoRequestSchema = z.object({ requestId: RequestId, actionId: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER) }).strict();
 export type WorldUndoRequest = z.infer<typeof WorldUndoRequestSchema>;
 /** D151: an administrator stops (or lets again) an account's edits of the world */
+/**
+ * D196: the text of a name board. `text` is what the board says (null: nobody has written on it), `author` the writer's public display name
+ * (null when there is no text or the account has none), `mine` whether the session's account wrote it, `canWrite` whether the session may
+ * write (or change) it now, `canErase` whether it may erase it (its author, or an administrator).
+ */
+export interface WorldSign {
+  id: number;
+  text: string | null;
+  author: string | null;
+  mine: boolean;
+  canWrite: boolean;
+  canErase: boolean;
+  /** why the session cannot write: a guest, an unconfirmed address, stopped by an administrator, or somebody else wrote it */
+  reason?: "SIGN_IN_REQUIRED" | "EMAIL_NOT_VERIFIED" | "WORLD_BLOCKED" | "SIGN_TAKEN";
+}
+/** D196: the texts of the boards in view, for drawing: [block id, text] for the boards that have one */
+export interface WorldSignTexts {
+  signs: Array<[number, string]>;
+}
+/** D196: write (or change) a board's text; an empty text erases it */
+export const WorldSignRequestSchema = z.object({ id: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER), text: z.string().max(200) }).strict();
+export type WorldSignRequest = z.infer<typeof WorldSignRequestSchema>;
 export const WorldBanRequestSchema = z.object({ userId: z.string().min(1).max(64), banned: z.boolean() }).strict();
 export type WorldBanRequest = z.infer<typeof WorldBanRequestSchema>;
 /** D151: an account as an administrator sees it in the ban window */
@@ -1027,8 +1049,10 @@ export interface WorldBlockInfo {
   id: number;
   type: string;
   createdAt: string;
-  /** null: a block of the starting island, or its author deleted the account */
+  /** null: a block of the starting island, a guest without a Top-board name, or its author deleted the account */
   creatorName: string | null;
+  /** built by a guest (no account): creatorName is then its Top-board guest name, when it has one */
+  guest?: boolean;
   island: boolean;
   /** D151: built by an administrator in admin mode: shown as "admin", without the account's name */
   admin?: boolean;

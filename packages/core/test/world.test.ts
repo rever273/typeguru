@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ACHIEVEMENT_PIECES, blockType, isSpecial, unlockProgress, buildFactor, isSeaLevel, isUnlocked, unlockedGroup, unlockNeed, removalKind, removalPrice, type NeighbourAt, isTopless, BLOCK_CATEGORIES, BLOCK_TYPES, buildShapeError, cellKey, chunkOf, findShore, flatError, holdsDecor, isWallDecor, pickCoastChunk, placementError, removalError, slotOf, slotsClash, wallBehind, wallError, wallRot, wallRotAt, floatingAfter, wouldFloat, WORLD, type LandChunk, type MapView } from "../src/world.js";
+import { ACHIEVEMENT_PIECES, blockType, isSpecial, unlockProgress, buildFactor, isSeaLevel, isUnlocked, unlockedGroup, unlockNeed, removalKind, removalPrice, type NeighbourAt, isTopless, isNameBoard, restsOnFloor, BLOCK_CATEGORIES, BLOCK_TYPES, buildShapeError, cellKey, chunkOf, findShore, flatError, holdsDecor, isWallDecor, pickCoastChunk, placementError, removalError, slotOf, slotsClash, wallBehind, wallError, wallRot, wallRotAt, floatingAfter, wouldFloat, WORLD, type LandChunk, type MapView } from "../src/world.js";
 
 const mapOf = (cells: Array<[number, number, number]>): MapView => {
   const set = new Set(cells.map(([x, y, z]) => cellKey(x, y, z)));
@@ -297,9 +297,19 @@ describe("D161: street, harbour and winter pieces", () => {
   };
   it("adds twenty types in three new categories, each with a price", () => {
     const fresh = BLOCK_TYPES.filter((t) => t.cat === "street" || t.cat === "harbor" || t.cat === "winter");
-    expect(fresh).toHaveLength(23); // D164: plus three cars
+    expect(fresh).toHaveLength(24); // D164: plus three cars; D196: plus the name board
     for (const c of ["street", "harbor", "winter"] as const) expect(BLOCK_CATEGORIES).toContain(c);
     for (const t of fresh) expect(t.cost).toBeGreaterThan(0);
+  });
+  it("D196: a name board stands on land or a pavement, carries nothing and holds a text", () => {
+    expect(isNameBoard("name_board")).toBe(true);
+    expect(blockType("name_board")?.cost).toBe(50);
+    expect(isNameBoard("road_sign")).toBe(false);
+    expect(isTopless("name_board")).toBe(true);
+    expect(flatError(at({ "0,0,0": "grass" }), "name_board", 0, 1, 0)).toBeNull();
+    expect(flatError(at({ "0,1,0": "red_brick" }), "name_board", 0, 2, 0)).toBe("ON_GROUND_ONLY");
+    expect(restsOnFloor("name_board", "sidewalk")).toBe(true);
+    expect(restsOnFloor("name_board", "asphalt")).toBe(false);
   });
   it("boats and buoys float at sea level near land, and nothing stands on them", () => {
     for (const id of ["rowboat", "sailboat", "buoy"]) {

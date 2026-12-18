@@ -4,6 +4,7 @@ import { BUILDERS_MIN_GAPS, PrivacyUpdateSchema, settingsForLayout, TopBoardSche
 import { ApiError } from "./errors.js";
 import { accountOf, mergedGuard } from "./owner.js";
 import { guestOwner } from "./guest.js";
+import { guestDisplayName } from "./seed.js";
 import { buildersStatement, latestFinishedStatement, ownRowStatement, parseSettings, recordOf, saveShowCountryStatement, settingsStatement, stateOfRow, stateStatement, topStatement } from "./store.js";
 import { keyData } from "./keyData.js";
 import type { AppEnv, Deps, TopCache } from "./types.js";
@@ -44,14 +45,14 @@ const compare = (board: TopBoard) => (a: Record<string, unknown>, b: Record<stri
 function rowOf(r: Record<string, unknown>, rank: number): TopRow {
   const country = typeof r.country === "string" && r.show_country !== 0 ? r.country : null;
   const xp = Number(r.xp);
-  return { rank, seed: String(r.seed), hasAvatar: r.has_avatar === 1, name: r.is_guest === 1 ? `Guest-${String(r.seed).slice(1, 11).toUpperCase()}` : String(r.name), guest: r.is_guest === 1, demo: r.is_demo === 1, country, level: levelFromTotal(xp).level, xp, wpm: round1(r.wpm == null ? null : Number(r.wpm)), accuracy: round1(r.acc == null ? null : Number(r.acc)), open: r.open == null ? null : Number(r.open), at: String(r.at), langs: String(r.langs ?? "en").split(",") as TypingLanguage[] };
+  return { rank, seed: String(r.seed), hasAvatar: r.has_avatar === 1, name: r.is_guest === 1 ? guestDisplayName(String(r.seed)) : String(r.name), guest: r.is_guest === 1, demo: r.is_demo === 1, country, level: levelFromTotal(xp).level, xp, wpm: round1(r.wpm == null ? null : Number(r.wpm)), accuracy: round1(r.acc == null ? null : Number(r.acc)), open: r.open == null ? null : Number(r.open), at: String(r.at), langs: String(r.langs ?? "en").split(",") as TypingLanguage[] };
 }
 
 function builderOf(r: Record<string, unknown>, rank: number): BuilderRow {
   const country = typeof r.country === "string" && r.show_country !== 0 ? r.country : null;
   const gaps = Number(r.gaps);
   const buildMs = Number(r.active_ms);
-  return { rank, seed: String(r.seed), hasAvatar: r.has_avatar === 1, name: r.is_guest === 1 ? `Guest-${String(r.seed).slice(1, 11).toUpperCase()}` : String(r.name), guest: r.is_guest === 1, demo: r.is_demo === 1, country, level: levelFromTotal(Number(r.xp)).level, langs: String(r.langs ?? "en").split(",") as TypingLanguage[], blocks: Number(r.built), buildMs, pace: gaps >= BUILDERS_MIN_GAPS && buildMs > 0 ? round1((gaps * 60000) / buildMs) : null };
+  return { rank, seed: String(r.seed), hasAvatar: r.has_avatar === 1, name: r.is_guest === 1 ? guestDisplayName(String(r.seed)) : String(r.name), guest: r.is_guest === 1, demo: r.is_demo === 1, country, level: levelFromTotal(Number(r.xp)).level, langs: String(r.langs ?? "en").split(",") as TypingLanguage[], blocks: Number(r.built), buildMs, pace: gaps >= BUILDERS_MIN_GAPS && buildMs > 0 ? round1((gaps * 60000) / buildMs) : null };
 }
 
 /**

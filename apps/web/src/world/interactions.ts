@@ -11,7 +11,8 @@ import { sphereSpark } from "./worldLife";
  * at most MAX_EFFECTS play at once, and with reduced motion an effect is a brief still glow. Pieces the brief names that the catalog does not
  * have (a cat, a piano, a vending machine) get nothing: see docs/architecture.md.
  */
-export type InteractionKind = "mailbox" | "lamp" | "wallLamp" | "bell" | "fountain" | "door" | "beam" | "stars" | "rocket" | "globe" | "clock" | "chest" | "torch" | "snowman" | "owl" | "robot" | "egg" | "typewriter" | "gift" | "duck" | "balloon" | "mushroom" | "cactus" | "manhole" | "hydrant";
+export type InteractionKind = "mailbox" | "lamp" | "wallLamp" | "bell" | "fountain" | "door" | "beam" | "stars" | "rocket" | "globe" | "clock" | "chest" | "torch" | "snowman" | "owl" | "robot" | "egg" | "typewriter" | "gift" | "duck" | "balloon" | "mushroom" | "cactus" | "manhole" | "hydrant"
+  | "scooter" | "inkwell" | "streetClock" | "phone" | "vending" | "hourglass" | "gramophone" | "key" | "genie" | "piano" | "carousel" | "armillary" | "crown" | "ring";
 const KINDS: Record<string, InteractionKind> = {
   mailbox: "mailbox",
   street_lamp: "lamp",
@@ -42,13 +43,31 @@ const KINDS: Record<string, InteractionKind> = {
   cactus: "cactus",
   manhole_cover: "manhole",
   fire_hydrant: "hydrant",
+  // D191: every rare piece plays something of its own
+  kick_scooter: "scooter",
+  inkwell: "inkwell",
+  street_clock: "streetClock",
+  phone_booth: "phone",
+  vending_machine: "vending",
+  hourglass: "hourglass",
+  gramophone: "gramophone",
+  golden_key: "key",
+  magic_lamp: "genie",
+  grand_piano: "piano",
+  carousel: "carousel",
+  armillary_sphere: "armillary",
+  royal_crown: "crown",
+  golden_ring: "ring",
 };
 export const interactionOf = (type: string | undefined): InteractionKind | undefined => (type ? KINDS[type] : undefined);
 export const COOLDOWN_MS = 2500;
 export const MAX_EFFECTS = 6;
-const LENGTH: Record<InteractionKind, number> = { mailbox: 2, lamp: 1.4, wallLamp: 1.4, bell: 2.4, fountain: 2.2, door: 1.8, beam: 5, stars: 2.5, rocket: 2.2, globe: 2.4, clock: 2, chest: 3.6, torch: 1.8, snowman: 2.4, owl: 2.8, robot: 2, egg: 2.4, typewriter: 2, gift: 3.4, duck: 2.6, balloon: 3.2, mushroom: 2.2, cactus: 2.8, manhole: 2.4, hydrant: 2.4 };
+const LENGTH: Record<InteractionKind, number> = { mailbox: 2, lamp: 1.4, wallLamp: 1.4, bell: 2.4, fountain: 2.2, door: 1.8, beam: 5, stars: 2.5, rocket: 2.2, globe: 2.4, clock: 2, chest: 3.6, torch: 1.8, snowman: 2.4, owl: 2.8, robot: 2, egg: 2.4, typewriter: 2, gift: 3.4, duck: 2.6, balloon: 3.2, mushroom: 2.2, cactus: 2.8, manhole: 2.4, hydrant: 2.4,
+  scooter: 2.6, inkwell: 3, streetClock: 2.8, phone: 2.6, vending: 2.8, hourglass: 3.2, gramophone: 3.2, key: 3, genie: 3.4, piano: 3, carousel: 3.6, armillary: 3, crown: 3, ring: 3 };
 /** pieces drawn in moving parts while they play: the standing block is hidden and its own pieces (same surfaces) stand in for it */
-const IN_PARTS = new Set<InteractionKind>(["chest", "owl", "bell", "duck", "gift", "balloon", "mushroom", "cactus", "manhole"]);
+/** the armillary sphere's axis, tilted as in its shape (shapes.ts) */
+const ARMILLARY_AXIS = new THREE.Vector3(-Math.sin(0.41), Math.cos(0.41), 0);
+const IN_PARTS = new Set<InteractionKind>(["chest", "owl", "bell", "duck", "gift", "balloon", "mushroom", "cactus", "manhole", ...(["scooter", "inkwell", "streetClock", "phone", "vending", "hourglass", "gramophone", "key", "genie", "piano", "carousel", "armillary", "crown", "ring"] as const)]);
 
 /** the parts of an opening chest that move: the lid on its hinge, the straw lining, the thing that comes out and its small extras */
 interface ChestFx {
@@ -100,6 +119,15 @@ export class Interactions {
     m.scale.set(w, h, d);
     m.position.set(x, y, z);
     into.add(m);
+    e.parts.push(m);
+    return m;
+  }
+
+  /** a thin ring (a chime, a ring of sound); its own geometry is disposed with it */
+  private ring(e: Effect, color: number, radius: number, x: number, y: number, z: number, opacity = 0.7): THREE.Mesh {
+    const m = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.012, 4, 28), this.mat(color, opacity));
+    m.position.set(x, y, z);
+    e.group.add(m);
     e.parts.push(m);
     return m;
   }
@@ -272,6 +300,66 @@ export class Interactions {
       case "hydrant":
         // water jets out of both side outlets and rises over the cap
         for (let i = 0; i < 16; i++) this.part(e, i % 3 ? 0x8fd4ff : 0xdff4ff, 0.05, 0.05, 0.05, 0, 0.33, 0, 0.9);
+        break;
+      case "scooter":
+        // the bell on the handlebar rings, and dust puffs from the wheels as it rolls
+        for (let i = 0; i < 2; i++) this.ring(e, 0xffe28a, 0.06, 0.2, 0.9, 0.25);
+        for (let i = 0; i < 4; i++) this.part(e, 0xd9cfbf, 0.07, 0.07, 0.07, 0, 0.05, 0, 0.6);
+        break;
+      case "inkwell":
+        // the quill writes in the air: a trail of ink dots follows its tip
+        for (let i = 0; i < 12; i++) this.part(e, 0x26305a, 0.03, 0.03, 0.03, 0, -5, 0, 0.9);
+        break;
+      case "streetClock":
+        // it chimes when the hands come round
+        for (let i = 0; i < 3; i++) this.ring(e, 0xffd966, 0.2, 0, 0.77, 0);
+        break;
+      case "phone":
+        // the signs flash and rings of sound spread from the roof
+        for (const [w, d, x, z] of [[0.54, 0.03, 0, 0.33], [0.54, 0.03, 0, -0.33], [0.03, 0.54, 0.33, 0], [0.03, 0.54, -0.33, 0]] as const)
+          this.part(e, 0xfff3b0, w, 0.09, d, x, 0.84, z, 0.6);
+        for (let i = 0; i < 3; i++) this.ring(e, 0xffffff, 0.3, 0, 1.02, 0);
+        break;
+      case "vending": {
+        // the window lights up, a can drops to the tray and pops out
+        this.part(e, 0xfff6d0, 0.43, 0.59, 0.01, -0.09, 0.61, 0.285, 0.4);
+        const can = this.part(e, 0xd8343a, 0.07, 0.12, 0.07, 0, -5, 0);
+        this.part(e, 0xf4f4f4, 1.04, 0.2, 1.04, 0, 0.45, 0, 1, can);
+        break;
+      }
+      case "hourglass":
+        // sand motes spin round it as it turns over
+        for (let i = 0; i < 10; i++) this.part(e, i % 2 ? 0xe8cf8a : 0xfff0b8, 0.035, 0.035, 0.035, 0, -5, 0);
+        break;
+      case "gramophone":
+      case "piano":
+      case "carousel":
+        // notes float up from the horn, the lid or the canopy
+        for (let i = 0; i < 6; i++) {
+          // a note head and its stem (the stem is sized in the head's units)
+          const note = this.part(e, i % 4 ? 0x1e1e22 : 0xd9a520, 0.06, 0.05, 0.02, 0, -5, 0, 0.95);
+          this.part(e, i % 4 ? 0x1e1e22 : 0xd9a520, 0.15, 1.8, 0.6, 0.42, 0.95, 0, 0.95, note);
+        }
+        break;
+      case "key":
+      case "crown":
+      case "ring":
+        // golden sparkles
+        for (let i = 0; i < 10; i++) this.part(e, i % 3 ? 0xffe27a : 0xffffff, 0.04, 0.04, 0.04, 0, -5, 0);
+        break;
+      case "genie":
+        // magic sparkles spiral out of the spout, and a puff of smoke
+        for (let i = 0; i < 12; i++) this.part(e, i % 2 ? 0xd8b8ff : 0x8af4ff, 0.04, 0.04, 0.04, 0, -5, 0);
+        {
+          const puff = new THREE.Mesh(this.ball, this.mat(0xb48aff, 0.35));
+          puff.position.set(0.38, 0.95, 0);
+          e.group.add(puff);
+          e.parts.push(puff);
+        }
+        break;
+      case "armillary":
+        // little stars circle the sphere
+        for (let i = 0; i < 6; i++) this.part(e, 0xfff3a8, 0.04, 0.04, 0.04, 0, -5, 0);
         break;
       case "torch":
         // a warm flare round the flame and sparks that fly up from it
@@ -623,6 +711,232 @@ export class Interactions {
           opacity(m, 0.9 * Math.min(1, fade * 4));
         });
         break;
+      case "scooter": {
+        const R = e.rep ?? {};
+        // it rolls forward and back, its wheels turning with it; the bell rings at the start
+        const d = 0.2 * Math.sin(2 * Math.PI * k) * (1 - 0.3 * k);
+        if (R.base) {
+          R.base.position.z = d;
+          R.base.rotation.x = -0.03 * Math.cos(2 * Math.PI * k) * Math.sin(Math.PI * k);
+        }
+        for (const w of [R.wheelBack, R.wheelFront]) if (w) w.rotation.x = d / 0.075;
+        const rings = p.slice(0, 2);
+        rings.forEach((m, i) => {
+          const r = Math.min(1, Math.max(0, (k - i * 0.08) / 0.3));
+          m.visible = r > 0 && r < 1;
+          m.position.z = 0.25 + d;
+          m.scale.setScalar(1 + r * 2.5);
+          m.rotation.y = Math.PI / 2;
+          opacity(m, 0.7 * (1 - r));
+        });
+        p.slice(2).forEach((m, i) => {
+          const s = (k * 2 + i / 4) % 1;
+          m.position.set((i % 2 ? 1 : -1) * (0.05 + s * 0.12), 0.04 + s * 0.12, (i < 2 ? -0.36 : 0.33) + d - Math.sign(Math.cos(2 * Math.PI * k)) * s * 0.1);
+          m.scale.setScalar(0.05 + s * 0.08);
+          opacity(m, 0.5 * (1 - s) * Math.min(1, fade * 3));
+        });
+        break;
+      }
+      case "inkwell": {
+        const R = e.rep ?? {};
+        const sm = THREE.MathUtils.smoothstep;
+        // the quill rises out of the ink, writes a few loops in the air and dips back
+        const up = sm(k, 0, 0.15) * (1 - sm(k, 0.82, 0.96));
+        const write = sm(k, 0.18, 0.28) * (1 - sm(k, 0.7, 0.8));
+        const tip = (t: number) => [0.01 + 0.1 * Math.sin(t * 7) * write, 0.38 + 0.32 * up + 0.05 * Math.sin(t * 14) * write, 0.12 * up] as const;
+        if (R.quill) {
+          const [x, y, z] = tip(e.t);
+          R.quill.position.set(x, y, z);
+          R.quill.rotation.z = -0.35 * up + 0.15 * Math.sin(e.t * 7) * write;
+        }
+        p.forEach((m, i) => {
+          const [x, y, z] = tip(e.t - i * 0.05);
+          m.visible = write > 0.3;
+          m.position.set(x, y - 0.02, z);
+          opacity(m, 0.9 * (1 - i / p.length) * write);
+        });
+        break;
+      }
+      case "streetClock": {
+        const R = e.rep ?? {};
+        // the hands race round three hours and the clock chimes as they stop
+        const spin = THREE.MathUtils.smoothstep(k, 0, 0.7);
+        if (R.minute) R.minute.rotation.z = -2 * Math.PI * 3 * spin;
+        if (R.hour) R.hour.rotation.z = (-2 * Math.PI * 3 * spin) / 12;
+        p.forEach((m, i) => {
+          const r = Math.min(1, Math.max(0, (k - 0.66 - i * 0.08) / 0.3));
+          m.visible = r > 0 && r < 1;
+          m.scale.setScalar(1 + r * 2.2);
+          opacity(m, 0.7 * (1 - r));
+        });
+        break;
+      }
+      case "phone": {
+        const R = e.rep ?? {};
+        // the telephone rings three times: it rattles, the signs flash and rings of sound spread
+        const ringing = Math.sin(2 * Math.PI * 3 * k) > 0 && k < 0.92;
+        if (R.phone) {
+          R.phone.rotation.z = ringing ? 0.2 * Math.sin(e.t * 60) : 0;
+          R.phone.position.y = 0.525 + (ringing ? 0.008 * Math.abs(Math.sin(e.t * 60)) : 0);
+        }
+        p.slice(0, 4).forEach((m) => opacity(m, ringing ? 0.65 : 0.12));
+        p.slice(4).forEach((m, i) => {
+          const r = (k * 3 + i / 3) % 1;
+          m.rotation.x = Math.PI / 2;
+          m.scale.setScalar(1 + r * 2);
+          opacity(m, 0.6 * (1 - r) * fade);
+        });
+        break;
+      }
+      case "vending": {
+        const R = e.rep ?? {};
+        const sm = THREE.MathUtils.smoothstep;
+        // a thump, the window lights up, a can drops to the tray, then pops out onto the ground
+        if (R.base) R.base.rotation.z = k < 0.3 ? 0.03 * Math.sin(k * 60) * Math.exp(-10 * k) : 0;
+        opacity(p[0]!, (0.25 + 0.25 * Math.sin(e.t * 12)) * fade);
+        const can = p[1]!;
+        const drop = sm(k, 0.12, 0.34);
+        const out = sm(k, 0.42, 0.7);
+        can.visible = k > 0.1 && k < 0.95;
+        if (out <= 0) can.position.set(-0.1, 0.62 - 0.46 * drop * drop, 0.3);
+        else can.position.set(-0.1 + 0.1 * out, 0.16 + 0.35 * Math.sin(Math.PI * out) - 0.1 * out, 0.3 + 0.32 * out);
+        can.rotation.set(out * Math.PI * 3, 0, out * 0.6);
+        break;
+      }
+      case "hourglass": {
+        const R = e.rep ?? {};
+        // it hops and turns over once; sand motes spin round it
+        const flip = THREE.MathUtils.smoothstep(k, 0.05, 0.45);
+        if (R.base) {
+          R.base.rotation.x = 2 * Math.PI * flip;
+          R.base.position.y = 0.5 + 0.18 * Math.sin(Math.PI * flip);
+        }
+        p.forEach((m, i) => {
+          const s = (k * 1.2 + i / p.length) % 1;
+          const a = i * 2.4 + e.t * 3;
+          m.visible = k > 0.15 && k < 0.95;
+          m.position.set(Math.cos(a) * (0.32 + 0.1 * s), 0.1 + s * 0.9, Math.sin(a) * (0.32 + 0.1 * s));
+          m.scale.setScalar(0.035 * Math.sin(Math.PI * s));
+        });
+        break;
+      }
+      case "gramophone":
+      case "piano":
+      case "carousel": {
+        const R = e.rep ?? {};
+        const env = Math.sin(Math.PI * k) ** 0.5;
+        if (e.kind === "gramophone") {
+          // the record turns and the box bobs to the beat
+          if (R.record) R.record.rotation.y = -e.t * 9 * Math.min(1, k * 6);
+          if (R.base) R.base.scale.y = 1 + 0.02 * Math.abs(Math.sin(e.t * 8)) * env;
+        } else if (e.kind === "piano") {
+          // the lid bounces to the music
+          if (R.lid) R.lid.rotation.z = 0.1 * Math.abs(Math.sin(e.t * 7)) * env;
+        } else {
+          // the ride turns one and a half times, the horses going up and down their poles
+          const spin = THREE.MathUtils.smoothstep(k, 0, 1);
+          if (R.base) R.base.rotation.y = 2 * Math.PI * 1.5 * spin;
+          for (let i = 0; i < 4; i++) {
+            const h = R[`horse${i}`];
+            if (h) h.position.y = 0.3 + (i % 2) * 0.08 + 0.06 * Math.sin(e.t * 7 + (i * Math.PI) / 2) * env;
+          }
+        }
+        // the notes rise from the horn's mouth, over the lid or round the canopy
+        const from = e.kind === "gramophone" ? [0.07, 0.72, 0.16] : e.kind === "piano" ? [0, 0.8, 0] : [0, 0.95, 0];
+        p.forEach((m, i) => {
+          if (i % 2) return;
+          const n = i / 2;
+          const s = Math.min(1, Math.max(0, (k * 1.3 - n * 0.12)));
+          const a = n * 2.1 + (e.kind === "carousel" ? e.t : 0);
+          const spread = e.kind === "carousel" ? 0.5 : 0.15;
+          m.visible = s > 0 && s < 1;
+          m.position.set(from[0]! + Math.cos(a) * spread * (0.5 + s) + 0.05 * Math.sin(s * 10), from[1]! + s * 0.7, from[2]! + Math.sin(a) * spread * (0.5 + s));
+          m.rotation.z = 0.3 * Math.sin(s * 8);
+          opacity(m, Math.sin(Math.PI * s));
+          opacity(p[i + 1]!, Math.sin(Math.PI * s));
+        });
+        break;
+      }
+      case "key":
+      case "crown":
+      case "ring": {
+        const R = e.rep ?? {};
+        const sm = THREE.MathUtils.smoothstep;
+        let centre: readonly [number, number, number] = [0, 0.9, 0];
+        if (e.kind === "key") {
+          // the key rises off its cushion and turns four quarter turns, as in a lock, with a sparkle at each click
+          const lift = sm(k, 0, 0.18) * (1 - sm(k, 0.8, 0.97));
+          let turn = 0;
+          for (let i = 0; i < 4; i++) turn += sm(k, 0.2 + i * 0.13, 0.27 + i * 0.13);
+          if (R.key) {
+            R.key.position.y = 0.29 + 0.25 * lift;
+            R.key.rotation.x = (Math.PI / 2) * turn;
+          }
+          centre = [0.24, 0.29 + 0.25 * lift, 0];
+        } else if (e.kind === "crown") {
+          // the crown rises off its cushion, turns round once and settles back
+          const lift = sm(k, 0, 0.2) * (1 - sm(k, 0.75, 0.95));
+          if (R.crown) {
+            R.crown.position.y = 0.16 + 0.3 * lift;
+            R.crown.rotation.y = 2 * Math.PI * sm(k, 0.15, 0.8);
+          }
+          centre = [0, 0.5 + 0.3 * lift, 0];
+        } else {
+          // the ring spins twice on its stand and its diamond flashes
+          if (R.ring) {
+            R.ring.rotation.y = 2 * Math.PI * 2 * sm(k, 0, 0.9);
+            R.ring.position.y = 0.49 + 0.06 * Math.sin(Math.PI * k);
+          }
+          centre = [0, 0.97 + 0.06 * Math.sin(Math.PI * k), 0];
+        }
+        p.forEach((m, i) => {
+          const s = (k * 2 + i / p.length) % 1;
+          const a = i * 2.4;
+          const r = 0.08 + 0.3 * s;
+          m.visible = k > 0.12 && k < 0.92;
+          m.position.set(centre[0] + Math.cos(a) * r, centre[1] + 0.25 * s - 0.1, centre[2] + Math.sin(a) * r);
+          m.rotation.set(0, 0, Math.PI / 4);
+          m.scale.setScalar(0.05 * Math.sin(Math.PI * s));
+        });
+        break;
+      }
+      case "genie": {
+        const R = e.rep ?? {};
+        const sm = THREE.MathUtils.smoothstep;
+        // the lamp is rubbed (it wobbles), the wisp swells and sways, sparkles spiral up and a puff of smoke rises
+        if (R.lamp) R.lamp.rotation.z = 0.12 * Math.sin(e.t * 16) * (1 - sm(k, 0.25, 0.35));
+        const grow = sm(k, 0.25, 0.5) * (1 - sm(k, 0.82, 0.98));
+        if (R.wisp) {
+          R.wisp.scale.setScalar(1 + 1.1 * grow);
+          R.wisp.rotation.z = 0.25 * Math.sin(e.t * 3) * grow;
+        }
+        p.slice(0, 12).forEach((m, i) => {
+          const s = (k * 1.4 + i / 12) % 1;
+          const a = s * 9 + i;
+          m.visible = grow > 0.05;
+          m.position.set(0.4 + Math.cos(a) * 0.18 * s, 0.45 + s * 0.9, Math.sin(a) * 0.18 * s);
+          m.rotation.z = Math.PI / 4;
+          m.scale.setScalar(0.045 * Math.sin(Math.PI * s) * grow);
+        });
+        const puff = p[12]!;
+        puff.scale.setScalar(0.05 + 0.25 * grow);
+        puff.position.y = 0.95 + 0.25 * grow;
+        opacity(puff, 0.35 * grow);
+        break;
+      }
+      case "armillary": {
+        const R = e.rep ?? {};
+        // the rings turn twice about the tilted axis; little stars circle them
+        const angle = 2 * Math.PI * 2 * THREE.MathUtils.smoothstep(k, 0, 0.95);
+        if (R.sphere) R.sphere.quaternion.setFromAxisAngle(ARMILLARY_AXIS, angle);
+        p.forEach((m, i) => {
+          const a = e.t * 2 + (i * Math.PI) / 3;
+          m.position.set(Math.cos(a) * 0.45, 0.62 + 0.12 * Math.sin(a * 2 + i), Math.sin(a) * 0.45);
+          m.rotation.z = Math.PI / 4;
+          m.scale.setScalar(0.045 * (0.6 + 0.4 * Math.sin(e.t * 9 + i)) * Math.min(1, fade * 3));
+        });
+        break;
+      }
       case "torch": {
         const flicker = 0.5 + 0.5 * Math.sin(e.t * 40);
         p[0]!.scale.set(0.3 + 0.12 * flicker, 0.34 + 0.2 * flicker, 0.3 + 0.12 * flicker);
