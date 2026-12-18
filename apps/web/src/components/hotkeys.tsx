@@ -54,6 +54,3 @@ export function useEnterContinue(action: (() => void) | null): void {
     action();
   });
 }
-
-/** the function key of the practice screen: F2 pauses and resumes */
-export const HOTKEYS = { pause: "F2" } as const;

@@ -1,4 +1,4 @@
-import { useId, useState, type CSSProperties } from "react";
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { readKeyboardHands, readKeyboardSize } from "./keyboardSize";
 import { type TypingLanguage } from "@typeguru/contracts";
 import { drawn, fingersFor, firstGeometry, KEY, keyFor, keyOn, readKeyboardLayout, readKeyboardView, resolveLayout, sizeOf, SPACE_RIGHT, STANDARD_LAYOUT, thumbFor, type Finger, type KeyboardGeometry, type KeyDef } from "./keyboardGeometry";
@@ -31,44 +31,62 @@ const HAND_H = 121;
 
 // Dorsal (top-down) view, as the typist sees their own hands.
 // The left-hand geometry is mirrored for the right hand, keeping both thumbs inward.
-const HAND_OUTLINE = [
-  "M 32 117",
-  "C 28 117 26 114 24 110 C 16 99 12 90 11 77",
-  "L 9 58 C 8 51 11 47 16 47 C 21 47 24 51 25 57",
-  "L 27 71 Q 28 73 28 69 L 26 38",
-  "C 25 31 29 26 35 26 C 41 26 44 30 44 37",
-  "L 45 65 Q 46 68 47 65 L 46 27",
-  "C 46 20 50 16 56 16 C 62 16 65 21 65 28",
-  "L 64 65 Q 65 68 66 65 L 68 36",
-  "C 68 29 72 25 78 26 C 84 27 86 32 85 39",
-  "L 81 74 C 80 80 81 82 84 80",
-  "C 89 76 93 68 99 64 C 105 60 112 62 113 69",
-  "C 114 75 109 80 104 85 L 92 98",
-  "C 85 105 79 112 71 115 Q 69 117 65 117 Z",
-].join(" ");
+// Keep the webs fixed as each fingertip curls towards the palm.
+const DIGITS = [
+  "C 11 71 7 59 6 50 C 5 41 16 39 19 47 C 21 53 22 61 25 70",
+  "C 27 61 24 39 24 28 C 24 17 37 16 39 26 C 41 36 41 52 43 63",
+  "C 47 50 46 26 48 17 C 50 7 63 8 63 19 C 64 31 62 50 63 62",
+  "C 67 50 69 34 72 26 C 75 16 88 19 87 30 C 86 41 81 59 81 73",
+  "C 91 73 96 62 103 61 C 110 60 115 67 110 74 C 105 81 98 87 92 96",
+];
+const PALM = [
+  "M 34 117 C 28 117 29 112 23 105 C 16 97 14 88 12 77",
+  "Q 28 76 27 67",
+  "Q 45 70 46 62",
+  "Q 64 69 66 62",
+  "C 80 80 83 82 87 77",
+  "C 85 105 78 108 74 114 Q 73 117 68 117 Z",
+];
+function outline(pressed: number) {
+  return DIGITS.map((digit, i) => {
+    if (i === pressed) {
+      const points = digit.split(" ");
+      // Move the tip most, easing to zero at the base of the finger.
+      for (const [j, weight] of [0, .55, 1, 1, 1, 1, .55, .25, 0].entries()) {
+        const x = 1 + Math.floor(j / 3) * 7 + (j % 3) * 2;
+        points[x] = String(Number(points[x]) + weight * NAILS[i]!.dx);
+        points[x + 1] = String(Number(points[x + 1]) + weight * NAILS[i]!.dy);
+      }
+      digit = points.join(" ");
+    }
+    return PALM[i] + " " + digit;
+  }).join(" ") + " " + PALM[5];
+}
 
 // Each zone follows its finger down to the rounded base, without colouring neighbours.
 const FINGER_SHAPES = [
-  "M 5 44 H 25 L 28 78 Q 19 84 11 77 L 5 65 Z",
-  "M 24 23 H 45 L 46 76 Q 37 83 28 77 Z",
-  "M 45 13 H 66 L 66 76 Q 56 83 46 76 Z",
-  "M 67 23 H 89 L 81 76 Q 74 83 66 76 Z",
+  "M 2 38 H 23 L 28 78 Q 19 84 11 77 L 5 65 Z",
+  "M 22 15 H 44 L 45 76 Q 37 83 28 77 Z",
+  "M 44 6 H 65 V 76 Q 56 83 45 76 Z",
+  "M 65 15 H 90 L 81 76 Q 74 83 65 76 Z",
 ];
-const THUMB_SHAPE = "M 94 54 H 119 V 85 L 92 111 H 67 L 81 80 Z";
+const THUMB_SHAPE = "M 84 54 H 119 V 112 H 60 V 78 H 84 Z";
 const FINGER_FADE: ReadonlyArray<readonly [number, number, number, number]> = [
   [0, 54, 0, 76], [0, 35, 0, 78], [0, 25, 0, 78], [0, 35, 0, 77],
 ];
 
 // Small, softly rounded nail plates indicate the back of the hand, not its palm.
 const NAILS = [
-  { x: 13, y: 51, w: 8, h: 10, angle: -6 },
-  { x: 30, y: 30, w: 10, h: 12, angle: -3 },
-  { x: 50, y: 20, w: 11, h: 13, angle: 1 },
-  { x: 72, y: 30, w: 10, h: 12, angle: 5 },
-  { x: 101, y: 63, w: 8, h: 11, angle: 47 },
+  { x: 9, y: 45, w: 7, h: 8, angle: -14, dx: 0.35, dy: 1 },
+  { x: 28, y: 22, w: 8, h: 10, angle: -6, dx: 0.15, dy: 1.35 },
+  { x: 51, y: 13, w: 9, h: 11, angle: 2, dx: 0, dy: 1.5 },
+  { x: 75, y: 23, w: 9, h: 10, angle: 10, dx: -0.15, dy: 1.35 },
+  { x: 99, y: 64, w: 9, h: 11, angle: 44, dx: -0.85, dy: 0.85 },
 ];
+const HAND_OUTLINE = outline(-1);
+const pressedOutlines = DIGITS.map((_, i) => outline(i));
 
-function Hand({ side, active }: { side: "l" | "r"; active: Finger[] }) {
+function Hand({ side, active, position = 0 }: { position?: number; side: "l" | "r"; active: Finger[] }) {
   const mirror = side === "l" ? undefined : `translate(${HAND_W} 0) scale(-1 1)`;
   const uid = useId();
   const clipId = `${uid}-hand-clip`;
@@ -78,10 +96,35 @@ function Hand({ side, active }: { side: "l" | "r"; active: Finger[] }) {
   const zones = fingers.map((finger, index) => ({ finger, path: FINGER_SHAPES[index]!, fade: FINGER_FADE[index]! }));
   zones.push({ finger: "th", path: THUMB_SHAPE, fade: [109, 68, 79, 100] });
   const highlighted = zones.filter(({ finger }) => active.includes(finger));
+  const hand = useRef<SVGGElement>(null);
+  const previous = useRef({ position, active });
+  const animations = useRef<Animation[]>([]);
+  useLayoutEffect(() => {
+    const last = previous.current;
+    previous.current = { position, active };
+    if (position === last.position) return;
+    animations.current.forEach(a => a.cancel());
+    animations.current = [];
+    if (position !== last.position + 1 || !hand.current || !last.active.length ||
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const i = zones.findIndex(zone => last.active.includes(zone.finger));
+    if (i < 0) return;
+    const timing = { duration: 175, easing: "ease-in-out" };
+    const rest = 'path("' + HAND_OUTLINE + '")';
+    const down = 'path("' + pressedOutlines[i] + '")';
+    hand.current.querySelectorAll("[data-outline]").forEach(path => {
+      animations.current.push(path.animate({ d: [rest, down, rest] }, timing));
+    });
+    const { dx, dy } = NAILS[i]!;
+    const nail = hand.current.querySelectorAll("[data-nail]")[i]!;
+    animations.current.push(nail.animate({
+      transform: ["none", "translate(" + dx + "px," + dy + "px)", "none"],
+    }, timing));
+  });
   return (
-    <g transform={mirror}>
+    <g ref={hand} transform={mirror}>
       <defs>
-        <clipPath id={clipId}><path d={HAND_OUTLINE} /></clipPath>
+        <clipPath id={clipId}><path data-outline="" d={HAND_OUTLINE} /></clipPath>
         <linearGradient id={skinId} x1="0" y1="0" x2="0.4" y2="1">
           <stop offset="0%" stopColor="var(--hand-1)" />
           <stop offset="45%" stopColor="var(--hand-2)" />
@@ -92,6 +135,15 @@ function Hand({ side, active }: { side: "l" | "r"; active: Finger[] }) {
           <stop offset="65%" stopColor="#e1efff" stopOpacity="0.02" />
           <stop offset="100%" stopColor="#152238" stopOpacity="0.12" />
         </linearGradient>
+        {active.includes("th") && <>
+          <linearGradient id={`${uid}-web`} gradientUnits="userSpaceOnUse" x1="82" y1="78" x2="92" y2="84">
+            <stop stopColor="white" stopOpacity="0" />
+            <stop offset="100%" stopColor="white" />
+          </linearGradient>
+          <mask id={`${uid}-thumb-mask`}>
+            <path d={THUMB_SHAPE} fill={`url(#${uid}-web)`} />
+          </mask>
+        </>}
         {highlighted.map(({ finger, fade: [x1, y1, x2, y2] }) => (
           <linearGradient key={finger} id={`${uid}-${finger}`} gradientUnits="userSpaceOnUse" x1={x1} y1={y1} x2={x2} y2={y2}>
             <stop offset="0%" stopColor={COLORS[finger]} stopOpacity={0.68} />
@@ -101,19 +153,20 @@ function Hand({ side, active }: { side: "l" | "r"; active: Finger[] }) {
           </linearGradient>
         ))}
       </defs>
-      <path d={HAND_OUTLINE} fill={`url(#${skinId})`} />
+      <path data-outline="" d={HAND_OUTLINE} fill={`url(#${skinId})`} />
       <g clipPath={`url(#${clipId})`}>
         {highlighted.map(({ finger, path }) => (
-          <path key={finger} d={path} className="tk-finger on" fill={`url(#${uid}-${finger})`} />
+          <path key={finger} d={path} className="tk-finger on" fill={`url(#${uid}-${finger})`}
+            mask={finger === "th" ? `url(#${uid}-thumb-mask)` : undefined} />
         ))}
-        <path d={HAND_OUTLINE} fill={`url(#${sheenId})`} pointerEvents="none" />
+        <path data-outline="" d={HAND_OUTLINE} fill={`url(#${sheenId})`} pointerEvents="none" />
         {NAILS.map(({ x, y, w, h, angle }, i) => (
-          <rect key={i} x={x} y={y} width={w} height={h} rx={w / 2}
+          <g key={i} data-nail=""><rect x={x} y={y} width={w} height={h} rx={w * 0.35}
             transform={`rotate(${angle} ${x + w / 2} ${y + h / 2})`}
-            fill="#e2edff" fillOpacity={0.16} pointerEvents="none" />
+            fill="#e2edff" fillOpacity={0.16} pointerEvents="none" /></g>
         ))}
       </g>
-      <path d={HAND_OUTLINE} fill="none" stroke="var(--hand-edge)" strokeOpacity={0.55}
+      <path data-outline="" d={HAND_OUTLINE} fill="none" stroke="var(--hand-edge)" strokeOpacity={0.55}
         strokeWidth={1.2} strokeLinejoin="round" pointerEvents="none" />
     </g>
   );
@@ -142,7 +195,7 @@ const MAX_WIDTH_PX = 880;
 /** a letter to point at for a moment (a click on its chip): it replaces the lesson's next key; `at` restarts the animation */
 export interface KeyPeek { letter: string; at: number }
 
-export function TypingKeyboard({ next, prev = null, lang = "en", geometry = "ansi", layout, hands = readKeyboardHands(), peek = null }: { next: string | null; prev?: string | null; lang?: TypingLanguage; geometry?: KeyboardGeometry; layout?: string; hands?: boolean; peek?: KeyPeek | null }) {
+export function TypingKeyboard({ position, next, prev = null, lang = "en", geometry = "ansi", layout, hands = readKeyboardHands(), peek = null }: { position?: number; next: string | null; prev?: string | null; lang?: TypingLanguage; geometry?: KeyboardGeometry; layout?: string; hands?: boolean; peek?: KeyPeek | null }) {
   const { id: layoutId, layout: physical } = resolveLayout(lang, layout ?? readKeyboardLayout(lang));
   const actualGeometry = physical.geometries.includes(geometry) ? geometry : physical.geometries[0];
   const flat = actualGeometry === "matrix";
@@ -168,7 +221,7 @@ export function TypingKeyboard({ next, prev = null, lang = "en", geometry = "ans
     <div className="typing-keyboard" aria-hidden="true" data-testid="typing-keyboard" data-geometry={actualGeometry} data-layout={layoutId} data-next={next ?? ""} data-peek={peek?.letter ?? ""} style={{ maxWidth: `${Math.round((totalW / ANSI_WIDTH) * MAX_WIDTH_PX * (size / 100))}px` }}>
       <svg viewBox={`0 0 ${totalW} ${KEYBOARD_H}`} className="tk-svg">
         {hands && <g transform={`translate(0 ${KEYBOARD_H - HAND_H})`}>
-          <Hand side="l" active={fingers.filter((f) => f.startsWith("l") || (f === "th" && thumb === "l"))} />
+          <Hand side="l" position={position} active={fingers.filter((f) => f.startsWith("l") || (f === "th" && thumb === "l"))} />
         </g>}
         <g transform={`translate(${handW} 0)`}>
           {keys.map((k) => {
@@ -193,7 +246,7 @@ export function TypingKeyboard({ next, prev = null, lang = "en", geometry = "ans
           })}
         </g>
         {hands && <g transform={`translate(${handW + KEYBOARD_W + gap} ${KEYBOARD_H - HAND_H})`}>
-          <Hand side="r" active={fingers.filter((f) => f.startsWith("r") || (f === "th" && thumb === "r"))} />
+          <Hand side="r" position={position} active={fingers.filter((f) => f.startsWith("r") || (f === "th" && thumb === "r"))} />
         </g>}
       </svg>
     </div>

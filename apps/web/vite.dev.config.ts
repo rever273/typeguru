@@ -6,10 +6,11 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { typeGuruIcons } from "./icons.ts";
 import { isHomePath, PLAIN_PAGES } from "./src/seo/site.ts";
-import { parseBlogPath } from "./src/pages/Blog.tsx";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
+// the blog's addresses exist only with the private articles (src/blog/content.ts); the app itself answers an unknown article
+const blogAddress = existsSync(path.join(root, "private", "blog", "index.ts")) ? /^\/(?:(?:ru|es|zh|hi)\/)?blog(?:\/[a-z-]+)?\/?$/ : null;
 export const spaRoutes = ["/stats", "/top", "/chat", "/settings", "/login", "/admin/acquisition"];
 
 // In development there are no generated HTML assets for these routes yet.
@@ -29,7 +30,7 @@ const devPages = (): Plugin => ({
           return;
         }
         const route = pathname.replace(/\/+$/, "");
-        const known = pathname !== "/" && (isHomePath(pathname) || parseBlogPath(pathname) || spaRoutes.includes(route) || PLAIN_PAGES.some((page) => page.path === route));
+        const known = pathname !== "/" && (isHomePath(pathname) || blogAddress?.test(pathname) || spaRoutes.includes(route) || PLAIN_PAGES.some((page) => page.path === route));
         // an unknown page address opened in a browser gets the app with status 404, as production does (404.html); API, Vite and file paths go on
         const missing = !known && pathname !== "/" && !pathname.startsWith("/api/") && !pathname.startsWith("/@") && !pathname.startsWith("/__") &&
           !/\.[a-z0-9]+$/i.test(pathname) && (request.headers.accept ?? "").includes("text/html");

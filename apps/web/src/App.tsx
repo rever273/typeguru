@@ -25,8 +25,8 @@ import { Settings } from './pages/Settings';
 import { Statistics } from './pages/Statistics';
 import { Top } from './pages/Top';
 import { Acquisition } from './pages/Acquisition';
-import { Blog, blogPath, parseBlogPath } from './pages/Blog';
-import { blog } from './i18n/blog';
+import { Blog, blogPath, hasBlog, parseBlogPath } from './pages/Blog';
+import { blogContent } from './blog/content';
 
 // TypeWorld (D126) brings Three.js: its own bundle, loaded only when the page is opened
 const WorldPage = lazy(() => import('./world/WorldPage').then((m) => ({ default: m.WorldPage })));
@@ -101,13 +101,14 @@ export function App() {
     // the legal pages keep their own titles (the ones written into their built files)
     useEffect(() => {
         const selected = parseBlogPath(window.location.pathname);
-        const article = selected && blog[selected.lang].articles.find((item) => item.slug === selected.slug);
+        const text = selected ? blogContent?.[selected.lang] : undefined;
+        const article = selected && text?.articles.find((item) => item.slug === selected.slug);
         document.title = selected
-            ? `${article?.title ?? blog[selected.lang].title} | TypeGuru`
+            ? `${article?.title ?? text?.title} | TypeGuru`
             : (PLAIN_PAGES.find((p) => p.path === `/${page}`)?.title ?? t('meta.title'));
         if (selected) {
             document.documentElement.lang = selected.lang === 'zh' ? 'zh-CN' : selected.lang;
-            document.querySelector('meta[name="description"]')?.setAttribute('content', article?.description ?? blog[selected.lang].intro);
+            document.querySelector('meta[name="description"]')?.setAttribute('content', article?.description ?? text?.intro ?? '');
         }
     }, [page, t, i18n.language]);
     const link = (path: string) => (e: React.MouseEvent) => {
@@ -215,7 +216,9 @@ export function App() {
                     <span>
                         © {new Date().getFullYear()} {SITE_NAME}
                     </span>
-                    <a href={blogPath((i18n.language in blog ? i18n.language : 'en') as SiteLanguage)}>{t('footer.blog')}</a>
+                    {hasBlog && (
+                        <a href={blogPath((blogContent?.[i18n.language as SiteLanguage] ? i18n.language : 'en') as SiteLanguage)}>{t('footer.blog')}</a>
+                    )}
                     <a href="/licenses" onClick={link('/licenses')}>
                         {t('footer.licences')}
                     </a>

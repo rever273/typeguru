@@ -14,7 +14,6 @@ import { readTypingTextSize } from '../components/typingTextSize';
 import { readWordStyle, wordStyleVars } from '../components/typingWordStyle';
 import { TypingKeyboard, readKeyboardView, typedWithAltGraph, type KeyPeek } from '../components/TypingKeyboard';
 import { LoadingRing } from '../components/PracticeLoading';
-import { HOTKEYS } from '../components/hotkeys';
 import { playSound } from '../practiceSounds';
 import { isRetryable, keepUnsaved } from '../queue/queueRuntime';
 import { localSummary, type LocalSummary } from '../queue/resultQueue';
@@ -430,9 +429,14 @@ export function KeysGame({
                 }
                 return;
             }
-            if (ev.key === 'Escape' || ev.key === HOTKEYS.pause) {
+            if (ev.key === 'Escape') {
                 ev.preventDefault();
                 if (!ev.repeat) togglePause();
+                return;
+            }
+            if (ev.key === 'Enter' && pausedRef.current) {
+                ev.preventDefault();
+                if (!ev.repeat) resume();
                 return;
             }
             if (ev.key === 'Backspace') {
@@ -485,7 +489,7 @@ export function KeysGame({
             window.removeEventListener('blur', onBlur);
             document.removeEventListener('visibilitychange', onHide);
         };
-    }, [press, togglePause, showLayoutNotice, closeReport, lang]);
+    }, [press, togglePause, resume, showLayoutNotice, closeReport, lang]);
 
     const [touch] = useState(isTouchDevice);
     const [focusMode, setFocusMode] = useState(() => focusModeOn && !isTouchDevice());
@@ -592,7 +596,7 @@ export function KeysGame({
                                 ev.currentTarget.blur(); // Enter or Space typed next must not press it again
                             }}
                             aria-label={paused ? t('game.resume') : t('game.pause')}
-                            title={`${paused ? t('game.resume') : t('game.pause')} (F2)`}
+                            title={`${paused ? t('game.resume') : t('game.pause')} (Esc)`}
                             data-testid="keys-pause"
                         >
                             <i className={`pi ${paused ? 'pi-play' : 'pi-pause'}`} aria-hidden="true" />
@@ -778,24 +782,21 @@ export function KeysGame({
                         {t('game.tapToType')}
                     </button>
                 )}
-                {paused && !touch && (
-                    <div className="typing-paused" role="status">
-                        <i className="pi pi-pause" aria-hidden="true" />
-                        <span>{t('game.paused')}</span>
-                    </div>
-                )}
-                {paused && touch && !reportOpen && (
+                {paused && !reportOpen && (
+                    // the whole stage resumes on a click (or a tap, which also opens a phone's keyboard); Esc and Enter resume from the keyboard
                     <button
                         type="button"
-                        className="typing-paused"
+                        className="typing-paused-layer"
                         onClick={() => {
                             resume();
-                            focusTouchInput(); // in the tap itself, so the phone opens its keyboard
+                            if (touch) focusTouchInput(); // in the tap itself, so the phone opens its keyboard
                         }}
                         data-testid="keys-paused-resume"
                     >
-                        <i className="pi pi-play" aria-hidden="true" />
-                        <span>{t('game.pausedTouch')}</span>
+                        <span className="typing-paused" role="status">
+                            <i className="pi pi-play" aria-hidden="true" />
+                            <span>{t(touch ? 'game.pausedTouch' : 'game.paused')}</span>
+                        </span>
                     </button>
                 )}
                 {layoutNotice && (
@@ -805,7 +806,7 @@ export function KeysGame({
                 )}
             </div>
             {!test && !introCompleted && plan.lessonNumber === 1 && e.pos === 0 && e.errors === 0 && <p className="keys-intro">{t('game.firstLessonHint')}</p>}
-            {keyboardView !== 'none' && <TypingKeyboard next={paused ? null : next} prev={text[e.pos - 1] ?? null} lang={lang} geometry={keyboardView} peek={peek} />}
+            {keyboardView !== 'none' && <TypingKeyboard position={e.pos} next={paused ? null : next} prev={text[e.pos - 1] ?? null} lang={lang} geometry={keyboardView} peek={peek} />}
             {reportOpen && test && testReport && (
                 <div className="keys-report-backdrop" role="dialog" aria-modal="true" aria-label={t('game.previousReport')}>
                     {testReport(closeReport)}

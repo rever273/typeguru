@@ -17,7 +17,7 @@ export interface Env {
   BETTER_AUTH_SECRET?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
-  /** the other sign-in providers (docs/deployment.md): each is offered only when both of its values are set */
+  /** the other sign-in providers: each is offered only when both of its values are set */
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;
   DISCORD_CLIENT_ID?: string;
@@ -31,7 +31,7 @@ export interface Env {
   EMAIL_FROM?: string;
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;
-  /** Quora Conversion API (docs/quora-ads.md): a Workers secret, never sent to the browser or logged. Without it (or the account id) nothing is sent. */
+  /** Quora Conversion API: a Workers secret, never sent to the browser or logged. Without it (or the account id) nothing is sent. */
   QUORA_CONVERSION_API_TOKEN?: string;
   /** the numeric Quora Ads account id (not secret, but kept out of the repository) */
   QUORA_ACCOUNT_ID?: string;

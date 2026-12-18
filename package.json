@@ -21,10 +21,6 @@
     "community:land": "tsx scripts/community-land.ts",
     "test:worker": "vitest run --config apps/worker/vitest.config.ts",
     "db:migrate:local": "node scripts/layout-migration.mjs --local",
-    "measure:core": "tsx scripts/measure-core.ts",
-    "measure:top": "tsx scripts/measure-top.ts",
-    "brand": "node scripts/brand.mjs",
-    "icons": "tsx scripts/icon-gallery.ts",
     "dev:vars": "node scripts/dev-vars.mjs",
     "dev:mail": "node scripts/dev-mail.mjs"
   },

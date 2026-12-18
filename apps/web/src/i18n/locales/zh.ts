@@ -176,7 +176,7 @@ const zh = {
     resume: "继续",
     textLabel: "要输入的文本",
     pseudoTitle: "伪单词：用于训练字母组合",
-    paused: "已暂停 — 点击“继续”或按 F2、Esc。",
+    paused: "已暂停 — 点击此处或按 Esc、Enter 继续。",
     pausedTouch: "已暂停 — 点击此处继续。",
     help_ru: "输入这一行，单词之间按空格。错误的按键不会被接受，直接按正确的键即可。<real>真实单词</real>是俄语单词；<pseudo>伪单词</pseudo>是虚构的，用于训练字母组合。",
     help_en: "输入这一行，单词之间按空格。错误的按键不会被接受，直接按正确的键即可。<real>真实单词</real>是常见英语单词；<pseudo>伪单词</pseudo>是虚构的，用于训练字母组合。",

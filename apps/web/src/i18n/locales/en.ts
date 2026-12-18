@@ -265,7 +265,7 @@ const en = {
         resume: 'Resume',
         textLabel: 'Text to type',
         pseudoTitle: 'Pseudo-word: trains a letter sequence',
-        paused: 'Paused — press Resume, F2 or Esc to continue.',
+        paused: 'Paused — click here or press Esc or Enter to continue.',
         pausedTouch: 'Paused — tap here to continue.',
         help_ru:
             'Type the line; Space between words. A wrong key is not accepted — just type the right one. <real>Real words</real> are Russian words; <pseudo>pseudo-words</pseudo> are invented and train letter sequences.',

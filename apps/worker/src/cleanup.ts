@@ -186,12 +186,12 @@ export async function runCleanup(env: Env, now: Date, tuning: CleanupTuning = CL
   report.rowsRead = s.rowsRead;
   report.queries = s.queries;
   report.dbBytes = s.dbBytes;
-  // one line per run (Workers Logs are free); the warnings are the owner's cue to read docs/deployment.md
+  // one line per run (Workers Logs are free); the warnings are the operator's cue to act
   console.log(JSON.stringify({ cleanup: report }));
   if (report.dbBytes !== null) {
     const share = report.dbBytes / tuning.dbMaxBytes;
-    if (share >= SIZE_ACT) console.warn(JSON.stringify({ cleanup: "database over 90% of 500 MB: act now (docs/deployment.md)", dbBytes: report.dbBytes }));
-    else if (share >= SIZE_WARN) console.warn(JSON.stringify({ cleanup: "database over 70% of 500 MB: plan the next step (docs/deployment.md)", dbBytes: report.dbBytes }));
+    if (share >= SIZE_ACT) console.warn(JSON.stringify({ cleanup: "database over 90% of 500 MB: act now", dbBytes: report.dbBytes }));
+    else if (share >= SIZE_WARN) console.warn(JSON.stringify({ cleanup: "database over 70% of 500 MB: plan the next step", dbBytes: report.dbBytes }));
   }
   return report;
 }

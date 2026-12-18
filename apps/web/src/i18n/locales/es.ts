@@ -178,7 +178,7 @@ const es = {
     resume: "Continuar",
     textLabel: "Texto para escribir",
     pseudoTitle: "Pseudopalabra: entrena una secuencia de letras",
-    paused: "En pausa — pulsa Continuar, F2 o Esc.",
+    paused: "En pausa — haz clic aquí o pulsa Esc o Intro para continuar.",
     pausedTouch: "En pausa — toca aquí para continuar.",
     help_ru: "Escribe la línea; Espacio entre palabras. Una tecla errónea no se acepta: pulsa la correcta. Las <real>palabras reales</real> son palabras rusas; las <pseudo>pseudopalabras</pseudo> son inventadas y entrenan secuencias de letras.",
     help_en: "Escribe la línea; Espacio entre palabras. Una tecla errónea no se acepta: pulsa la correcta. Las <real>palabras reales</real> son palabras inglesas comunes; las <pseudo>pseudopalabras</pseudo> son inventadas y entrenan secuencias de letras.",

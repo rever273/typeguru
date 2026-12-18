@@ -109,14 +109,15 @@ function head(template: string, title: string, description: string, path: string
 }
 
 /** the home page of one language, from the built index.html */
-export function homePage(template: string, lang: SiteLanguage, texts: PageTexts, practiceMarkup = ""): string {
+/** `blog`: whether the build has a blog to link from the footer (its articles are private content) */
+export function homePage(template: string, lang: SiteLanguage, texts: PageTexts, practiceMarkup = "", blog = false): string {
   const alternates = [...(Object.keys(HOME_PATHS) as SiteLanguage[]).map((l) => `<link rel="alternate" hreflang="${l === "zh" ? "zh" : l}" href="${url(HOME_PATHS[l])}" />`), `<link rel="alternate" hreflang="x-default" href="${url("/")}" />`].join("");
   let html = head(template, texts.meta.title, texts.meta.description, HOME_PATHS[lang]);
   html = put(html, /<html lang="[^"]*">/, `<html lang="${HTML_LANG[lang]}">`);
   html = put(html, /<\/head>/, `${alternates}${structuredData(lang, texts)}</head>`);
   const blogLink = `${lang === "en" ? "" : `/${lang}`}/blog/`;
   const headerSpace = practiceMarkup ? '<div class="topbar practice-static-header" aria-hidden="true"></div>' : "";
-  return put(html, /<div id="root"><\/div>/, `<div id="root">${headerSpace}<main class="shell">${practiceMarkup}</main><footer class="site-footer">${aboutHtml(texts.about)}<div class="footer-links"><a href="${blogLink}">${escape(texts.footer.blog)}</a></div></footer></div>`);
+  return put(html, /<div id="root"><\/div>/, `<div id="root">${headerSpace}<main class="shell">${practiceMarkup}</main><footer class="site-footer">${aboutHtml(texts.about)}<div class="footer-links">${blog ? `<a href="${blogLink}">${escape(texts.footer.blog)}</a>` : ""}</div></footer></div>`);
 }
 
 /** a page with its own title and address but no prerendered text (privacy, terms, licences) */

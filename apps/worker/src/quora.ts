@@ -2,7 +2,7 @@ import type { Env } from "./env.js";
 import { Store } from "./store.js";
 
 /**
- * The Quora Conversion API (docs/quora-ads.md, D139). One conversion per person: the first completed lesson of someone who arrived with a Quora
+ * The Quora Conversion API (D139). One conversion per person: the first completed lesson of someone who arrived with a Quora
  * click id. The row of `quora_conversions` is the queue and the memory of what was sent, so a conversion is never sent twice (the event id is
  * the same on every retry, and a row that is 'sent' is never claimed again). Nothing here can stop a lesson: it runs after the lesson was saved,
  * inside `waitUntil`, and every failure only leaves the row for the daily retry.

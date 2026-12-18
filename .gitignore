@@ -45,3 +45,10 @@ packages/core/test/baseline.gen.ts
 
 # editor settings of the owner's machine
 .prettierrc
+
+# private content: its own repository (typeguru-private), never part of this one
+/private/
+# copied from private/ (or the neutral fallback) when the web app is built or served
+/apps/web/public/brand/
+/apps/web/public/llms.txt
+/apps/web/public/sitemap.xml

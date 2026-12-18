@@ -1104,7 +1104,7 @@ export interface WorldActionResult {
   figures: WorldFigures;
 }
 
-// ---------- Acquisition: where practising people came from (D139, docs/quora-ads.md) ----------
+// ---------- Acquisition: where practising people came from (D139) ----------
 
 /** what the page knew about one arrival: the Quora click id, the UTM parameters and the referring page. Every value is optional, short and validated again by the server. */
 export const AttributionTouchSchema = z

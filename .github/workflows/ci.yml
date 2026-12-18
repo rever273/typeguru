@@ -9,9 +9,20 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      HAS_PRIVATE_CONTENT: ${{ secrets.PRIVATE_CONTENT_KEY != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      # the private content (blog, brand files, sitemap): absent in forks, whose builds have no blog and neutral icons
+      - name: Check out the private content
+        if: env.HAS_PRIVATE_CONTENT == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: rever273/typeguru-private
+          ssh-key: ${{ secrets.PRIVATE_CONTENT_KEY }}
+          path: private
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -38,6 +49,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # typeguru.org is always built with its private content: a missing key stops the deploy
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: rever273/typeguru-private
+          ssh-key: ${{ secrets.PRIVATE_CONTENT_KEY }}
+          path: private
+          persist-credentials: false
+      - run: test -f private/blog/index.ts && test -f private/brand/logo-mark.svg
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22

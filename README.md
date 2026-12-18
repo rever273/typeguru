@@ -65,7 +65,7 @@ Open `http://127.0.0.1:5173`. Practice works without credentials. For local sign
 | `npm test`                        | Run the unit tests and local Worker tests.            |
 | `node scripts/build-wordlist.mjs` | Rebuild the English word list. For Russian pass `ru` and a directory with `nspell` and `dictionary-ru`. |
 
-See the [architecture](docs/architecture.md), [deployment guide](docs/deployment.md) and [capacity notes](docs/capacity.md). Report bugs and suggest improvements in [GitHub Issues](https://github.com/rever273/typeguru/issues).
+See the [architecture](docs/architecture.md). Report bugs and suggest improvements in [GitHub Issues](https://github.com/rever273/typeguru/issues).
 
 ## Privacy
 
@@ -74,5 +74,7 @@ The browser processes keystrokes locally. When a lesson finishes, TypeGuru saves
 ## Licences
 
 TypeGuru is available under the [GNU Affero General Public License v3.0](LICENSE).
+
+The TypeGuru name and logo, the blog articles and the site's editorial files are not part of this repository and are not covered by this licence. A build from this repository has no blog and uses neutral placeholder icons (`apps/web/brand-fallback`).
 
 See [Third-party notices](THIRD_PARTY_NOTICES.md) for details on the components and licence terms. The hosted application also has a [Licences page](https://typeguru.org/licenses).

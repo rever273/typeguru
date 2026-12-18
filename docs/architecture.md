@@ -226,8 +226,7 @@ A shared 3D building world on the second menu item (`/world`), loaded as its own
 - **Rendering.** One `InstancedMesh` per block type, procedural canvas textures, an orthographic camera with orbit controls, render on demand,
   picking by walking the grid along the ray. Nothing runs on other pages or in a hidden tab.
 - **Operations.** `UPDATE world_meta SET mode = 'read_only' | 'no_destroy' | 'open'`; `INSERT INTO world_blocked(owner_id, created_at)`;
-  `foreign_destroy_limit` (default 30 per 24 h). Account deletion deletes the wallet and anonymises blocks and audit rows. `scripts/world-seed.mjs`
-  builds synthetic scenes in the local database only.
+  `foreign_destroy_limit` (default 30 per 24 h). Account deletion deletes the wallet and anonymises blocks and audit rows.
 - **Homes, preview stage (TG_013 stages 1-3, client only).** `packages/core/src/homePlans.ts` builds eight families of homes (cottage,
   modern, nordic, townhouse, mediterranean, japanese, castle, beach house) deterministically from a versioned recipe (family, size,
   floors, roof, door, porch, side room, chimney, quarter turn, and every material by block id). Each element carries a role (wall, trim,
@@ -252,7 +251,7 @@ A shared 3D building world on the second menu item (`/world`), loaded as its own
 
 Where a practising person came from and how far they got is kept in three tables (`acq_attribution`, `acq_events`, `quora_conversions`), written by statements
 that ride inside the existing lesson batches (`apps/worker/src/acquisition.ts`) and by `POST /api/v1/attribution`; the one Quora conversion is sent after the
-lesson response (`apps/worker/src/quora.ts`). Details, privacy and set-up: [quora-ads.md](quora-ads.md).
+lesson response (`apps/worker/src/quora.ts`).
 
 - **Build celebrations (migration 0045).** A finished Ideas guide closes after its required cells are confirmed. An account can announce a short visual effect once per recent standing hand build near the proposed centre, limited to four requests per minute. The server validates the action and proximity, while the browser evaluates the local template. Completing a protected home queues its effect in the same transaction as planting. The existing World presence response carries up to 24 anonymous positions from the last 150 seconds. Removing the source block withdraws its event from subsequent responses. The client plays each event in view once and uses a still burst with reduced motion. Effects carry no rewards and do not change map cells.
 - **Lesson fireworks (migrations 0035, 0053 and 0054).** The Worker compares a saved lesson's correct typing speed with the player's prior average on the same layout. With more than 10% errors, a lesson at 90% to 100% of the average qualifies for a small burst. A slower lesson with that error rate produces no burst. A lesson at or above that average with zero errors triggers a larger, multicoloured burst. Other lessons get the medium burst, including lessons without a usable baseline. Across all players and firework kinds, only the first qualifying lesson after each 15-second cooldown advances a shared clock. World presence carries recent clocks. The client considers only the newest firework and draws it at the shared, randomly selected ground column when its bounds intersect the camera view. Unlocking a letter still triggers applause.

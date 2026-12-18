@@ -11,9 +11,9 @@ import { count, makeApp, resetDb, typed, type App, type Clock } from "./helpers.
 import { DAY0, seedLessons } from "./seed.js";
 
 /**
- * D1 rows read / written and round trips per OPERATION, for a guest and for an account (TG_008, docs/capacity.md). Everything that touches the
+ * D1 rows read / written and round trips per OPERATION, for a guest and for an account (TG_008). Everything that touches the
  * binding is counted: the routes and the sign-in library. Writes include index entries (D1 counts them); reads are the rows the local runtime reports
- * (it does not count index entries of a read, production adds up to about one per row read through an index, see docs/capacity.md).
+ * (it does not count index entries of a read, production adds up to about one per row read through an index).
  * The numbers are logged as one `CAPACITY-ROWS` JSON line (docs/internal/tg008-report.md) and bounded below, so a change that makes an operation
  * dearer fails here.
  */

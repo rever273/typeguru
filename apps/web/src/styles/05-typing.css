@@ -2042,7 +2042,14 @@ body:has(.keys-report-backdrop) .toasts {
         grid-template-rows: repeat(4, auto);
     }
 }
-button.typing-paused {
+/* a pause covers the whole stage: a click or a tap anywhere on it resumes */
+.typing-paused-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    padding: 0;
+    border: 0;
+    background: transparent;
     font: inherit;
     font-weight: 600;
     cursor: pointer;

@@ -1,6 +1,7 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { defineConfig, mergeConfig, type Plugin } from "vite";
+import { fileURLToPath } from "node:url";
+import { defineConfig, mergeConfig, runnerImport, type Plugin } from "vite";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import en from "./src/i18n/locales/en.ts";
@@ -9,18 +10,49 @@ import ru from "./src/i18n/locales/ru.ts";
 import zh from "./src/i18n/locales/zh.ts";
 import hi from "./src/i18n/locales/hi.ts";
 import { HOME_PATHS, homePage, PLAIN_PAGES, plainPage, type SiteLanguage } from "./src/seo/site.ts";
-import { blog } from "./src/i18n/blog.ts";
-import { Blog, blogPath, parseBlogPath } from "./src/pages/Blog.tsx";
 import { SearchPageInfo } from "./src/components/SearchPageInfo.tsx";
 import { PracticeLoading } from "./src/components/PracticeLoading.tsx";
 import devConfig, { spaRoutes } from "./vite.dev.config.ts";
+
+const web = path.dirname(fileURLToPath(import.meta.url));
+const privateDir = path.join(web, "..", "..", "private");
+
+/** copies a file only when it changed, so a dev server is not reloaded for nothing */
+function put(from: string, to: string): void {
+  if (existsSync(to) && readFileSync(to).equals(readFileSync(from))) return;
+  mkdirSync(path.dirname(to), { recursive: true });
+  copyFileSync(from, to);
+}
+
+/**
+ * The brand files, llms.txt and sitemap.xml are private content (private/, its own repository): they are copied into public/ (git-ignored
+ * there) when present. Without them the site gets neutral icons from brand-fallback/ and no llms.txt or sitemap.
+ */
+function syncPrivateFiles(): void {
+  const brand = existsSync(path.join(privateDir, "brand")) ? path.join(privateDir, "brand") : path.join(web, "brand-fallback");
+  const target = path.join(web, "public", "brand");
+  const names = readdirSync(brand);
+  for (const name of names) put(path.join(brand, name), path.join(target, name));
+  if (existsSync(target)) for (const name of readdirSync(target)) if (!names.includes(name)) rmSync(path.join(target, name));
+  for (const name of ["llms.txt", "sitemap.xml"]) {
+    const from = path.join(privateDir, "public", name);
+    if (existsSync(from)) put(from, path.join(web, "public", name));
+    else rmSync(path.join(web, "public", name), { force: true });
+  }
+}
+syncPrivateFiles();
 
 /** writes the pages a search engine reads: a home page per language and the legal pages with their own titles (see src/seo/site.ts) */
 const searchPages = (): Plugin => ({
   name: "typeguru-search-pages",
   apply: "build",
-  writeBundle(options) {
+  async writeBundle(options) {
     if (this.environment.name !== "client") return;
+    // the blog page and its private articles go through Vite's own module runner: the articles are found with import.meta.glob
+    const { module: blogPage } = await runnerImport<typeof import("./src/pages/Blog.tsx")>("./src/pages/Blog.tsx", { configFile: false, root: web, logLevel: "error" });
+    const { Blog, blogPath, hasBlog, parseBlogPath } = blogPage;
+    const { module: blogData } = await runnerImport<typeof import("./src/blog/content.ts")>("./src/blog/content.ts", { configFile: false, root: web, logLevel: "error" });
+    const blog = blogData.blogContent ?? {};
     const out = options.dir!;
     const template = readFileSync(path.join(out, "index.html"), "utf8");
     const texts = { en, ru, es, zh, hi };
@@ -30,7 +62,7 @@ const searchPages = (): Plugin => ({
       const layout = lang === "ru" ? "ru" : "en";
       // a visitor from a search starts at the first lesson, which has no bar
       const practice = renderToStaticMarkup(createElement(PracticeLoading, { labels: texts[lang], keyCount: layout === "ru" ? 32 : 26, bar: false }));
-      writeFileSync(path.join(dir, "index.html"), homePage(template, lang, texts[lang], practice));
+      writeFileSync(path.join(dir, "index.html"), homePage(template, lang, texts[lang], practice, hasBlog));
     }
     // privacy.html is served at /privacy
     for (const page of PLAIN_PAGES) {
@@ -50,15 +82,17 @@ const searchPages = (): Plugin => ({
     }
     writeFileSync(path.join(out, "404.html"), template);
     for (const lang of Object.keys(HOME_PATHS) as SiteLanguage[]) {
-      for (const slug of ["", ...blog[lang].articles.map((item) => item.slug)]) {
+      const text = blog[lang];
+      if (!text) continue;
+      for (const slug of ["", ...text.articles.map((item) => item.slug)]) {
         const address = blogPath(lang, slug);
-        const article = blog[lang].articles.find((item) => item.slug === slug);
-        const title = `${article?.title ?? blog[lang].title} | TypeGuru`;
-        const description = article?.description ?? blog[lang].intro;
-        const translations = (Object.keys(HOME_PATHS) as SiteLanguage[]).filter((l) => parseBlogPath(blogPath(l, slug)));
+        const article = text.articles.find((item) => item.slug === slug);
+        const title = `${article?.title ?? text.title} | TypeGuru`;
+        const description = article?.description ?? text.intro;
+        const translations = (Object.keys(HOME_PATHS) as SiteLanguage[]).filter((l) => parseBlogPath(blogPath(l, slug), blog));
         const alternates = translations.length > 1 ? translations.map((l) => `<link rel="alternate" hreflang="${l}" href="https://typeguru.org${blogPath(l, slug)}" />`).join("") + `<link rel="alternate" hreflang="x-default" href="https://typeguru.org${blogPath("en", slug)}" />` : "";
         const schema = article ? `<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@type": "Article", headline: article.title, description, inLanguage: lang, mainEntityOfPage: `https://typeguru.org${address}`, author: { "@type": "Organization", name: "TypeGuru", url: "https://typeguru.org/" } }).replaceAll("<", "\\u003c")}</script>` : "";
-        const body = renderToStaticMarkup(createElement(Blog, { lang, slug }));
+        const body = renderToStaticMarkup(createElement(Blog, { lang, slug, content: blog }));
         const html = plainPage(template, address, title, description).replace(/<html lang="[^"]*">/, `<html lang="${lang === "zh" ? "zh-CN" : lang}">`).replace("</head>", `${alternates}${schema}</head>`).replace('<div id="root"></div>', `<div id="root"><main class="shell">${body}</main></div>`);
         const dir = path.join(out, address);
         mkdirSync(dir, { recursive: true });

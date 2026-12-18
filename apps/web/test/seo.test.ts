@@ -1,15 +1,19 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { resources } from "../src/i18n";
 import { canonicalAddress, HOME_PATHS, homePage, isHomePath, pathLanguage, PLAIN_PAGES, plainPage, type SiteLanguage } from "../src/seo/site";
-import { blog } from "../src/i18n/blog";
-import { blogPath, BLOG_SLUGS, grossWpm, parseBlogPath, SSC_GUIDE } from "../src/pages/Blog";
+import { blogContent } from "../src/blog/content";
+import { blogPath, grossWpm, hasBlog, parseBlogPath } from "../src/pages/Blog";
 
 const web = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const template = readFileSync(path.join(web, "index.html"), "utf8");
 const languages = Object.keys(HOME_PATHS) as SiteLanguage[];
+// the sitemap and the blog's articles are private content (private/, see README): checked only where it is present
+const sitemapFile = path.join(web, "..", "..", "private", "public", "sitemap.xml");
+const hasSitemap = existsSync(sitemapFile);
+const SSC_GUIDE = "ssc-typing-practice";
 
 describe("search pages", () => {
   it("reads the language from the home addresses only", () => {
@@ -39,8 +43,8 @@ describe("search pages", () => {
     expect([...texts.meta.description].length).toBeLessThanOrEqual(165);
   });
 
-  it("builds the plain pages and lists every address in the sitemap", () => {
-    const sitemap = readFileSync(path.join(web, "public", "sitemap.xml"), "utf8");
+  it.skipIf(!hasSitemap)("builds the plain pages and lists every address in the sitemap", () => {
+    const sitemap = readFileSync(sitemapFile, "utf8");
     for (const p of PLAIN_PAGES) {
       expect(plainPage(template, p.path, p.title, p.description)).toContain(`href="https://typeguru.org${p.path}"`);
       expect(sitemap).toContain(`<loc>https://typeguru.org${p.path}</loc>`);
@@ -48,17 +52,23 @@ describe("search pages", () => {
     for (const lang of languages) expect(sitemap).toContain(`<loc>https://typeguru.org${HOME_PATHS[lang]}</loc>`);
   });
 
-  it("gives each translated guide a linked, canonical address in the sitemap", () => {
-    const sitemap = readFileSync(path.join(web, "public", "sitemap.xml"), "utf8");
+  it.skipIf(!hasBlog || !hasSitemap)("gives each translated guide a linked, canonical address in the sitemap", () => {
+    const sitemap = readFileSync(sitemapFile, "utf8");
     for (const lang of languages) {
-      const html = homePage(template, lang, resources[lang].translation);
+      const html = homePage(template, lang, resources[lang].translation, "", true);
       expect(html).toContain(`href="${blogPath(lang)}"`);
-      for (const slug of ["", ...BLOG_SLUGS]) {
+      for (const slug of ["", ...blogContent![lang]!.articles.map((article) => article.slug)]) {
         const address = blogPath(lang, slug);
         expect(sitemap).toContain(`<loc>https://typeguru.org${address}</loc>`);
         expect(parseBlogPath(address)).toEqual({ lang, slug });
-        if (slug) expect(blog[lang].articles.some((article) => article.slug === slug)).toBe(true);
       }
+    }
+  });
+
+  it("has no blog at all without its private articles", () => {
+    for (const lang of languages) {
+      expect(homePage(template, lang, resources[lang].translation)).not.toContain("/blog/");
+      expect(parseBlogPath(blogPath(lang), null)).toBeNull();
     }
   });
 
@@ -69,8 +79,8 @@ describe("search pages", () => {
     for (const [chars, seconds] of [["", "30"], ["5", "0"], ["-1", "10"], ["1", "Infinity"]]) expect(grossWpm(chars!, seconds!)).toBeNull();
   });
 
-  it("only routes the SSC article in Hindi", () => {
-    const sitemap = readFileSync(path.join(web, "public", "sitemap.xml"), "utf8");
+  it.skipIf(!hasBlog || !hasSitemap)("only routes the SSC article in Hindi", () => {
+    const sitemap = readFileSync(sitemapFile, "utf8");
     const address = blogPath("hi", SSC_GUIDE);
     expect(parseBlogPath(address)).toEqual({ lang: "hi", slug: SSC_GUIDE });
     expect(sitemap).toContain(`<loc>https://typeguru.org${address}</loc>`);
