@@ -154,6 +154,8 @@ describe("query plans", () => {
       await t("guest overview", jar, "GET", "/api/v1/keys/overview");
       await t("guest stats 30 days", jar, "GET", "/api/v1/stats?days=30&timezone=UTC");
       await t("guest stats all", jar, "GET", "/api/v1/stats?timezone=UTC");
+      // a lesson firework (D202) is shared by everyone with a ~15 s cooldown: clear it so both flows start alike
+      await env.DB.prepare("DELETE FROM world_celebrations WHERE kind IN ('small', 'medium', 'colorful')").run();
       const s = await t("guest start", jar, "POST", "/api/v1/keys/start", {});
       await t("guest complete", jar, "POST", `/api/v1/keys/${s.body.lessonId}/complete`, typed(clock, s.body, 200));
       await t("account me", acct, "GET", "/api/v1/me");
