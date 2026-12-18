@@ -18,7 +18,7 @@ import { communityQueueStatements, communityRoutes, runCommunity } from "./commu
 import { deleteAccount } from "./accountDelete.js";
 import { hit, LIMITS } from "./limits.js";
 import { isAdmin } from "./admin.js";
-import { arrivalStatements, deliverAfter, eventsOn, goneStatements, legacyAcquisitionStatements, lessonCompletedStatement, practiceStartedStatement } from "./events.js";
+import { arrivalStatements, deliverAfter, eventsOn, goneStatements, lessonCompletedStatement, practiceStartedStatement } from "./events.js";
 import { advanceMerges, defaultMerge, ownerTag } from "./merge.js";
 import { guestOwner, issueGuest } from "./guest.js";
 import { accountOf, liveGuest, mergedGuard, readBatch, readOwner, writeOwner as resolveWriteOwner, type Owner } from "./owner.js";
@@ -288,10 +288,11 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
 
   // statistics turned off in the browser: the person is not tracked any more, and the events service is told to forget them
   app.delete("/api/v1/arrival", async (c) => {
+    if (!eventsOn(c.env)) return c.json({ ok: true });
     const s = c.get("store");
     const owner = await readOwner(c);
     if (owner) {
-      await s.batch([...legacyAcquisitionStatements(s, owner, "forget"), ...(eventsOn(c.env) ? goneStatements(s, owner, "forget", deps.now().toISOString()) : [])]);
+      await s.batch(goneStatements(s, owner, "forget", deps.now().toISOString()));
       await deliverAfter(c);
     }
     return c.json({ ok: true });

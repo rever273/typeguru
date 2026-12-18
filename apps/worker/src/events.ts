@@ -106,16 +106,6 @@ export const goneStatements = (s: Store, owner: string, kind: "forget" | "erase"
   s.prepare("DELETE FROM tracked_owners WHERE owner_id = ?1", owner),
 ];
 
-/**
- * The site's own acquisition tables of D139 (no longer written; a later migration drops them after their rows were copied to the service):
- * until then statistics-off and account deletion still clear an owner's rows there, with or without a service.
- */
-export const legacyAcquisitionStatements = (s: Store, owner: string, kind: "forget" | "erase"): D1PreparedStatement[] => [
-  s.prepare("DELETE FROM acq_events WHERE owner_id = ?1", owner),
-  s.prepare("DELETE FROM acq_attribution WHERE owner_id = ?1", owner),
-  kind === "erase" ? s.prepare("DELETE FROM quora_conversions WHERE owner_id = ?1", owner) : s.prepare("DELETE FROM quora_conversions WHERE owner_id = ?1 AND status = 'pending'", owner),
-];
-
 /** events per delivery, and how long a claimed batch is left alone by other deliveries */
 const BATCH = 100;
 const LEASE_MS = 2 * 60_000;

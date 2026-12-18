@@ -57,21 +57,6 @@ describe("without a service", () => {
   });
 });
 
-describe("the old acquisition rows (until they are dropped)", () => {
-  it("statistics-off clears them, with or without a service", async () => {
-    const clock = start();
-    const app = makeApp(clock);
-    const jar = new Jar();
-    await lesson(app, clock, jar);
-    const owner = await ownerOf(jar);
-    await env.DB.prepare("INSERT INTO acq_attribution(owner_id, first_at, first_source, first_qclid) VALUES (?1, '2026-03-01T00:00:00.000Z', 'quora', 'abcd1234')").bind(owner).run();
-    await env.DB.prepare("INSERT INTO acq_events(owner_id, event, day, at) VALUES (?1, 'landing_visit', '2026-03-01', '2026-03-01T00:00:00.000Z')").bind(owner).run();
-    expect((await raw(app, "DELETE", "/api/v1/arrival", { jar })).status).toBe(200);
-    expect(await count("acq_attribution")).toBe(0);
-    expect(await count("acq_events")).toBe(0);
-  });
-});
-
 describe("with a service", () => {
   it("sends the events of a tracked person in order and empties the outbox", async () => {
     const clock = start();
