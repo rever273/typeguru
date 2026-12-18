@@ -313,11 +313,11 @@ a.btn {
 .settings-keyboard-row select {
     flex-basis: 12rem;
 }
-/* the hands checkbox stays on the row of the view and the size */
+/* the hands and highlight checkboxes: one row under the view and the size */
 .settings-card .settings-keyboard-row label.settings-keyboard-hands {
     flex-direction: row;
     align-items: center;
-    margin-left: 0.6rem;
+    margin-right: 0.8rem;
     white-space: nowrap;
 }
 .settings-card .settings-keyboard select {
@@ -735,14 +735,24 @@ body.typing-focus:has(.keys-game) :is(.topbar, .site-footer, .typing-game-bar, .
     display: none;
 }
 body.typing-focus:has(.keys-game) .shell {
-    padding-top: max(1rem, 12vh);
+    padding-top: max(1rem, 10vh);
+    padding-bottom: 0;
+}
+/* the practice page in focus mode never scrolls: the shell and the page are exactly the window, whatever the hidden blocks hold */
+html:has(body.typing-focus .keys-game) {
+    overflow: hidden;
+}
+body.typing-focus:has(.keys-game) .app {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
 }
 /* the room of the hidden parts goes to the drawn keyboard (more specific than the compact rules of short screens) */
 body.typing-focus:has(.keys-game) .typing-keyboard {
     margin-top: 2rem;
 }
 body.typing-focus:has(.keys-game) .typing-keyboard .tk-svg {
-    max-height: max(9rem, calc(88vh - 16rem));
+    max-height: max(9rem, calc(84vh - 16rem));
 }
 .keys-game .keys-text {
     cursor: text;
@@ -752,12 +762,23 @@ body.typing-focus:has(.keys-game) .typing-keyboard .tk-svg {
     body:has(.keys-touch-input:focus) :is(.topbar, .site-footer, .about, .typing-game-bar, .typing-game > p, .sign-in-reminder) {
         display: none;
     }
-    body:has(.keys-touch-input:focus) .typing-game .keys-chips {
-        display: none;
+    body:has(.keys-touch-input:focus) :is(.typing-game .keys-chips, .community-strip, .community-pin, .world-goal-strip) {
+        display: none !important;
     }
     body:has(.keys-touch-input:focus) .shell {
         padding-top: 0.4rem;
         padding-bottom: 50vh;
+    }
+}
+/* a large touch screen (a tablet, a touch laptop) shows the drawn keyboard and has room for everything: like focus mode on a computer,
+   the page fits the window and does not scroll */
+@media (pointer: coarse) and (min-width: 901px) {
+    html:has(.keys-touch-input:focus) {
+        overflow: hidden;
+    }
+    body:has(.keys-touch-input:focus) .shell {
+        padding-top: max(1rem, 10vh);
+        padding-bottom: 0;
     }
 }
 /* the lesson progress stays but in quiet greys, so it does not pull the eye from the words: in focus mode on a computer and while the
@@ -1205,9 +1226,14 @@ body.typing-focus:has(.keys-game) .lesson-progress-spark {
     flex: none;
     margin: 0;
 }
-.settings-keyboard .key-zones label {
+.settings-keyboard .key-zones label,
+.word-style .cursor-styles label {
     padding: 0.3rem 0.45rem;
 }
-.settings-keyboard .key-zones .pi {
+.word-style .cursor-styles {
+    margin: 0;
+}
+.settings-keyboard .key-zones .pi,
+.word-style .cursor-styles .pi {
     font-size: 1.15rem;
 }

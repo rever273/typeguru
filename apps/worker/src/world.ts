@@ -2,7 +2,7 @@ import type { Context, Hono } from "hono";
 import { WorldBanRequestSchema, WorldBuildCelebrationSchema, type WorldBuildCelebration, WorldPresenceSchema, WorldPerfReportSchema, type WorldPerfReport, type WorldPerfReportRow, WorldBuildRequestSchema, WorldDestroyRequestSchema, WorldUndoRequestSchema, type WorldActionResult, type WorldAdminUser, type WorldBlockInfo, type WorldChangeTuple, type WorldChanges, type WorldChunks, type WorldFigures, type WorldMode, type WorldState, type WorldTile, type WorldTileIndex, type WorldWallet, WORLD_TILE_CHUNKS } from "@typeguru/contracts";
 import { ACHIEVEMENTS, blockType, letterPayment, buildFactor, isSpecial, isUnlocked, unlockNeed, type UnlockProgress, buildPrice, buildShapeError, CATALOG_VERSION, cellKey, chunkOf, flatError, holdsDecor, isWallDecor, packChunk, removalKind, removalPrice, slotOf, wallBehind, wallError, floatingTypeIds, isFloating, SEA_PIECE_REACH, wouldFloat, WORLD, type Neighbour, type NeighbourAt, type PlacedBlock } from "@typeguru/core";
 import type { ZodType } from "zod";
-import { isAdmin } from "./acquisition.js";
+import { isAdmin } from "./admin.js";
 import { communityForgetStatements, communityMergeStatements } from "./community.js";
 import { homeRoutes } from "./worldHomes.js";
 import { letterRoutes } from "./worldLetters.js";

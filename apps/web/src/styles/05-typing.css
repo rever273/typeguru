@@ -877,6 +877,17 @@ kbd {
 .keys-char.cursor.space {
     box-shadow: inset 0 -1px var(--tone-cyan);
 }
+/* the other cursor looks (Settings, word style): a thin bar before the letter, or only the line under it */
+.keys-text[data-cursor='bar'] .keys-char.cursor,
+.keys-text[data-cursor='bar'] .keys-char.cursor.space {
+    background: none;
+    border-bottom-color: transparent;
+    box-shadow: inset 2px 0 var(--tone-cyan);
+}
+.keys-text[data-cursor='underline'] .keys-char.cursor {
+    background: none;
+    border-radius: 0;
+}
 .keys-legend.pseudo {
     color: var(--word-pseudo-color, var(--accent));
     font-style: var(--word-pseudo-style, italic);
@@ -2416,18 +2427,10 @@ body:has(.consent) .community-pin {
     width: 100%;
 }
 
-/* the text opened to the whole screen (focus mode): nothing else stays on top of it */
-body.typing-focus .community-strip,
-body.typing-focus .community-pin {
-    visibility: hidden;
-    opacity: 0;
-    transition: none;
-    animation: none;
-}
-/* (hidden, not removed: it keeps its place, so leaving focus mode brings it back without a flicker) */
-body.typing-focus .community-strip {
-    position: absolute;
-    pointer-events: none;
+/* the text opened to the whole screen (focus mode): nothing else stays on top of it or takes room below it (a hidden block would still
+   lengthen the page and bring the scrollbar back) */
+body.typing-focus :is(.community-strip, .community-pin, .world-goal-strip) {
+    display: none !important;
 }
 
 .world-goal-strip.is-ready {
@@ -2483,9 +2486,6 @@ body.typing-focus .community-strip {
 .world-goal-strip .world-goal-remove {
     width: 1.8rem;
     height: 1.8rem;
-}
-body.typing-focus .world-goal-strip {
-    visibility: hidden;
 }
 @media (max-width: 540px) {
     .world-goal-strip {

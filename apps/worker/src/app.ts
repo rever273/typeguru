@@ -3,7 +3,7 @@ import { z } from "zod";
 import { layoutRecord, PracticeSettingsUpdateSchema, RecommendationActionSchema, settingsForLayout, WORLD_LESSON_FIREWORK_COOLDOWN_MS } from "@typeguru/contracts";
 import { currentKeysOf, issuedTrainingTargets, recommendTraining, trainingConfiguration, TRAINING_POLICY, type OwnerState } from "@typeguru/core";
 import { providerAvatar } from "./avatar.js";
-import { AcquisitionQuerySchema, AttributionRequestSchema, checkDisplayName, DeleteAccountRequestSchema, ProfileUpdateSchema, StatsDaysSchema, TypingAbortRequestSchema, TypingKeysCompleteRequestSchema, TypingSettingsSchema, TYPING_KEYS_STATE_RULES_VERSION, TYPING_KEYS_XP_VERSION, type TypingKeysResult, type TypingKeyToken, type TypingLanguage, TypingLanguageSchema, type TypingTestResult, type TypingTestStartResponse } from "@typeguru/contracts";
+import { ArrivalSchema, checkDisplayName, DeleteAccountRequestSchema, ProfileUpdateSchema, StatsDaysSchema, TypingAbortRequestSchema, TypingKeysCompleteRequestSchema, TypingSettingsSchema, TYPING_KEYS_STATE_RULES_VERSION, TYPING_KEYS_XP_VERSION, type TypingKeysResult, type TypingKeyToken, type TypingLanguage, TypingLanguageSchema, type TypingTestResult, type TypingTestStartResponse } from "@typeguru/contracts";
 import { abortCounters, completeLessonFrom, completeTest, planTestTokens, lessonText, dailyDelta, emptyState, filterReportKeySpeeds, isValidTimeZone, keysOverviewFrom, LessonRuleError, levelFromTotal, planLessonFrom, STATE_FORMAT_VERSION, statsFrom, STATS_LESSONS, windowStart } from "@typeguru/core";
 import type { ZodType } from "zod";
 import { ApiError } from "./errors.js";
@@ -17,8 +17,8 @@ import { worldAwardStatements, worldRoutes } from "./world.js";
 import { communityQueueStatements, communityRoutes, runCommunity } from "./community.js";
 import { deleteAccount } from "./accountDelete.js";
 import { hit, LIMITS } from "./limits.js";
-import { acquisitionReport, cleanTouch, completionStatements, forgetStatements, isAdmin, milestoneStatement, touchStatements } from "./acquisition.js";
-import { deliverConversion, QUORA_REQUEST_DELAYS_MS, quoraEnabled } from "./quora.js";
+import { isAdmin } from "./admin.js";
+import { arrivalStatements, deliverAfter, eventsOn, goneStatements, legacyAcquisitionStatements, lessonCompletedStatement, practiceStartedStatement } from "./events.js";
 import { advanceMerges, defaultMerge, ownerTag } from "./merge.js";
 import { guestOwner, issueGuest } from "./guest.js";
 import { accountOf, liveGuest, mergedGuard, readBatch, readOwner, writeOwner as resolveWriteOwner, type Owner } from "./owner.js";
@@ -157,6 +157,14 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
     return { owner, results: await s.batch(build(owner.id)) };
   };
 
+  // the one page outside /api the Worker answers (D204): the session is read the same way
+  app.use("/admin/ads", async (c, next) => {
+    c.set("store", new Store(c.env.DB, c.env));
+    c.set("deps", deps);
+    c.set("auth", () => getAuth(c.env, deps.fetch));
+    await next();
+  });
+
   app.use("/api/*", async (c, next) => {
     c.set("store", new Store(c.env.DB, c.env));
     c.set("deps", deps);
@@ -195,7 +203,7 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
     // not on the lesson's own writes (they are correct meanwhile), not on the deletion (which cancels the merge), not for anonymous config, not on the public Top read and avatars (one page asks for many).
     // TypeWorld: only /world/state (opening the page, the map every minute) moves a merge on; the poll, chunk reads and every change skip
     // the check, one database round trip less per block (a merge never changes the map; the guest's points join the wallet when it ends)
-    if (!path.startsWith("/api/v1/avatars/") && path !== "/api/v1/auth/config" && path !== "/api/v1/attribution" && path !== "/api/v1/account/delete" && path !== "/api/v1/top" && path !== "/api/v1/top/profile" && path !== "/api/v1/top/builders" && !(path.startsWith("/api/v1/world/") && path !== "/api/v1/world/state") && !(path.startsWith("/api/v1/keys/") && (path.endsWith("/complete") || path.endsWith("/abort")))) {
+    if (!path.startsWith("/api/v1/avatars/") && path !== "/api/v1/auth/config" && path !== "/api/v1/arrival" && path !== "/api/v1/account/delete" && path !== "/api/v1/top" && path !== "/api/v1/top/profile" && path !== "/api/v1/top/builders" && !(path.startsWith("/api/v1/world/") && path !== "/api/v1/world/state") && !(path.startsWith("/api/v1/keys/") && (path.endsWith("/complete") || path.endsWith("/abort")))) {
       const account = await accountOf(c);
       if (account) {
         try {
@@ -264,37 +272,45 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
     return c.json({ guest: false, xp, user: { name: account.name, email: account.email, avatarSeed: await s.publicSeed(account.id), hasAvatar: Boolean(account.image), country, showCountry }, ownerTag: tag, mergedTags });
   });
 
-  // ---------- acquisition (D139): where a person came from, only for those who allow statistics ----------
+  // ---------- arrivals (D204): how a person reached the site, only for those who allow statistics, and only with an events service ----------
 
-  // the page sends the first arrival (and the latest marked one) once per browser; the owner is the session's, never a body field. A new guest is limited per IP like any other.
-  app.post("/api/v1/attribution", async (c) => {
+  // the page sends the first arrival (and the latest one through a link) once per browser; the owner is the session's, never a body field. A new guest is limited per IP like any other.
+  app.post("/api/v1/arrival", async (c) => {
+    const body = await bodyOf(c, ArrivalSchema);
+    if (!eventsOn(c.env)) return c.json({ ok: true });
     const s = c.get("store");
-    const body = await bodyOf(c, AttributionRequestSchema);
-    const host = new URL(c.req.url).host;
     const owner = await writeOwner(c);
     const now = deps.now().toISOString();
-    await s.batch([ensureOwnerStatement(s, owner.id, now, owner.kind), ...touchStatements(s, owner.id, cleanTouch(body.first, host), body.last ? cleanTouch(body.last, host) : null, now)]);
+    await s.batch([ensureOwnerStatement(s, owner.id, now, owner.kind), ...arrivalStatements(s, owner.id, body, new URL(c.req.url).host, now)]);
+    await deliverAfter(c);
     return c.json({ ok: true });
   });
 
-  // statistics turned off in the browser: the owner's source and milestones are deleted and a conversion not yet sent never will be
-  app.delete("/api/v1/attribution", async (c) => {
+  // statistics turned off in the browser: the person is not tracked any more, and the events service is told to forget them
+  app.delete("/api/v1/arrival", async (c) => {
     const s = c.get("store");
     const owner = await readOwner(c);
-    if (owner) await s.batch(forgetStatements(s, owner));
+    if (owner) {
+      await s.batch([...legacyAcquisitionStatements(s, owner, "forget"), ...(eventsOn(c.env) ? goneStatements(s, owner, "forget", deps.now().toISOString()) : [])]);
+      await deliverAfter(c);
+    }
     return c.json({ ok: true });
   });
 
-  // the sources report; for accounts with the role 'admin' only, and everybody else gets the same answer as for a route that does not exist
-  app.get("/api/v1/admin/acquisition", async (c) => {
-    const s = c.get("store");
+  // the events service's own pages and reports (D204): for accounts with the role 'admin' only, and everybody else gets the same answer as for a
+  // route that does not exist. The request goes on as it came, without cookies: the service trusts this check and is reachable from nowhere else.
+  const adminService = async (c: Context<AppEnv>): Promise<Response> => {
     const account = await accountOf(c);
-    if (!account || !(await isAdmin(s, account.id))) throw new ApiError(404, "NOT_FOUND", "Unknown API route");
-    const q = AcquisitionQuerySchema.safeParse(c.req.query());
-    const day = (v: string): number => Date.parse(`${v}T00:00:00.000Z`);
-    if (!q.success || Number.isNaN(day(q.data.from)) || Number.isNaN(day(q.data.to)) || day(q.data.from) > day(q.data.to) || day(q.data.to) - day(q.data.from) > 366 * 86_400_000) throw new ApiError(400, "VALIDATION_ERROR", "from and to must be dates (YYYY-MM-DD), at most 367 days apart");
-    return c.json(await acquisitionReport(s, q.data.from, q.data.to, quoraEnabled(c.env)));
-  });
+    if (!c.env.EVENTS || !account || !(await isAdmin(c.get("store"), account.id))) throw new ApiError(404, "NOT_FOUND", "Unknown API route");
+    const url = new URL(c.req.url);
+    const res = await c.env.EVENTS.fetch(`https://events.internal${url.pathname}${url.search}`, { method: "GET", headers: { Accept: c.req.header("accept") ?? "*/*", "Accept-Language": c.req.header("accept-language") ?? "" } });
+    const out = new Response(res.body, res);
+    out.headers.set("Cache-Control", "no-store");
+    out.headers.set("X-Robots-Tag", "noindex");
+    return out;
+  };
+  app.get("/admin/ads", adminService);
+  app.get("/api/v1/admin/ads/*", adminService);
 
   // Lightweight role probe for the Top page; no profile or World data is returned.
   app.get("/api/v1/admin/activity-access", async (c) => {
@@ -422,7 +438,8 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
     const plan = planLessonFrom(keyData(lang), effective, state, deps.random);
     const id = deps.newId();
     // a new owner gets its (empty) state with the owner row; an existing one is left alone
-    await s.batch([ensureOwnerStatement(s, owner, now, kind), milestoneStatement(s, owner, "practice_started", now.slice(0, 10), now), newStateStatement(s, owner, lang, emptyState(), now), interruptActiveStatement(s, owner, now), insertLessonStatement(s, owner, { id, lang, targetCpm: plan.targetCpm, open: plan.open, focused: plan.focused, tokens: plan.tokens, startedAt: now, practiceConfig: trainingConfiguration(effective) })]);
+    await s.batch([ensureOwnerStatement(s, owner, now, kind), newStateStatement(s, owner, lang, emptyState(), now), interruptActiveStatement(s, owner, now), insertLessonStatement(s, owner, { id, lang, targetCpm: plan.targetCpm, open: plan.open, focused: plan.focused, tokens: plan.tokens, startedAt: now, practiceConfig: trainingConfiguration(effective) }), ...(eventsOn(c.env) ? [practiceStartedStatement(s, owner, id, now)] : [])]);
+    await deliverAfter(c);
     return c.json({ lessonId: id, ...plan.start, lang, ownerTag: (await ownerTag(c.env, owner)) ?? undefined }, 201);
   });
 
@@ -502,10 +519,8 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
       }
       // the sign-in reminder (SPEC 6.2): a GUEST reaching its 5th or 10th completed lesson, once; the shown bit is set in the same batch and
       // only the batch that changed it carries "remind" (an account never matches, a rebuild under way counts nothing, a replay returns the stored report)
-      // where this person came from and how far they got (D139): milestones, and the Quora conversion queued by the FIRST completed lesson of a Quora click
-      const acq = completionStatements(s, owner, id, now, done.localDay, quoraEnabled(c.env) ? { eventId: crypto.randomUUID() } : null);
-      const acqAt = statements.length;
-      statements.push(...acq.statements);
+      // the event of a tracked owner (D204), after the lesson and the state in this batch
+      if (eventsOn(c.env)) statements.push(lessonCompletedStatement(s, owner, id, done.localDay, now));
       const bit = resolved.rebuilding ? null : resolved.state.lessonsDone === 5 ? 1 : resolved.state.lessonsDone === 10 ? 2 : null;
       const reminderIndex = statements.length;
       if (bit) statements.push(reminderStatement(s, owner, bit));
@@ -551,16 +566,8 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
         if (status !== "completed") throw new ApiError(409, "LESSON_NOT_ACTIVE", "The lesson is already finished");
         return c.json(await replay(st!.results[0]));
       }
-      // the lesson is saved and answered whatever happens to the conversion: it goes out after the response (waitUntil) and its failures stay in its queue row
-      if (acq.queueAt >= 0 && results[acqAt + acq.queueAt]!.meta.changes === 1) {
-        const task = deliverConversion(c.env, s, deps.fetch, owner, deps.now, deps.quoraDelaysMs ?? QUORA_REQUEST_DELAYS_MS).catch(() => undefined);
-        try {
-          c.executionCtx.waitUntil(task);
-        } catch {
-          // no execution context (the tests call the app directly): wait for it here
-          await task;
-        }
-      }
+      // the events go out after the response (waitUntil); a failure stays in the outbox
+      await deliverAfter(c);
       // D168: on a developer's machine no Cron Trigger runs, so the shared monument takes the lesson right away (never in production or tests)
       if (c.env.APP_ENV === "development") {
         try {

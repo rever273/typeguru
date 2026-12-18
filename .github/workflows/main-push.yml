@@ -1,0 +1,12 @@
+name: Main push
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    with:
+      push_number: ${{ github.run_number }}
+    secrets: inherit

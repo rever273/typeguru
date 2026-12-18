@@ -41,3 +41,20 @@ export function saveKeyboardHands(on: boolean): void {
         /* unavailable */
     }
 }
+
+/** whether the drawn keyboard lights the next key and finger, on this device; on by default. Off, it is a still picture of the layout. */
+const HIGHLIGHT_KEY = 'tg_keyboard_highlight';
+export function readKeyboardHighlight(): boolean {
+    try {
+        return localStorage.getItem(HIGHLIGHT_KEY) !== '0';
+    } catch {
+        return true;
+    }
+}
+export function saveKeyboardHighlight(on: boolean): void {
+    try {
+        localStorage.setItem(HIGHLIGHT_KEY, on ? '1' : '0');
+    } catch {
+        /* unavailable */
+    }
+}

@@ -1104,49 +1104,18 @@ export interface WorldActionResult {
   figures: WorldFigures;
 }
 
-// ---------- Acquisition: where practising people came from (D139) ----------
+// ---------- Arrivals (D204): how a visitor reached the site, only while statistics are allowed ----------
 
-/** what the page knew about one arrival: the Quora click id, the UTM parameters and the referring page. Every value is optional, short and validated again by the server. */
-export const AttributionTouchSchema = z
+/** one arrival as the page saw it: its query string and the outside page it came from (validated again by whatever reads it) */
+export const ArrivalTouchSchema = z
   .object({
-    qclid: z.string().max(200).optional(),
-    utmSource: z.string().max(100).optional(),
-    utmMedium: z.string().max(100).optional(),
-    utmCampaign: z.string().max(150).optional(),
-    utmContent: z.string().max(150).optional(),
-    utmTerm: z.string().max(150).optional(),
+    query: z.string().max(500).optional(),
     referrer: z.string().max(300).optional(),
   })
   .strict();
-export type AttributionTouch = z.infer<typeof AttributionTouchSchema>;
+export type ArrivalTouch = z.infer<typeof ArrivalTouchSchema>;
 
-/** the first arrival (kept for good) and, when this visit came through a link, the latest one */
-export const AttributionRequestSchema = z.object({ first: AttributionTouchSchema, last: AttributionTouchSchema.optional() }).strict();
-export type AttributionRequest = z.infer<typeof AttributionRequestSchema>;
-
-export const AcquisitionQuerySchema = z.object({
-  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-});
-
-export interface AcquisitionRow {
-  source: string;
-  medium: string;
-  campaign: string;
-  visitors: number;
-  started: number;
-  firstCompleted: number;
-  fiveMinutes: number;
-  registered: number;
-  day1: number;
-  day7: number;
-}
-
-export interface AcquisitionReport {
-  from: string;
-  to: string;
-  rows: AcquisitionRow[];
-  /** Quora conversions in the same period by status (the queue of apps/worker/src/quora.ts) */
-  quora: { enabled: boolean; pending: number; sent: number; failed: number };
-}
+/** the first arrival this browser saw (kept for good) and, when this visit came through a link, the latest one */
+export const ArrivalSchema = z.object({ first: ArrivalTouchSchema, last: ArrivalTouchSchema.optional() }).strict();
+export type Arrival = z.infer<typeof ArrivalSchema>;
 export * from "./chatSurvey.js";

@@ -12,7 +12,7 @@ import { Consent } from './components/Consent';
 import { Toasts } from './components/Toasts';
 import { analyticsAvailable, ASK_EVENT, trackPage } from './analytics';
 import { HOME_PATHS, isHomePath, PLAIN_PAGES, type SiteLanguage } from './seo/site';
-import { SITE_NAME, SOURCE_URL } from './config';
+import { SITE_NAME, SITE_VERSION, SOURCE_URL } from './config';
 import './queue/queueRuntime';
 import { Chat } from './pages/Chat';
 import { Licenses } from './pages/Licenses';
@@ -24,7 +24,6 @@ import { TypingTest } from './pages/TypingTest';
 import { Settings } from './pages/Settings';
 import { Statistics } from './pages/Statistics';
 import { Top } from './pages/Top';
-import { Acquisition } from './pages/Acquisition';
 import { Blog, blogPath, hasBlog, parseBlogPath } from './pages/Blog';
 import { blogContent } from './blog/content';
 
@@ -44,7 +43,6 @@ type Page =
     | 'privacy'
     | 'terms'
     | 'blog'
-    | 'acquisition'
     | 'notfound';
 
 /** the main menu: more items (Top, Chat, Log in) are added here later without changing the layout */
@@ -63,7 +61,6 @@ const PAGE_PATHS: Array<{ id: Page; path: string }> = [
     { id: 'licenses', path: '/licenses' },
     { id: 'privacy', path: '/privacy' },
     { id: 'terms', path: '/terms' },
-    { id: 'acquisition', path: '/admin/acquisition' },
 ];
 
 /** every page has its own address, so a reload or a bookmark opens the same page; an unknown address says so */
@@ -94,7 +91,7 @@ export function App() {
     useEffect(() => trackPage(), [page]);
     // an unknown address is answered with the app (status 200): tell search engines not to keep it
     useEffect(() => {
-        if (page !== 'notfound' && page !== 'acquisition') return;
+        if (page !== 'notfound') return;
         const meta = document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'robots', content: 'noindex' }));
         return () => meta.remove();
     }, [page]);
@@ -186,8 +183,6 @@ export function App() {
                     <Blog {...parseBlogPath(window.location.pathname)!} />
                 ) : page === 'terms' ? (
                     <Terms />
-                ) : page === 'acquisition' ? (
-                    <Acquisition onNavigate={go} />
                 ) : (
                     <section className="not-found" data-testid="not-found">
                         <div className="not-found-keys" aria-hidden="true">
@@ -214,7 +209,7 @@ export function App() {
                 ) : null}
                 <div className="footer-links">
                     <span>
-                        © {new Date().getFullYear()} {SITE_NAME}
+                        © {new Date().getFullYear()} {SITE_NAME} <small>{SITE_VERSION}</small>
                     </span>
                     {hasBlog && (
                         <a href={blogPath((blogContent?.[i18n.language as SiteLanguage] ? i18n.language : 'en') as SiteLanguage)}>{t('footer.blog')}</a>

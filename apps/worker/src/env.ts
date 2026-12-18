@@ -31,12 +31,8 @@ export interface Env {
   EMAIL_FROM?: string;
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;
-  /** Quora Conversion API: a Workers secret, never sent to the browser or logged. Without it (or the account id) nothing is sent. */
-  QUORA_CONVERSION_API_TOKEN?: string;
-  /** the numeric Quora Ads account id (not secret, but kept out of the repository) */
-  QUORA_ACCOUNT_ID?: string;
-  /** "0" switches the Quora integration off without removing the secrets */
-  QUORA_CONVERSIONS?: string;
+  /** an outside service that receives the events of tracked owners (events.ts, D204); without it no event is kept or sent */
+  EVENTS?: Fetcher;
 }
 
 /** the mail sink and other development helpers exist only when the environment is explicitly a development one */

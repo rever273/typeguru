@@ -6,8 +6,7 @@ import { runCommunity } from "./community.js";
 import { runLetters } from "./worldLetters.js";
 import type { Env } from "./env.js";
 import { outsideFetch } from "./mail.js";
-import { runQuoraRetries } from "./quora.js";
-import { sweepAcquisition } from "./acquisition.js";
+import { deliverEvents, dropStaleEvents } from "./events.js";
 import { Store } from "./store.js";
 
 // The Worker: /api/* is served here (the static assets and the SPA fallback are served by Workers Static Assets, see wrangler.jsonc)
@@ -41,16 +40,19 @@ export default {
           console.error(JSON.stringify({ letters: "run failed" }));
         }
       }
+      // D204: events that could not be delivered at once (an index lookup when there are none)
+      try {
+        if (e.EVENTS) {
+          const store = new Store(e.DB, e);
+          await dropStaleEvents(store, now);
+          await deliverEvents(e, store, now);
+        }
+      } catch {
+        console.error(JSON.stringify({ events: "delivery run failed" }));
+      }
       return;
     }
     await runCleanup(e, new Date());
-    // Quora conversions that could not be sent yet (D139); a failure here never affects the clean-up above
-    try {
-      await runQuoraRetries(e, outsideFetch, new Date());
-      await sweepAcquisition(new Store(e.DB, e), new Date());
-    } catch {
-      console.error(JSON.stringify({ quora: "retry run failed" }));
-    }
   },
 } satisfies ExportedHandler<Env>;
 // the Durable Object class of the chat room (wrangler.jsonc: durable_objects and migrations)

@@ -8,7 +8,7 @@ import { accountOf } from "./owner.js";
 import { hit, LIMITS, type Limit } from "./limits.js";
 import { advanceMerges, beginMerge, defaultMerge } from "./merge.js";
 import { saveCountryStatement } from "./store.js";
-import { signInStatements } from "./acquisition.js";
+import { deliverAfter, eventsOn, signedInStatements } from "./events.js";
 import { countryOf } from "./topRoutes.js";
 import { verifyTurnstile } from "./turnstile.js";
 import { takePicture } from "./oauthPictures.js";
@@ -149,11 +149,14 @@ async function mergeGuestOnSignIn(c: Context<AppEnv>, deps: Deps, sessionCookie:
     if (!userId) return;
     const s = c.get("store");
     const now = new Date(nowMs).toISOString();
-    // where the person came from follows them to the account, and a new account is a registration (D139); a failure never breaks the sign-in or the merge
-    try {
-      await s.batch(signInStatements(s, guest, userId, now, new Date(nowMs - 10 * 60_000).toISOString()));
-    } catch {
-      console.error(JSON.stringify({ acquisition: "sign-in failed" }));
+    // a tracked guest's tracking follows them to the account, and the event says whether the account is new (D204); a failure never breaks the sign-in or the merge
+    if (eventsOn(c.env)) {
+      try {
+        await s.batch(signedInStatements(s, guest, userId, now, new Date(nowMs - 10 * 60_000).toISOString()));
+        await deliverAfter(c);
+      } catch {
+        console.error(JSON.stringify({ events: "sign-in failed" }));
+      }
     }
     if (!guest) return;
     if (!(await beginMerge(s, guest, userId, now))) return;

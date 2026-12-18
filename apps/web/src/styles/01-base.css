@@ -105,10 +105,10 @@
     /* the on-screen keyboard: a key pointed at, the hand under it */
     --peek-bg: #e2e8f2;
     --peek-fg: #1b2233;
-    --hand-1: #978e85;
-    --hand-2: #655e59;
-    --hand-3: #403c3a;
-    --hand-edge: #c2b7ad;
+    --hand-1: #e7e2db;
+    --hand-2: #c9bfb4;
+    --hand-3: #a3978c;
+    --hand-edge: #ece6df;
 
     /* Key Builder key caps */
     --cap-empty: #3f4756;
@@ -224,10 +224,10 @@
 
     --peek-bg: #263048;
     --peek-fg: #f2f5fa;
-    --hand-1: #e5dcd1;
-    --hand-2: #ccbeb0;
-    --hand-3: #ab9c90;
-    --hand-edge: #938579;
+    --hand-1: #f4f1ec;
+    --hand-2: #dcd3c9;
+    --hand-3: #bcb0a4;
+    --hand-edge: #a49a90;
 
     --cap-empty: #d3dae4;
     --cap-row-empty: #7f8ca2;

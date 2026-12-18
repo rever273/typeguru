@@ -5,9 +5,12 @@ import { readShowStats, saveShowStats, ShowStatsToggle } from '../KeysResult';
 import { readTypingTextSize, saveTypingTextSize, MIN_TEXT_SIZE, MAX_TEXT_SIZE } from '../../components/typingTextSize';
 import { readShowToasts, saveShowToasts } from '../../components/cheers';
 import { defaultKeyboardLayout, KEY_ZONES, readKeyZones, saveKeyZones, keyboardLayoutGroups, keyboardLayouts, keyboardViews, readKeyboardLayout, readKeyboardView, saveKeyboardLayout, saveKeyboardView, HandSample, STANDARD_LAYOUT, TypingKeyboard, type KeyboardGeometry, type KeyboardView } from '../../components/TypingKeyboard';
-import { KEYBOARD_SIZE_STEP, MAX_KEYBOARD_SIZE, MIN_KEYBOARD_SIZE, readKeyboardHands, readKeyboardSize, saveKeyboardHands, saveKeyboardSize } from '../../components/keyboardSize';
-import { DEFAULT_WORD_STYLE, readWordStyle, saveWordStyle, THEME_COLORS, type WordStyle } from '../../components/typingWordStyle';
+import { KEYBOARD_SIZE_STEP, MAX_KEYBOARD_SIZE, MIN_KEYBOARD_SIZE, readKeyboardHands, readKeyboardHighlight, readKeyboardSize, saveKeyboardHands, saveKeyboardHighlight, saveKeyboardSize } from '../../components/keyboardSize';
+import { CURSOR_STYLES, DEFAULT_WORD_STYLE, readWordStyle, saveWordStyle, THEME_COLORS, type WordStyle } from '../../components/typingWordStyle';
 import { keyboardViewIcons, Slider, Title, WordLookRow, type Draft } from './controls';
+
+/** full class names, so the icon build finds them */
+const CURSOR_ICONS = { block: 'pi-cursor-block', bar: 'pi-cursor-bar', underline: 'pi-cursor-underline' } as const;
 
 /** The display part of the settings: daily goal, sounds, keyboard layout and view, report and notes, text size and word looks (kept in this browser, except the goal and sounds). */
 export function SettingsDisplay({ draft, set, theme }: { draft: Draft; set: (change: Partial<Draft>) => void; theme: Theme }) {
@@ -17,6 +20,7 @@ export function SettingsDisplay({ draft, set, theme }: { draft: Draft; set: (cha
     const layoutName = (id: string) => t(id === STANDARD_LAYOUT ? `settings.layout_standard_${draft?.typingLanguage ?? 'en'}` : `settings.layout_${id.replace(/-/g, '_')}`);
     const [keyboardSize, setKeyboardSize] = useState(readKeyboardSize);
     const [keyboardHands, setKeyboardHands] = useState(readKeyboardHands);
+    const [keyboardHighlight, setKeyboardHighlight] = useState(readKeyboardHighlight);
     const [showToasts, setShowToasts] = useState(readShowToasts);
     const [textSize, setTextSize] = useState(readTypingTextSize);
     const [wordStyle, setWordStyle] = useState<WordStyle>(readWordStyle);
@@ -163,6 +167,8 @@ export function SettingsDisplay({ draft, set, theme }: { draft: Draft; set: (cha
                             data-testid="set-keyboard-size"
                         />
                         <span className="muted">%</span>
+                        </span>
+                        <span className="settings-keyboard-row">
                         <label className="check settings-keyboard-hands">
                             <input
                                 type="checkbox"
@@ -175,6 +181,19 @@ export function SettingsDisplay({ draft, set, theme }: { draft: Draft; set: (cha
                                 data-testid="set-keyboard-hands"
                             />{' '}
                             {t('settings.keyboardHands')}
+                        </label>
+                        <label className="check settings-keyboard-hands">
+                            <input
+                                type="checkbox"
+                                checked={keyboardHighlight}
+                                disabled={readKeyboardView(draft.typingLanguage) === 'none'}
+                                onChange={(e) => {
+                                    saveKeyboardHighlight(e.target.checked);
+                                    setKeyboardHighlight(e.target.checked);
+                                }}
+                                data-testid="set-keyboard-highlight"
+                            />{' '}
+                            {t('settings.keyboardHighlight')}
                         </label>
                         </span>
                         {readKeyboardView(draft.typingLanguage) !== 'none' && (
@@ -234,6 +253,24 @@ export function SettingsDisplay({ draft, set, theme }: { draft: Draft; set: (cha
                         {!wordStyle.markPseudo && <div className="word-style-row"><span>{t('settings.pseudoPercent')}</span>{pseudoControl}</div>}
                         <p className="muted small">{t('settings.pseudoPercentHelp')}</p>
                         <div className="word-style-row">
+                            <span>{t('settings.cursor')}</span>
+                            <span className="segmented cursor-styles" role="radiogroup" aria-label={t('settings.cursor')}>
+                                {CURSOR_STYLES.map((cursor) => (
+                                    <label key={cursor} className={wordStyle.cursor === cursor ? 'on' : ''} title={t(`settings.cursor_${cursor}`)}>
+                                        <input
+                                            type="radio"
+                                            name="set-cursor"
+                                            checked={wordStyle.cursor === cursor}
+                                            aria-label={t(`settings.cursor_${cursor}`)}
+                                            onChange={() => changeWordStyle({ ...wordStyle, cursor })}
+                                            data-testid={`set-cursor-${cursor}`}
+                                        />
+                                        <i className={`pi ${CURSOR_ICONS[cursor]}`} aria-hidden="true" />
+                                    </label>
+                                ))}
+                            </span>
+                        </div>
+                        <div className="word-style-row">
                             <label className="check">
                                 <input
                                     type="checkbox"
@@ -243,12 +280,14 @@ export function SettingsDisplay({ draft, set, theme }: { draft: Draft; set: (cha
                                 />{' '}
                                 {t('settings.pseudoMark')}
                             </label>
-                            {JSON.stringify(wordStyle) !== JSON.stringify(DEFAULT_WORD_STYLE) && (
+                        </div>
+                        {JSON.stringify(wordStyle) !== JSON.stringify(DEFAULT_WORD_STYLE) && (
+                            <div className="word-style-row">
                                 <button type="button" className="btn word-style-btn" onClick={() => changeWordStyle(DEFAULT_WORD_STYLE)}>
                                     <i className="pi pi-refresh" aria-hidden="true" /> {t('settings.styleReset')}
                                 </button>
-                            )}
-                        </div>
+                            </div>
+                        )}
                     </div>
                 </div>
             </div>

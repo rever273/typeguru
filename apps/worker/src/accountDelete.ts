@@ -6,7 +6,7 @@ import { chatPurge } from "./chatRoutes.js";
 import { eraseHistory } from "./ownerErase.js";
 import { worldForgetStatements } from "./world.js";
 import { publicSeed } from "./seed.js";
-import { eraseAccountStatements } from "./acquisition.js";
+import { eventsOn, goneStatements, legacyAcquisitionStatements } from "./events.js";
 import type { Account } from "./owner.js";
 import type { AppEnv } from "./types.js";
 
@@ -48,8 +48,9 @@ export async function deleteAccount(c: Context<AppEnv>, account: Account, nowIso
     s.prepare("DELETE FROM merges WHERE user_id = ?1 AND status <> 'done'", id),
     s.prepare("DELETE FROM owner_settings WHERE owner_id = ?1", id),
     s.prepare("DELETE FROM owner_state WHERE owner_id = ?1", id),
-    // where the person came from (D139)
-    ...eraseAccountStatements(s, id),
+    // the outside service forgets the person too (D204)
+    ...legacyAcquisitionStatements(s, id, "erase"),
+    ...(eventsOn(c.env) ? goneStatements(s, id, "erase", nowIso) : []),
     // TypeWorld (D126): points go, blocks stay without an author, the audit forgets the person
     ...worldForgetStatements(s, id),
     s.prepare("DELETE FROM leaderboard_lang WHERE user_id = ?1", id),

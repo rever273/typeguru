@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ASK_EVENT, choose, loadAnalytics, readChoice, type Choice } from "../analytics";
-import { captureLanding, forgetAttribution } from "../attribution";
+import { captureArrival, forgetArrival } from "../arrival";
 
 /** loads the visit statistics; the footer button opens the switch that turns them off or on again */
 export function Consent({ onNavigate }: { onNavigate: (path: string) => void }) {
@@ -9,7 +9,7 @@ export function Consent({ onNavigate }: { onNavigate: (path: string) => void }) 
   const [open, setOpen] = useState(false);
   useEffect(() => {
     loadAnalytics();
-    void captureLanding();
+    void captureArrival();
     const ask = () => setOpen(true);
     window.addEventListener(ASK_EVENT, ask);
     return () => window.removeEventListener(ASK_EVENT, ask);
@@ -18,10 +18,10 @@ export function Consent({ onNavigate }: { onNavigate: (path: string) => void }) 
   const answer = (choice: Choice) => () => {
     setOpen(false);
     // where the visitor came from follows the same choice: kept and sent while allowed, deleted (here and on the server) when turned off
-    if (choice === "denied") void forgetAttribution().finally(() => choose(choice));
+    if (choice === "denied") void forgetArrival().finally(() => choose(choice));
     else {
       choose(choice);
-      void captureLanding();
+      void captureArrival();
     }
   };
   return (

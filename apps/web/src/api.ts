@@ -1,8 +1,8 @@
 import { rememberKeys } from "./offline/lastKeys";
 import type { ChatSurveyQuestion, ChatSurveySummary } from "@typeguru/contracts";
-import { sendFirstTouch } from "./attribution";
+import { sendFirstArrival } from "./arrival";
 import type { RecommendationAction, SocialProvider } from "@typeguru/contracts";
-import type { AcquisitionReport, BuildersResponse, CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldHomePlots, WorldHomePlant, WorldHomePlaque, WorldTower, WorldRecap, WorldHomeSettings, WorldHomeStart, WorldHomeState, WorldChunks, WorldDestroyRequest, WorldTile, WorldTileIndex, WorldState, WorldUndoRequest, WorldAdminUser, WorldPerfReport, WorldPerfReportRow, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, TopBoard, TopProfile, TopResponse, TypingLanguage, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
+import type { BuildersResponse, CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldHomePlots, WorldHomePlant, WorldHomePlaque, WorldTower, WorldRecap, WorldHomeSettings, WorldHomeStart, WorldHomeState, WorldChunks, WorldDestroyRequest, WorldTile, WorldTileIndex, WorldState, WorldUndoRequest, WorldAdminUser, WorldPerfReport, WorldPerfReportRow, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, TopBoard, TopProfile, TopResponse, TypingLanguage, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
 
 /** The API client: same-origin JSON calls; the guest cookie is sent by the browser and never touched here. */
 
@@ -73,7 +73,7 @@ export const savePracticeSettings = (revision: string | null, values: TypingSett
 export const answerTrainingRecommendation = (action: RecommendationAction) => send<{ applied: boolean }>("POST", "/api/v1/settings/recommendation", action);
 
 export const startTypingKeys = () =>
-  sendFirstTouch().then(() => send<TypingKeysStartResponse>("POST", "/api/v1/keys/start", {})).then((plan) => {
+  sendFirstArrival().then(() => send<TypingKeysStartResponse>("POST", "/api/v1/keys/start", {})).then((plan) => {
     rememberKeys(plan);
     return plan;
   });
@@ -107,7 +107,6 @@ export const announceAuth = (): void => {
 export const startTest = () => send<TypingTestStartResponse>("POST", "/api/v1/tests/start", {});
 export const sendTestComplete = (testId: string, body: TypingKeysCompleteRequest) => send<TypingTestResult>("POST", `/api/v1/tests/${encodeURIComponent(testId)}/complete`, body);
 export const fetchTopProfile = (seed: string, lang?: TypingLanguage) => send<TopProfile>("GET", `/api/v1/top/profile?seed=${encodeURIComponent(seed)}${lang ? `&lang=${lang}` : ""}`);
-export const fetchAcquisition = (from: string, to: string) => send<AcquisitionReport>("GET", `/api/v1/admin/acquisition?from=${from}&to=${to}`);
 export const fetchTop = (board: TopBoard, hideGuests = false, lang?: TypingLanguage) => send<TopResponse>("GET", `/api/v1/top?board=${board}${hideGuests ? "&hideGuests=1" : ""}${lang && board !== "level" ? "&lang=" + lang : ""}`);
 export const fetchBuilders = () => send<BuildersResponse>("GET", "/api/v1/top/builders");
 export const saveShowCountry = (showCountry: boolean) => send<{ showCountry: boolean }>("PUT", "/api/v1/profile/privacy", { showCountry });

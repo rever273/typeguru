@@ -11,7 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
 // the blog's addresses exist only with the private articles (src/blog/content.ts); the app itself answers an unknown article
 const blogAddress = existsSync(path.join(root, "private", "blog", "index.ts")) ? /^\/(?:(?:ru|es|zh|hi)\/)?blog(?:\/[a-z-]+)?\/?$/ : null;
-export const spaRoutes = ["/stats", "/top", "/chat", "/settings", "/login", "/admin/acquisition"];
+export const spaRoutes = ["/stats", "/top", "/chat", "/settings", "/login"];
 
 // In development there are no generated HTML assets for these routes yet.
 const devPages = (): Plugin => ({

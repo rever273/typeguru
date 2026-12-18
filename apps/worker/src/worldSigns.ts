@@ -2,7 +2,7 @@ import type { Context, Hono } from "hono";
 import { WorldSignRequestSchema, type WorldSign, type WorldSignTexts } from "@typeguru/contracts";
 import { isNameBoard } from "@typeguru/core";
 import type { ZodType } from "zod";
-import { isAdmin } from "./acquisition.js";
+import { isAdmin } from "./admin.js";
 import { ApiError } from "./errors.js";
 import { hit, LIMITS } from "./limits.js";
 import { accountOf, type Account } from "./owner.js";

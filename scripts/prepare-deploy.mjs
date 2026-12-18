@@ -19,6 +19,12 @@ if (!config.durable_objects?.bindings?.some(x => x.name === "CHAT" && x.class_na
   throw new Error("Missing chat binding or cleanup schedule");
 }
 config.d1_databases[0].database_id = id;
+// D204: the events service is bound only where one is deployed (typeguru.org names its own Worker in a repository variable)
+const events = process.env.TYPEGURU_EVENTS_SERVICE ?? "";
+if (events) {
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(events)) throw new Error("TYPEGURU_EVENTS_SERVICE must be a Worker name");
+  config.services = [{ binding: "EVENTS", service: events }];
+}
 config.vars = { ...config.vars, APP_URL: "https://typeguru.org" };
 // the site lives on its own domain only: a workers.dev copy would be duplicate content, and sign-in and chat accept APP_URL alone
 // www only so that it answers: the page sends the visitor on to the apex (a Redirect Rule in the dashboard does it better)

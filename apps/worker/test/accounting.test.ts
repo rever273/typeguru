@@ -58,7 +58,7 @@ describe("D1 rows per route", () => {
 
     const small = results[1]!;
     const big = results[2000]!;
-    // completing a lesson also keeps a guest's row of the Level board (measured 18 reads); +1 read on start and complete for the acquisition probe (one primary-key miss on acq_attribution for a person who is not measured, D139);
+    // completing a lesson also keeps a guest's row of the Level board (measured 18 reads); +1 read on start and complete for the events probe when an events service is bound (one primary-key miss on tracked_owners for a person who is not measured, D204; not bound here);
     // the design table (docs/internal/data-design.md section 4) with a small margin; +1 read on every guest request: the merged_into check of its owner row (TG_005, D58); +2 writes on complete: the site's day and total rows of the typing tower (D181); +1 read on complete: the world figures row tells whether a shared monument is being built (D168); about +11 reads and +1 write on complete: the shared lesson firework (cooldown check, a random ground block by index, its column height, the clock row upsert; D202)
     for (const [route, readMax, writeMax] of [["me", 2, 0], ["overview", 3, 0], ["start", 8, 9], ["complete", 35, 13], ["complete again", 6, 0], ["start (2nd)", 8, 13], ["abort", 8, 6]] as const) {
       for (const r of [small, big]) {

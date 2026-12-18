@@ -3,13 +3,17 @@
  * are marked at all. Kept in this browser only (like the text size). A colour that is null follows the theme.
  */
 export interface WordLook { color: string | null; bold: boolean; italic: boolean }
-export interface WordStyle { real: WordLook; pseudo: WordLook; markPseudo: boolean }
+/** how the place of the next letter is shown: a tinted box under it (the default), a thin bar before it, or a line under it */
+export type CursorStyle = "block" | "bar" | "underline";
+export const CURSOR_STYLES: readonly CursorStyle[] = ["block", "bar", "underline"];
+export interface WordStyle { real: WordLook; pseudo: WordLook; markPseudo: boolean; cursor: CursorStyle }
 
 const KEY = "tg_typing_word_style";
 export const DEFAULT_WORD_STYLE: WordStyle = {
   real: { color: null, bold: true, italic: false },
   pseudo: { color: null, bold: false, italic: true },
   markPseudo: true,
+  cursor: "block",
 };
 /** what each theme paints a word with while the colour is not chosen (the colour picker needs some value to show) */
 export const THEME_COLORS = {
@@ -30,7 +34,7 @@ export function readWordStyle(): WordStyle {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? "null") as Record<string, unknown> | null;
     if (!raw) return DEFAULT_WORD_STYLE;
-    return { real: look(raw.real, DEFAULT_WORD_STYLE.real), pseudo: look(raw.pseudo, DEFAULT_WORD_STYLE.pseudo), markPseudo: raw.markPseudo !== false };
+    return { real: look(raw.real, DEFAULT_WORD_STYLE.real), pseudo: look(raw.pseudo, DEFAULT_WORD_STYLE.pseudo), markPseudo: raw.markPseudo !== false, cursor: CURSOR_STYLES.find((c) => c === raw.cursor) ?? "block" };
   } catch {
     return DEFAULT_WORD_STYLE;
   }

@@ -43,6 +43,8 @@ function useToast(ms = 3000): [boolean, () => void] {
  */
 let focusModeOn = false;
 const FOCUS_CLASS = 'typing-focus';
+/** a started lesson pauses when no key is pressed for this long */
+const IDLE_PAUSE_MS = 30_000;
 
 /** a letter of another alphabet is not an error, only a reminder to switch the keyboard layout */
 const isForeignLetter = (key: string, lang: TypingLanguage): boolean => /\p{L}/u.test(key) && !TYPING_PROFILES[lang].script.test(key);
@@ -456,6 +458,7 @@ export function KeysGame({
         };
         // one typed character, from a key or from the on-screen keyboard of a phone
         const type = (char: string, time: TypingInputTime) => {
+            onAnyKey();
             if (reportOpenRef.current || finishing.current || (!test && isLayoutSwitching())) return;
             if (!test && !pausedRef.current && !funnelStarted.current) {
                 funnelStarted.current = true;
@@ -471,20 +474,35 @@ export function KeysGame({
         };
         setTouchHandler(type);
         // before the first key of the lesson no time runs, so leaving the window does not need a pause
-        const onBlur = () => {
+        const pauseNow = () => {
             engine.current.lastKeyTime = null;
-            if (engine.current.charsTyped === 0) return;
+            if (engine.current.charsTyped === 0 || pausedRef.current) return;
             pausedRef.current = true;
             setPaused(true);
         };
-        const onHide = () => {
-            if (document.visibilityState === 'hidden') onBlur();
+        // the window losing focus (the developer tools, another window) only drops the running interval; a hidden tab pauses
+        const onBlur = () => {
+            engine.current.lastKeyTime = null;
         };
+        const onHide = () => {
+            if (document.visibilityState === 'hidden') pauseNow();
+        };
+        // no key for a while: pause
+        let lastKeyAt = Date.now();
+        const onAnyKey = () => {
+            lastKeyAt = Date.now();
+        };
+        const idleTimer = window.setInterval(() => {
+            if (!reportOpenRef.current && !finishing.current && Date.now() - lastKeyAt > IDLE_PAUSE_MS) pauseNow();
+        }, 1000);
+        window.addEventListener('keydown', onAnyKey, { capture: true });
         window.addEventListener('keydown', onKey, { capture: true });
         window.addEventListener('blur', onBlur);
         document.addEventListener('visibilitychange', onHide);
         return () => {
             setTouchHandler(null);
+            window.clearInterval(idleTimer);
+            window.removeEventListener('keydown', onAnyKey, { capture: true });
             window.removeEventListener('keydown', onKey, { capture: true });
             window.removeEventListener('blur', onBlur);
             document.removeEventListener('visibilitychange', onHide);
@@ -753,6 +771,7 @@ export function KeysGame({
                     className={`keys-text${wrongFlash ? ' wrong' : ''}${!test && !introCompleted && plan.lessonNumber === 1 && e.pos === 0 && e.errors === 0 ? ' keys-text-intro' : ''}`}
                     style={{ '--typing-font-scale': textSize / 100, ...wordStyleVars(wordStyle) } as CSSProperties}
                     aria-label={t('game.textLabel')}
+                    data-cursor={wordStyle.cursor}
                     onClick={() => {
                         focusTouchInput();
                         if (!touch) setFocusMode(true);
