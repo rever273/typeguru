@@ -5,7 +5,7 @@ import { RECAP } from "@typeguru/core";
  * same browser has its own), never on the server. The previous visit is frozen when the world opens; the new one is written only once the
  * recap is settled (shown, skipped, empty or not needed), so a failed request leaves the old visit for the next time instead of losing it.
  */
-export interface Visit {
+interface Visit {
   at: number;
   rev: number;
 }

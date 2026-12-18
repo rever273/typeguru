@@ -71,8 +71,8 @@ describe("TG_013 stage 9: people at their homes", () => {
   });
 
   it("keeps its person near the home however long it walks", () => {
-    const crowd = withStreet(60);
-    crowd.sync(1, clear, undefined, [{ key: KEY, plot: [28, 2, 34, 8], pages: 1 }]);
+    const crowd = withStreet(250);
+    crowd.sync(1, clear, undefined, [{ key: KEY, plot: [122, 2, 128, 8], pages: 1 }]);
     const person = people(crowd)[0]!;
     const centre = person.home!.x;
     for (let i = 0; i < 4000; i++) {

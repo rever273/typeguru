@@ -21,7 +21,7 @@ const rgb = (hex: string): [number, number, number] => {
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
 };
 /** lighter (amount > 0) or darker (< 0) */
-export const shade = (hex: string, amount: number): string => {
+const shade = (hex: string, amount: number): string => {
   const [r, g, b] = rgb(hex).map((c) => Math.round(Math.max(0, Math.min(255, amount >= 0 ? c + (255 - c) * amount : c * (1 + amount)))));
   return `rgb(${r},${g},${b})`;
 };
@@ -552,6 +552,42 @@ function draw(g: Ctx, face: Face, r: () => number): void {
         g.fillStyle = shade(r() < 0.5 ? c : a, (r() - 0.5) * 0.23);
         leaf(g, x, y, dx, dy, width);
         if (y + dy > SIZE) leaf(g, x, y - SIZE, dx, dy, width);
+      }
+      return;
+    }
+    case "rug": {
+      // D199: an ornamental carpet: a dark field (c) with a light border and a stepped medallion (a), small diamonds in the corners
+      fill(g, shade(c, -0.08));
+      g.fillStyle = a;
+      g.fillRect(3, 3, SIZE - 6, 4);
+      g.fillRect(3, SIZE - 7, SIZE - 6, 4);
+      g.fillRect(3, 3, 4, SIZE - 6);
+      g.fillRect(SIZE - 7, 3, 4, SIZE - 6);
+      g.fillStyle = c;
+      g.fillRect(9, 9, SIZE - 18, SIZE - 18);
+      const diamond = (cx: number, cy: number, rx: number, ry: number, colour: string) => {
+        g.fillStyle = colour;
+        g.beginPath();
+        g.moveTo(cx, cy - ry);
+        g.lineTo(cx + rx, cy);
+        g.lineTo(cx, cy + ry);
+        g.lineTo(cx - rx, cy);
+        g.closePath();
+        g.fill();
+      };
+      diamond(32, 32, 19, 21, a);
+      diamond(32, 32, 14, 16, shade(c, -0.25));
+      diamond(32, 32, 8, 9, a);
+      diamond(32, 32, 3, 4, shade(c, 0.2));
+      for (const [x, y] of [[15, 15], [49, 15], [15, 49], [49, 49]] as const) diamond(x, y, 4, 4, shade(a, -0.15));
+      for (let x = 10; x < SIZE - 9; x += 6) {
+        g.fillStyle = shade(c, -0.3);
+        g.fillRect(x, 4.5, 3, 1);
+        g.fillRect(x, SIZE - 5.5, 3, 1);
+      }
+      if (!flat) for (let i = 0; i < 260; i++) {
+        g.fillStyle = r() < 0.5 ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.05)";
+        g.fillRect(r() * SIZE, r() * SIZE, 1, 1);
       }
       return;
     }

@@ -12,7 +12,7 @@ import { hmacHex } from "./guest.js";
  */
 
 /** the limits of the room; tests change them on the instance */
-export interface ChatLimits {
+interface ChatLimits {
   /** messages per window per person; the next one is a breach and starts the cooldown */
   rateMessages: number;
   rateWindowMs: number;
@@ -95,7 +95,7 @@ async function verifyIdentity(secret: string, token: string | null, nowMs: numbe
 }
 
 /** plain text, NFC, trimmed, 1..300 characters, no control, line-separator or bidi-override characters; null = refused */
-export function cleanChatText(raw: string): string | null {
+function cleanChatText(raw: string): string | null {
   const text = raw.normalize("NFC").trim();
   if (text === "" || [...text].length > CHAT_MAX_CHARS) return null;
   return /[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(text) ? null : text;

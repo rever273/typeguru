@@ -122,7 +122,13 @@ export function App() {
                 <div className="topbar-inner">
                     <a className="brand" href={home} onClick={link(home)} aria-label={t('nav.home', { site: SITE_NAME })}>
                         <img className="brand-mark" src="/brand/logo-mark.svg" alt="" />
-                        <img className="brand-wordmark" src={theme === 'light' ? '/brand/logo-text-light.svg' : '/brand/logo-text.svg'} alt="TypeGuru" width={216} height={48} />
+                        <img
+                            className="brand-wordmark"
+                            src={theme === 'light' ? '/brand/logo-text-light.svg' : '/brand/logo-text.svg'}
+                            alt="TypeGuru"
+                            width={216}
+                            height={48}
+                        />
                     </a>
                     <nav aria-label={t('nav.main')}>
                         <div className="tab-group">
@@ -206,32 +212,38 @@ export function App() {
                     <SearchPageInfo title={t('test.title')} description={t('test.about')} linkText={t('nav.practice')} />
                 ) : null}
                 <div className="footer-links">
-                <span>
-                    © {new Date().getFullYear()} {SITE_NAME}
-                </span>
-                <a href={blogPath((i18n.language in blog ? i18n.language : 'en') as SiteLanguage)}>{t('footer.blog')}</a>
-                <a href="/licenses" onClick={link('/licenses')}>
-                    {t('footer.licences')}
-                </a>
-                <a href="/privacy" onClick={link('/privacy')}>
-                    {t('footer.privacy')}
-                </a>
-                <a href="/terms" onClick={link('/terms')}>
-                    {t('footer.terms')}
-                </a>
-                {analyticsAvailable() && (
-                    <button type="button" className="footer-button" onClick={() => window.dispatchEvent(new Event(ASK_EVENT))}>
-                        {t('footer.analytics')}
-                    </button>
-                )}
-                <span className="footer-social">
-                    <a href="https://t.me/typeguru" target="_blank" rel="noreferrer noopener" aria-label="Telegram" title="Telegram">
-                        <i className="pi pi-telegram" aria-hidden="true" />
+                    <span>
+                        © {new Date().getFullYear()} {SITE_NAME}
+                    </span>
+                    <a href={blogPath((i18n.language in blog ? i18n.language : 'en') as SiteLanguage)}>{t('footer.blog')}</a>
+                    <a href="/licenses" onClick={link('/licenses')}>
+                        {t('footer.licences')}
                     </a>
-                    <a href={SOURCE_URL} target="_blank" rel="noreferrer noopener" aria-label={`GitHub — ${t('footer.source')}`} title={`GitHub — ${t('footer.source')}`}>
-                        <i className="pi pi-github" aria-hidden="true" />
+                    <a href="/privacy" onClick={link('/privacy')}>
+                        {t('footer.privacy')}
                     </a>
-                </span>
+                    <a href="/terms" onClick={link('/terms')}>
+                        {t('footer.terms')}
+                    </a>
+                    {analyticsAvailable() && (
+                        <button type="button" className="footer-button" onClick={() => window.dispatchEvent(new Event(ASK_EVENT))}>
+                            {t('footer.analytics')}
+                        </button>
+                    )}
+                    <span className="footer-social">
+                        <a href="https://t.me/typing_trainer" target="_blank" rel="noreferrer noopener" aria-label="Telegram" title="Telegram">
+                            <i className="pi pi-telegram" aria-hidden="true" />
+                        </a>
+                        <a
+                            href={SOURCE_URL}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            aria-label={`GitHub — ${t('footer.source')}`}
+                            title={`GitHub — ${t('footer.source')}`}
+                        >
+                            <i className="pi pi-github" aria-hidden="true" />
+                        </a>
+                    </span>
                 </div>
             </footer>
             <Consent onNavigate={go} />

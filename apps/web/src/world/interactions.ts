@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { blockType } from "@typeguru/core";
-import { animParts, chestPartGeometry } from "./shapes";
+import { animParts, chestPartGeometry, shapeGeometry } from "./shapes";
 import { motionOf } from "./sky";
 import { faceMaterial } from "./textures";
 import { sphereSpark } from "./worldLife";
@@ -11,8 +11,8 @@ import { sphereSpark } from "./worldLife";
  * at most MAX_EFFECTS play at once, and with reduced motion an effect is a brief still glow. Pieces the brief names that the catalog does not
  * have (a cat, a piano, a vending machine) get nothing: see docs/architecture.md.
  */
-export type InteractionKind = "mailbox" | "lamp" | "wallLamp" | "bell" | "fountain" | "door" | "beam" | "stars" | "rocket" | "globe" | "clock" | "chest" | "torch" | "snowman" | "owl" | "robot" | "egg" | "typewriter" | "gift" | "duck" | "balloon" | "mushroom" | "cactus" | "manhole" | "hydrant"
-  | "scooter" | "inkwell" | "streetClock" | "phone" | "vending" | "hourglass" | "gramophone" | "key" | "genie" | "piano" | "carousel" | "armillary" | "crown" | "ring";
+type InteractionKind = "mailbox" | "lamp" | "wallLamp" | "bell" | "fountain" | "door" | "beam" | "stars" | "rocket" | "globe" | "clock" | "chest" | "torch" | "snowman" | "owl" | "robot" | "egg" | "typewriter" | "gift" | "duck" | "balloon" | "mushroom" | "cactus" | "manhole" | "hydrant"
+  | "scooter" | "inkwell" | "streetClock" | "phone" | "vending" | "hourglass" | "gramophone" | "key" | "genie" | "piano" | "carousel" | "armillary" | "crown" | "ring" | "crystal";
 const KINDS: Record<string, InteractionKind> = {
   mailbox: "mailbox",
   street_lamp: "lamp",
@@ -58,12 +58,16 @@ const KINDS: Record<string, InteractionKind> = {
   armillary_sphere: "armillary",
   royal_crown: "crown",
   golden_ring: "ring",
+  // D201: a crystal flares up brightly in its own colour
+  crystal_purple: "crystal",
+  crystal_blue: "crystal",
+  crystal_green: "crystal",
 };
 export const interactionOf = (type: string | undefined): InteractionKind | undefined => (type ? KINDS[type] : undefined);
 export const COOLDOWN_MS = 2500;
 export const MAX_EFFECTS = 6;
 const LENGTH: Record<InteractionKind, number> = { mailbox: 2, lamp: 1.4, wallLamp: 1.4, bell: 2.4, fountain: 2.2, door: 1.8, beam: 5, stars: 2.5, rocket: 2.2, globe: 2.4, clock: 2, chest: 3.6, torch: 1.8, snowman: 2.4, owl: 2.8, robot: 2, egg: 2.4, typewriter: 2, gift: 3.4, duck: 2.6, balloon: 3.2, mushroom: 2.2, cactus: 2.8, manhole: 2.4, hydrant: 2.4,
-  scooter: 2.6, inkwell: 3, streetClock: 2.8, phone: 2.6, vending: 2.8, hourglass: 3.2, gramophone: 3.2, key: 3, genie: 3.4, piano: 3, carousel: 3.6, armillary: 3, crown: 3, ring: 3 };
+  scooter: 2.6, inkwell: 3, streetClock: 2.8, phone: 2.6, vending: 2.8, hourglass: 3.2, gramophone: 3.2, key: 3, genie: 3.4, piano: 3, carousel: 3.6, armillary: 3, crown: 3, ring: 3, crystal: 3.4 };
 /** pieces drawn in moving parts while they play: the standing block is hidden and its own pieces (same surfaces) stand in for it */
 /** the armillary sphere's axis, tilted as in its shape (shapes.ts) */
 const ARMILLARY_AXIS = new THREE.Vector3(-Math.sin(0.41), Math.cos(0.41), 0);
@@ -155,6 +159,7 @@ export class Interactions {
       e.spot = b;
       this.hooks.suppress?.(b, true);
     }
+    if (kind === "crystal") e.type = b.type;
     if (kind !== "chest") this.replicate(e);
     this.build(e);
     this.effects.push(e);
@@ -366,6 +371,49 @@ export class Interactions {
         this.part(e, 0xffb347, 0.3, 0.34, 0.3, 0, 0.78, 0, 0.5);
         for (let i = 0; i < 7; i++) this.part(e, i % 2 ? 0xffd45e : 0xff7a1f, 0.04, 0.04, 0.04, 0, 0.8, 0);
         break;
+      case "crystal": {
+        // D201: the shards themselves light up (a bright copy over them), a glow and a halo round them, a pool of light on the ground and
+        // sparkles that spiral up, all in the crystal's own colour
+        const t = e.type ? blockType(e.type) : undefined;
+        // the catalog colours are pale, and pale light added to a sunny ground turns white: the glow uses the same hue at full saturation,
+        // and only the small bright parts add light; the halo and the pool tint what is behind them instead
+        const hsl = { h: 0, s: 0, l: 0 };
+        new THREE.Color(t?.faces[0]?.c ?? "#c08aff").getHSL(hsl);
+        const colour = new THREE.Color().setHSL(hsl.h, 1, 0.5);
+        const bright = new THREE.Color().setHSL(hsl.h, 1, 0.68).getHex();
+        const glow = (m: THREE.Mesh, opacity: number, add = true) => {
+          const mat = m.material as THREE.MeshBasicMaterial;
+          mat.transparent = true;
+          mat.depthWrite = false;
+          if (add) mat.blending = THREE.AdditiveBlending;
+          mat.opacity = opacity;
+          return m;
+        };
+        if (t) {
+          const shards = new THREE.Mesh(shapeGeometry(t), [this.mat(bright, 0.9), this.mat(0x000000, 0)]);
+          for (const m of shards.material as THREE.MeshBasicMaterial[]) {
+            m.transparent = true;
+            m.depthWrite = false;
+          }
+          (shards.material as THREE.MeshBasicMaterial[])[1]!.visible = false;
+          shards.userData.shared = true;
+          e.group.add(shards);
+          e.parts.push(shards);
+        }
+        for (const [r, o, add] of [[0.28, 0.3, true], [0.6, 0.16, false]] as const) {
+          const m = glow(new THREE.Mesh(this.ball, this.mat(colour.getHex())), o, add);
+          m.scale.setScalar(r);
+          m.position.set(0, 0.42, 0);
+          e.group.add(m);
+          e.parts.push(m);
+        }
+        const pool = glow(new THREE.Mesh(new THREE.CircleGeometry(0.9, 24).rotateX(-Math.PI / 2), this.mat(colour.getHex())), 0.35, false);
+        pool.position.y = 0.02;
+        e.group.add(pool);
+        e.parts.push(pool);
+        for (let i = 0; i < 14; i++) glow(this.part(e, i % 3 ? bright : 0xffffff, 0.045, 0.045, 0.045, 0, 0.5, 0), 0.95);
+        break;
+      }
       case "snowman":
         // snowflakes tumbling down round it
         for (let i = 0; i < 12; i++) this.part(e, 0xffffff, 0.05, 0.05, 0.05, 0, 1.4, 0, 0.9);
@@ -492,6 +540,7 @@ export class Interactions {
       // reduced motion: everything stays in its first pose and glows a moment
       if (e.kind === "door") p[1]!.visible = false;
       if (e.kind === "chest") this.stepChest(e, 0.5);
+      if (e.kind === "crystal") p.slice(4).forEach((m) => (m.visible = false));
       return;
     }
     switch (e.kind) {
@@ -937,6 +986,34 @@ export class Interactions {
         });
         break;
       }
+      case "crystal": {
+        // a quick flare, a bright shimmer while it lasts, then a slow fade
+        const rise = Math.min(1, k / 0.12);
+        const glowing = rise * (k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3);
+        const shimmer = 0.85 + 0.15 * Math.sin(e.t * 9);
+        const [shards, core, halo, pool, ...sparks] = p;
+        if (shards && Array.isArray(shards.material)) for (const m of shards.material) m.opacity = 0.9 * glowing * shimmer;
+        if (core) {
+          core.scale.setScalar(0.28 + 0.05 * Math.sin(e.t * 7));
+          opacity(core, 0.32 * glowing * shimmer);
+        }
+        if (halo) {
+          halo.scale.setScalar(0.45 + 0.3 * rise + 0.05 * Math.sin(e.t * 4));
+          opacity(halo, 0.3 * glowing);
+        }
+        if (pool) {
+          pool.scale.setScalar(0.6 + 0.4 * rise);
+          opacity(pool, 0.4 * glowing);
+        }
+        sparks.forEach((m, i) => {
+          const s = (k * 1.8 + i / sparks.length) % 1;
+          const a = i * 2.4 + e.t * 2.2;
+          const r = 0.18 + 0.3 * s;
+          m.position.set(Math.cos(a) * r, 0.3 + s * 1.1, Math.sin(a) * r);
+          m.scale.setScalar(0.05 * (1 - s) * Math.min(1, glowing * 3));
+        });
+        break;
+      }
       case "torch": {
         const flicker = 0.5 + 0.5 * Math.sin(e.t * 40);
         p[0]!.scale.set(0.3 + 0.12 * flicker, 0.34 + 0.2 * flicker, 0.3 + 0.12 * flicker);
@@ -1092,8 +1169,9 @@ export class Interactions {
     if (e.spot) this.hooks.suppress?.(e.spot, false);
     for (const m of e.parts) {
       if (m instanceof THREE.InstancedMesh) m.dispose();
-      (m.material as THREE.Material).dispose();
-      if (m.geometry !== this.geo && m.geometry !== this.ball) m.geometry.dispose();
+      for (const mat of Array.isArray(m.material) ? m.material : [m.material]) mat.dispose();
+      // a shape's own geometry (D201: a crystal's glowing copy) is shared with the map and stays
+      if (m.geometry !== this.geo && m.geometry !== this.ball && !m.userData.shared) m.geometry.dispose();
     }
     this.effects = this.effects.filter((x) => x !== e);
   }

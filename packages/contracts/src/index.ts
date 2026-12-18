@@ -684,6 +684,7 @@ export const HomeRecipeSchema = z
     window: z.string().regex(/^[a-z0-9_]{1,40}$/),
     door: z.string().regex(/^[a-z0-9_]{1,40}$/),
     chim: z.string().regex(/^[a-z0-9_]{1,40}$/),
+    floor: z.string().regex(/^[a-z0-9_]{1,40}$/).optional(),
   })
   .strict();
 export type HomeRecipeDto = z.infer<typeof HomeRecipeSchema>;
@@ -867,6 +868,17 @@ export type WorldPerfRequest = z.infer<typeof WorldPerfRequestSchema>;
 /** the heartbeat of an open world page: a random id made by the page, counted while fresh */
 export const WorldPresenceSchema = z.object({ viewer: z.string().regex(/^[0-9a-f]{16,32}$/) }).strict();
 export type WorldPresence = z.infer<typeof WorldPresenceSchema>;
+
+export const WORLD_LESSON_FIREWORKS = ["small", "medium", "colorful"] as const;
+export const WORLD_LESSON_FIREWORK_COOLDOWN_MS = 15_000;
+export type WorldLessonFirework = (typeof WORLD_LESSON_FIREWORKS)[number];
+export interface WorldLessonFireworkEvent {
+  kind: WorldLessonFirework;
+  at: number;
+  x: number;
+  y: number;
+  z: number;
+}
 
 export const WorldBuildCelebrationSchema = z.object({
   actionId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
@@ -1137,3 +1149,4 @@ export interface AcquisitionReport {
   /** Quora conversions in the same period by status (the queue of apps/worker/src/quora.ts) */
   quora: { enabled: boolean; pending: number; sent: number; failed: number };
 }
+export * from "./chatSurvey.js";

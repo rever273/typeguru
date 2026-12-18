@@ -13,7 +13,7 @@ import { faceTexture } from "./textures";
  */
 
 /** cells per side of an overview region: the engine's mesh region */
-export const OVERVIEW_REGION = 64;
+const OVERVIEW_REGION = 64;
 /**
  * Below OVERVIEW_ZOOM_OUT the columns are drawn; the real blocks dissolve into them (a growing share of their pixels left out, textures.ts
  * worldFade) down to OVERVIEW_ZOOM, below which only the columns are drawn.
@@ -22,7 +22,7 @@ export const OVERVIEW_ZOOM = 0.16;
 export const OVERVIEW_ZOOM_OUT = 0.2;
 
 /** Which views the zoom wants, and whether each has been complete since it became wanted (one per engine, kept between frames). */
-export interface ViewSwitch {
+interface ViewSwitch {
   wanted: { real: boolean; overview: boolean };
   ready: { real: boolean; overview: boolean };
 }
@@ -105,7 +105,7 @@ function averageColour(canvas: HTMLCanvasElement): [number, number, number] {
 }
 
 /** the blocks the overview reads: place and type */
-export interface Placed {
+interface Placed {
   x: number;
   y: number;
   z: number;

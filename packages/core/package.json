@@ -6,7 +6,8 @@
   "license": "AGPL-3.0-or-later",
   "exports": {
     ".": "./src/index.ts",
-    "./community": "./src/community/index.ts"
+    "./community": "./src/community/index.ts",
+    "./bad-words": "./src/badWords/index.ts"
   },
   "dependencies": {
     "@typeguru/contracts": "0.1.0"

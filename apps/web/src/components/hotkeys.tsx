@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
 /** true while the keys should type text: an editable field. A read-only field is not one. */
-export function isTextField(t: EventTarget | null): boolean {
+function isTextField(t: EventTarget | null): boolean {
   if (!(t instanceof HTMLElement)) return false;
   if (t.isContentEditable) return true;
   if (t instanceof HTMLTextAreaElement) return !t.readOnly;
@@ -11,10 +11,10 @@ export function isTextField(t: EventTarget | null): boolean {
 }
 
 /** a focused button or link already reacts to Enter by itself */
-export const isPressable = (t: EventTarget | null): boolean => t instanceof HTMLElement && t.closest("button, a, summary, [role=button]") !== null;
+const isPressable = (t: EventTarget | null): boolean => t instanceof HTMLElement && t.closest("button, a, summary, [role=button]") !== null;
 
 /** keydown/keyup listeners that always see the latest render's values, attached once */
-export function useKeys(onDown: (e: KeyboardEvent) => void, onUp?: (e: KeyboardEvent) => void, onBlur?: () => void): void {
+function useKeys(onDown: (e: KeyboardEvent) => void, onUp?: (e: KeyboardEvent) => void, onBlur?: () => void): void {
   const down = useRef(onDown);
   const up = useRef(onUp);
   const blur = useRef(onBlur);
@@ -41,7 +41,7 @@ export function useKeys(onDown: (e: KeyboardEvent) => void, onUp?: (e: KeyboardE
  * text field has the focus (that element reacts to Enter itself), on a held key, and for a moment after the window opens, so the
  * Enter that closed the last lesson cannot skip the statistics unseen. `action` null = the window is not on screen.
  */
-export const RESULT_ENTER_GRACE_MS = 500;
+const RESULT_ENTER_GRACE_MS = 500;
 export function useEnterContinue(action: (() => void) | null): void {
   const shownAt = useRef(0);
   const was = useRef(false);

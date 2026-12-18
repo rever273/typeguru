@@ -7,8 +7,8 @@ import type { Store } from "./store.js";
  * so a person who never sent a touch costs a primary-key lookup and nothing more. All inserts are `OR IGNORE` on (owner, milestone): idempotent.
  */
 
-export const ACQ_EVENTS = ["landing_visit", "practice_started", "first_practice_completed", "practice_5min", "registration_completed", "return_day_1", "return_day_7"] as const;
-export type AcqEvent = (typeof ACQ_EVENTS)[number];
+const ACQ_EVENTS = ["landing_visit", "practice_started", "first_practice_completed", "practice_5min", "registration_completed", "return_day_1", "return_day_7"] as const;
+type AcqEvent = (typeof ACQ_EVENTS)[number];
 
 /** Quora click ids are opaque url-safe tokens; anything else is dropped rather than stored */
 const QCLID = /^[A-Za-z0-9_.~-]{4,200}$/;
@@ -33,7 +33,7 @@ function referrerOf(value: string | undefined, ownHost: string): { page: string;
   }
 }
 
-export interface CleanTouch {
+interface CleanTouch {
   source: string;
   medium: string;
   campaign: string;

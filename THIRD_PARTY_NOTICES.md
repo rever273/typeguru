@@ -52,11 +52,11 @@ The word-list build checks candidate spellings using [RLA-ES](https://github.com
 `nspell@2.1.5`. The spelling dictionary and checker are local build inputs and are not bundled. Spanish dictionary words retain accents.
 The optional transition-model build uses base letters for invented words.
 
-The TypeWorld name-board filter `apps/worker/src/signWords.ts` is derived from the
+The word filter `packages/core/src/badWords/words.ts` (TypeWorld name boards, and a check of the typing word lists) is derived from the
 [List of Dirty, Naughty, Obscene, and Otherwise Bad Words](https://github.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words)
 (English, Spanish, Russian, Hindi and Chinese lists), Copyright Shutterstock, Inc. and contributors, licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: harmless everyday words were removed and the entries were normalised
-(lower case, ё written as е, apostrophes dropped). It is used only on the server and is not bundled into the web page.
+(lower case, ё written as е, apostrophes dropped). The list itself is used only on the server and in tests; the web page gets only a short list of word roots for the generated practice words (`packages/core/src/badWords/roots.ts`).
 
 ## Sounds: `apps/web/public/sounds`
 

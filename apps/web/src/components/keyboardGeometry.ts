@@ -38,7 +38,7 @@ const ANGLE_BOTTOM_FINGERS: Finger[] = ["lr", "lm", "li", "li", "li", "ri", "ri"
  */
 const SYMMETRIC_ROW_FINGERS: Finger[] = ["lp", "lp", "lr", "lm", "lm", "li", "li", "ri", "rm", "rm", "rr", "rp", "rp"];
 /** how the fingers share a staggered board: the usual diagonal columns, or the symmetric zones */
-export type KeyZones = "standard" | "symmetric";
+type KeyZones = "standard" | "symmetric";
 export const KEY_ZONES: readonly KeyZones[] = ["standard", "symmetric"];
 const LETTER_FINGERS: Finger[] = ["lp", "lr", "lm", "li", "li", "ri", "ri", "rm", "rr", "rp", "rp", "rp"];
 interface Rows {
@@ -137,7 +137,7 @@ const BUILDERS: Record<KeyboardGeometry, (rows: Rows, options: BuildOptions) => 
   iso: (rows, { symmetric }) => standardKeys(rows, true, false, symmetric),
   matrix: (rows, { needed }) => ergoKeys(rows, needed),
 };
-export interface KeyStroke { key: string; shift: boolean; altGraph?: boolean }
+interface KeyStroke { key: string; shift: boolean; altGraph?: boolean }
 interface PhysicalLayout {
   rows: Rows;
   geometries: readonly [KeyboardGeometry, ...KeyboardGeometry[]];

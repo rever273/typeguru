@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { blockType, planHome, recipeProblem } from '@typeguru/core';
+import { blockType, planHome, recipeProblem, upgradeRecipe } from '@typeguru/core';
 import { fetchMe } from '../../api';
 import { goalKey, goalViewer, readGoal, saveGoal, type ProjectRef, type GoalQuote } from '../../components/worldGoal';
 import { IDEAS, ideaCost } from '../ideas';
@@ -12,7 +12,8 @@ export function quoteProject(project: ProjectRef): GoalQuote | null {
             return { project, points: ideaCost(idea).points };
         }
         if (recipeProblem(project.recipe)) return null;
-        const plan = planHome(project.recipe);
+        // an old goal is quoted at today's price: the design it opens is upgraded to the current recipe
+        const plan = planHome(upgradeRecipe(project.recipe));
         if (plan.elements.some(b => b.required && blockType(b.type)?.letters)) return null;
         return { project, points: plan.cost.total };
     } catch { return null; }

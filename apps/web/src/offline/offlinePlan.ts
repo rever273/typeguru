@@ -2,7 +2,7 @@ import type { TypingKeysStartResponse, TypingLanguage } from "@typeguru/contract
 import { lastKeys } from "./lastKeys";
 
 /** the prefix of an offline lesson id: the server never sees one, and it is never queued */
-export const OFFLINE_PREFIX = "offline-";
+const OFFLINE_PREFIX = "offline-";
 const loadData = {
   en: () => import("./keyData"),
   ru: () => import("./keyDataRu"),
@@ -49,4 +49,3 @@ export async function makeOfflinePlan(): Promise<TypingKeysStartResponse> {
   };
 }
 
-export const isOfflineLesson = (lessonId: string): boolean => lessonId.startsWith(OFFLINE_PREFIX);

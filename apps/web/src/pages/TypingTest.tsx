@@ -11,7 +11,8 @@ import { LessonTimeline } from "../components/LessonTimeline";
 import { useEnterContinue } from "../components/hotkeys";
 import { fmtSpeed, useSpeedUnit } from "../components/KeyMeters";
 import { SpeedUnitSwitch } from "../components/SpeedUnitSwitch";
-import { KeysGame, Stat, type TestRun } from "./KeyBuilder";
+import { KeysGame, type TestRun } from "./KeyBuilder";
+import { Stat } from "./KeysResult";
 import { Chart } from "../components/Chart";
 import { speedValue } from "../components/statsSpeed";
 

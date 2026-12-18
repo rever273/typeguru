@@ -14,7 +14,7 @@ export const worldMotion = { value: 0 };
 /** how much a cloud takes from the direct sunlight (0: no clouds) */
 export const cloudStrength = { value: 0 };
 /** where the cloud pattern has drifted to, in cells */
-export const cloudDrift = { value: new THREE.Vector2() };
+const cloudDrift = { value: new THREE.Vector2() };
 
 /** cells per repeat of the cloud pattern, and its drift in cells a second */
 const CLOUD_SPAN = 150;
@@ -330,7 +330,7 @@ export function motionShader(shader: THREE.WebGLProgramParametersWithUniforms, m
 
 let clouds: THREE.DataTexture | null = null;
 /** a soft, seamless pattern of clouds (white = a thick cloud), drawn once */
-export function cloudTexture(): THREE.DataTexture {
+function cloudTexture(): THREE.DataTexture {
   if (clouds) return clouds;
   const n = 128;
   const field = new Float32Array(n * n);

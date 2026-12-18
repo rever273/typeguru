@@ -61,26 +61,38 @@ describe("D173 world life", () => {
     return c;
   };
 
-  it("applauds a new letter once and fires a burst for each new record, only when the clock moves on", () => {
+  it("applauds a letter once and only draws the latest firework when its shared location is in view", () => {
+    let now = 120_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
     const life = new WorldLife();
     const walkers = { applaud: vi.fn(() => true) } as unknown as Walkers;
-    const land = vi.fn(() => new Vector3(0, 5, 0));
-    life.notify({ letter: 1000, speed: 1000, accuracy: 1000 });
-    life.update(0.05, camera(), clear, walkers, land, false);
+    const view = camera();
+    life.notify({ letter: 1000 }, { kind: "medium", at: 61_000, x: 1, y: 14, z: 0 });
+    life.update(0.05, view, clear, walkers, false);
     expect(walkers.applaud).toHaveBeenCalledTimes(1);
     expect(life["sparks"].visible).toBe(true);
-    expect(life["ring"]).toBe(false);
-    for (let i = 0; i < 50; i++) life.update(0.05, camera(), clear, walkers, land, false);
-    // the second record (accuracy) gets the ring burst after the first ends
-    expect(life["ring"]).toBe(true);
-    for (let i = 0; i < 80; i++) life.update(0.05, camera(), clear, walkers, land, false);
+    expect(life["burstKind"]).toBe("medium");
+    now += 5_000;
+    life.notify(undefined, { kind: "colorful", at: 121_000, x: 3, y: 16, z: 2 });
+    for (let i = 0; i < 50; i++) life.update(0.05, view, clear, walkers, false);
+    expect(life["burstKind"]).toBe("medium");
+    now = 135_000;
+    life.update(1, view, clear, walkers, false);
+    expect(life["burstKind"]).toBe("colorful");
+    expect(life["sparks"].visible).toBe(true);
+    expect(life["sparks"].position.toArray()).toEqual([3, 16, 2]);
+    view.position.x += 100;
+    view.updateMatrixWorld();
+    life.update(0.05, view, clear, walkers, false);
     expect(life["sparks"].visible).toBe(false);
-    expect(land).toHaveBeenCalledTimes(2);
-    // the same clocks again: nothing new
-    life.notify({ letter: 1000, speed: 1000, accuracy: 1000 });
-    for (let i = 0; i < 40; i++) life.update(0.05, camera(), clear, walkers, land, false);
+    for (let i = 0; i < 80; i++) life.update(0.05, view, clear, walkers, false);
+    expect(life["sparks"].visible).toBe(false);
+    now += 15_000;
+    life.notify({ letter: 1000 }, { kind: "small", at: 150_000, x: 3, y: 14, z: 2 });
+    life.update(1, view, clear, walkers, false);
+    life.update(1, camera(), clear, walkers, false);
+    expect(life["sparks"].visible).toBe(false);
     expect(walkers.applaud).toHaveBeenCalledTimes(1);
-    expect(land).toHaveBeenCalledTimes(2);
     life.dispose();
   });
 
@@ -151,7 +163,7 @@ describe("D173 world life", () => {
     const road = Array.from({ length: 15 }, (_, id) => ({ id, x: id - 7, y: 1, z: 0, rot: 1, type: "asphalt" }));
     for (const b of road) life.edit(b, true);
     const tick = (close: boolean) => life.update(0.1, view,
-      (x, y, z) => y === 1 && z === 0 ? road[x + 7] : undefined, crowd, clear, close);
+      (x, y, z) => y === 1 && z === 0 ? road[x + 7] : undefined, crowd, close);
     const street = life["street"];
     tick(true);
     const car = street["cars"][0]!;
@@ -291,23 +303,23 @@ describe("D173 world life", () => {
     row.push({ ...roof, id: 5, x: 2, z: 1, rot: 1 });
     expect(roofRoute(roof, at)).toHaveLength(4);
     for (const b of row) life.edit(b, true);
-    life.update(15, camera(), at, walkers, () => undefined);
+    life.update(15, camera(), at, walkers);
     // not yet: the first wait
     expect(life["cat"].visible).toBe(false);
-    life.update(6, camera(), at, walkers, () => undefined);
+    life.update(6, camera(), at, walkers);
     expect(life["cat"].visible).toBe(true);
     life["catTime"] = 6.2;
-    life.update(0.1, camera(), at, walkers, () => undefined);
+    life.update(0.1, camera(), at, walkers);
     expect(life["cat"].position.y).toBeGreaterThan(1.9);
     expect(life["cat"].scale.x).toBe(1);
     // a far view sends the cat away
-    life.update(0.1, camera(), at, walkers, () => undefined, false);
+    life.update(0.1, camera(), at, walkers, false);
     expect(life["cat"].visible).toBe(false);
     life["catTime"] = 0;
-    life.update(0.1, camera(), at, walkers, () => undefined);
+    life.update(0.1, camera(), at, walkers);
     expect(life["cat"].visible).toBe(true);
     above = { id: 2, x: 0, y: 2, z: 0, rot: 0, type: "stone" } as unknown as Block;
-    life.update(0.1, camera(), at, walkers, () => undefined);
+    life.update(0.1, camera(), at, walkers);
     expect(life["cat"].visible).toBe(false);
     life.dispose();
   });

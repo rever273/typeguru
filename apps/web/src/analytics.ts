@@ -3,9 +3,9 @@
  * own domain, so development, tests and other people's copies send nothing. Metrica also replays visits (Session Replay), so everything with
  * names, addresses or other people's messages carries `ym-hide-content` and its inputs `ym-disable-keys`.
  */
-export const GTM_ID = "GTM-WCVWLVNF";
-export const METRIKA_ID = 114759146;
-export const ANALYTICS_HOST = "typeguru.org";
+const GTM_ID = "GTM-WCVWLVNF";
+const METRIKA_ID = 114759146;
+const ANALYTICS_HOST = "typeguru.org";
 const STORAGE_KEY = "tg_analytics";
 /** the event that opens the question again (the footer link) */
 export const ASK_EVENT = "tg:analytics-ask";
@@ -64,7 +64,7 @@ export function trackPage(): void {
   lastPage = window.location.href;
 }
 
-export type PracticeFunnelEvent = 'practice_shown' | 'practice_typing_started' | 'practice_halfway' | 'practice_completed' | 'practice_second_started';
+type PracticeFunnelEvent = 'practice_shown' | 'practice_typing_started' | 'practice_halfway' | 'practice_completed' | 'practice_second_started';
 /** Anonymous milestones only: no text, key, lesson ID, or personal data. */
 export function trackPracticeFunnel(event: PracticeFunnelEvent): void {
   if (!loaded || !analyticsAvailable() || readChoice() === 'denied') return;

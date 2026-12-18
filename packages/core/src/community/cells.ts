@@ -1,6 +1,6 @@
 /** Shared tools of the monument designs (TG_012, D168): a cell set that keeps pieces from floating, noise and natural islands. */
 import type { MonumentCell } from "./index.js";
-import { isFlat, isTopless, restsOnFloor, WORLD } from "../world.js";
+import { blockType, isFlat, isRoadway, isTopless, WORLD } from "../world.js";
 
 /** a small deterministic noise in [0, 1) for a cell (patches of grass, weathered stones) */
 export const hash = (x: number, z: number, salt = 0): number => {
@@ -18,6 +18,16 @@ export const onWall = (dx: number, dz: number): number => riseRot(dx, dz);
 export const FILLED: Record<string, number> = {};
 /** the four side neighbours of a cell */
 export const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+
+/**
+ * D199: the designs keep the street furniture of D162/D163 as what rests on paving (a frozen list): a design started in production numbers
+ * its cells in build order, so a wider floor rule must not move a dressed barrel or fountain up a level
+ */
+const DESIGN_ON_FLOOR = new Set(["bin", "mailbox", "trafficLight", "roadSign", "busStop", "hydrant", "cart", "lamp", "bench", "nameBoard"]);
+const designRestsOnFloor = (type: string, under: string): boolean => {
+  const t = blockType(type);
+  return !!t && (!!t.vehicle || (DESIGN_ON_FLOOR.has(t.shape) && !isRoadway(under)));
+};
 
 export class Cells {
   private readonly map = new Map<string, MonumentCell>();
@@ -45,7 +55,7 @@ export class Cells {
     if (y < 0 || y >= maxY) return false;
     const under = this.map.get(`${x},${y},${z}`)!.type;
     if (isTopless(under)) return false;
-    if (isFlat(under) && !restsOnFloor(type, under)) this.put(x, y, z, type, rot);
+    if (isFlat(under) && !(blockType(under)?.shape === "floor" && designRestsOnFloor(type, under))) this.put(x, y, z, type, rot);
     else this.put(x, y + 1, z, type, rot);
     return true;
   }
@@ -141,7 +151,7 @@ export class Cells {
 }
 
 /** an island with a natural coastline: sand on the shore, grass inside with meadow and dry patches */
-export const GREEN = (inland: number, n: number): string => (inland < 2.5 ? "sand" : n < 0.18 ? "meadow" : n < 0.26 ? "dry_grass" : "grass");
+const GREEN = (inland: number, n: number): string => (inland < 2.5 ? "sand" : n < 0.18 ? "meadow" : n < 0.26 ? "dry_grass" : "grass");
 
 export function island(c: Cells, cx: number, cz: number, radius: number, seed: number, stretchX = 1, ground = GREEN): (x: number, z: number) => number {
   const edge = (th: number) => radius + 3.2 * Math.sin(3 * th + seed) + 2.1 * Math.sin(5 * th + seed * 2) + 1.3 * Math.sin(9 * th + seed * 3);

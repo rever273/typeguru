@@ -6,7 +6,7 @@ import { isTouchDevice } from "./touchTyping";
  * reloading) ends it for good. What is kept in the browser is one flag, nothing about the visitor.
  */
 const KEY = "tg_bookmark_hint";
-export const BOOKMARK_HINT_FROM_LESSON = 3;
+const BOOKMARK_HINT_FROM_LESSON = 3;
 
 export function bookmarkHintDue(lessonNumber: number): boolean {
   if (lessonNumber < BOOKMARK_HINT_FROM_LESSON) return false;

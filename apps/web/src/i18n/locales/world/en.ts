@@ -134,12 +134,44 @@ const world = {
       "harbor": "Water & harbour",
       "unique": "Unique",
       "rare": "Rare (for letters)",
-      "winter": "Winter & holidays"
+      "winter": "Winter & holidays",
+      "interior": "Interior"
+    },
+    "tab": {
+      "terrain": "Terrain",
+      "stoneWood": "Stone & wood",
+      "walls": "Walls & colours",
+      "architecture": "Architecture",
+      "floors": "Roads & floors",
+      "facade": "Facade",
+      "interior": "Interior",
+      "light": "Lights",
+      "nature": "Plants & nature",
+      "street": "Street & park",
+      "seaWinter": "Sea & winter",
+      "letters": "Letters",
+      "unique": "Unique",
+      "rare": "Rare (for letters)",
+      "wonders": "Curiosities"
+    },
+    "group": {
+      "build": "Building",
+      "decor": "Decor & interior",
+      "misc": "Other"
+    },
+    "sub": {
+      "outdoor": "Outside",
+      "indoor": "Inside",
+      "wall": "On the wall",
+      "furniture": "Furniture & things"
+    },
+    "theme": {
+      "fantasy": "Fantasy",
+      "space": "Space"
     },
     "viewLabel": "The 3D world",
     "empty": "The world is still an empty ocean. The first block of land goes to the centre, and the world grows from there.",
     "guest": "Points from practice: {{points}}. Log in and you can build right away: your points come with you.",
-    "signIn": "Log in to build. The points you earned as a guest come with you.",
     "rotate": "Turn block",
     "rotateHint": "Turn the block (R)",
     "centre": "World centre",
@@ -166,7 +198,6 @@ const world = {
       },
       "button": "Ideas",
       "title": "Building ideas",
-      "lead": "Ideas to start from. The base is the land a building needs under it.",
       "size": "Base {{w}} × {{d}} · height {{h}}",
       "tabs": { "home": "My Home", "simple": "Simple", "complex": "Complex" },
       "tabLead": { "home": "Houses you could make your home. Look around here; building is still free-form for now.", "simple": "Quick builds that need few blocks.", "complex": "Bigger projects that take longer to finish." },
@@ -315,8 +346,6 @@ const world = {
     "destroyWarnText": "Changed your mind within a minute? Removing your own new block is free and returns its points. After that, removing your own block costs half its price. Someone else's block put onto your building later (on top of your block, between two of your blocks or on your wall) costs its build price to remove. Any other block of someone else costs 3× its price, at most {{limit}} a day. Someone took time to build them.",
     "banned": "An administrator has stopped your building in TypeWorld. You can still look around the world.",
     "adminMode": "Admin mode",
-    "adminOn": "ON",
-    "adminOff": "OFF",
     "adminEnable": "Turn on admin mode to build and remove blocks without spending points.",
     "adminModeHint": "Admin mode: build and remove without points and start land anywhere; your blocks are signed “admin”. Click to play as yourself.",
     "admin": {
@@ -345,7 +374,6 @@ const world = {
       "reportAll": "All numbers"
     },
     "home": {
-      "title": "Design your home",
       "lead": "Pick a style, adjust it and try it on the map. Nothing is built or charged until you place the blocks yourself.",
       "family": "Style",
       "families": {
@@ -387,6 +415,7 @@ const world = {
       "window": "Windows",
       "door": "Door",
       "chim": "Chimney",
+      "floorMaterial": "Floor",
       "another": "Another design",
       "stats": "{{w}} × {{d}} cells, {{h}} high · {{blocks}} blocks · about {{cost}} characters with the land",
       "try": "Try on the map",
@@ -412,7 +441,6 @@ const world = {
       "titleHome": "Your home",
       "projects": "Projects",
       "limit": "Two projects in progress. Stop a guide in Ideas to make room.",
-      "titleIdea": "Building guide",
       "expand": "Open the guide",
       "collapse": "Fold the guide",
       "hide": "Hide the guide",
@@ -436,7 +464,6 @@ const world = {
       "finished": "Great work! Your build is complete.",
       "show": "Show me",
       "options": "Other fitting materials: {{list}}.",
-      "unmet": "That piece stays unmet until it is cleared.",
       "remaining": "About {{total}} characters left to build; you have {{balance}}.",
       "short": "{{n}} more to type.",
       "afford": "You can afford all of it.",
@@ -458,7 +485,6 @@ const world = {
     },
     "plant": {
       "title": "Choose your tree",
-      "lead": "Planting is the last step: it finishes your home for good. Nothing is planted for you.",
       "species": "Species",
       "sp": {
         "oak": "Oak",
@@ -527,9 +553,6 @@ const world = {
         "speed": "reach 50 WPM in a lesson ({{have}} of {{need}})",
         "accuracy": "finish a lesson with 100% accuracy"
       },
-      "needChars": "{{have}} of {{need}} characters typed",
-      "cosmeticNote": "Changes the symbol on the name plaque on your house.",
-      "laterNote": "You can customise your name plaque once your home is complete.",
       "gone": "That home link no longer leads anywhere. Opening the world as usual."
     },
     "tower": {
@@ -637,8 +660,7 @@ const world = {
         "up": "Move back",
         "down": "Move forward"
       },
-      "signIn": "Sign in to build",
-      "later": "Preview only: place the blocks yourself. An ordinary project never claims land."
+      "signIn": "Sign in to build"
     },
     "mailbox": {
       "fact": "Mailbox: {{label}}: {{value}}",
@@ -771,7 +793,7 @@ const world = {
       "UNDO_EXPIRED": "It is too late to undo this block.",
       "ON_FLAT": "Only bicycles and sleds can be placed on roads. Park cars on paving or land. Place street furniture on a pavement or floor. Keep slabs and bridges clear.",
       "FLAT_UNDER_BLOCK": "A road, a floor or a slab cannot go under a block.",
-      "NO_WALL": "Wall decor hangs on a full block: point at the side of a wall.",
+      "NO_WALL": "Wall decor hangs on a full block: point at the side of a wall. Windows take only shutters, a window box or an awning.",
       "HOLDS_DECOR": "Wall decor hangs on this block. Remove the decor first.",
       "WOULD_FLOAT": "Removing this block would leave blocks hanging in the air. Remove those first.",
       "NOTHING_ON_TOP": "Nothing can stand on this block: plants, trees, lamps, spires and similar shapes have no flat top.",
@@ -958,6 +980,39 @@ const world = {
     "marble_tiles": "Marble tiles",
     "checker_floor": "Checkered floor",
     "terracotta_floor": "Terracotta floor",
+    "oak_parquet": "Oak parquet",
+    "walnut_parquet": "Walnut herringbone",
+    "floorboards": "Floorboards",
+    "tatami": "Tatami",
+    "slate_floor": "Slate floor",
+    "wall_rug": "Wall carpet",
+    "wall_rifle": "Hunting rifle",
+    "wall_tv": "Television",
+    "wall_mirror": "Mirror",
+    "wall_guitar": "Guitar",
+    "photo_frames": "Family photos",
+    "wall_sconce": "Sconce",
+    "neon_sign": "Neon sign",
+    "satellite_dish": "Satellite dish",
+    "birdhouse": "Birdhouse",
+    "sofa": "Sofa",
+    "armchair": "Armchair",
+    "dining_table": "Table",
+    "chair": "Chair",
+    "bed": "Bed",
+    "wardrobe": "Wardrobe",
+    "fireplace": "Fireplace",
+    "floor_lamp": "Floor lamp",
+    "houseplant": "Houseplant",
+    "flower_bed": "Flower bed",
+    "sunflowers": "Sunflowers",
+    "picnic_table": "Picnic table",
+    "swing": "Swing",
+    "slide": "Slide",
+    "bollard": "Bollard",
+    "water_well": "Well",
+    "signpost": "Signpost",
+    "garden_lantern": "Garden lantern",
     "curb": "Curb",
     "stairs_stone": "Stone stairs",
     "stairs_wood": "Wooden stairs",

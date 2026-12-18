@@ -2,6 +2,7 @@ import type { TypingKeyState, TypingKeysCompleteRequest, TypingKeysResult, Typin
 import { DEFAULT_GOAL_WPM, typingGoal, type TypingLanguage } from '@typeguru/contracts';
 import type { KeyData } from './data.js';
 import { localDateIn } from './calendar.js';
+import { median } from './numbers.js';
 import {
     accuracyOutlookOf,
     accuracyScore,
@@ -142,11 +143,6 @@ const replayState = (settings: KeySettings): OwnerState => ({ ...emptyState(), .
 
 const recordsState = (records: readonly LessonRecord[], settings: KeySettings): OwnerState => foldRecords(records, undefined, replayState(settings));
 
-const median = (v: number[]): number => {
-    const s = [...v].sort((a, b) => a - b);
-    const m = Math.floor(s.length / 2);
-    return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
-};
 
 export interface KeysNow {
     keys: LessonKey[];

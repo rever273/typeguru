@@ -1,6 +1,6 @@
 import type { Context, Hono } from "hono";
 import { WorldBanRequestSchema, WorldBuildCelebrationSchema, type WorldBuildCelebration, WorldPresenceSchema, WorldPerfReportSchema, type WorldPerfReport, type WorldPerfReportRow, WorldBuildRequestSchema, WorldDestroyRequestSchema, WorldUndoRequestSchema, type WorldActionResult, type WorldAdminUser, type WorldBlockInfo, type WorldChangeTuple, type WorldChanges, type WorldChunks, type WorldFigures, type WorldMode, type WorldState, type WorldTile, type WorldTileIndex, type WorldWallet, WORLD_TILE_CHUNKS } from "@typeguru/contracts";
-import { ACHIEVEMENTS, blockType, letterPayment, buildFactor, isSpecial, isUnlocked, unlockNeed, unlockProgress, type UnlockProgress, buildPrice, buildShapeError, CATALOG_VERSION, cellKey, chunkOf, flatError, holdsDecor, isWallDecor, packChunk, removalKind, removalPrice, slotOf, wallBehind, wallError, floatingTypeIds, isFloating, SEA_PIECE_REACH, wouldFloat, WORLD, type Neighbour, type NeighbourAt, type PlacedBlock } from "@typeguru/core";
+import { ACHIEVEMENTS, blockType, letterPayment, buildFactor, isSpecial, isUnlocked, unlockNeed, type UnlockProgress, buildPrice, buildShapeError, CATALOG_VERSION, cellKey, chunkOf, flatError, holdsDecor, isWallDecor, packChunk, removalKind, removalPrice, slotOf, wallBehind, wallError, floatingTypeIds, isFloating, SEA_PIECE_REACH, wouldFloat, WORLD, type Neighbour, type NeighbourAt, type PlacedBlock } from "@typeguru/core";
 import type { ZodType } from "zod";
 import { isAdmin } from "./acquisition.js";
 import { communityForgetStatements, communityMergeStatements } from "./community.js";
@@ -23,16 +23,16 @@ import type { AppEnv, Deps, TileCache } from "./types.js";
  */
 
 /** chunks one request may ask for, changes one poll returns, land chunks the first view looks at */
-export const WORLD_LIMITS = { chunksPerRequest: 64, changesPerPoll: 500, landChunks: 2000, tilesPerIndex: 64 } as const;
+const WORLD_LIMITS = { chunksPerRequest: 64, changesPerPoll: 500, landChunks: 2000, tilesPerIndex: 64 } as const;
 /**
  * the first part of every tile key. A tile key is (last action id in the tile, its block count): unique as long as action ids only grow. After
  * a whole-world rollback (D1 Time Travel) ids are given again, so raise this number in the same deploy: every cached tile is then left behind.
  */
-export const WORLD_TILE_EPOCH = 1;
+const WORLD_TILE_EPOCH = 1;
 /** how long a browser and the edge keep a tile under its key (it never changes under that key; the epoch covers a rollback) */
-export const WORLD_TILE_MAX_AGE = 7 * 86_400;
+const WORLD_TILE_MAX_AGE = 7 * 86_400;
 /** the per-data-centre cache of tiles (the Cache API of Cloudflare; tests replace it) */
-export const cloudflareTileCache: TileCache = {
+const cloudflareTileCache: TileCache = {
   async match(key) {
     try {
       const hit = await caches.default.match(new Request(key));
@@ -185,7 +185,7 @@ const RULE_TEXT: Record<string, string> = {
   PLOT_TAKEN: "Another home was protected here first",
 };
 /** the trigger's code inside a D1 error message, or null for any other failure */
-export const ruleCodeOf = (e: unknown): string | null => {
+const ruleCodeOf = (e: unknown): string | null => {
   const text = e instanceof Error ? e.message : String(e);
   return Object.keys(RULE_STATUS).find((code) => text.includes(code)) ?? null;
 };
@@ -330,9 +330,9 @@ const isOverdraft = (e: unknown): boolean => /CHECK constraint failed: count >= 
 const neighbourOf = (r: Record<string, unknown> | undefined, owner: string): Neighbour | undefined => (r ? { id: n(r.id), mine: r.creator_id != null && String(r.creator_id) === owner } : undefined);
 const adminOnly = (): ApiError => new ApiError(403, "NOT_ADMIN", RULE_TEXT.NOT_ADMIN!);
 
-export const ruleError = (code: string, details?: unknown): ApiError => new ApiError(RULE_STATUS[code] ?? 409, code, RULE_TEXT[code] ?? code, details);
+const ruleError = (code: string, details?: unknown): ApiError => new ApiError(RULE_STATUS[code] ?? 409, code, RULE_TEXT[code] ?? code, details);
 
-export async function smallBody<T>(c: Context<AppEnv>, schema: ZodType<T>, max = MAX_BODY_BYTES): Promise<T> {
+async function smallBody<T>(c: Context<AppEnv>, schema: ZodType<T>, max = MAX_BODY_BYTES): Promise<T> {
   if (Number(c.req.header("Content-Length") ?? 0) > max) throw new ApiError(413, "PAYLOAD_TOO_LARGE", "The request is too large");
   const text = await c.req.text();
   if (text.length > max) throw new ApiError(413, "PAYLOAD_TOO_LARGE", "The request is too large");
@@ -1056,13 +1056,18 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
       ),
       s.prepare(crowd ? "SELECT costume, COUNT(*) AS online FROM world_presence WHERE seen_ms >= ?1 GROUP BY costume"
         : "SELECT COUNT(*) AS online FROM world_presence WHERE seen_ms >= ?1", now - PRESENCE_ONLINE_MS),
-      ...(crowd ? [s.prepare("SELECT kind, seen_ms FROM world_celebrations WHERE seen_ms >= ?1", now - 150_000)] : []),
+      ...(crowd ? [s.prepare("SELECT kind, seen_ms, x, y, z FROM world_celebrations WHERE seen_ms >= ?1 ORDER BY seen_ms DESC", now - 150_000)] : []),
       ...(crowd ? [s.prepare("SELECT id, x, y, z FROM world_build_celebrations WHERE seen_ms >= ?1 ORDER BY seen_ms DESC LIMIT 24", now - 150_000)] : []),
     ]);
     if (crowd) {
       const costumes = count!.results.flatMap(row => Array<number>(n(row.online)).fill(n(row.costume)));
+      const latestFirework = events!.results.find((row) =>
+        n(row.seen_ms) > now - 60_000 && row.x != null && row.y != null && row.z != null);
       return c.json({ online: costumes.length, costumes, you: costume,
         events: Object.fromEntries(events!.results.map(row => [row.kind, n(row.seen_ms)])),
+        ...(latestFirework ? { firework: {
+          kind: latestFirework.kind, at: n(latestFirework.seen_ms), x: n(latestFirework.x), y: n(latestFirework.y), z: n(latestFirework.z),
+        } } : {}),
         ...(builds!.results.length ? { builds: builds!.results } : {}) });
     }
     return c.json({ online: n(count!.results[0]?.online) });

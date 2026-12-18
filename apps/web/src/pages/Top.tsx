@@ -32,6 +32,28 @@ const buildTimeText = (ms: number): string => {
 };
 
 /** The second table of Top: TypeWorld builders, ranked by blocks placed (the server's order) */
+
+/** the typing languages of a row as flags, then its level emblem: two cells shared by both boards */
+function LayoutsAndLevel({ langs, level }: { langs: readonly TypingLanguage[]; level: number }) {
+    return (
+        <>
+            <td>
+                <span className="top-layouts">
+                    {langs.map((l) => (
+                        <span key={l} title={TYPING[l].name}>
+                            <Flag code={TYPING[l].flag} decorative />
+                            <span className="visually-hidden">{TYPING[l].name}</span>
+                        </span>
+                    ))}
+                </span>
+            </td>
+            <td className="top-level">
+                <LevelEmblem level={level} />
+                <span className="visually-hidden">{level}</span>
+            </td>
+        </>
+    );
+}
 function BuildersTable() {
     const { t } = useTranslation();
     const admins = useAdminSeeds();
@@ -57,20 +79,7 @@ function BuildersTable() {
             <td>{r.blocks}</td>
             <td>{r.pace === null ? '—' : r.pace.toFixed(1)}</td>
             <td>{buildTimeText(r.buildMs)}</td>
-            <td>
-                <span className="top-layouts">
-                    {r.langs.map((l) => (
-                        <span key={l} title={TYPING[l].name}>
-                            <Flag code={TYPING[l].flag} decorative />
-                            <span className="visually-hidden">{TYPING[l].name}</span>
-                        </span>
-                    ))}
-                </span>
-            </td>
-            <td className="top-level">
-                <LevelEmblem level={r.level} />
-                <span className="visually-hidden">{r.level}</span>
-            </td>
+            <LayoutsAndLevel langs={r.langs} level={r.level} />
         </tr>
     );
     if (error) return <p role="alert">{error.text()}</p>;
@@ -273,20 +282,7 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
                 {r.demo && !r.name.endsWith(' (Demo)') && <small className="badge muted">{t('top.demo')}</small>}
                 {r.country && <Flag code={r.country} />}
             </td>
-            <td>
-                <span className="top-layouts">
-                    {r.langs.map((l) => (
-                        <span key={l} title={TYPING[l].name}>
-                            <Flag code={TYPING[l].flag} decorative />
-                            <span className="visually-hidden">{TYPING[l].name}</span>
-                        </span>
-                    ))}
-                </span>
-            </td>
-            <td className="top-level">
-                <LevelEmblem level={r.level} />
-                <span className="visually-hidden">{r.level}</span>
-            </td>
+            <LayoutsAndLevel langs={r.langs} level={r.level} />
             {board === 'level' && <td>{r.xp}</td>}
             <td>{topSpeed(r.wpm, unit, false)}</td>
             <td>{r.accuracy === null ? '—' : `${r.accuracy.toFixed(1)}%`}</td>

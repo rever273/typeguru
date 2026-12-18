@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { Walkers, walkways } from "../src/world/walkers";
+import { planWalk, Walkers, walkways } from "../src/world/walkers";
 import { portalRects } from "../src/world/portals";
 import { Fog, Vector3 } from "three";
 import { BLOCK_CATEGORIES, BLOCK_TYPES, packChunk, unpackChunk } from "@typeguru/core";
@@ -116,6 +116,72 @@ describe("sidewalk walkers", () => {
     expect(paths.size).toBe(8);
     expect(paths.get("1,1,0")?.neighbours).toHaveLength(2);
     expect(walkways(tiles, (x, y, z) => x === 1 && y === 2 && z === 0).size).toBe(0);
+  });
+  it("D202: a door joins a home's floor to the street outside, but not to tiles at its sides", () => {
+    // a street along z = 0 (x 0..9), the door at (4, 1, -1) facing +z, a 3x3 parquet room behind it (z -2..-4)
+    const street = Array.from({ length: 10 }, (_, x) => ({ x, y: 1, z: 0 }));
+    const room = [3, 4, 5].flatMap(x => [-2, -3, -4].map(z => ({ x, y: 1, z })));
+    const side = { x: 3, y: 1, z: -1 };
+    const door = { x: 4, y: 1, z: -1, rot: 0 };
+    const none = () => undefined;
+    expect(walkways([...street, ...room], none).has("4,1,-3")).toBe(true);
+    const joined = walkways([...street, ...room, side], none, [door]);
+    expect(joined.get("4,1,-1")?.neighbours.map(n => `${n.x},${n.z}`).sort()).toEqual(["4,-2", "4,0"]);
+    // without a floor on both sides a door is no way through
+    expect(walkways(street, none, [door]).has("4,1,-1")).toBe(false);
+  });
+  it("walks past mailboxes and traffic lights without crossing their centres", () => {
+    const crowd = new Walkers();
+    const pavement = Array.from({ length: 12 }, (_, x) => ({ x, y: 1, z: 0, type: "sidewalk" }));
+    const at = (x: number, y: number, z: number) => {
+      if (y !== 2 || z !== 0 || x !== 3 && x !== 4) return undefined;
+      return { x, y, z, type: x === 3 ? "mailbox" : "traffic_light", rot: 0 };
+    };
+    const random = vi.spyOn(Math, "random").mockReturnValue(0);
+    try {
+      for (const tile of pavement) crowd.edit(tile, true, at);
+      crowd.sync(1, at);
+      const mesh = crowd.group.children[0] as import("three").InstancedMesh;
+      let passed = false;
+      for (let i = 0; i < 180; i++) {
+        crowd.step(0.1);
+        const x = mesh.instanceMatrix.array[12]!;
+        const z = mesh.instanceMatrix.array[14]!;
+        if (x > 4.5) passed = true;
+        if (Math.min(Math.abs(x - 3), Math.abs(x - 4)) < 0.2) expect(z).toBeGreaterThan(0.3);
+      }
+      expect(passed).toBe(true);
+    } finally {
+      random.mockRestore();
+      crowd.dispose();
+    }
+  });
+
+  it("chooses connected destinations on different branches within the home area", () => {
+    const row = Array.from({ length: 12 }, (_, x) => ({ x, y: 1, z: 0 }));
+    const column = Array.from({ length: 10 }, (_, i) => ({ x: 5, y: 1, z: i + 1 }));
+    const paths = walkways([...row, ...column], clear);
+    const home = { x: 5, z: 0, radius: 5 };
+    const start = paths.get("5,1,0")!;
+    const previous = paths.get("4,1,0")!;
+    const random = vi.spyOn(Math, "random").mockReturnValue(0);
+    try {
+      const east = planWalk(start, previous, [], home);
+      const north = planWalk(start, previous, ["9,1,0", "10,1,0"], home);
+      expect(east[0]).toMatchObject({ x: 9, z: 0 });
+      expect(north[0]).toMatchObject({ x: 5, z: 4 });
+      for (const route of [east, north]) {
+        let at = start;
+        for (const next of route.toReversed()) {
+          expect(at.neighbours).toContain(next);
+          expect(Math.abs(next.x - home.x)).toBeLessThanOrEqual(home.radius);
+          expect(Math.abs(next.z - home.z)).toBeLessThanOrEqual(home.radius);
+          at = next;
+        }
+      }
+    } finally {
+      random.mockRestore();
+    }
   });
   it("updates a single crowd mesh when presence or the pavement changes", () => {
     const crowd = new Walkers();

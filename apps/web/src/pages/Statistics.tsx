@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import * as api from "../api";
-import i18n, { currentLocale } from "../i18n";
+import { currentLocale } from "../i18n";
 import { errorNote, type Note } from "../i18n/errors";
 import type { Stats, StatsDays } from "../api";
 import type { TypingLanguage } from "@typeguru/contracts";
@@ -11,15 +11,11 @@ import { fmtSpeed, useSpeedUnit, type SpeedUnit } from "../components/KeyMeters"
 import { speedValue } from "../components/statsSpeed";
 import { SpeedUnitSwitch } from "../components/SpeedUnitSwitch";
 import { CumulativeCharacters } from "../components/CharacterCharts";
-import { fmtTotalTime } from "../format";
+import { fmtDay, fmtTotalTime } from "../format";
 import { KeyboardSection } from "./TypingKeyboardAnalytics";
-import { KeyChips } from "./KeyBuilder";
+import { KeyChips } from "../components/KeyChips";
 import { PairKeyboard } from "../components/TypingKeyboard";
 import { StatsSummary } from "../components/StatsSummary";
-
-/** a day point (a plain date, or a per-day point at noon UTC) is that calendar day; a lesson point is the local date it ended on */
-const fmtDay = (iso: string, perDay = true) => (perDay || iso.length <= 10 ? new Date(iso.slice(0, 10) + "T00:00:00") : new Date(iso)).toLocaleDateString(currentLocale(), { day: "numeric", month: "short" });
-
 
 const PERIODS: Array<{ id: StatsDays; label: string }> = [
   { id: "7", label: "stats.days7" },
@@ -37,7 +33,6 @@ export function Statistics({ onNavigate }: { onNavigate: (path: string) => void 
   const [data, setData] = useState<Stats | null>(null);
   const [error, setError] = useState<Note | null>(null);
   const { t } = useTranslation();
-  const locale = currentLocale();
   // the Log in note is for guests only
   const [guest, setGuest] = useState(false);
   useEffect(() => {

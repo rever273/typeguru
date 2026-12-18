@@ -1,6 +1,6 @@
 import type { MonumentCell } from "./index.js";
 import { WORLD } from "../world.js";
-import { FILLED, hash, onWall, riseRot, Cells, island } from "./cells.js";
+import { FILLED, hash, onWall, riseRot, Cells } from "./cells.js";
 
 /**
  * The Great Wall: a wavy wall of grey brick along the crest of a long mountain ridge from (-158, -286) to (90, -345), its walkway stepping

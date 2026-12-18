@@ -45,7 +45,7 @@ export function shouldNotifyMessage(message: ChatMessage, enabled: boolean, mySe
 }
 
 /** the close codes of the room that mean "do not just retry blindly" (see CHAT_CLOSE) */
-export type CloseAction = "retry" | "retry-now" | "stop-full" | "stop";
+type CloseAction = "retry" | "retry-now" | "stop-full" | "stop";
 export function actionForClose(code: number): CloseAction {
   if (code === 4001) return "stop-full";
   // the permission ended, or the person signed out elsewhere: connect again at once and be checked again (a signed-out person comes back as a guest)

@@ -6,7 +6,7 @@ import { TypingLanguageSchema, type TypingKeysStartResponse, type TypingKeyState
  */
 const KEY = "tg.lastKeys";
 
-export interface LastKeys {
+interface LastKeys {
   /** absent in what an older version remembered */
   lang?: TypingLanguage;
   open: string[];

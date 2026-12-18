@@ -6,6 +6,9 @@ import { BLOCK_TYPES, cellKey, FLOOR_HEIGHT, isRoadway, restsOnFloor } from "@ty
 const walkable = new Set(BLOCK_TYPES.filter(t =>
   t.cat === "roads" && t.shape === "floor" && (!isRoadway(t.id) || t.id === "crosswalk")
 ).map(t => t.id));
+const narrowFixtures = new Set(BLOCK_TYPES.filter(t =>
+  ["trafficLight", "mailbox", "roadSign", "lamp", "bollard", "signpost", "gardenLantern", "hydrant"].includes(t.shape)
+).map(t => t.id));
 const gestures = ["scratch", "stretch", "bend", "read", "type", "stumble"] as const;
 type Gesture = typeof gestures[number] | "sit" | "knock" | "visit" | "wave" | "talk" | "clap" | Reaction;
 type Fixture = Tile & { type: string; rot: number };
@@ -16,25 +19,39 @@ const directions = [[0, 1], [1, 0], [0, -1], [-1, 0]] as const;
 const LETTER_DURATION = 1.8;
 
 type Tile = { x: number; y: number; z: number };
-type Path = Tile & { neighbours: Path[] };
+type Path = Tile & { neighbours: Path[]; bypass: boolean };
+type WalkArea = { x: number; z: number; radius: number };
+const BYPASS_OFFSET = 0.36;
 
 /** the fewest joined pavement tiles a walker uses: a smaller patch is a terrace or a porch, not a street */
-export const MIN_WALKWAY = 8;
+const MIN_WALKWAY = 8;
 
-export function walkways(tiles: Iterable<Tile>, occupied: (x: number, y: number, z: number) => unknown) {
+export function walkways(tiles: Iterable<Tile>, occupied: (x: number, y: number, z: number) => unknown, doorways: Iterable<Tile & { rot: number }> = []) {
   const nodes = new Map<string, Path>();
   for (const { x, y, z } of tiles) {
-    if (!occupied(x, y + 1, z)) nodes.set(cellKey(x, y, z), { x, y, z, neighbours: [] });
+    const fixture = occupied(x, y + 1, z);
+    const bypass = Boolean(fixture && typeof fixture === "object" && "type" in fixture && narrowFixtures.has(String(fixture.type)));
+    if (!fixture || bypass) nodes.set(cellKey(x, y, z), { x, y, z, neighbours: [], bypass });
   }
+  const join = (node: Path, other: Path | undefined) => {
+    if (!other) return;
+    node.neighbours.push(other);
+    other.neighbours.push(node);
+  };
   for (const node of nodes.values()) {
     const { x, y, z } = node;
-    for (const key of [cellKey(x + 1, y, z), cellKey(x, y, z + 1)]) {
-      const other = nodes.get(key);
-      if (other) {
-        node.neighbours.push(other);
-        other.neighbours.push(node);
-      }
-    }
+    for (const key of [cellKey(x + 1, y, z), cellKey(x, y, z + 1)]) join(node, nodes.get(key));
+  }
+  // a door is a way through its wall (D202): it joins the floor in front of it to the floor behind it, and nothing at its sides
+  for (const { x, y, z, rot } of doorways) {
+    const [dx, dz] = directions[rot & 3]!;
+    const front = nodes.get(cellKey(x + dx, y, z + dz));
+    const back = nodes.get(cellKey(x - dx, y, z - dz));
+    if (!front || !back) continue;
+    const door: Path = { x, y, z, neighbours: [], bypass: false };
+    nodes.set(cellKey(x, y, z), door);
+    join(door, front);
+    join(door, back);
   }
   const seen = new Set<Path>();
   for (const start of nodes.values()) {
@@ -54,7 +71,36 @@ export function walkways(tiles: Iterable<Tile>, occupied: (x: number, y: number,
 /** TG_013 stage 9: a home keeps a person of its own only when a real sidewalk runs by it: at least this many walkway tiles within two cells of its plot */
 export const HOME_FRONT_MIN = 4;
 /** the person stays within this many cells (each way) of the sidewalk tile nearest the home */
-export const HOME_WALK_RADIUS = 8;
+export const HOME_WALK_RADIUS = 100;
+
+const inArea = (node: Tile, area?: WalkArea) =>
+  !area || (Math.abs(node.x - area.x) <= area.radius && Math.abs(node.z - area.z) <= area.radius);
+
+/** Plan only on connected, loaded pavement. Return the steps in pop order. */
+export function planWalk(start: Path, previous: Path, recent: readonly string[], area?: WalkArea): Path[] {
+  const first = start.neighbours.filter(node => inArea(node, area));
+  const forward = first.filter(node => node !== previous);
+  const queue: { node: Path; depth: number }[] = (forward.length ? forward : first).map(node => ({ node, depth: 1 }));
+  const parents = new Map<Path, Path>([[start, start]]);
+  for (const { node } of queue) parents.set(node, start);
+  for (let i = 0; i < queue.length; i++) {
+    const { node, depth } = queue[i]!;
+    if (depth >= 24) continue;
+    for (const next of node.neighbours) {
+      if (queue.length >= 256) break;
+      if (parents.has(next) || !inArea(next, area)) continue;
+      parents.set(next, node);
+      queue.push({ node: next, depth: depth + 1 });
+    }
+  }
+  const unexplored = queue.filter(({ node, depth }) => depth >= 4 && !recent.includes(keyOf(node)));
+  const distant = queue.filter(({ depth }) => depth >= 4);
+  const choices = unexplored.length ? unexplored : distant.length ? distant : queue.slice(-1);
+  if (!choices.length) return [];
+  const route: Path[] = [];
+  for (let node = pick(choices).node; node !== start; node = parents.get(node)!) route.push(node);
+  return route;
+}
 export interface HomeResident {
   key: string;
   plot: readonly [number, number, number, number];
@@ -85,12 +131,12 @@ export function homeSidewalk(plot: readonly [number, number, number, number], pa
   return anchor && front >= HOME_FRONT_MIN ? { anchor, radius: HOME_WALK_RADIUS } : null;
 }
 /** a finished home a passing walker may visit: its public key and plot [x0, z0, x1, z1] */
-export interface VisitHome {
+interface VisitHome {
   key: string;
   plot: readonly [number, number, number, number];
 }
 /** where a walker standing on a pavement tile can visit: a door of a finished home next to the tile, or behind one free cell */
-export interface VisitSpot {
+interface VisitSpot {
   key: string;
   door: Fixture;
   dx: number;
@@ -152,7 +198,7 @@ const parts = 12;
 /** D173: at most this many walkers however many pages are online (each one is ~20 boxes a frame) */
 export const MAX_WALKERS = 40;
 /** TG_013 stage 9: at most this many of them are anchored to a home (they count inside MAX_WALKERS) */
-export const MAX_RESIDENTS = 12;
+const MAX_RESIDENTS = 12;
 const accessories = 8;
 function spawn(from: Path, code: number) {
   const outfit = outfits[code % 10]!;
@@ -173,7 +219,9 @@ function spawn(from: Path, code: number) {
 type Visit = { key: string; sx: number; sz: number; kx: number; kz: number; ix: number; iz: number; walk: number; fired: boolean };
 type Person = ReturnType<typeof spawn> & {
   partner?: Person | null;
-  home?: { key: string; x: number; z: number; radius: number };
+  home?: WalkArea & { key: string };
+  route?: Path[];
+  recent?: string[];
   /** this page's own walker: only its visits are reported */
   own?: boolean;
   visit?: Visit;
@@ -184,13 +232,27 @@ type Person = ReturnType<typeof spawn> & {
 };
 const laneX = (p: Person) => (p.to.z - p.from.z) * p.lane;
 const laneZ = (p: Person) => (p.from.x - p.to.x) * p.lane;
+const arriveX = (p: Person) => p.to.bypass ? BYPASS_OFFSET : laneX(p);
+const arriveZ = (p: Person) => p.to.bypass ? BYPASS_OFFSET : laneZ(p);
 const turnAt = (p: Person) => {
   const t = p.turn!, c = Math.cos(t.s * t.a), n = Math.sin(t.s * t.a);
   return { x: t.lx * c - t.lz * n, z: t.lx * n + t.lz * c };
 };
-const worldX = (p: Person) => p.turn ? p.from.x + turnAt(p).x : p.from.x + (p.to.x - p.from.x) * p.progress +
+// At a narrow fixture the edge port is off-centre. The two halves of
+// the segment join at that port instead of cutting diagonally through the post.
+function bypassAxis(p: Person, axis: "x" | "z", startOffset: number, endOffset: number) {
+  const from = p.from[axis], to = p.to[axis];
+  const start = from + (p.from.bypass ? BYPASS_OFFSET : startOffset);
+  const end = to + endOffset;
+  const edge = from === to ? from + BYPASS_OFFSET : (from + to) / 2;
+  return p.progress < 0.5 ? THREE.MathUtils.lerp(start, edge, p.progress * 2)
+    : THREE.MathUtils.lerp(edge, end, p.progress * 2 - 1);
+}
+const worldX = (p: Person) => p.turn ? p.from.x + turnAt(p).x
+  : p.from.bypass || p.to.bypass ? bypassAxis(p, "x", p.offsetX, arriveX(p)) : p.from.x + (p.to.x - p.from.x) * p.progress +
   THREE.MathUtils.lerp(p.offsetX, laneX(p), THREE.MathUtils.smoothstep(p.progress, 0, 0.36));
-const worldZ = (p: Person) => p.turn ? p.from.z + turnAt(p).z : p.from.z + (p.to.z - p.from.z) * p.progress +
+const worldZ = (p: Person) => p.turn ? p.from.z + turnAt(p).z
+  : p.from.bypass || p.to.bypass ? bypassAxis(p, "z", p.offsetZ, arriveZ(p)) : p.from.z + (p.to.z - p.from.z) * p.progress +
   THREE.MathUtils.lerp(p.offsetZ, laneZ(p), THREE.MathUtils.smoothstep(p.progress, 0, 0.36));
 
 function pause(p: Person, gesture: Gesture, duration: number, facing: number) {
@@ -237,6 +299,7 @@ export class Walkers {
   onVisit?: (key: string) => void;
   readonly group = new THREE.Group();
   private readonly tiles = new Set<Tile>();
+  private readonly doorways = new Set<Tile & { rot: number }>();
   private paths = new Map<string, Path>();
   private people: Person[] = [];
   private dirty = false;
@@ -255,6 +318,10 @@ export class Walkers {
     if (walkable.has(block.type)) {
       if (added) this.tiles.add(block);
       else this.tiles.delete(block);
+    } else if (doors.has(block.type)) {
+      const door = block as Tile & { type: string; rot?: number };
+      if (added) this.doorways.add({ x: door.x, y: door.y, z: door.z, rot: door.rot ?? 0 });
+      else for (const d of this.doorways) if (d.x === door.x && d.y === door.y && d.z === door.z) this.doorways.delete(d);
     } else if (block.type !== "bench" && !doors.has(block.type) &&
       (this.dirty || !this.tiles.size || !walkable.has(at(block.x, block.y - 1, block.z)?.type ?? ""))) return;
     this.dirty = true;
@@ -279,7 +346,8 @@ export class Walkers {
     this.changed = false;
     this.codes = codes;
     this.homes = homes;
-    if (this.dirty) this.paths = walkways(this.tiles, occupied);
+    const changedPaths = this.dirty;
+    if (changedPaths) this.paths = walkways(this.tiles, occupied, this.doorways);
     this.dirty = false;
     this.count = count;
     const available = [...this.paths.values()];
@@ -338,10 +406,12 @@ export class Walkers {
       const to = this.paths.get(keyOf(person.to));
       const a = person.home ? wanted.get(person.home.key) : undefined;
       if (a) {
+        if (person.home?.x !== a.anchor.x || person.home.z !== a.anchor.z) person.route = undefined;
         person.home = { key: a.key, x: a.anchor.x, z: a.anchor.z, radius: a.radius };
         wanted.delete(a.key);
       }
-      if (from && to) {
+      if (changedPaths) person.route = undefined;
+      if (from && to && from.neighbours.includes(to) && inArea(from, person.home) && inArea(to, person.home)) {
         person.from = from;
         person.to = to;
         used.add(from);
@@ -349,6 +419,11 @@ export class Walkers {
         resume(person);
         person.from = a ? a.anchor : pick(available);
         person.to = pick(person.from.neighbours);
+        person.turn = undefined;
+        person.route = undefined;
+        person.progress = 0;
+        person.offsetX = person.from.bypass ? BYPASS_OFFSET : laneX(person);
+        person.offsetZ = person.from.bypass ? BYPASS_OFFSET : laneZ(person);
         used.add(person.from);
       }
     }
@@ -547,14 +622,15 @@ export class Walkers {
       }
       if (p.progress >= 1) {
         p.progress--;
-        let options = p.to.neighbours.filter(n => n !== p.from);
-        const home = p.home;
-        if (home) options = options.filter(n => Math.abs(n.x - home.x) <= home.radius && Math.abs(n.z - home.z) <= home.radius);
-        const next = options.length ? pick(options) : p.from;
-        p.offsetX = laneX(p);
-        p.offsetZ = laneZ(p);
+        const recent = (p.recent ??= []);
+        recent.push(keyOf(p.to));
+        if (recent.length > 14) recent.shift();
+        if (!p.route?.length) p.route = planWalk(p.to, p.from, recent, p.home);
+        const next = p.route.pop() ?? p.from;
+        p.offsetX = arriveX(p);
+        p.offsetZ = arriveZ(p);
         const dead = next === p.from;
-        if (dead) {
+        if (dead && !p.to.bypass) {
           // tangent at the start of the circle must point along the walking direction
           const lx = p.offsetX, lz = p.offsetZ;
           const along = (p.to.x - p.from.x) * -lz + (p.to.z - p.from.z) * lx;
@@ -563,8 +639,8 @@ export class Walkers {
         p.from = p.to;
         p.to = next;
         if (dead) p.progress = 0;
-        else if (this.knockIn(p)) p.progress = 0;
-        else if (p.cooldown === 0 && Math.random() < 0.2) {
+        if (this.knockIn(p)) p.progress = 0;
+        else if (!dead && p.cooldown === 0 && Math.random() < 0.2) {
           p.progress = 0;
           this.stop(p);
         }

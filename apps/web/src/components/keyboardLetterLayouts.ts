@@ -5,8 +5,8 @@
  * THIRD_PARTY_NOTICES.md.
  * A layout only changes the drawing and the finger hints; the lessons, the progress and the statistics do not depend on it.
  */
-export interface LetterRows { digits: string; top: string; home: string; bottom: string; backslash?: string }
-export interface LetterLayout {
+interface LetterRows { digits: string; top: string; home: string; bottom: string; backslash?: string }
+interface LetterLayout {
   lang: "en" | "ru" | "es";
   /** the layout's own name, a proper noun; the settings translate it under settings.layout_<id> */
   name: string;

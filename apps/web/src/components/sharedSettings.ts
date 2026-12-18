@@ -2,7 +2,7 @@ import { MAX_TRAINING_WPM, MIN_UNLOCK_WPM, TYPING_LANGUAGES, type TypingLanguage
 import type { TypingSettings } from '@typeguru/contracts';
 
 /** the lesson settings a link can carry; each one is checked and rounded to the step of its slider, anything else in the link is ignored */
-export type SharedSettings = {
+type SharedSettings = {
     lang?: TypingLanguage;
     words?: number;
     capitals?: number;

@@ -14,7 +14,7 @@ import type { AppEnv } from "./types.js";
  */
 
 /** a run takes at most this many queued lessons and places at most this many blocks (the rest waits for the next minute) */
-export const COMMUNITY_LIMITS = { lessonsPerRun: 400, blocksPerRun: 1500 } as const;
+const COMMUNITY_LIMITS = { lessonsPerRun: 400, blocksPerRun: 1500 } as const;
 
 const n = (v: unknown): number => Number(v ?? 0);
 /** columns per statement when a design's columns are reserved */
@@ -80,7 +80,7 @@ function openingStatements(s: Store, slug: string): D1PreparedStatement[] {
   return out;
 }
 
-export interface CommunityRun {
+interface CommunityRun {
   reserved?: string[];
   started?: string;
   placed: number;

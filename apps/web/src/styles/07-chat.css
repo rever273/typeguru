@@ -54,3 +54,30 @@
 @media (max-width: 40rem) {
     .chat-tools { display: inline-flex; width: 100%; flex-wrap: wrap; }
 }
+.chat-survey {
+  margin-top: 0.75rem;
+  min-width: 0;
+  padding: 1rem;
+}
+.chat-survey h2 { font-size: 1rem; }
+.chat-survey summary { cursor: pointer; font-weight: 600; }
+.chat-survey-options { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-block: 0.5rem; }
+.chat-survey-rating { display: inline-flex; align-items: center; gap: 0.45rem; }
+.chat-survey-rating .pi { font-size: 1.25em; --icon-detail: currentColor; }
+@media (forced-colors: none) {
+    .chat-survey-rating .pi::before { background-color: var(--icon-detail-default); }
+}
+.chat-survey textarea { display: block; width: 100%; max-width: 32rem; margin-block: 0.5rem; }
+.chat-survey-admin[open] > summary { margin-block-end: 1rem; }
+.chat-survey-table { overflow-x: auto; border: 1px solid var(--border); border-radius: 0.65rem; }
+.chat-survey-table table { width: 100%; min-width: 44rem; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.chat-survey-table :is(th, td) { padding: 0.65rem 0.5rem; text-align: center; }
+.chat-survey-table thead { background: var(--surface-2); font-size: 0.8rem; }
+.chat-survey-table tbody tr { border-top: 1px solid var(--border); }
+.chat-survey-table tbody tr:hover { background: var(--surface-2); }
+.chat-survey-table tr > th:first-child { width: 30%; padding-inline: 0.85rem; text-align: start; }
+.chat-survey-table tbody th { font-weight: 500; }
+.chat-survey-distribution { display: grid; grid-template-columns: repeat(5, minmax(1.9rem, 1fr)); gap: 0.2rem; }
+.chat-survey-distribution > span { display: grid; padding: 0.2rem; border: 1px solid var(--border); border-radius: 0.3rem; }
+.chat-survey-distribution > span > span { color: var(--muted); font-size: 0.7rem; }
+.chat-survey-comment { white-space: pre-wrap; overflow-wrap: anywhere; }

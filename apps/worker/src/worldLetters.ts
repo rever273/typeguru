@@ -16,10 +16,10 @@ import type { AppEnv, Deps } from "./types.js";
 
 const n = (v: unknown): number => Number(v ?? 0);
 /** accounts and languages folded per cron run, and lessons per account and language (the rest waits for the next run) */
-export const LETTER_FOLD_ROWS = 40;
-export const LETTER_FOLD_LESSONS = 200;
+const LETTER_FOLD_ROWS = 40;
+const LETTER_FOLD_LESSONS = 200;
 /** lessons folded in one run in all (a backlog after an outage is worked off over several runs, the oldest cursors first) */
-export const LETTER_RUN_LESSONS = 300;
+const LETTER_RUN_LESSONS = 300;
 
 const drops = (rows: Array<Record<string, unknown>>): Array<[number, LetterLang, string]> =>
   rows.flatMap((r) => (isLetterLang(r.lang) ? [[n(r.id), r.lang, String(r.letter)] as [number, LetterLang, string]] : []));

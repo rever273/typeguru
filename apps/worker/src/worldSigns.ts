@@ -6,17 +6,17 @@ import { isAdmin } from "./acquisition.js";
 import { ApiError } from "./errors.js";
 import { hit, LIMITS } from "./limits.js";
 import { accountOf, type Account } from "./owner.js";
-import { checkSignText } from "./signText.js";
+import { checkSignText } from "@typeguru/core/bad-words";
 import type { AppEnv, Deps } from "./types.js";
 
 /**
  * D196: the texts of name boards (migration 0051). Anybody reads them; the first signed-in account with a confirmed address writes a board's
  * text and is then the only one who may change or erase it (an administrator may erase any). The writer comes from the session only. The text
- * is checked here (signText.ts) and refused, never masked. Removing the board deletes its text (ON DELETE CASCADE).
+ * is checked here (@typeguru/core/bad-words) and refused, never masked. Removing the board deletes its text (ON DELETE CASCADE).
  */
 
 /** boards whose texts one request may ask for (the page asks for the boards in view, in batches) */
-export const SIGN_TEXTS_PER_REQUEST = 60;
+const SIGN_TEXTS_PER_REQUEST = 60;
 
 const ID = /^[1-9][0-9]{0,15}$/;
 

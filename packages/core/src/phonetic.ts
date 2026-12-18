@@ -1,5 +1,7 @@
 /** Pseudo-word generation from letter transitions. See THIRD_PARTY_NOTICES.md for attribution. */
 
+import { isRudeWord } from "./badWords/roots.js";
+
 const SPACE = 0x20;
 const MIN_LENGTH = 3;
 const MAX_LENGTH = 10;
@@ -138,12 +140,13 @@ export class PhoneticModel {
     return this.table.letterFrequencies();
   }
 
-  /** one pseudo-word from the allowed letters, started from a prefix with the focused letter when there is one; never a blacklisted word */
+  /** one pseudo-word from the allowed letters, started from a prefix with the focused letter when there is one; never a blacklisted word nor one with a rude root */
   /** `maxLength`: the longest word; without it, the historical rule (about MAX_LENGTH, sometimes longer) */
   nextWord(filter: KeyFilter, random: Rng, maxLength?: number): string {
     for (let i = 0; i < 20; i++) {
       const word = this.generate(filter, random, maxLength == null ? undefined : Math.max(MIN_LENGTH, maxLength));
-      if (word.length > 0 && !this.blacklist.has(word)) return word;
+      // D197: besides keybr's blacklist (whole words), no rude root anywhere in the word
+      if (word.length > 0 && !this.blacklist.has(word) && !isRudeWord(word)) return word;
     }
     return "";
   }

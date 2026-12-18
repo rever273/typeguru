@@ -48,7 +48,6 @@ export function colosseum(): MonumentCell[] {
       const dx = x - cx;
       const dz = z - cz;
       const k = ringOf(dx, dz);
-      const t = Math.atan2(dz / B, dx / A);
       // the outward normal of the ellipse here: arches span across it, the seats rise along it
       const nx = dx / (A * A);
       const nz = dz / (B * B);

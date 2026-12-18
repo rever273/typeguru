@@ -57,6 +57,8 @@ export function WorldGuidePanel({
     const { t } = useTranslation();
     const n = (v: number) => v.toLocaleString();
     const { phases, report, next } = view;
+    /** a material name that copies itself to the clipboard on a click */
+    const copyMaterial = (label: string) => <button type="button" className="world-guide-material" title={t('world.guide.copyMaterial')} onClick={() => void navigator.clipboard?.writeText(label).catch(() => {})} />;
     const phaseRow = (key: 'land' | 'structure' | 'planting') => {
         const p = phases[key];
         if (!p.total) return null;
@@ -123,7 +125,7 @@ export function WorldGuidePanel({
                             <Trans
                                 i18nKey="world.guide.nextBlock"
                                 values={{ name: name(next.type), x: next.x, y: next.y, z: next.z }}
-                                components={{ material: <button type="button" className="world-guide-material" title={t('world.guide.copyMaterial')} onClick={() => void navigator.clipboard?.writeText(name(next.type)).catch(() => {})} /> }}
+                                components={{ material: copyMaterial(name(next.type)) }}
                             />
                         )}
                         {next.kind === 'loading' && '…'}
@@ -131,7 +133,7 @@ export function WorldGuidePanel({
                             <Trans
                                 i18nKey="world.guide.nextBlocked"
                                 values={{ name: name(next.type), x: next.x, y: next.y, z: next.z }}
-                                components={{ material: <button type="button" className="world-guide-material" title={t('world.guide.copyMaterial')} onClick={() => void navigator.clipboard?.writeText(name(next.type)).catch(() => {})} /> }}
+                                components={{ material: copyMaterial(name(next.type)) }}
                             />{' '}
                             {t(`world.errors.${next.reason}`)}
                         </>}

@@ -6,7 +6,7 @@ import type { Store } from "./store.js";
  * marks the owners FIRST; this function then removes the history in bounded chunks. It never touches an owner it was not given, and every
  * statement reaches the rows through an index (the owner list travels as ONE json array parameter, so a chunk costs one round trip).
  */
-export interface EraseTuning {
+interface EraseTuning {
   /** rows removed per statement */
   chunk: number;
   /** statement batches that removed something, at most, in one call (D1 Free allows 50 queries per invocation) */
@@ -20,14 +20,14 @@ export interface EraseTuning {
  * its own rows through key_lessons_owner_finished.
  */
 const OWNERS = "owner_id IN (SELECT value FROM json_each(?1))";
-export const ERASE_XP_SQL = `DELETE FROM xp_events WHERE lesson_id IN (SELECT id FROM key_lessons WHERE ${OWNERS} AND status <> 'active' LIMIT ?2)`;
-export const ERASE_LESSONS_SQL = `DELETE FROM key_lessons WHERE id IN (SELECT id FROM key_lessons WHERE ${OWNERS} AND status <> 'active' AND NOT EXISTS (SELECT 1 FROM xp_events x WHERE x.lesson_id = key_lessons.id) LIMIT ?2)`;
-export const ERASE_ACTIVE_SQL = "DELETE FROM key_lessons WHERE owner_id IN (SELECT value FROM json_each(?1)) AND status = 'active'";
+const ERASE_XP_SQL = `DELETE FROM xp_events WHERE lesson_id IN (SELECT id FROM key_lessons WHERE ${OWNERS} AND status <> 'active' LIMIT ?2)`;
+const ERASE_LESSONS_SQL = `DELETE FROM key_lessons WHERE id IN (SELECT id FROM key_lessons WHERE ${OWNERS} AND status <> 'active' AND NOT EXISTS (SELECT 1 FROM xp_events x WHERE x.lesson_id = key_lessons.id) LIMIT ?2)`;
+const ERASE_ACTIVE_SQL = "DELETE FROM key_lessons WHERE owner_id IN (SELECT value FROM json_each(?1)) AND status = 'active'";
 /** the Test mode results (D134): no XP rows hang on them, so they go in plain chunks */
-export const ERASE_TESTS_SQL = "DELETE FROM typing_tests WHERE id IN (SELECT id FROM typing_tests WHERE owner_id IN (SELECT value FROM json_each(?1)) LIMIT ?2)";
-export const ERASE_DAILY_SQL = "DELETE FROM owner_daily WHERE (owner_id, lang, day) IN (SELECT owner_id, lang, day FROM owner_daily WHERE owner_id IN (SELECT value FROM json_each(?1)) LIMIT ?2)";
+const ERASE_TESTS_SQL = "DELETE FROM typing_tests WHERE id IN (SELECT id FROM typing_tests WHERE owner_id IN (SELECT value FROM json_each(?1)) LIMIT ?2)";
+const ERASE_DAILY_SQL = "DELETE FROM owner_daily WHERE (owner_id, lang, day) IN (SELECT owner_id, lang, day FROM owner_daily WHERE owner_id IN (SELECT value FROM json_each(?1)) LIMIT ?2)";
 
-export interface EraseResult {
+interface EraseResult {
   /** every XP row, lesson and daily row of these owners is gone */
   finished: boolean;
   /** finished lessons removed by this call */

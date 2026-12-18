@@ -1,7 +1,7 @@
 import type { Context, Hono } from "hono";
 import type { WorldTower } from "@typeguru/contracts";
 import { MONUMENTS } from "@typeguru/core/community";
-import { WORLD, TOWER, chunkOf, pickTowerSite, towerFootprint, type TowerSite } from "@typeguru/core";
+import { WORLD, chunkOf, pickTowerSite, towerFootprint, type TowerSite } from "@typeguru/core";
 import { ApiError } from "./errors.js";
 import { hit, LIMITS } from "./limits.js";
 import type { Store } from "./store.js";

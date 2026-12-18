@@ -9,11 +9,11 @@ import * as THREE from "three";
  * Everything is built from the home's own blocks, redrawn only when the data changes, and the only motion (rising smoke, a slow plaque pulse)
  * rides the engine's existing ambient step: nothing runs in reduced-motion or simple-graphics mode but a still picture.
  */
-export const WINDOWS_LIT_S = 600;
-export const SMOKE_S = 900;
-export const GLOW_S = 90;
+const WINDOWS_LIT_S = 600;
+const SMOKE_S = 900;
+const GLOW_S = 90;
 /** at most this many practising homes are decorated at once, and a plot is scanned up to this height */
-export const MAX_LIT_HOMES = 8;
+const MAX_LIT_HOMES = 8;
 const SCAN_HEIGHT = 16;
 
 export interface LitHome {

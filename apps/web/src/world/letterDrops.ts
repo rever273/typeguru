@@ -15,7 +15,7 @@ export interface DropHome {
   tree?: { x: number; z: number };
   letters: ReadonlyArray<readonly [number, string, string]>;
 }
-export interface DropSpot {
+interface DropSpot {
   id: number;
   lang: string;
   letter: string;

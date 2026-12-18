@@ -8,9 +8,9 @@
  */
 import type { WorldWallet } from "@typeguru/contracts";
 
-export const INVITE_MARKS = [1000, 5000, 25_000] as const;
-export const AFTER_BUILD_MARK = 5000;
-export const MOST_INVITES = 3;
+const INVITE_MARKS = [1000, 5000, 25_000] as const;
+const AFTER_BUILD_MARK = 5000;
+const MOST_INVITES = 3;
 
 export interface InviteState {
   /** invitations shown so far */
@@ -68,7 +68,7 @@ export function decideInvite(s: InviteState, wallet: Pick<WorldWallet, "balance"
 
 // Display quote for the static preview. Tests compare this with the full plan, including land.
 export const OFFER_HOME = 'cottage';
-export const OFFER_COST = 1429;
+export const OFFER_COST = 1519;
 const VISITED = 'tg_world_visited';
 const OFFER_SHOWN = 'tg_world_home_toast';
 export function markWorldVisited() {

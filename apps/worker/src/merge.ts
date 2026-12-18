@@ -82,7 +82,7 @@ const MOVE_COUNT_SQL = "UPDATE merges SET cursor = CAST(COALESCE(NULLIF(cursor, 
 /** true while the merge of guest ?G is 'moving' and the guest has no finished lesson left to move */
 const STILL_MOVING = "EXISTS (SELECT 1 FROM merges WHERE guest_id = ?G AND status = 'moving' AND NOT EXISTS (SELECT 1 FROM key_lessons WHERE owner_id = ?G AND status <> 'active'))";
 
-export interface MergeProgress {
+interface MergeProgress {
   /** a merge of this account is not finished: its statistics are still being put together */
   busy: boolean;
 }

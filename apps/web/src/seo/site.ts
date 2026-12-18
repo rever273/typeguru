@@ -2,7 +2,7 @@
  * What search engines need and the app agrees with: the address of the home page in each interface language, and the HTML written into the
  * built pages (head tags, structured data, and the same text the About section shows). Pure functions: used by the app and by the build.
  */
-export const SITE_ORIGIN = "https://typeguru.org";
+const SITE_ORIGIN = "https://typeguru.org";
 
 /** the home page of every interface language; English is the root and the default for everybody else */
 export const HOME_PATHS = { en: "/", ru: "/ru/", es: "/es/", zh: "/zh/", hi: "/hi/" } as const;
@@ -25,7 +25,7 @@ export function pathLanguage(pathname: string): SiteLanguage | null {
 
 export const isHomePath = (pathname: string): boolean => pathname === "/" || pathLanguage(pathname) !== null;
 
-export interface AboutTexts {
+interface AboutTexts {
   title: string;
   intro: string;
   howTitle: string;
@@ -58,7 +58,7 @@ export const FEATURES = ["f1", "f2", "f3", "f4", "f5", "f6"] as const;
 export const FEATURE_ICONS: Record<(typeof FEATURES)[number], string> = { f1: "pi-globe", f2: "pi-chart-line", f3: "pi-sliders-h", f4: "pi-trophy", f5: "pi-heart", f6: "pi-box" };
 export const FAQ = [["q1", "a1"], ["q2", "a2"], ["q3", "a3"], ["q4", "a4"], ["q5", "a5"], ["q6", "a6"]] as const;
 
-export interface PageTexts {
+interface PageTexts {
   meta: { title: string; description: string };
   about: AboutTexts;
   footer: { blog: string };

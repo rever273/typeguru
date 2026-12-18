@@ -11,7 +11,7 @@ import type { Account } from "./owner.js";
 import type { AppEnv } from "./types.js";
 
 /** rows removed per statement, and statements per request (D1 Free allows 50 queries per invocation; a bigger account takes more requests) */
-export const DELETE_TUNING = { chunk: 500, rounds: 12 };
+const DELETE_TUNING = { chunk: 500, rounds: 12 };
 
 /**
  * Deletes an account and everything of its owner. Resumable and idempotent: the owner is first marked (owners.deleting_at), which is the only

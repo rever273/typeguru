@@ -17,7 +17,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("statistics speed units", () => {
   it("fills by goal readiness and distinguishes focus, newly opened and next keys", async () => {
     vi.stubGlobal("window", { addEventListener() {}, removeEventListener() {} });
-    const { KeyChips } = await import("../src/pages/KeyBuilder");
+    const { KeyChips } = await import("../src/components/KeyChips");
     const base = fixture.analytics.all.summary.keyBuilder.keys[0];
     const keys = ["e", "n", "i", "a"].map((letter, i) => ({
       ...base, letter, included: i < 2, focused: i === 0, cpm: i === 0 ? 200 : null, goalReadiness: 0.72,
@@ -32,7 +32,7 @@ describe("statistics speed units", () => {
   });
   it("shows that a key still needs speed when rounding makes it look on target", async () => {
     vi.stubGlobal("window", { addEventListener() {}, removeEventListener() {} });
-    const { KeyChips } = await import("../src/pages/KeyBuilder");
+    const { KeyChips } = await import("../src/components/KeyChips");
     const [key] = lessonKeys(["e"], [{ letter: "e", lessonIndex: 0, at: 0, hits: 20, misses: 0, meanMs: 60_000 / 199.6 }], { targetCpm: 200 });
     const state = keyState(key!, 375);
     expect(state).toMatchObject({ cpm: 200, readiness: 1, speedReady: false });
@@ -72,7 +72,7 @@ describe("statistics speed units", () => {
   it("renders the lesson speed chart and key tooltips in the selected unit", async () => {
     vi.stubGlobal("window", { addEventListener() {}, removeEventListener() {} });
     const { KeyBuilderCharts } = await import("../src/pages/Statistics");
-    const { KeyChips } = await import("../src/pages/KeyBuilder");
+    const { KeyChips } = await import("../src/components/KeyChips");
     const series = fixture.analytics.all.series.keyProgress;
     const wpm = renderToStaticMarkup(React.createElement(KeyBuilderCharts, { series, perDay: false, speedUnit: "wpm" }));
     const cpm = renderToStaticMarkup(React.createElement(KeyBuilderCharts, { series, perDay: false, speedUnit: "cpm" }));

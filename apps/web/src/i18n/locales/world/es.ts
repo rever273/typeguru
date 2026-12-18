@@ -134,12 +134,44 @@ const world = {
       "harbor": "Agua y puerto",
       "unique": "Únicos",
       "rare": "Raros (por letras)",
-      "winter": "Invierno y fiestas"
+      "winter": "Invierno y fiestas",
+      "interior": "Interior"
+    },
+    "tab": {
+      "terrain": "Terreno",
+      "stoneWood": "Piedra y madera",
+      "walls": "Muros y colores",
+      "architecture": "Arquitectura",
+      "floors": "Calles y suelos",
+      "facade": "Fachada",
+      "interior": "Interior",
+      "light": "Luces",
+      "nature": "Plantas y naturaleza",
+      "street": "Calle y parque",
+      "seaWinter": "Mar e invierno",
+      "letters": "Letras",
+      "unique": "Únicas",
+      "rare": "Raras (por letras)",
+      "wonders": "Curiosidades"
+    },
+    "group": {
+      "build": "Construcción",
+      "decor": "Decoración e interior",
+      "misc": "Otros"
+    },
+    "sub": {
+      "outdoor": "Exterior",
+      "indoor": "Interior",
+      "wall": "En la pared",
+      "furniture": "Muebles y objetos"
+    },
+    "theme": {
+      "fantasy": "Fantasía",
+      "space": "Espacio"
     },
     "viewLabel": "El mundo en 3D",
     "empty": "El mundo aún es un océano vacío. El primer bloque de tierra va en el centro, y el mundo crece desde allí.",
     "guest": "Puntos de práctica: {{points}}. Inicia sesión y podrás construir enseguida: tus puntos vienen contigo.",
-    "signIn": "Inicia sesión para construir. Los puntos que ganaste como invitado pasan a tu cuenta.",
     "rotate": "Girar bloque",
     "rotateHint": "Girar el bloque (R)",
     "centre": "Centro del mundo",
@@ -166,7 +198,6 @@ const world = {
       },
       "button": "Ideas",
       "title": "Ideas para construir",
-      "lead": "Ideas para empezar. La base es el terreno que necesita la construcción debajo.",
       "size": "Base {{w}} × {{d}} · altura {{h}}",
       "tabs": { "home": "Mi casa", "simple": "Sencillos", "complex": "Complejos" },
       "tabLead": { "home": "Casas que podrían ser la tuya. Por ahora solo puedes verlas aquí; construir sigue siendo libre.", "simple": "Construcciones rápidas con pocos bloques.", "complex": "Proyectos más grandes que llevan más tiempo." },
@@ -315,8 +346,6 @@ const world = {
     "destroyWarnText": "¿Cambiaste de idea en menos de un minuto? Quitar tu bloque nuevo es gratis y te devuelve sus puntos. Después, quitar un bloque tuyo cuesta la mitad de su precio. Un bloque ajeno puesto después sobre tu construcción (encima de tu bloque, entre dos tuyos o en tu pared) se quita por su precio de construcción. Cualquier otro bloque ajeno cuesta 3× su precio, como máximo {{limit}} al día. Alguien dedicó tiempo a construirlos.",
     "banned": "Un administrador ha detenido tus construcciones en TypeWorld. Puedes seguir mirando el mundo.",
     "adminMode": "Modo admin",
-    "adminOn": "Sí",
-    "adminOff": "No",
     "adminEnable": "Activa el modo admin para construir y quitar bloques sin gastar puntos.",
     "adminModeHint": "Modo admin: construir y quitar sin puntos y empezar tierra en cualquier sitio; tus bloques se firman «admin». Haz clic para jugar como tú.",
     "admin": {
@@ -345,7 +374,6 @@ const world = {
       "reportAll": "Todos los datos"
     },
     "home": {
-      "title": "Diseña tu casa",
       "lead": "Elige un estilo, ajústalo y pruébalo en el mapa. No se construye ni se cobra nada hasta que coloques los bloques tú mismo.",
       "family": "Estilo",
       "families": {
@@ -387,6 +415,7 @@ const world = {
       "window": "Ventanas",
       "door": "Puerta",
       "chim": "Chimenea",
+      "floorMaterial": "Suelo",
       "another": "Otro diseño",
       "stats": "{{w}} × {{d}} celdas, alto {{h}} · {{blocks}} bloques · unos {{cost}} caracteres con el terreno",
       "try": "Probar en el mapa",
@@ -412,7 +441,6 @@ const world = {
       "titleHome": "Tu casa",
       "projects": "Proyectos",
       "limit": "Ya tienes dos proyectos. Cancela una guía en Ideas para iniciar otro.",
-      "titleIdea": "Guía de construcción",
       "expand": "Abrir la guía",
       "collapse": "Plegar la guía",
       "hide": "Ocultar la guía",
@@ -436,7 +464,6 @@ const world = {
       "finished": "¡Buen trabajo! Tu construcción está lista.",
       "show": "Mostrar",
       "options": "Otros materiales válidos: {{list}}.",
-      "unmet": "La pieza sigue sin cumplirse hasta que se despeje.",
       "remaining": "Faltan unos {{total}} caracteres por construir; tienes {{balance}}.",
       "short": "Faltan {{n}} por escribir.",
       "afford": "Puedes pagarlo todo.",
@@ -458,7 +485,6 @@ const world = {
     },
     "plant": {
       "title": "Elige tu árbol",
-      "lead": "Plantar es el último paso: termina tu casa para siempre. No se planta nada por ti.",
       "species": "Especie",
       "sp": {
         "oak": "Roble",
@@ -527,9 +553,6 @@ const world = {
         "speed": "alcanza 50 PPM en una lección ({{have}} de {{need}})",
         "accuracy": "termina una lección con 100 % de precisión"
       },
-      "needChars": "{{have}} de {{need}} caracteres escritos",
-      "cosmeticNote": "Cambia el símbolo de la placa con tu nombre en la fachada.",
-      "laterNote": "Podrás personalizar la placa cuando termines la casa.",
       "gone": "Ese enlace de casa ya no lleva a ninguna parte. Abro el mundo como siempre."
     },
     "tower": {
@@ -637,8 +660,7 @@ const world = {
         "up": "Mover hacia atrás",
         "down": "Mover hacia delante"
       },
-      "signIn": "Inicia sesión para construir",
-      "later": "Solo vista previa: coloca tú los bloques. Un proyecto normal nunca reclama terreno."
+      "signIn": "Inicia sesión para construir"
     },
     "mailbox": {
       "fact": "Buzón: {{label}}: {{value}}",
@@ -771,7 +793,7 @@ const world = {
       "UNDO_EXPIRED": "Ya es tarde para deshacer este bloque.",
       "ON_FLAT": "En la calzada solo se permiten bicicletas y trineos. Aparca los coches en zonas pavimentadas o en tierra. Coloca el mobiliario urbano en la acera o el suelo. Deja libres las losas y los puentes.",
       "FLAT_UNDER_BLOCK": "Una calle, un suelo o una losa no puede ir debajo de un bloque.",
-      "NO_WALL": "La decoración de pared se cuelga de un bloque completo: apunta al lado de una pared.",
+      "NO_WALL": "La decoración de pared se cuelga de un bloque completo: apunta al lado de una pared. En una ventana solo van contraventanas, una jardinera o un toldo.",
       "HOLDS_DECOR": "Hay decoración colgada en este bloque. Quítala primero.",
       "WOULD_FLOAT": "Sin este bloque otros quedarían colgando en el aire. Quítalos primero.",
       "NOTHING_ON_TOP": "Nada puede apoyarse en este bloque: plantas, árboles, farolas, agujas y formas parecidas no tienen la parte de arriba plana.",
@@ -958,6 +980,39 @@ const world = {
     "marble_tiles": "Baldosas de mármol",
     "checker_floor": "Suelo de ajedrez",
     "terracotta_floor": "Suelo de terracota",
+    "oak_parquet": "Parqué de roble",
+    "walnut_parquet": "Espiga de nogal",
+    "floorboards": "Tarima de madera",
+    "tatami": "Tatami",
+    "slate_floor": "Suelo de pizarra",
+    "wall_rug": "Alfombra de pared",
+    "wall_rifle": "Escopeta de caza",
+    "wall_tv": "Televisor",
+    "wall_mirror": "Espejo",
+    "wall_guitar": "Guitarra",
+    "photo_frames": "Fotos familiares",
+    "wall_sconce": "Aplique",
+    "neon_sign": "Letrero de neón",
+    "satellite_dish": "Antena parabólica",
+    "birdhouse": "Casita para pájaros",
+    "sofa": "Sofá",
+    "armchair": "Sillón",
+    "dining_table": "Mesa",
+    "chair": "Silla",
+    "bed": "Cama",
+    "wardrobe": "Armario",
+    "fireplace": "Hogar",
+    "floor_lamp": "Lámpara de pie",
+    "houseplant": "Planta de interior",
+    "flower_bed": "Parterre",
+    "sunflowers": "Girasoles",
+    "picnic_table": "Mesa de pícnic",
+    "swing": "Columpio",
+    "slide": "Tobogán",
+    "bollard": "Bolardo",
+    "water_well": "Pozo",
+    "signpost": "Poste indicador",
+    "garden_lantern": "Farol de jardín",
     "curb": "Bordillo",
     "stairs_stone": "Escalera de piedra",
     "stairs_wood": "Escalera de madera",

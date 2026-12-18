@@ -1,0 +1,257 @@
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { Theme } from '../../components/theme';
+import { readShowStats, saveShowStats, ShowStatsToggle } from '../KeysResult';
+import { readTypingTextSize, saveTypingTextSize, MIN_TEXT_SIZE, MAX_TEXT_SIZE } from '../../components/typingTextSize';
+import { readShowToasts, saveShowToasts } from '../../components/cheers';
+import { defaultKeyboardLayout, KEY_ZONES, readKeyZones, saveKeyZones, keyboardLayoutGroups, keyboardLayouts, keyboardViews, readKeyboardLayout, readKeyboardView, saveKeyboardLayout, saveKeyboardView, HandSample, STANDARD_LAYOUT, TypingKeyboard, type KeyboardGeometry, type KeyboardView } from '../../components/TypingKeyboard';
+import { KEYBOARD_SIZE_STEP, MAX_KEYBOARD_SIZE, MIN_KEYBOARD_SIZE, readKeyboardHands, readKeyboardSize, saveKeyboardHands, saveKeyboardSize } from '../../components/keyboardSize';
+import { DEFAULT_WORD_STYLE, readWordStyle, saveWordStyle, THEME_COLORS, type WordStyle } from '../../components/typingWordStyle';
+import { keyboardViewIcons, Slider, Title, WordLookRow, type Draft } from './controls';
+
+/** The display part of the settings: daily goal, sounds, keyboard layout and view, report and notes, text size and word looks (kept in this browser, except the goal and sounds). */
+export function SettingsDisplay({ draft, set, theme }: { draft: Draft; set: (change: Partial<Draft>) => void; theme: Theme }) {
+    const { t } = useTranslation();
+    const [showStats, setShowStats] = useState(readShowStats);
+    const [, refreshKeyboardView] = useState(0);
+    const layoutName = (id: string) => t(id === STANDARD_LAYOUT ? `settings.layout_standard_${draft?.typingLanguage ?? 'en'}` : `settings.layout_${id.replace(/-/g, '_')}`);
+    const [keyboardSize, setKeyboardSize] = useState(readKeyboardSize);
+    const [keyboardHands, setKeyboardHands] = useState(readKeyboardHands);
+    const [showToasts, setShowToasts] = useState(readShowToasts);
+    const [textSize, setTextSize] = useState(readTypingTextSize);
+    const [wordStyle, setWordStyle] = useState<WordStyle>(readWordStyle);
+    const changeWordStyle = (next: WordStyle) => {
+        saveWordStyle(next);
+        setWordStyle(next);
+    };
+    const percent = (value: number) => `${value}%`;
+    const pseudoControl = <label className="pseudo-percent">
+        <span className="visually-hidden">{t('settings.pseudoPercent')}</span>
+        <input type="number" className="settings-keyboard-size" min={0} max={100} value={draft.typingKeysPseudoPercent ?? ''} placeholder={t('settings.pseudoAuto')} aria-label={t('settings.pseudoPercent')} title={t('settings.pseudoPercentHelp')} onChange={(e) => set({ typingKeysPseudoPercent: e.target.value === '' ? null : Math.min(100, Math.max(0, Math.round(Number(e.target.value)))) })} />
+        <span>%</span>
+    </label>;
+    return (
+        <div className="card settings-card">
+            <Title icon="pi-desktop" text={t('settings.display')} />
+            <div className="settings-fields settings-fields-display">
+                <div className="settings-col">
+                    <Slider
+                        icon="pi-calendar-clock"
+                        label={t('settings.dailyGoal')}
+                        help={t('settings.dailyGoalHelp')}
+                        min={0}
+                        max={60}
+                        step={5}
+                        value={draft.typingDailyGoalMinutes}
+                        shown={draft.typingDailyGoalMinutes ? t('units.min', { value: draft.typingDailyGoalMinutes }) : t('settings.off')}
+                        onChange={(v) => set({ typingDailyGoalMinutes: v })}
+                        testId="set-daily-goal"
+                    />
+                    <ShowStatsToggle
+                        showIcon
+                        checked={showStats}
+                        onChange={(value) => {
+                            saveShowStats(value);
+                            setShowStats(value);
+                        }}
+                    />
+                    <label className="check">
+                        <input
+                            type="checkbox"
+                            checked={draft.typingSoundsEnabled}
+                            onChange={(e) => set({ typingSoundsEnabled: e.target.checked })}
+                            data-testid="set-typing-sounds"
+                        />{' '}
+                        <i className="pi pi-volume-up" aria-hidden="true" /> {t('settings.sounds')}
+                    </label>
+                    <label className="check">
+                        <input
+                            type="checkbox"
+                            checked={showToasts}
+                            onChange={(e) => {
+                                saveShowToasts(e.target.checked);
+                                setShowToasts(e.target.checked);
+                            }}
+                            data-testid="set-show-toasts"
+                        />{' '}
+                        <i className="pi pi-bell" aria-hidden="true" /> {t('settings.toasts')}
+                    </label>
+                    <div className="settings-keyboard">
+                        <label className="settings-label" htmlFor="set-keyboard-view">
+                            <i className="pi pi-keyboard" aria-hidden="true" /> {t('settings.keyboard')}
+                        </label>
+                        {keyboardLayouts(draft.typingLanguage).length > 1 && (
+                            <span className="settings-keyboard-row">
+                                <select
+                                    id="set-keyboard-layout"
+                                    value={readKeyboardLayout(draft.typingLanguage)}
+                                    aria-label={t('settings.keyboardLayout')}
+                                    title={t('settings.keyboardLayout')}
+                                    onChange={(e) => {
+                                        saveKeyboardLayout(e.target.value, draft.typingLanguage);
+                                        refreshKeyboardView((v) => v + 1);
+                                    }}
+                                    data-testid="set-keyboard-layout"
+                                >
+                                    <optgroup label={t('settings.layoutGroupDefault')}>
+                                        <option value={defaultKeyboardLayout(draft.typingLanguage)}>{layoutName(defaultKeyboardLayout(draft.typingLanguage))}</option>
+                                    </optgroup>
+                                    {(['popular', 'more'] as const).map((group) => {
+                                        const ids = keyboardLayoutGroups(draft.typingLanguage)[group];
+                                        return ids.length === 0 ? null : (
+                                            <optgroup key={group} label={t(group === 'popular' ? 'settings.layoutGroupPopular' : 'settings.layoutGroupMore')}>
+                                                {ids.map((id) => <option key={id} value={id}>{layoutName(id)}</option>)}
+                                            </optgroup>
+                                        );
+                                    })}
+                                </select>
+                                {(['ansi', 'iso'] as KeyboardView[]).includes(readKeyboardView(draft.typingLanguage)) && (
+                                    <span className="segmented key-zones" role="radiogroup" aria-label={t('settings.zones')}>
+                                        {KEY_ZONES.map((zones) => (
+                                            <label key={zones} className={readKeyZones() === zones ? 'on' : ''} title={t(zones === 'standard' ? 'settings.zonesStandard' : 'settings.zonesSymmetric')}>
+                                                <input
+                                                    type="radio"
+                                                    name="set-key-zones"
+                                                    checked={readKeyZones() === zones}
+                                                    aria-label={t(zones === 'standard' ? 'settings.zonesStandard' : 'settings.zonesSymmetric')}
+                                                    onChange={() => {
+                                                        saveKeyZones(zones);
+                                                        refreshKeyboardView((v) => v + 1);
+                                                    }}
+                                                    data-testid={`set-key-zones-${zones}`}
+                                                />
+                                                <i className={`pi ${zones === 'standard' ? 'pi-zones-standard' : 'pi-zones-symmetric'}`} aria-hidden="true" />
+                                            </label>
+                                        ))}
+                                    </span>
+                                )}
+                            </span>
+                        )}
+                        <span className="settings-keyboard-row">
+                        <select
+                            id="set-keyboard-view"
+                            value={readKeyboardView(draft.typingLanguage)}
+                            onChange={(e) => {
+                                const view = e.target.value as KeyboardView;
+                                saveKeyboardView(view, draft.typingLanguage);
+                                refreshKeyboardView((v) => v + 1);
+                            }}
+                            data-testid="set-keyboard-view"
+                        >
+                            {keyboardViews(draft.typingLanguage).map((view) => (
+                                <option key={view} value={view}>
+                                    <i className={`pi keyboard-view-icon ${keyboardViewIcons[view]}`} aria-hidden="true" />
+                                    {t(`settings.keyboard_${view}`)}
+                                </option>
+                            ))}
+                        </select>
+                        <input
+                            type="number"
+                            className="settings-keyboard-size"
+                            min={MIN_KEYBOARD_SIZE}
+                            max={MAX_KEYBOARD_SIZE}
+                            step={KEYBOARD_SIZE_STEP}
+                            value={keyboardSize}
+                            aria-label={t('settings.keyboardSize')}
+                            title={t('settings.keyboardSize')}
+                            onChange={(e) => {
+                                const value = Math.round(Number(e.target.value) / KEYBOARD_SIZE_STEP) * KEYBOARD_SIZE_STEP;
+                                if (value < MIN_KEYBOARD_SIZE || value > MAX_KEYBOARD_SIZE) return;
+                                saveKeyboardSize(value);
+                                setKeyboardSize(value);
+                            }}
+                            data-testid="set-keyboard-size"
+                        />
+                        <span className="muted">%</span>
+                        <label className="check settings-keyboard-hands">
+                            <input
+                                type="checkbox"
+                                checked={keyboardHands}
+                                disabled={readKeyboardView(draft.typingLanguage) === 'none'}
+                                onChange={(e) => {
+                                    saveKeyboardHands(e.target.checked);
+                                    setKeyboardHands(e.target.checked);
+                                }}
+                                data-testid="set-keyboard-hands"
+                            />{' '}
+                            {t('settings.keyboardHands')}
+                        </label>
+                        </span>
+                        {readKeyboardView(draft.typingLanguage) !== 'none' && (
+                            <div className="settings-keyboard-preview" data-testid="keyboard-preview">
+                                <TypingKeyboard
+                                    key={`${draft.typingLanguage}-${keyboardSize}`}
+                                    next={null}
+                                    hands={false}
+                                    lang={draft.typingLanguage}
+                                    geometry={readKeyboardView(draft.typingLanguage) as KeyboardGeometry}
+                                    layout={readKeyboardLayout(draft.typingLanguage)}
+                                />
+                                {/* the room on the right is kept either way, so the keys do not move when the hands are switched */}
+                                <span className="settings-keyboard-hand">{keyboardHands && <HandSample />}</span>
+                            </div>
+                        )}
+                    </div>
+                </div>
+                <div>
+                    <Slider
+                        icon="pi-align-left"
+                        label={t('settings.textSize')}
+                        help={t('settings.textSizeHelp')}
+                        min={MIN_TEXT_SIZE}
+                        max={MAX_TEXT_SIZE}
+                        step={5}
+                        value={textSize}
+                        shown={percent(textSize)}
+                        onChange={(v) => {
+                            saveTypingTextSize(v);
+                            setTextSize(v);
+                        }}
+                        testId="set-typing-text-size"
+                    />
+                    <div className="word-style">
+                        <span className="settings-label">
+                            <i className="pi pi-palette" aria-hidden="true" /> {t('settings.wordStyle')}
+                        </span>
+                        <WordLookRow
+                            label={t('settings.realWords')}
+                            look={wordStyle.real}
+                            themeColor={THEME_COLORS[theme].real}
+                            onChange={(real) => changeWordStyle({ ...wordStyle, real })}
+                            testId="set-style-real"
+                        />
+                        {wordStyle.markPseudo && (
+                            <WordLookRow
+                                label={t('settings.pseudoWords')}
+                                look={wordStyle.pseudo}
+                                themeColor={THEME_COLORS[theme].pseudo}
+                                onChange={(pseudo) => changeWordStyle({ ...wordStyle, pseudo })}
+                                testId="set-style-pseudo"
+                            >
+                                {pseudoControl}
+                            </WordLookRow>
+                        )}
+                        {!wordStyle.markPseudo && <div className="word-style-row"><span>{t('settings.pseudoPercent')}</span>{pseudoControl}</div>}
+                        <p className="muted small">{t('settings.pseudoPercentHelp')}</p>
+                        <div className="word-style-row">
+                            <label className="check">
+                                <input
+                                    type="checkbox"
+                                    checked={wordStyle.markPseudo}
+                                    onChange={(e) => changeWordStyle({ ...wordStyle, markPseudo: e.target.checked })}
+                                    data-testid="set-mark-pseudo"
+                                />{' '}
+                                {t('settings.pseudoMark')}
+                            </label>
+                            {JSON.stringify(wordStyle) !== JSON.stringify(DEFAULT_WORD_STYLE) && (
+                                <button type="button" className="btn word-style-btn" onClick={() => changeWordStyle(DEFAULT_WORD_STYLE)}>
+                                    <i className="pi pi-refresh" aria-hidden="true" /> {t('settings.styleReset')}
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}

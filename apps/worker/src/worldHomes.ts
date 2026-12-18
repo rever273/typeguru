@@ -67,7 +67,7 @@ const styleOf = (v: unknown): WorldHomePlaque["style"] => ((PLAQUE_STYLES as rea
 /** the owner's lifetime validated practice characters: the sum over the languages of the folded lesson state (never read per tree in public answers) */
 const LIFETIME_CHARS = "(SELECT COALESCE(SUM(chars_total), 0) FROM owner_state WHERE owner_id = ?1)";
 
-export interface HomeHelpers {
+interface HomeHelpers {
   actor(c: Context<AppEnv>): Promise<string>;
   limited(c: Context<AppEnv>, route: () => Promise<Response>): Promise<Response>;
   smallBody<T>(c: Context<AppEnv>, schema: ZodType<T>, max?: number): Promise<T>;

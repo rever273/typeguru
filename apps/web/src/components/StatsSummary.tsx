@@ -3,7 +3,7 @@ import { currentLocale } from "../i18n";
 import { fmtTotalTime } from "../format";
 import { fmtSpeed, type SpeedUnit } from "./KeyMeters";
 
-export interface SummaryFigures {
+interface SummaryFigures {
   totalActiveMs: number;
   attempts: number;
   completed: number;

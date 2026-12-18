@@ -14,10 +14,9 @@ import { rememberGooglePicture, rememberPicture } from "./oauthPictures.js";
  * The library's own rate limiter is off: its memory store is per isolate; the limits are ours (limits.ts, table rate_limits).
  */
 export const SESSION_COOKIE_NAME = "session_token";
-/** the callback the Google Console needs: {APP_URL}/api/auth/callback/google */
-export const GOOGLE_CALLBACK_PATH = "/api/auth/callback/google";
-export const OTP_EXPIRES_SECONDS = 600;
-export const OTP_ATTEMPTS = 5;
+// the callback the Google Console needs: {APP_URL}/api/auth/callback/google
+const OTP_EXPIRES_SECONDS = 600;
+const OTP_ATTEMPTS = 5;
 /** addresses whose code could not be mailed (Resend refused or is out of quota) while the request is being answered */
 export const mailFailed = new Set<string>();
 
@@ -57,7 +56,7 @@ const DISABLED_PATHS = [
 
 const NAME_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 /** "Typist-XXXX": the default name when the provider gives none that is valid (an e-mail sign-in never gives one) */
-export function defaultDisplayName(): string {
+function defaultDisplayName(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(4));
   return `Typist-${[...bytes].map((b) => NAME_ALPHABET[b % NAME_ALPHABET.length]).join("")}`;
 }

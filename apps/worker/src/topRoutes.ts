@@ -11,7 +11,7 @@ import type { AppEnv, Deps, TopCache } from "./types.js";
 
 /** Per-data-centre cache. The D1 epoch in its key invalidates it across all data centres. */
 export const TOP_CACHE_SECONDS = 60;
-export const cloudflareTopCache: TopCache = {
+const cloudflareTopCache: TopCache = {
   async get(key) {
     try { return (await caches.default.match(new Request(key)))?.text() ?? null; } catch { return null; }
   },

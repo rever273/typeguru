@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { blockType } from "@typeguru/core";
+import { WORLD_LESSON_FIREWORK_COOLDOWN_MS, type WorldLessonFirework, type WorldLessonFireworkEvent } from "@typeguru/contracts";
 import { cornerOf } from "./corners";
 import { StreetLife } from "./streetLife";
 import type { Block } from "./engine";
@@ -7,7 +8,12 @@ import type { WorldCrowd } from "../api";
 import type { Walkers } from "./walkers";
 
 type Lookup = (x: number, y: number, z: number) => Block | undefined;
-type Event = "speed" | "accuracy" | "letter";
+const BURSTS = {
+  small: { count: 18, radius: 1.2, duration: 1.35, size: 0.10, colors: [0xffd07a, 0xfff0cd] },
+  medium: { count: 48, radius: 2.1, duration: 2, size: 0.115, colors: [0xffb526, 0xffb526, 0xff577e] },
+  colorful: { count: 84, radius: 3.1, duration: 2.6, size: 0.145, colors: [0xff5b96, 0xffb842, 0xffec64, 0x5effae, 0x4bdcff, 0xaa7bff] },
+};
+const FIREWORK_SESSION_KEY = "tg_world_lesson_firework";
 const roofs = (b?: Block) => b && blockType(b.type)?.shape === "roof";
 const cube = () => new THREE.BoxGeometry();
 
@@ -49,18 +55,31 @@ export class WorldLife {
   private readonly roofs = new Set<Block>();
   private readonly street = new StreetLife();
   private readonly cat = new THREE.InstancedMesh(cube(), new THREE.MeshLambertMaterial(), 11);
-  private readonly sparks = new THREE.InstancedMesh(cube(), new THREE.MeshBasicMaterial(), 48);
+  private readonly sparks = new THREE.InstancedMesh(cube(), new THREE.MeshBasicMaterial(), BURSTS.colorful.count);
   private readonly pose = new THREE.Object3D();
   private readonly tint = new THREE.Color();
-  private readonly last = { speed: 0, accuracy: 0, letter: 0 };
-  private readonly pending = new Set<Event>();
+  private readonly fireworkFrustum = new THREE.Frustum();
+  private readonly viewProjection = new THREE.Matrix4();
+  private readonly burstBounds = new THREE.Sphere();
+  private readonly pendingOrigin = new THREE.Vector3();
+  private lastLetter = 0;
+  private lastFirework = 0;
+  private lastFireworkPlayedAt = 0;
+  private pendingLetter = false;
+  private pendingFirework?: WorldLessonFireworkEvent & { expiresAt: number };
   private route?: Block[];
   private catTime = -20 - Math.random() * 40;
   private burst = 0;
-  private ring = false;
+  private burstKind: WorldLessonFirework = "medium";
   private retry = 0;
 
   constructor() {
+    try {
+      const seen: unknown = JSON.parse(sessionStorage.getItem(FIREWORK_SESSION_KEY) ?? "null");
+      if (Array.isArray(seen) && Number.isFinite(seen[0]) && Number.isFinite(seen[1])) {
+        [this.lastFirework, this.lastFireworkPlayedAt] = seen;
+      }
+    } catch { /* session storage unavailable */ }
     this.group.add(this.street.mesh);
     for (const mesh of [this.cat, this.sparks]) {
       mesh.visible = false;
@@ -76,13 +95,15 @@ export class WorldLife {
     else this.roofs.delete(b);
   }
 
-  notify(events: WorldCrowd["events"]) {
-    for (const kind of ["speed", "accuracy", "letter"] as const) {
-      const time = events?.[kind] ?? 0;
-      if (time > this.last[kind]) {
-        this.last[kind] = time;
-        this.pending.add(kind);
-      }
+  notify(events: WorldCrowd["events"], firework?: WorldLessonFireworkEvent) {
+    const letter = events?.letter ?? 0;
+    if (letter > this.lastLetter) {
+      this.lastLetter = letter;
+      this.pendingLetter = true;
+    }
+    if (firework && firework.at > this.lastFirework) {
+      this.lastFirework = firework.at;
+      this.pendingFirework = { ...firework, expiresAt: Date.now() + WORLD_LESSON_FIREWORK_COOLDOWN_MS };
     }
   }
 
@@ -96,18 +117,27 @@ export class WorldLife {
   }
 
   /** `close`: the view is near enough to see a cat (it neither comes nor stays when it is not) */
-  update(dt: number, camera: THREE.Camera, at: Lookup, walkers: Walkers, land: () => THREE.Vector3 | undefined, close = true) {
+  update(dt: number, camera: THREE.Camera, at: Lookup, walkers: Walkers, close = true) {
     this.retry -= dt;
-    if (this.pending.size && this.retry <= 0) {
+    if ((this.pendingLetter || this.pendingFirework) && this.retry <= 0) {
       this.retry = 1;
-      if (this.pending.has("letter") && walkers.applaud()) this.pending.delete("letter");
-      if (this.burst <= 0 && (this.pending.has("speed") || this.pending.has("accuracy"))) {
-        const origin = land();
-        if (origin) {
-          this.ring = !this.pending.has("speed");
-          this.pending.delete(this.ring ? "accuracy" : "speed");
-          this.sparks.position.copy(origin);
-          this.burst = 2;
+      if (this.pendingLetter && walkers.applaud()) this.pendingLetter = false;
+      const now = Date.now();
+      if (this.pendingFirework && now >= this.pendingFirework.expiresAt) this.pendingFirework = undefined;
+      const next = this.burst <= 0 && now - this.lastFireworkPlayedAt >= WORLD_LESSON_FIREWORK_COOLDOWN_MS
+        ? this.pendingFirework : undefined;
+      if (next) {
+        this.pendingFirework = undefined;
+        this.pendingOrigin.set(next.x, next.y, next.z);
+        if (this.fireworkInView(camera, next.kind, this.pendingOrigin)) {
+          this.lastFireworkPlayedAt = now;
+          try {
+            sessionStorage.setItem(FIREWORK_SESSION_KEY, JSON.stringify([this.lastFirework, now]));
+          } catch { /* session storage unavailable */ }
+          this.burstKind = next.kind;
+          this.sparks.position.copy(this.pendingOrigin);
+          this.sparks.count = BURSTS[next.kind].count;
+          this.burst = BURSTS[next.kind].duration;
         }
       }
     }
@@ -174,26 +204,29 @@ export class WorldLife {
     cat.instanceColor!.needsUpdate = true;
   }
 
+  private fireworkInView(camera: THREE.Camera, kind: WorldLessonFirework, origin: THREE.Vector3): boolean {
+    this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.fireworkFrustum.setFromProjectionMatrix(this.viewProjection, camera.coordinateSystem);
+    this.burstBounds.set(origin, BURSTS[kind].radius + 1.25);
+    return this.fireworkFrustum.intersectsSphere(this.burstBounds);
+  }
+
   private firework(dt: number, camera: THREE.Camera) {
     this.burst -= dt;
     const mesh = this.sparks;
-    mesh.visible = this.burst > 0;
-    const t = 1 - this.burst / 2;
-    const radius = 2.1 * (1 - (1 - t) ** 3);
-    // the accuracy burst is two rings turned to face the view (seen edge-on they would be a line); the speed burst is a ball
-    if (this.ring) mesh.quaternion.copy(camera.quaternion);
-    else mesh.quaternion.identity();
+    mesh.visible = this.burst > 0 && this.fireworkInView(camera, this.burstKind, mesh.position);
+    if (!mesh.visible) return;
+    const { duration, radius: maxRadius, size, colors } = BURSTS[this.burstKind];
+    const t = 1 - this.burst / duration;
+    const radius = maxRadius * (1 - (1 - t) ** 3);
     for (let i = 0; i < mesh.count; i++) {
-      const a = this.ring ? i * Math.PI / 12 : i * 2.4;
-      if (this.ring) {
-        const r = radius * (i >= 24 ? 0.6 : 1);
-        this.pose.position.set(r * Math.cos(a), r * Math.sin(a) - t * t, 0);
-      } else sphereSpark(this.pose.position, i, mesh.count, radius, t * t);
-      this.pose.scale.setScalar(Math.max(0.001, 0.115 * (1 - t)));
-      this.pose.rotation.set(a, t, 0);
+      const reach = this.burstKind === "colorful" && i % 3 === 0 ? radius * 0.64 : radius;
+      sphereSpark(this.pose.position, i, mesh.count, reach, t * t);
+      this.pose.scale.setScalar(Math.max(0.001, size * (1 - t)));
+      this.pose.rotation.set(i * 2.4, t, 0);
       this.pose.updateMatrix();
       mesh.setMatrixAt(i, this.pose.matrix);
-      mesh.setColorAt(i, this.tint.setHex(this.ring ? (i < 24 ? 0x50ffe0 : 0xeeeeff) : (i % 3 ? 0xffb526 : 0xff577e)));
+      mesh.setColorAt(i, this.tint.setHex(colors[i % colors.length]!));
     }
     mesh.instanceMatrix.needsUpdate = true;
     mesh.instanceColor!.needsUpdate = true;

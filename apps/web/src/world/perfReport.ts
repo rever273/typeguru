@@ -73,7 +73,7 @@ export class RequestLog {
 }
 
 /** what the page knows when the person presses the button */
-export interface ReportInput {
+interface ReportInput {
     openedAt: number;
     now: number;
     perf: { gaps: readonly number[]; renders: readonly number[]; rebuilds: number; rebuildMax: number; slowSteps: number };

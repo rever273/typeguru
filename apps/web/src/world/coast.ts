@@ -5,7 +5,7 @@ export const CHUNK_CELLS = CHUNK;
 const SHALLOWS = 3;
 const OPEN_WATER = 12;
 /** D165: the open sea darkens over this many cells from the shore; a change of land repaints the chunks this far around */
-export const DEEP = 32;
+const DEEP = 32;
 const REACH = Math.ceil(DEEP / CHUNK);
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 

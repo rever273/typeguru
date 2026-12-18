@@ -2,7 +2,7 @@ import { tryGetCurrentAuthEndpointContext } from "@better-auth/core/context";
 import type { SocialProvider } from "@typeguru/contracts";
 import { providerAvatar } from "./avatar.js";
 
-export interface ProviderPicture { provider: SocialProvider; sub: string; image: string | null }
+interface ProviderPicture { provider: SocialProvider; sub: string; image: string | null }
 const pictures = new WeakMap<Request, ProviderPicture>();
 
 /**

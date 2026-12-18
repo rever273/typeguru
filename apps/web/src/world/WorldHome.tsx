@@ -7,7 +7,7 @@ import { GoalButton, type GoalControl } from './goals/GoalButton';
 type Patch = Partial<HomeRecipe>;
 
 /** a change that keeps the design buildable; a chimney that no longer fits is dropped rather than refusing the change */
-export function adjust(r: HomeRecipe, patch: Patch): HomeRecipe | null {
+function adjust(r: HomeRecipe, patch: Patch): HomeRecipe | null {
     let next: HomeRecipe = { ...r, ...patch };
     if (recipeProblem(next) === 'CHIMNEY') next = { ...next, chimney: false };
     return recipeProblem(next) === null ? next : null;
@@ -65,7 +65,7 @@ export function WorldHome({ goal, engine, recipe, onChange, onTry, cancelChoice 
             </label>
         );
     };
-    const swatches = (label: string, key: 'wall' | 'trim' | 'roof' | 'window' | 'door' | 'chim', ids: readonly string[]) => {
+    const swatches = (label: string, key: 'wall' | 'trim' | 'roof' | 'window' | 'door' | 'chim' | 'floor', ids: readonly string[]) => {
         const all = key === 'chim' ? HOME_MATERIALS.chimney : HOME_MATERIALS[key];
         const flat = key === 'roof' && recipe.roofKind === 3;
         const list = [...new Set([...ids, ...all])].filter((id, i, a) =>
@@ -75,7 +75,7 @@ export function WorldHome({ goal, engine, recipe, onChange, onTry, cancelChoice 
             <div className="world-home-swatches" role="radiogroup" aria-label={label}>
                 <span>{label}</span>
                 {list.map((id) => (
-                    <button key={id} type="button" role="radio" aria-checked={sample(recipe[key]) === sample(id)} className={sample(recipe[key]) === sample(id) ? 'active' : ''} title={t(`worldBlocks.${sample(id)}`)} aria-label={t(`worldBlocks.${sample(id)}`)} onClick={() => set({ [key]: id } as Patch)}>
+                    <button key={id} type="button" role="radio" aria-checked={sample(recipe[key] ?? '') === sample(id)} className={sample(recipe[key] ?? '') === sample(id) ? 'active' : ''} title={t(`worldBlocks.${sample(id)}`)} aria-label={t(`worldBlocks.${sample(id)}`)} onClick={() => set({ [key]: id } as Patch)}>
                         <img src={engine.icon(sample(id))} alt="" width={26} height={26} />
                     </button>
                 ))}
@@ -135,6 +135,7 @@ export function WorldHome({ goal, engine, recipe, onChange, onTry, cancelChoice 
                 {swatches(t('world.home.roofMaterial'), 'roof', p.roof)}
                 {swatches(t('world.home.window'), 'window', p.window)}
                 {swatches(t('world.home.door'), 'door', p.door)}
+                {swatches(t('world.home.floorMaterial'), 'floor', p.floor)}
                 {recipe.chimney && swatches(t('world.home.chim'), 'chim', ['chimney_brick', 'chimney_stone', 'chimney_dark'])}
             </div>
             </div><div className="world-home-actions">

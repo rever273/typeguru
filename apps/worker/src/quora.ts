@@ -11,7 +11,7 @@ import { Store } from "./store.js";
  */
 export const QUORA_ENDPOINT = "https://api.quora.com/ads/v0/conversion";
 /** Quora's PixelCategory for "a person did the thing we want" (the other names are shop events); first_practice_completed is a lead */
-export const QUORA_EVENT_NAME = "GenerateLead";
+const QUORA_EVENT_NAME = "GenerateLead";
 /** tries in total, and the time after which a conversion is given up (Quora would not credit a very old click anyway) */
 export const QUORA_MAX_ATTEMPTS = 6;
 const GIVE_UP_MS = 7 * 86_400_000;

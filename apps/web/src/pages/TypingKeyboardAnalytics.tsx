@@ -3,6 +3,7 @@ import { typingKeyboardRows } from "../components/TypingKeyboard";
 import type { TypingKeyboardAnalytics, TypingLanguage } from "@typeguru/contracts";
 import { Trans, useTranslation } from "react-i18next";
 import { currentLocale } from "../i18n";
+import { fmtDay } from "../format";
 import { Chart } from "../components/Chart";
 import { fmtSpeed, type SpeedUnit } from "../components/KeyMeters";
 import { speedValue } from "../components/statsSpeed";
@@ -12,8 +13,6 @@ import { keyFillStyle } from "../components/keyFillStyle";
  * the per-key view, a keyboard coloured by each key's current speed against the goal, the speed and
  * error rate of every key, one key's learning curve, and the forecast to the goal.
  */
-
-const fmtDay = (iso: string) => new Date(iso).toLocaleDateString(currentLocale(), { day: "numeric", month: "short" });
 
 type Key = TypingKeyboardAnalytics["keys"][number];
 
@@ -106,7 +105,7 @@ function ProgressHeatmap({ grid, letters, goalCpm, unit }: { grid: TypingKeyboar
                 const h = metric === "errors"
                   ? total === 0 ? null : Math.round((1 - Math.min(1, k.misses / total / RED_ERROR_SHARE)) * 120)
                   : k.cpm === null ? null : Math.round(Math.min(1, Math.max(0, (k.cpm / goalCpm - 0.5) / 0.5)) * 120);
-                const tip = `${t("keyboard.cellTip", { letter: l.toUpperCase(), date: fmtDay(grid[i]!.at), misses: k.misses, total, percent: total ? Math.round((k.misses / total) * 1000) / 10 : 0 })}${k.cpm === null ? "" : `, ${fmtSpeed(k.cpm, unit)}`}`;
+                const tip = `${t("keyboard.cellTip", { letter: l.toUpperCase(), date: fmtDay(grid[i]!.at, false), misses: k.misses, total, percent: total ? Math.round((k.misses / total) * 1000) / 10 : 0 })}${k.cpm === null ? "" : `, ${fmtSpeed(k.cpm, unit)}`}`;
                 return <span key={i} className={`keys-progress-cell${h === null ? " empty" : ""}`} style={h === null ? undefined : { background: `hsl(${h} 60% 42%)` }} title={tip} />;
               })}
               <span className="keys-progress-letter keys-progress-letter-end" aria-hidden="true">{l}</span>
@@ -154,7 +153,7 @@ export function KeyboardSection({ data, unit, lang = "en" }: { data: TypingKeybo
                 zone={{ from: speedValue(goal, unit), color: "var(--tone-mint)", label: t("keyboard.goal") }}
                 bars={{ color: "var(--tone-slate)", format: speedLabel, max: speedValue(Math.max(goal, ...key.curve.map((p) => p.cpm)) * 1.1, unit) }}
                 line={{ color: "var(--tone-blue)", format: speedLabel, max: speedValue(Math.max(goal, ...key.curve.map((p) => p.cpm)) * 1.1, unit) }}
-                points={key.curve.map((p, i) => ({ key: `${p.at}-${i}`, label: fmtDay(p.at), bar: speedValue(p.cpm, unit), line: speedValue(p.smoothed, unit), tip: [fmtDay(p.at), t("keyboard.tipThis", { value: fmtSpeed(p.cpm, unit) }), t("keyboard.tipSmoothed", { value: fmtSpeed(p.smoothed, unit) }), t("keyboard.tipGoal", { value: fmtSpeed(goal, unit) })] }))}
+                points={key.curve.map((p, i) => ({ key: `${p.at}-${i}`, label: fmtDay(p.at, false), bar: speedValue(p.cpm, unit), line: speedValue(p.smoothed, unit), tip: [fmtDay(p.at, false), t("keyboard.tipThis", { value: fmtSpeed(p.cpm, unit) }), t("keyboard.tipSmoothed", { value: fmtSpeed(p.smoothed, unit) }), t("keyboard.tipGoal", { value: fmtSpeed(goal, unit) })] }))}
                 legend={t("keyboard.curveLegend", { goal: fmtSpeed(goal, unit) })}
               />
             )}

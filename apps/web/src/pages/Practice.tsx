@@ -8,7 +8,8 @@ import { LocalResultView, UnsavedNotice } from '../components/UnsavedNotice';
 import { flushPending } from '../queue/queueRuntime';
 import { makeOfflinePlan } from '../offline/offlinePlan';
 import type { LocalSummary } from '../queue/resultQueue';
-import { KeysGame, KeysResultView, readShowStats, saveShowStats, type KeysReport, type LocalMode } from './KeyBuilder';
+import { KeysGame, type LocalMode } from './KeyBuilder';
+import { KeysResultView, readShowStats, saveShowStats, type KeysReport } from './KeysResult';
 import { pathLanguage } from '../seo/site';
 import { cheerLesson } from '../components/cheers';
 import { TouchInput } from '../components/touchTyping';
@@ -80,10 +81,10 @@ function startLesson(
  * When a guest is warned that the progress lives only in this browser (D137): after 5, 10, 15, 21, 28, 36 … lessons (the step grows by one
  * after 10), and from GUEST_RISK_DAILY_FROM lessons on also at the first lesson of every new day.
  */
-export const GUEST_RISK_DAILY_FROM = 15;
+const GUEST_RISK_DAILY_FROM = 15;
 const RISK_DAY_KEY = 'tg_guest_risk_day';
 
-export function isGuestRiskLesson(lessons: number): boolean {
+function isGuestRiskLesson(lessons: number): boolean {
     let at = 5;
     let step = 5;
     while (at < lessons) {
@@ -93,7 +94,7 @@ export function isGuestRiskLesson(lessons: number): boolean {
     return at === lessons;
 }
 
-export function shouldWarnGuest(lessons: number, today = new Date().toDateString()): boolean {
+function shouldWarnGuest(lessons: number, today = new Date().toDateString()): boolean {
     let last: string | null = null;
     try {
         last = localStorage.getItem(RISK_DAY_KEY);

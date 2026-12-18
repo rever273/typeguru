@@ -87,7 +87,7 @@ function voxelNumber(ctx: CanvasRenderingContext2D, text: string, cx: number, cy
 }
 
 /** draws one screen face */
-export function drawTowerScreen(ctx: CanvasRenderingContext2D, s: TowerScreen): void {
+function drawTowerScreen(ctx: CanvasRenderingContext2D, s: TowerScreen): void {
   const bg = ctx.createLinearGradient(0, 0, 0, H);
   bg.addColorStop(0, "#0b2430");
   bg.addColorStop(1, "#06141c");

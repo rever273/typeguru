@@ -1,7 +1,7 @@
 // D196: words a name board may not carry. Generated from the "List of Dirty, Naughty, Obscene, and Otherwise Bad Words" (LDNOOBW,
 // https://github.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words, CC BY 4.0; see THIRD_PARTY_NOTICES.md): the en, es, ru,
-// hi and zh lists, with harmless everyday words removed (a hammer, a shell, a goal, a chair back...) and normalised as signText.ts does
-// (NFKC, lower case, ё as е, apostrophes dropped, other separators as one space). Own word stems are in signText.ts.
+// hi and zh lists, with harmless everyday words removed (a hammer, a shell, a goal, a chair back...) and normalised as index.ts does
+// (NFKC, lower case, ё as е, apostrophes dropped, other separators as one space). Own word stems are in index.ts.
 
 /** whole words and phrases (Latin and Cyrillic scripts), matched on word boundaries */
 export const SIGN_WORDS: readonly string[] = [

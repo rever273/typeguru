@@ -39,12 +39,12 @@ export const CLEANUP = {
 };
 
 /** warnings at 70% and 90% of the 500 MB of one D1 database (counted as 500,000,000 bytes, so they come a little early) */
-export const SIZE_WARN = 0.7;
-export const SIZE_ACT = 0.9;
+const SIZE_WARN = 0.7;
+const SIZE_ACT = 0.9;
 
 export type CleanupTuning = typeof CLEANUP;
 
-export interface CleanupReport {
+interface CleanupReport {
   /** guests removed completely, and finished lessons removed with them */
   owners: number;
   lessons: number;
@@ -70,7 +70,7 @@ export interface CleanupReport {
 /** pending merges keep their lessons and states to themselves (the merge moves and rebuilds them) */
 const NO_MERGE = (col: string) => `NOT EXISTS (SELECT 1 FROM merges m WHERE (m.guest_id = ${col} OR m.user_id = ${col}) AND m.status <> 'done')`;
 /** D169: a lesson left 'active' since before ?1 becomes interrupted at ?2, as a new start would leave it (a trigger counts it in the state and the day) */
-export const STALE_ACTIVE_SQL = `UPDATE key_lessons SET status = 'interrupted', ended_at = ?2, local_day = substr(?2, 1, 10), text_json = '[]'
+const STALE_ACTIVE_SQL = `UPDATE key_lessons SET status = 'interrupted', ended_at = ?2, local_day = substr(?2, 1, 10), text_json = '[]'
   WHERE id IN (SELECT k.id FROM key_lessons k JOIN owners o ON o.id = k.owner_id WHERE k.status = 'active' AND k.started_at < ?1
     AND o.deleting_at IS NULL AND o.merged_into IS NULL AND (o.kind = 'user' OR o.last_seen_at >= ?4) AND ${NO_MERGE("k.owner_id")} LIMIT ?3) AND status = 'active'`;
 /** D169: derived states whose rebuild stopped before ?1 and can finish now (no lesson of the owner is running) */

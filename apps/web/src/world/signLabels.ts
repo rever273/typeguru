@@ -6,7 +6,7 @@ import * as THREE from "three";
  * at most MAX_LABELS of them (a crowd of boards far apart is rare; the nearest to the view's centre win).
  */
 
-export interface BoardPlace {
+interface BoardPlace {
   id: number;
   x: number;
   y: number;

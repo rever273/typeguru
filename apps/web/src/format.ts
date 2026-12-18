@@ -1,4 +1,8 @@
-import i18n from "./i18n";
+import i18n, { currentLocale } from "./i18n";
+
+/** a short day label ("3 Dec"): a plain date, or a per-day point (`perDay`), is that calendar day; any other timestamp is its local date */
+export const fmtDay = (iso: string, perDay = true): string =>
+  (perDay || iso.length <= 10 ? new Date(iso.slice(0, 10) + "T00:00:00") : new Date(iso)).toLocaleDateString(currentLocale(), { day: "numeric", month: "short" });
 
 /** Total time: seconds below a minute, minutes below an hour, hours and minutes up to 100 h, whole hours beyond that. */
 export function fmtTotalTime(totalSeconds: number): string {

@@ -33,7 +33,7 @@ type Car = {
   van?: { stop: number; letter: number; mailbox?: Block; delivered: boolean };
 };
 /** the chance that a new car is the postal van (never two at once), how long it stops and how long the letter flies */
-export const VAN_CHANCE = 0.12;
+const VAN_CHANCE = 0.12;
 const VAN_STOP = 1.6;
 const LETTER_FLIGHT = 0.8;
 const VAN_COLOUR = 0xd9352f;

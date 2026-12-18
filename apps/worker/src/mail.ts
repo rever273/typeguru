@@ -3,7 +3,7 @@ import { isDevEnv, type Env } from "./env.js";
 /** the only way out of the Worker; one shared function so the auth instance built at start-up is the one the requests use */
 export const outsideFetch: typeof fetch = (input, init) => fetch(input, init);
 
-export interface Mail {
+interface Mail {
   to: string;
   subject: string;
   text: string;

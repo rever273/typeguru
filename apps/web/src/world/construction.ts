@@ -50,7 +50,6 @@ type Paint = keyof typeof COLOURS;
 export class Construction {
   readonly group = new THREE.Group();
   private readonly slots: Slot[] = [];
-  private last = 0;
 
   /** `stand`: where a machine can stand beside a block (the cell its base sits in), null when there is no room for one */
   constructor(private readonly stand: (block: Cell) => Cell | null) {
@@ -99,7 +98,6 @@ export class Construction {
       if (slot.body) slot.fading = "out";
       else this.place(slot);
     }
-    this.last = now;
   }
 
   /**

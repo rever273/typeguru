@@ -1,7 +1,7 @@
 const KEY = 'tg_typing_text_size';
 export const MIN_TEXT_SIZE = 75;
 export const MAX_TEXT_SIZE = 250;
-export const DEFAULT_TEXT_SIZE = 100;
+const DEFAULT_TEXT_SIZE = 100;
 
 export function readTypingTextSize(): number {
     try {

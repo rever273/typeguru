@@ -1,5 +1,5 @@
-// npm run typing:build-wordlist            English
-// npm run typing:build-wordlist -- ru path/to/lexicon
+// node scripts/build-wordlist.mjs         English
+// node scripts/build-wordlist.mjs ru   path/to/lexicon
 //                                          path/to/lexicon holds nspell@2.1.5 and dictionary-ru@3.0.0 (local build inputs, not bundled)
 //                                          Russian (frequencies: FrequencyWords OpenSubtitles 2018; valid words: danakt/russian-words;
 //                                          ё is written as е, as on the on-screen keyboard; names and obscene words are dropped)

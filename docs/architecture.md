@@ -16,8 +16,8 @@ browser (React, Vite)  --/api/v1/*-->  Worker (Hono)  -->  D1 (SQLite)
 | `packages/core` | Pure TypeScript: the letter model and phonetic word generator, guided lessons (which keys are open, which is focused), speed and accuracy statistics, regression forecast, XP and levels. No `node:*`, no database, no HTTP; chance and time are passed in, so results are reproducible. |
 | `packages/contracts` | Zod schemas and types of every request and response. The Worker validates with them; the web app only uses the types. |
 | `apps/worker` | The Worker: Hono routes, the guest cookie, D1 queries (`src/store.ts`), the bundled lesson data. |
-| `apps/web` | React 19 + Vite: Practice (Key Builder), Statistics, Settings. Plain CSS and one SVG chart component. |
-| `migrations` | D1 migrations (`0001` to `0011`). |
+| `apps/web` | React 19 + Vite: Practice (Key Builder), Test, Statistics, Top, Chat, Settings, TypeWorld (Three.js, its own bundle). Plain CSS and one SVG chart component. See *Web code map*. |
+| `migrations` | D1 migrations, numbered in order. |
 | `content/typing` | The letter models, blacklists and word lists. |
 
 ## Request flow of a lesson
@@ -148,6 +148,7 @@ Tables come from `migrations/0003_auth.sql`.
   (the oldest is closed), 300 sockets per room, 300 characters of plain text. Moderators (D1 `user_roles`, set by SQL by hand, see migration 0007)
   delete, mute (10 min / 24 h) and ban; everything is checked in the room.
 - **Page**: `/chat` (`apps/web/src/pages/Chat.tsx`, pure logic in `src/chat/logic.ts`). Quotas, measurements and the scaling note: `docs/internal/tg007-report.md`.
+- **Feedback**: the first question is available after saved completed practice. Opening chat after seven days from the first answer or skip shows a second question. A third is available fourteen days after the second answer or skip. Each profile gets up to three distinct questions from the twelve-question bank. The difficulty question requires three completed lessons and the TypeWorld home question requires a current plot. The API resolves the profile from its session. D1 migration 0052 stores one impression and at most one response per profile and question, with a snapshot of completed lessons, active practice time and profile age. Guest merges deduplicate responses and owner deletion removes them. An optional plain-text comment of up to 500 characters can be added within 15 minutes. The admin panel shows per-question distributions, averages and experience groups plus up to 50 recent comments.
 - **Deploy**: the Durable Object migration (tag v1) is applied by the first deploy that contains the class; never rename or remove the class afterwards.
 
 ## Why these choices
@@ -190,6 +191,21 @@ A route reads in ONE `db.batch` and writes in ONE batch. The owner checks ride i
 English, Russian and Spanish (Spain). `key_lessons`, `owner_state`, `owner_daily` and `leaderboard_lang` are keyed by
 training ID. The XP ledger and Level board are shared. A start uses the settings; completion uses the ID on the issued lesson
 or test. Migration 0027 widens the IDs without changing the existing records. See [adding a typing layout](typing-layouts.md).
+
+## Web code map
+
+Where to look first in `apps/web/src` (each file opens with a comment saying what it holds):
+
+| Area | Files |
+| --- | --- |
+| API client | `api.ts` (every request), `queue/` (results kept and resent when the network fails), `offline/` (lessons without a server) |
+| Key Builder | `pages/Practice.tsx` (the page), `pages/KeyBuilder.tsx` (the lesson: keystrokes, timing, the text), `pages/KeysResult.tsx` (the report after a lesson), `components/KeyChips.tsx`, `components/KeyMeters.tsx` |
+| Settings | `pages/Settings.tsx` (server-saved training settings), `pages/settings/SettingsDisplay.tsx` (display options kept in the browser), `pages/settings/AccountCard.tsx`, `pages/settings/controls.tsx` |
+| Formatting, i18n | `format.ts` (times, day labels), `i18n/` (every interface text, five locales; TypeWorld texts in `i18n/locales/world/`) |
+| TypeWorld page | `world/WorldPage.tsx` (state, panels, wiring), `world/useWorldChanges.ts` (targeting, prices, preview, build/destroy queue, Undo), `world/worldPageConfig.ts` (storage keys, shared page types), `world/worldCamera.ts`, `world/WorldBar.tsx`, `world/WorldStatus.tsx`, `world/WorldViewTools.tsx`, `world/WorldCategories.tsx` |
+| TypeWorld rendering | `world/engine.ts` (the `WorldEngine` class; sections marked `// ---------- name ----------`), `world/shapes.ts` (block geometry: base shapes, cache, corners, animated parts) with `world/shapeSets/` (`builder.ts` and one file per theme: furniture, garden, wall pieces, wall decor, ancient, street, unique, achievements, rare), `world/textures.ts`, `world/sky.ts`, `world/water.ts`, `world/coast.ts`, `world/overview.ts` (far view) |
+| TypeWorld data | `world/sync.ts` (chunks and changes from the server), `world/guide.ts` and `world/homeFit.ts` (plans checked against loaded chunks), `world/ideas.ts`, `world/goals/` (daily task, project goal) |
+| TypeWorld life | `world/walkers.ts`, `world/streetLife.ts`, `world/ambient.ts`, `world/sealife.ts`, `world/interactions.ts`, `world/homeLife.ts`, `world/letterDrops.ts`, `world/albumBook.ts` |
 
 ## TypeWorld (migration 0020)
 
@@ -239,3 +255,4 @@ that ride inside the existing lesson batches (`apps/worker/src/acquisition.ts`) 
 lesson response (`apps/worker/src/quora.ts`). Details, privacy and set-up: [quora-ads.md](quora-ads.md).
 
 - **Build celebrations (migration 0045).** A finished Ideas guide closes after its required cells are confirmed. An account can announce a short visual effect once per recent standing hand build near the proposed centre, limited to four requests per minute. The server validates the action and proximity, while the browser evaluates the local template. Completing a protected home queues its effect in the same transaction as planting. The existing World presence response carries up to 24 anonymous positions from the last 150 seconds. Removing the source block withdraws its event from subsequent responses. The client plays each event in view once and uses a still burst with reduced motion. Effects carry no rewards and do not change map cells.
+- **Lesson fireworks (migrations 0035, 0053 and 0054).** The Worker compares a saved lesson's correct typing speed with the player's prior average on the same layout. With more than 10% errors, a lesson at 90% to 100% of the average qualifies for a small burst. A slower lesson with that error rate produces no burst. A lesson at or above that average with zero errors triggers a larger, multicoloured burst. Other lessons get the medium burst, including lessons without a usable baseline. Across all players and firework kinds, only the first qualifying lesson after each 15-second cooldown advances a shared clock. World presence carries recent clocks. The client considers only the newest firework and draws it at the shared, randomly selected ground column when its bounds intersect the camera view. Unlocking a letter still triggers applause.

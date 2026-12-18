@@ -30,8 +30,23 @@ export const WORLD = {
   onForeignFactor: 2,
 } as const;
 
-export type BlockCategory = "terrain" | "stone" | "wood" | "construction" | "colors" | "roads" | "architecture" | "decor" | "nature" | "letters" | "fantasy" | "space" | "street" | "harbor" | "winter" | "unique" | "rare";
-export const BLOCK_CATEGORIES: readonly BlockCategory[] = ["terrain", "roads", "construction", "architecture", "street", "harbor", "winter", "fantasy", "space", "decor", "stone", "wood", "colors", "nature", "letters", "unique", "rare"];
+/** the catalog's own kinds: they set the default price and the placement rules (the palette shows tabs, PALETTE_GROUPS below) */
+export type BlockCategory = "terrain" | "stone" | "wood" | "construction" | "colors" | "roads" | "architecture" | "decor" | "nature" | "letters" | "fantasy" | "space" | "street" | "harbor" | "winter" | "unique" | "rare" | "interior";
+export const BLOCK_CATEGORIES: readonly BlockCategory[] = ["terrain", "roads", "construction", "architecture", "street", "harbor", "winter", "fantasy", "space", "decor", "stone", "wood", "colors", "nature", "letters", "unique", "rare", "interior"];
+
+/**
+ * D199: the palette in three groups of tabs. A tab only shows pieces (price and rules stay with the category), so a bench sits with the
+ * street and a castle spire with architecture. `sub` splits a tab under small headings (a plant for a room or for outside).
+ */
+export type PaletteTab = "terrain" | "stoneWood" | "walls" | "architecture" | "floors" | "facade" | "interior" | "light" | "nature" | "street" | "seaWinter" | "letters" | "unique" | "rare" | "wonders";
+export type PaletteSub = "wall" | "furniture" | "indoor" | "outdoor";
+export const PALETTE_GROUPS: ReadonlyArray<{ group: "build" | "decor" | "misc"; tabs: readonly PaletteTab[] }> = [
+  { group: "build", tabs: ["terrain", "stoneWood", "walls", "architecture", "floors"] },
+  { group: "decor", tabs: ["facade", "interior", "light", "nature", "street", "seaWinter"] },
+  { group: "misc", tabs: ["letters", "unique", "rare", "wonders"] },
+];
+/** D199: a piece of a theme carries a coloured mark on its card (an energy pillar is a space piece, unlike a plain column) */
+export type BlockTheme = "fantasy" | "space";
 
 export type BlockShape =
   | "cube"
@@ -166,7 +181,36 @@ export type BlockShape =
   | "crown"
   | "goldenRing"
   // D196: a name board on two posts, standing on the ground next to a building; anybody signed in may write its short text once
-  | "nameBoard";
+  | "nameBoard"
+  // D199: wall pieces for a room and a facade, furniture, lights, plants and street pieces
+  | "wallRug"
+  | "wallRifle"
+  | "wallTv"
+  | "mirror"
+  | "wallGuitar"
+  | "photoFrames"
+  | "sconce"
+  | "neonSign"
+  | "dish"
+  | "birdhouse"
+  | "sofa"
+  | "armchair"
+  | "table"
+  | "chair"
+  | "bed"
+  | "wardrobe"
+  | "fireplace"
+  | "floorLamp"
+  | "houseplant"
+  | "flowerBed"
+  | "sunflowers"
+  | "picnicTable"
+  | "swing"
+  | "slide"
+  | "bollard"
+  | "well"
+  | "signpost"
+  | "gardenLantern";
 
 /** a procedural surface: pattern, base colour, accent colour */
 export type Pattern =
@@ -217,7 +261,9 @@ export type Pattern =
   | "lava"
   | "hull"
   | "hieroglyph"
-  | "crate";
+  | "crate"
+  // D199: an ornamental carpet (a border, a field and a medallion)
+  | "rug";
 
 export interface Face {
   p: Pattern;
@@ -248,6 +294,13 @@ export interface BlockType {
   place?: "outdoor" | "indoor";
   /** D163: a vehicle: the only thing that may stand on a roadway (it also stands on a pavement or a floor) */
   vehicle?: boolean;
+  /** D162, D199: may rest on a floor tile (a pavement, a path, an indoor floor; not a roadway), drawn on its top */
+  onFloor?: boolean;
+  /** D199: the palette tab (display only) and its heading inside the tab */
+  tab: PaletteTab;
+  sub?: PaletteSub;
+  /** D199: the theme mark on the card */
+  theme?: BlockTheme;
   /** D167: a special piece: placed only by somebody who has opened this group (1..4) of letters (see unlockNeed); everybody sees it */
   unlock?: UnlockGroup;
   /** D172: an achievement piece: placed only by somebody who has earned this achievement (see ACHIEVEMENTS); everybody sees it */
@@ -350,12 +403,12 @@ export const isSpecial = (t: BlockType): boolean => !!t.unlock || !!t.achievemen
 
 const f = (p: Pattern, c: string, a?: string): Face => (a ? { p, c, a } : { p, c });
 /** build prices (D127: a tenth of the spec's defaults, so one lesson of about 150 characters buys about ten blocks) */
-const COST: Record<BlockCategory, number> = { terrain: 10, roads: 10, colors: 10, wood: 12, stone: 15, construction: 15, architecture: 15, decor: 15, nature: 20, letters: 25, fantasy: 20, space: 20, street: 15, harbor: 15, winter: 15, unique: 30, rare: 30 };
+const COST: Record<BlockCategory, number> = { terrain: 10, roads: 10, colors: 10, wood: 12, stone: 15, construction: 15, architecture: 15, decor: 15, nature: 20, letters: 25, fantasy: 20, space: 20, street: 15, harbor: 15, winter: 15, unique: 30, rare: 30, interior: 15 };
 
 const list: BlockType[] = [];
 // every block may be turned (D128): sides, grain, markings and decorations differ by direction
 const add = (id: string, cat: BlockCategory, shape: BlockShape, faces: Face[], _rotatable = true): void => {
-  list.push({ id, cat, shape, cost: COST[cat], terrain: cat === "terrain", rotatable: true, faces });
+  list.push({ id, cat, shape, cost: COST[cat], terrain: cat === "terrain", rotatable: true, faces, tab: "terrain" });
 };
 /** a cube-like block: top, sides, bottom */
 const box = (id: string, cat: BlockCategory, side: Face, top: Face = side, bottom: Face = side, shape: BlockShape = "cube", rotatable = false) => add(id, cat, shape, [top, side, bottom], rotatable);
@@ -463,7 +516,7 @@ for (const [id, c] of [
   ["purple", "#8a55c9"], ["magenta", "#d14fa8"], ["pink", "#f29bb8"], ["brown", "#8b5a3c"], ["mint", "#a8e6cf"], ["peach", "#ffc8a2"],
 ] as const) box(`color_${id}`, "colors", f("plain", c));
 
-// ---- roads & floors (16): thin surfaces laid on the ground (y >= 1) ----
+// ---- roads & floors (21): thin surfaces laid on the ground (y >= 1) ----
 const ASPHALT = f("asphalt", "#3d4045", "#4a4d52");
 const floor = (id: string, top: Face, side: Face = top, rotatable = false, shape: BlockShape = "floor") => box(id, "roads", side, top, side, shape, rotatable);
 floor("asphalt", ASPHALT);
@@ -481,6 +534,12 @@ floor("gravel_path", f("gravel", "#b8b0a0", "#9a9282"));
 floor("marble_tiles", f("tiles", "#eeeeea", "#c9c9c9"));
 floor("checker_floor", f("checker", "#f0f0f0", "#2b2d31"));
 floor("terracotta_floor", f("tiles", "#c9714a", "#a85c3a"));
+// indoor floors laid inside a home (its ground storey has a floor since recipe v3)
+floor("oak_parquet", f("parquet", "#c9955c", "#a7773f"));
+floor("walnut_parquet", f("herring", "#7a4e34", "#5a3824"), f("herring", "#7a4e34", "#5a3824"), true);
+floor("floorboards", f("planks", "#d6b07a", "#b8915a"), f("planks", "#d6b07a", "#b8915a"), true);
+floor("tatami", f("fabric", "#cdc98e", "#bdb877"), f("fabric", "#cdc98e", "#bdb877"), true);
+floor("slate_floor", f("tiles", "#5f666e", "#474d54"));
 floor("curb", f("panel", "#b5b5b0", "#9a9a95"), f("panel", "#b5b5b0", "#9a9a95"), false, "slab");
 
 // ---- architecture (24) ----
@@ -506,9 +565,10 @@ arch("window_white", "cube", [f("plaster", "#f4f1ea", "#e2ddd2"), f("window", "#
 arch("window_wood", "cube", [OAK, f("window", "#8a5a3b", "#8fcbe6"), OAK], false);
 arch("window_shutters", "cube", [f("plaster", "#efe2bf", "#ddcfa8"), f("window", "#3f7a5a", "#8fcbe6"), f("plaster", "#efe2bf", "#ddcfa8")], false);
 arch("glass_pane", "panel", [f("glass", "#bfe6f2", "#ffffff"), f("plain", "#e8e8e4")]);
-arch("door_wood", "door", [f("door", "#8a5a3b", "#d8b048"), f("plain", "#6e4630")]);
-arch("door_red", "door", [f("door", "#b8403a", "#e8c24a"), f("plain", "#8f332e")]);
-arch("door_glass", "door", [f("window", "#3a3d42", "#9fd3ea"), f("plain", "#3a3d42")]);
+// D199: each door has a mat (2) in its own colours that covers the ground of the doorway
+arch("door_wood", "door", [f("door", "#8a5a3b", "#d8b048"), f("plain", "#6e4630"), f("fabric", "#8a6a45", "#a07a4f")]);
+arch("door_red", "door", [f("door", "#b8403a", "#e8c24a"), f("plain", "#8f332e"), f("fabric", "#8f332e", "#a8443a")]);
+arch("door_glass", "door", [f("window", "#3a3d42", "#9fd3ea"), f("plain", "#3a3d42"), f("tiles", "#a5a8ad", "#868a90")]);
 arch("column_white", "column", [f("marble", "#f1eee6", "#d2cfc6")], false);
 arch("column_stone", "column", [f("stone", "#a5a5a0", "#8a8a85")], false);
 arch("arch_stone", "arch", [STONE_B]);
@@ -560,6 +620,31 @@ dec("banner_blue", "banner", [f("plain", "#2f5aa8"), BRASS], "indoor");
 dec("banner_green", "banner", [f("plain", "#2f7a4a"), BRASS], "indoor");
 dec("string_lights", "garland", [f("plain", "#2b2d31"), f("light", "#fff1b8", "#ffb84a")], "indoor");
 dec("bookshelf", "shelf", [f("planks", "#8a5a3b", "#6e4630"), f("plain", "#b8403a"), f("plain", "#2f5aa8")], "indoor");
+// D199: more for a room (a carpet on the wall, a hunting rifle hung aslant, a television, a mirror, a guitar, family photos, a sconce)
+dec("wall_rug", "wallRug", [f("rug", "#9a2a2a", "#e8c070"), f("plain", "#efe2c4")], "indoor");
+dec("wall_rifle", "wallRifle", [f("planks", "#7a4a2a", "#5e3820"), f("metal", "#4a4f56", "#363a40"), BRASS], "indoor");
+dec("wall_tv", "wallTv", [f("plain", "#2b2d31"), f("light", "#6fb8e8", "#2a4f8a")], "indoor");
+dec("wall_mirror", "mirror", [BRASS, f("glass", "#d8eef6", "#ffffff")], "indoor");
+dec("wall_guitar", "wallGuitar", [f("planks", "#c47a3a", "#a3602a"), f("planks", "#3a2a20", "#2a1e16"), f("metal", "#d8d8d0", "#b8b8b0")], "indoor");
+dec("photo_frames", "photoFrames", [f("plain", "#2b2d31"), f("painting", "#f2c08a", "#6a8ab8"), f("plain", "#f4f1ea")], "indoor");
+dec("wall_sconce", "sconce", [BRASS, f("light", "#fff1d0", "#ffd890")], "indoor");
+// D199: and for a facade (a neon sign, a satellite dish, a birdhouse)
+dec("neon_sign", "neonSign", [f("plain", "#2b2d31"), f("light", "#ff8ad0", "#ff3aa8"), f("light", "#9af4ff", "#3ad8ff")], "outdoor");
+dec("satellite_dish", "dish", [f("metal", "#e8e8e4", "#cfcfca"), f("metal", "#5a5e64", "#45484d")], "outdoor");
+dec("birdhouse", "birdhouse", [f("planks", "#c49a63", "#a37a48"), f("roof", "#b8543a", "#8f3f2a"), f("plain", "#2b2d31")], "outdoor");
+
+// ---- D199: furniture and things for a room: they stand on an indoor floor, on the ground or on a block ----
+const inn = (id: string, shape: BlockShape, faces: Face[]) => add(id, "interior", shape, faces);
+const WOOD_LEGS = f("planks", "#6e4630", "#5a3a26");
+inn("sofa", "sofa", [f("fabric", "#5a7a9a", "#4a6a8a"), WOOD_LEGS]);
+inn("armchair", "armchair", [f("fabric", "#a85a3a", "#944a2e"), WOOD_LEGS]);
+inn("dining_table", "table", [f("planks", "#b8854f", "#9a6c3c"), WOOD_LEGS]);
+inn("chair", "chair", [f("planks", "#b8854f", "#9a6c3c"), f("fabric", "#c9a06a", "#b08a58")]);
+inn("bed", "bed", [f("planks", "#8a5a3b", "#6e4630"), f("fabric", "#e8eef4", "#cdd8e2"), f("fabric", "#c23a35", "#a8302c")]);
+inn("wardrobe", "wardrobe", [f("planks", "#9a6c42", "#7e5634"), BRASS]);
+inn("fireplace", "fireplace", [f("bricks", "#b8654a", "#d8cfc0"), f("plain", "#2b2522"), f("flame", "#ffb84a", "#ff6a2a")]);
+inn("floor_lamp", "floorLamp", [f("metal", "#3a3d42", "#2a2d31"), f("light", "#fff1d0", "#f2d8a0")]);
+inn("houseplant", "houseplant", [f("plaster", "#e8e4da", "#cfcabd"), f("leaves", "#2f8a3a", "#4caa4c")]);
 
 // ---- nature & decoration (12) ----
 const nat = (id: string, shape: BlockShape, faces: Face[], rotatable = false) => add(id, "nature", shape, faces, rotatable);
@@ -577,6 +662,9 @@ nat("street_lamp", "lamp", [f("metal", "#3a3d42", "#2a2d31"), f("light", "#fff1b
 nat("bench", "bench", [f("planks", "#b07a45", "#8f6238"), f("metal", "#3a3d42", "#2a2d31")], true);
 nat("cactus", "cactus", [f("bamboo", "#4f9a4a", "#3a7a38"), f("plain", "#f29bb8")]);
 nat("dead_tree", "deadTree", [f("bark", "#5a4a3e", "#463a30")]);
+// D199
+nat("flower_bed", "flowerBed", [f("planks", "#8a5a3b", "#6e4630"), f("leaves", "#3f9a3f", "#5fb85a"), f("plain", "#d14fa8")]);
+nat("sunflowers", "sunflowers", [f("leaves", "#4f8f3c", "#6fb04f"), f("plain", "#f7cf3b"), f("plain", "#5a3a20")]);
 
 // ---- fantasy & ancient worlds (D147): castles, pyramids, volcanoes, magic ----
 const fan = (id: string, shape: BlockShape, faces: Face[]) => add(id, "fantasy", shape, faces);
@@ -651,6 +739,14 @@ const LIGHTS = f("light", "#fff1b8", "#ffd86a");
 str("car", "car", [f("plain", "#c23a35"), GLASS, TYRES, LIGHTS]);
 str("taxi", "taxi", [f("plain", "#f2c230"), GLASS, TYRES, LIGHTS, f("light", "#fff6d0", "#f2c230")]);
 str("van", "van", [f("plain", "#f4f4f0"), GLASS, TYRES, LIGHTS, f("plain", "#3b6fd6")]);
+// D199: a park and a yard (a picnic table, a swing, a slide, a bollard, a well, a signpost, a garden lantern)
+str("picnic_table", "picnicTable", [f("planks", "#b07a45", "#8f6238")]);
+str("swing", "swing", [f("metal", "#3b6fd6", "#2f5ab0"), f("planks", "#c49a63", "#a37a48")]);
+str("slide", "slide", [f("metal", "#f2c230", "#d8a820"), f("metal", "#d2453a", "#b03a30")]);
+str("bollard", "bollard", [DARK_METAL, f("light", "#fff1b8", "#ffd86a")]);
+str("water_well", "well", [f("stone", "#9a9a96", "#7a7a76"), f("planks", "#8a5a3b", "#6e4630"), f("roof", "#b8543a", "#8f3f2a")]);
+str("signpost", "signpost", [f("planks", "#8a5a3b", "#6e4630"), f("planks", "#dcbf8e", "#c9a873")]);
+str("garden_lantern", "gardenLantern", [DARK_METAL, f("light", "#fff1b8", "#ffd86a")]);
 const har = (id: string, shape: BlockShape, faces: Face[]) => add(id, "harbor", shape, faces);
 har("rowboat", "boat", [f("planks", "#b5895a", "#946d44"), f("planks", "#6e4a32", "#5a3a26")]);
 har("sailboat", "sailboat", [f("planks", "#f4f4f0", "#2f5aa8"), f("planks", "#8a5a3b", "#6e4630"), f("plain", "#fbf7ea")]);
@@ -769,13 +865,13 @@ const GLYPHS: Record<string, number[][]> = {
   Z: [[0,0, 0,2, 6.5,8, 0,8, 0,10, 10,10, 10,8, 3.5,2, 10,2, 10,0]],
 };
 for (const [ch, glyph] of Object.entries(GLYPHS)) {
-  list.push({ id: `letter_${ch.toLowerCase()}`, cat: "letters", shape: "letter", cost: COST.letters, terrain: false, rotatable: true, glyph,
+  list.push({ id: `letter_${ch.toLowerCase()}`, cat: "letters", shape: "letter", cost: COST.letters, terrain: false, rotatable: true, tab: "letters", glyph,
     faces: [f("plain", "#324255"), f("marble", "#fffaf0", "#e4e0d7")] });
 }
 
 
 // ---- the Easter egg: a marble keyboard monument, shown when the search is exactly "TypeGuru" ----
-list.push({ id: "keyboard_statue", cat: "letters", shape: "keyboard", cost: 100, terrain: false, rotatable: true, secret: "typeguru", faces: [f("stoneBricks", "#9e9e98", "#7c7c76"), f("marble", "#f4f2ec", "#c9cad4"), f("marble", "#ffffff", "#d8d8e0")] });
+list.push({ id: "keyboard_statue", cat: "letters", shape: "keyboard", cost: 100, terrain: false, rotatable: true, tab: "letters", secret: "typeguru", faces: [f("stoneBricks", "#9e9e98", "#7c7c76"), f("marble", "#f4f2ec", "#c9cad4"), f("marble", "#ffffff", "#d8d8e0")] });
 
 // D148: the stones of a pyramid cost like land, so a whole pyramid is affordable (owner's request)
 const PRICE_OVERRIDES: Record<string, number> = { sandstone: 10, hieroglyphs: 10, stairs_sandstone: 10, pyramid_sandstone: 10 };
@@ -830,6 +926,41 @@ for (const t of list) if (["bicycle", "sled", "car", "taxi", "van", "kick_scoote
 // D151: a bridge stands at sea level like land (and only there); D161: so do boats and buoys
 const SEA_LEVEL = new Set<BlockShape>(["bridge", "boat", "sailboat", "buoy"]);
 for (const t of list) if (SEA_LEVEL.has(t.shape)) t.terrain = true;
+
+/**
+ * D162, D199: what may rest on a floor tile (a pavement, a path, an indoor floor; never a roadway, which is for vehicles): street furniture,
+ * furniture, lamps and the pieces that suit a room or a square (a fountain, a piano, a globe, a Christmas tree...)
+ */
+const ON_FLOOR_SHAPES = new Set<BlockShape>(["bin", "mailbox", "trafficLight", "roadSign", "busStop", "hydrant", "cart", "lamp", "bench", "nameBoard",
+  "sofa", "armchair", "table", "chair", "bed", "wardrobe", "fireplace", "floorLamp", "houseplant", "flowerBed", "sunflowers", "picnicTable", "swing", "slide", "bollard", "well", "signpost", "gardenLantern",
+  "barrel", "anchor", "snowman", "xmasTree", "gift", "iceSculpture", "letter"]);
+const ON_FLOOR_IDS = new Set(["fountain", "treasure_chest", "dragon_egg", "rune_stone", "robot", "telescope", "golden_trophy", "globe", "typewriter", "keyboard_bronze", "keyboard_silver",
+  "keyboard_gold", "keyboard_crystal", "crystal_quill", "bronze_stopwatch", "book_stack", "wise_owl", "great_scroll", "abc_blocks", "laurel_wreath", "flawless_diamond",
+  "rubber_duck", "inkwell", "street_clock", "phone_booth", "vending_machine", "hourglass", "gramophone", "golden_key", "magic_lamp", "grand_piano", "carousel", "armillary_sphere", "royal_crown", "golden_ring"]);
+for (const t of list) if (ON_FLOOR_SHAPES.has(t.shape) || ON_FLOOR_IDS.has(t.id)) t.onFloor = true;
+
+// D199: the palette tabs. By category first, then the pieces that belong with another tab
+const TAB_OF: Readonly<Record<BlockCategory, PaletteTab>> = {
+  terrain: "terrain", stone: "stoneWood", wood: "stoneWood", construction: "walls", colors: "walls", roads: "floors", architecture: "architecture",
+  decor: "facade", nature: "nature", letters: "letters", fantasy: "architecture", space: "architecture", street: "street", harbor: "seaWinter", winter: "seaWinter",
+  unique: "unique", rare: "rare", interior: "interior",
+};
+const TAB_IDS: Readonly<Partial<Record<PaletteTab, readonly string[]>>> = {
+  light: ["street_lamp", "floodlight", "torch", "wall_lantern", "wall_lantern_brass", "string_lights", "wall_sconce", "neon_sign", "floor_lamp", "garden_lantern"],
+  nature: ["mushroom_red", "mushroom_brown", "alien_plant", "houseplant"],
+  street: ["bench"],
+  wonders: ["crystal_purple", "crystal_blue", "crystal_green", "magic_portal", "saucer"],
+};
+for (const t of list) t.tab = TAB_OF[t.cat];
+for (const [tab, ids] of Object.entries(TAB_IDS)) for (const id of ids) list.find((x) => x.id === id)!.tab = tab as PaletteTab;
+for (const t of list) {
+  if (t.tab === "facade" && t.place === "indoor") t.tab = "interior";
+  if (t.tab === "interior") t.sub = t.cat === "decor" ? "wall" : "furniture";
+  if (t.tab === "nature") t.sub = t.cat === "interior" ? "indoor" : "outdoor";
+  if (t.tab === "light") t.sub = t.place ?? (t.cat === "interior" ? "indoor" : "outdoor");
+  if (t.cat === "fantasy" || t.id === "volcanic_ash") t.theme = "fantasy";
+  if (t.cat === "space" || t.id === "moon_dust" || t.id === "alien_soil") t.theme = "space";
+}
 
 export const BLOCK_TYPES: readonly BlockType[] = list;
 const byId = new Map(list.map((t) => [t.id, t]));
@@ -928,8 +1059,6 @@ export const isFlat = (typeId: string | undefined): boolean => {
 };
 /** D162: the height of a floor-shaped block (a road, a pavement, a floor): what rests on it stands this high in the cell below */
 export const FLOOR_HEIGHT = 0.125;
-/** D162: street furniture (the street pieces, a street lamp, a bench) may stand on a floor-shaped block: it is drawn resting on its top */
-const ON_FLOOR = new Set<BlockShape>(["bin", "mailbox", "trafficLight", "roadSign", "busStop", "hydrant", "cart", "lamp", "bench", "nameBoard"]);
 export const isFloorShape = (typeId: string | undefined): boolean => byId.get(typeId ?? "")?.shape === "floor";
 /** D163: a roadway: a floor whose top is asphalt (roads, their markings, crossings, a bike lane) */
 const ROADWAY = new Set<Pattern>(["asphalt", "line", "zebra"]);
@@ -941,7 +1070,7 @@ export const isRoadway = (typeId: string | undefined): boolean => {
 export const restsOnFloor = (typeId: string | undefined, floorId: string | undefined): boolean => {
   const t = byId.get(typeId ?? "");
   if (!t || !isFloorShape(floorId)) return false;
-  return !!t.vehicle || (ON_FLOOR.has(t.shape) && !isRoadway(floorId));
+  return !!t.vehicle || (!!t.onFloor && !isRoadway(floorId));
 };
 
 /** D196: a name board, the piece that carries a short text (world_sign_texts) */
@@ -966,6 +1095,7 @@ export const floatingTypeIds = (): string[] => BLOCK_TYPES.filter((t) => FLOATIN
  */
 const TOPLESS = new Set<BlockShape>(["treeOak", "treePine", "treeBirch", "treePalm", "bush", "flowers", "boulder", "lamp", "bench", "letter", "keyboard", "roof", "battlement", "spire", "pyramid", "obelisk", "torch", "crystal", "mushroom", "deadTree", "cactus", "dome", "antenna", "saucer", "floodlight", "chimney",
   "bin", "mailbox", "trafficLight", "roadSign", "nameBoard", "busStop", "hydrant", "cart", "bicycle", "boat", "sailboat", "buoy", "anchor", "barrel", "snowman", "xmasTree", "gift", "drift", "iceSculpture", "sled", "car", "taxi", "van",
+  "sofa", "armchair", "table", "chair", "bed", "wardrobe", "fireplace", "floorLamp", "houseplant", "flowerBed", "sunflowers", "picnicTable", "swing", "slide", "bollard", "well", "signpost", "gardenLantern",
   "fountain", "windmill", "balloon", "ferrisWheel", "beacon", "chest", "sphinx", "dragonEgg", "runeStone", "bell", "rocket", "satellite", "robot", "teleporter", "telescope", "trophy", "globe", "crystalTree", "meteorite", "typewriter", "quill", "alphabetTree", "stopwatch", "raceFlag", "bolt", "comet", "gem", "laurel", "books", "owl", "scroll", "abcBlocks",
   // 2026-12-16 (owner): nothing stands on a fence (its thin rails carry no block), and a fence does not go under one
   "fence"]);
@@ -979,6 +1109,7 @@ export const isTopless = (typeId: string | undefined): boolean => {
  * a tree. D161: so do the street, harbour and winter pieces (not a crate, a full block, nor what floats at sea level)
  */
 const GROUND_CATS = new Set<BlockCategory>(["nature", "street", "harbor", "winter"]);
+// (D199: furniture and a houseplant, category "interior", also stand on a block: an upper storey's floor of planks)
 export const isGroundOnly = (typeId: string | undefined): boolean => {
   const t = typeId ? byId.get(typeId) : undefined;
   return !!t && GROUND_CATS.has(t.cat) && t.shape !== "cube" && !SEA_LEVEL.has(t.shape);
@@ -1008,16 +1139,28 @@ export const isWallSurface = (typeId: string | undefined): boolean => {
   const t = typeId ? byId.get(typeId) : undefined;
   return !!t && (t.shape === "cube" || t.shape === "arch");
 };
+/**
+ * D200: may this decoration hang on that block? A wall surface, except that a window or a glass block takes only a window's own dressing
+ * (shutters, a window box, an awning) and a hedge takes nothing: a sconce or a painting on glass or on leaves hangs in the air
+ */
+const WINDOW_DRESSING = new Set<BlockShape>(["shutters", "planter", "awning"]);
+export const canHangOn = (decorId: string, wallId: string | undefined): boolean => {
+  if (!isWallSurface(wallId)) return false;
+  const w = byId.get(wallId!)!;
+  if (w.cat === "nature") return false;
+  const glazed = w.faces.some((f) => f.p === "window" || f.p === "glass");
+  return !glazed || WINDOW_DRESSING.has(byId.get(decorId)?.shape as BlockShape);
+};
 /** NO_WALL when a decoration would hang on nothing; without `typeAt` only the presence of a block is checked */
 export function wallError(map: Pick<MapView, "has" | "typeAt">, typeId: string, x: number, y: number, z: number, rot: number): WorldRuleCode | null {
   if (!isWallDecor(typeId)) return null;
   const [dx, dz] = wallBehind(rot);
-  if (map.typeAt) return isWallSurface(map.typeAt(x + dx, y, z + dz)) ? null : "NO_WALL";
+  if (map.typeAt) return canHangOn(typeId, map.typeAt(x + dx, y, z + dz)) ? null : "NO_WALL";
   return map.has(x + dx, y, z + dz) ? null : "NO_WALL";
 }
 /** a decoration's turn for a cell: the preferred one if a wall is behind it there, else the first turn that has a wall */
-export function wallRotAt(map: Pick<MapView, "has" | "typeAt">, x: number, y: number, z: number, preferred: number): number {
-  for (const r of [preferred, 0, 1, 2, 3]) if (!wallError(map, "ivy", x, y, z, r)) return r;
+export function wallRotAt(map: Pick<MapView, "has" | "typeAt">, x: number, y: number, z: number, preferred: number, typeId = "ivy"): number {
+  for (const r of [preferred, 0, 1, 2, 3]) if (!wallError(map, typeId, x, y, z, r)) return r;
   return preferred;
 }
 

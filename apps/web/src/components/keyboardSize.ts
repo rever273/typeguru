@@ -3,7 +3,7 @@ const KEY = 'tg_keyboard_size';
 export const MIN_KEYBOARD_SIZE = 50;
 export const MAX_KEYBOARD_SIZE = 150;
 export const KEYBOARD_SIZE_STEP = 10;
-export const DEFAULT_KEYBOARD_SIZE = 100;
+const DEFAULT_KEYBOARD_SIZE = 100;
 
 const valid = (value: number): boolean => Number.isInteger(value) && value >= MIN_KEYBOARD_SIZE && value <= MAX_KEYBOARD_SIZE;
 

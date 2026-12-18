@@ -5,7 +5,7 @@ import type { WorldFigures, WorldTower } from "@typeguru/contracts";
  * (the tower's cached site figures, the world figures of the last sync): no request per click, nothing stored, nothing about anybody.
  * A figure that is unknown or stale is left out; one mailbox repeats its fact for an hour (mailboxFactFor).
  */
-export interface MailboxFact {
+interface MailboxFact {
   key: "charsToday" | "charsTotal" | "lessonsToday" | "blocks" | "land" | "builders";
   value: number;
 }

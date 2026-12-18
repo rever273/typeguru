@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
  * a labelled value axis, light gridlines and a hover/focus tooltip. Missing values are gaps, never zeros.
  */
 
-export interface ChartPoint {
+interface ChartPoint {
   key: string;
   /** short x-axis label */
   label: string;
@@ -26,7 +26,7 @@ export interface ChartPoint {
   band?: { low: number; high: number } | null;
 }
 
-export interface ChartSeries {
+interface ChartSeries {
   color: string;
   format: (v: number) => string;
   /** fixed upper bound of the axis (e.g. 1 for rates); otherwise a "nice" value above the data */
@@ -63,7 +63,7 @@ function niceTicks(max: number, count = 4): Axis {
 }
 
 /** an axis from a nice value below the lowest value to a nice value above the highest one */
-export function floatingTicks(lo: number, hi: number, count = 4): Axis {
+function floatingTicks(lo: number, hi: number, count = 4): Axis {
   const span = Math.max(hi - lo, 1);
   const step = niceTicks(span, count).ticks[1] ?? 1;
   // a little room under the lowest value, but never below 0 for values that are not negative

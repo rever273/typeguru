@@ -6,7 +6,7 @@
 const ZONE = '.world-stage, .world-palette';
 
 /** Whether a scrollable box between the target and the zone (both included) can still move in the wheel's direction. */
-export function scrollsInside(target: Element, zone: Element, dy: number): boolean {
+function scrollsInside(target: Element, zone: Element, dy: number): boolean {
   for (let el: Element | null = target; el; el = el.parentElement) {
     if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) {
       if (dy < 0 ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1) return true;

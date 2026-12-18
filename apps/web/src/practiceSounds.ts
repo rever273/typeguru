@@ -1,5 +1,5 @@
 /** the three sounds of Key Builder: a soft key sound, a wrong key and the end of a lesson (public/sounds, see CREDITS.txt) */
-export type Sound = "shoot" | "incorrect" | "complete";
+type Sound = "shoot" | "incorrect" | "complete";
 
 const VOLUME: Record<Sound, number> = { incorrect: 0.175, complete: 0.175, shoot: 0.12 };
 

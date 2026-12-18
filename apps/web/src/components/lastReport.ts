@@ -3,7 +3,7 @@
  * page or a reload. It is only what the screen already showed; signing in or out forgets it, so it is never shown to somebody else.
  */
 import { filterReportKeySpeeds } from "@typeguru/core";
-import type { KeysReport } from "../pages/KeyBuilder";
+import type { KeysReport } from "../pages/KeysResult";
 
 const KEY = "tg_last_report";
 export const REPORT_KEPT_MS = 30 * 60_000;

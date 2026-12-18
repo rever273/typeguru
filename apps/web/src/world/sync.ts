@@ -17,7 +17,7 @@ export interface SyncBlock {
   type: string;
   rot: number;
 }
-export interface MapSink {
+interface MapSink {
   add(b: SyncBlock): void;
   remove(id: number): void;
   blocksInChunk(cx: number, cz: number): SyncBlock[];
@@ -25,7 +25,7 @@ export interface MapSink {
   /** gives a shown block another id in place (nothing is redrawn); false when it cannot */
   rekey?(from: number, to: number): boolean;
 }
-export interface SyncApi {
+interface SyncApi {
   chunks(keys: ReadonlyArray<readonly [number, number]>): Promise<WorldChunks>;
   changes(since: number): Promise<WorldChanges>;
   /**
@@ -62,9 +62,9 @@ async function runParallel(jobs: ReadonlyArray<() => Promise<void>>, n: number):
   return failure;
 }
 /** known chunks at most (about the area of a 50×50-chunk world); beyond it the farthest from the view are forgotten */
-export const MAX_CHUNKS = 2500;
-export const POLL_FAST_MS = 8_000;
-export const POLL_SLOW_MS = 30_000;
+const MAX_CHUNKS = 2500;
+const POLL_FAST_MS = 8_000;
+const POLL_SLOW_MS = 30_000;
 /** D152: ids of own builds shown before the server answered start here (far above any real block id, still a safe integer) */
 export const PENDING_BASE = 2 ** 52;
 export const isPendingId = (id: number): boolean => id >= PENDING_BASE;

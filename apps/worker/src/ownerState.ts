@@ -19,7 +19,7 @@ export interface RebuildOptions {
 
 export const defaultRebuild: RebuildOptions = { pageSize: 200, pagesPerRequest: 1 };
 
-export interface ResolvedState {
+interface ResolvedState {
   state: OwnerState;
   /** the rebuild has not finished: `state` is the prefix folded so far */
   rebuilding: boolean;

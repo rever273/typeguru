@@ -2,6 +2,7 @@ import { DEFAULT_GOAL_WPM, MAX_TRAINING_WPM, MIN_UNLOCK_WPM, TRAINING_SPEED_GUID
 import { keyTimingCpm, MIN_KEYS } from "./guided.js";
 import { implausibleKeys, TOP_MAX_WPM } from "./leaderboard.js";
 import type { KeySettings, LessonRecord } from "./lessons.js";
+import { median } from "./numbers.js";
 
 export const TRAINING_POLICY = { version: 4, window: 24, initial: 3, chars: 400, periodic: 10, plateau: 20, accepted: 10, dismissed: 30, minChange: 5, accuracyGap: 5 } as const;
 
@@ -38,10 +39,6 @@ export function trainingSample(record: LessonRecord, wpm: number): TrainingSampl
     letters: record.letters.filter((key) => key.hits > 0).map((key) => [key.letter, keyTimingCpm(key.meanMs)]) };
 }
 
-const median = (numbers: number[]): number => {
-  const sorted = [...numbers].sort((a, b) => a - b);
-  return (sorted[Math.floor((sorted.length - 1) / 2)]! + sorted[Math.floor(sorted.length / 2)]!) / 2;
-};
 const pooled = (samples: TrainingSample[]): number => {
   const chars = samples.reduce((sum, s) => sum + s.chars, 0);
   return 100 * chars / (chars + samples.reduce((sum, s) => sum + s.errors, 0));

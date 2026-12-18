@@ -46,7 +46,7 @@ const PICK_HEIGHT: Partial<Record<string, number>> = { floor: 0.125, slab: 0.5, 
 
 export type Hover = { kind: "block"; block: Block; normal: [number, number, number] } | { kind: "water"; x: number; z: number } | null;
 
-export interface Ghost {
+interface Ghost {
   x: number;
   y: number;
   z: number;
@@ -213,7 +213,6 @@ export class WorldEngine {
   private readonly walkers = new Walkers();
   /** TG_014: the letters lying around the homes in view */
   private readonly drops = new LetterDrops();
-  private dropHomes: readonly DropHome[] = [];
   private ownDrops: ReadonlySet<number> = new Set();
   private dropFrame = 0;
   private online = 0;
@@ -223,7 +222,7 @@ export class WorldEngine {
   private readonly life = new WorldLife();
 
   setOnline(crowd: WorldCrowd): void {
-    this.life.notify(crowd.events);
+    this.life.notify(crowd.events, crowd.firework);
     if (crowd.you !== undefined && crowd.you !== this.selfCode) {
       this.selfCode = crowd.you;
       this.walkers.setSelf(this.selfCode, this.ownHome);
@@ -237,7 +236,6 @@ export class WorldEngine {
   }
   /** TG_014: the letters around the homes in view, and which of them are the viewer's own (those answer a click) */
   setLetterDrops(homes: readonly DropHome[], own: ReadonlySet<number>): void {
-    this.dropHomes = homes;
     this.ownDrops = own;
     this.drops.set(homes, own, this.blockAt);
     this.requestRender();
@@ -1800,7 +1798,7 @@ export class WorldEngine {
     // the far view covers more ground: its shadows reach further, a little softer
     const want = Math.min(this.overviewOn ? 360 : 220, SHADOW_HALF / Math.max(0.3, this.camera.zoom) * Math.max(1, this.camera.right / (VIEW_HEIGHT / 2)));
     // the step doubles for a wide area (zoomed out): panning there redraws the shadow map half as often; its margin (one step) makes
-    // that area 3вЂ“8% wider, so far shadows are only that much softer
+    // that area 3–8% wider, so far shadows are only that much softer
     const step = want >= 12 * SHADOW_STEP ? 2 * SHADOW_STEP : SHADOW_STEP;
     const sx = Math.round(t.x / step) * step;
     const sz = Math.round(t.z / step) * step;
@@ -2112,7 +2110,9 @@ export class WorldEngine {
         if (!portals || rect) {
           const turn = plants ? plantPose(b.x, b.z, scale, t.shape) : 0;
           if (rect) scale.set(rect.width, rect.height, 1);
-          mesh.setMatrixAt(instance++, m.compose(p.set(rect?.x ?? b.x, b.y, rect?.z ?? b.z), q.setFromAxisAngle(up, (b.rot * Math.PI) / 2 + turn), scale));
+          // D162: a piece resting on a floor tile sits on its top, as on the map
+          const drop = restsOnFloor(b.type, cells.get(cellKey(b.x, b.y - 1, b.z))?.type) ? FLOOR_HEIGHT - 1 : 0;
+          mesh.setMatrixAt(instance++, m.compose(p.set(rect?.x ?? b.x, b.y + drop, rect?.z ?? b.z), q.setFromAxisAngle(up, (b.rot * Math.PI) / 2 + turn), scale));
         }
         box.expandByPoint(p.set(b.x - 0.5, b.y, b.z - 0.5));
         box.expandByPoint(p.set(b.x + 0.5, b.y + 1, b.z + 0.5));
@@ -2209,7 +2209,7 @@ export class WorldEngine {
       else this.groundLife.clear();
       this.butterflies.update(dt, t, this.flowerSpots);
       this.pigeon.update(dt, t, this.letterPerches, this.letterStands);
-      this.life.update(dt, this.camera, this.blockAt, this.walkers, this.landInView, this.camera.zoom >= 0.7 && !this.shown.overview);
+      this.life.update(dt, this.camera, this.blockAt, this.walkers, this.camera.zoom >= 0.7 && !this.shown.overview);
       if (this.frame) {
         cancelAnimationFrame(this.frame);
         this.frame = 0;
@@ -2269,21 +2269,6 @@ export class WorldEngine {
       if (found.length >= 100) break;
     }
     return found;
-  };
-  /** a random top of land on the screen, a few blocks above it, for a firework; none when nothing is built in view */
-  private landInView = (): THREE.Vector3 | undefined => {
-    if (this.shown.overview) return undefined;
-    const p = new THREE.Vector3();
-    let chosen: Block | undefined;
-    let seen = 0;
-    for (const b of this.cells.values()) {
-      if (this.cells.has(cellKey(b.x, b.y + 1, b.z))) continue;
-      p.set(b.x, b.y + 1, b.z).project(this.camera);
-      if (Math.abs(p.x) > 0.6 || Math.abs(p.y) > 0.5 || p.z > 1) continue;
-      if (Math.random() * ++seen < 1) chosen = b;
-      if (seen >= 400) break;
-    }
-    return chosen && new THREE.Vector3(chosen.x, chosen.y + 5, chosen.z);
   };
   private letterStands = (key: string): boolean => {
     const b = this.cells.get(key);

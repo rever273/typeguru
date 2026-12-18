@@ -1,4 +1,4 @@
-import { placementError, type MapView, blockType, compatibleTypes, type PlanElement } from "@typeguru/core";
+import { placementError, type MapView, blockType, compatibleTypes, isFloorShape, type PlanElement } from "@typeguru/core";
 import { centreOf, evaluateFit, type FitReport, type FitWorld, type TryPlan } from "./homeFit";
 
 /**
@@ -120,7 +120,9 @@ function nextStep(plan: TryPlan, anchor: { x: number; z: number }, world: FitWor
     decorRots: world.decorRots,
   };
   const [mx, mz] = centreOf(plan);
-  const ordered = [...missing].sort((a, b) => a.y - b.y || dist(a.x, a.z) - dist(b.x, b.z));
+  // a floor comes after the walls of its level (a home's ground storey is floored once its first row of walls stands)
+  const flat = (type: string) => (isFloorShape(type) ? 1 : 0);
+  const ordered = [...missing].sort((a, b) => a.y - b.y || flat(a.type) - flat(b.type) || dist(a.x, a.z) - dist(b.x, b.z));
   let blocked: NextStep | undefined;
   for (const pick of ordered) {
     const { type, x, y, z, rot } = pick;
@@ -145,7 +147,3 @@ function nextStep(plan: TryPlan, anchor: { x: number; z: number }, world: FitWor
   return { kind: "done" };
 }
 
-/** the layer the guide keeps pointing at: stored with the project so a reload comes back to the same view */
-export function sameGuide(a: GuideProject | null, b: GuideProject | null): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
-}

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { forgetLastReport, readLastReport, REPORT_KEPT_MS, saveLastReport } from "../src/components/lastReport";
-import type { KeysReport } from "../src/pages/KeyBuilder";
+import type { KeysReport } from "../src/pages/KeysResult";
 
 const store = new Map<string, string>();
 Object.assign(globalThis, { sessionStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) } });

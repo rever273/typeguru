@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { layoutRecord, PracticeSettingsUpdateSchema, RecommendationActionSchema, settingsForLayout } from "@typeguru/contracts";
+import { layoutRecord, PracticeSettingsUpdateSchema, RecommendationActionSchema, settingsForLayout, WORLD_LESSON_FIREWORK_COOLDOWN_MS } from "@typeguru/contracts";
 import { currentKeysOf, issuedTrainingTargets, recommendTraining, trainingConfiguration, TRAINING_POLICY, type OwnerState } from "@typeguru/core";
 import { providerAvatar } from "./avatar.js";
 import { AcquisitionQuerySchema, AttributionRequestSchema, checkDisplayName, DeleteAccountRequestSchema, ProfileUpdateSchema, StatsDaysSchema, TypingAbortRequestSchema, TypingKeysCompleteRequestSchema, TypingSettingsSchema, TYPING_KEYS_STATE_RULES_VERSION, TYPING_KEYS_XP_VERSION, type TypingKeysResult, type TypingKeyToken, type TypingLanguage, TypingLanguageSchema, type TypingTestResult, type TypingTestStartResponse } from "@typeguru/contracts";
@@ -11,6 +11,8 @@ import { getAuth } from "./auth.js";
 import { authRoutes } from "./authRoutes.js";
 import { topRoutes } from "./topRoutes.js";
 import { chatRoutes, CHAT_WS_PATH } from "./chatRoutes.js";
+import { chatSurveyRoutes } from "./chatSurvey.js";
+import { lessonFirework, WORLD_FIREWORK_INSERT_SQL } from "./lessonFirework.js";
 import { worldAwardStatements, worldRoutes } from "./world.js";
 import { communityQueueStatements, communityRoutes, runCommunity } from "./community.js";
 import { deleteAccount } from "./accountDelete.js";
@@ -25,7 +27,7 @@ import { mailSink, outsideFetch } from "./mail.js";
 import type { AppEnv, Deps } from "./types.js";
 import { keyData } from "./keyData.js";
 import { legacyOpenedLetters, packReport, unpackReport } from "./packReport.js";
-import { defaultRebuild, loadState, resolveState, type RebuildOptions } from "./ownerState.js";
+import { defaultRebuild, loadState, resolveState } from "./ownerState.js";
 import { answerRecommendation, claimRecommendation, mergeSettings, settingsRevision, trainingFreshAfter, updatePracticeSettings } from "./trainingSettings.js";
 import {
   abortLessonStatement,
@@ -477,6 +479,10 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
       const settings = settingsForLayout(values, lang);
       await recoverReportedOpen(resolved.state, stateRows!.results[0]);
       const issued = { ...settings, ...issuedTrainingTargets(active.practiceConfig) };
+      const previousPractice = resolved.rebuilding ? null : {
+        charsCorrectTotal: resolved.state.charsCorrectTotal,
+        activeMsTotal: resolved.state.activeMsTotal,
+      };
       const done = rules(() => completeLessonFrom(keyData(lang), issued, resolved.state, active, req, nowDate.getTime(), timeZone));
       c.set("lessonSaveStage", "report");
       // TypeWorld points (D126): the issued text's length, in the same atomic batch as the XP row, so a replay never pays twice
@@ -515,19 +521,17 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
           lang, alphabet: keyData(lang).lettersByFrequency, complete: done.result.nextKey.letter === null,
           unlockBestCpm: Object.fromEntries(done.result.nextKey.keys.map((key) => [key.letter, key.cpm])),
         }, id) : null;
-      const highlights = done.result.highlights;
-      const settled = done.result.lessonNumber >= 4;
-      const celebrations = [
-        settled && highlights?.speedRecord && "speed",
-        settled && highlights?.accuracyRecord && "accuracy",
-        done.result.newKeys.length > 0 && "letter",
-      ].filter(Boolean);
-      // TypeWorld fireworks and applause (D173): one shared clock per kind, in the lesson's own batch (no extra round trip; the
-      // deploy stops unless migration 0035 is applied); the recommendation claim stays the last statement
-      for (const kind of celebrations) {
+      const firework = lessonFirework(done.record, previousPractice);
+      if (firework) {
+        // D202: the public presence feed shows only a 5 s step, not the moment a lesson ended; the cooldown is then about 15 s (10-20 s)
+        const seen = Math.floor(nowDate.getTime() / 5000) * 5000;
+        statements.push(s.prepare(WORLD_FIREWORK_INSERT_SQL, firework, seen, seen - WORLD_LESSON_FIREWORK_COOLDOWN_MS));
+      }
+      if (done.result.newKeys.length) {
         statements.push(s.prepare(
-          "INSERT INTO world_celebrations(kind, seen_ms) VALUES (?1, ?2) ON CONFLICT(kind) DO UPDATE SET seen_ms = MAX(seen_ms, excluded.seen_ms)",
-          String(kind), Math.floor(nowDate.getTime() / 10000) * 10000,
+          `INSERT INTO world_celebrations(kind, seen_ms) VALUES ('letter', ?1)
+           ON CONFLICT(kind) DO UPDATE SET seen_ms = excluded.seen_ms
+           WHERE excluded.seen_ms > world_celebrations.seen_ms`, Math.floor(nowDate.getTime() / 10000) * 10000,
         ));
       }
       const claimed = candidate ? claimRecommendation(s, owner, settingsRows!.results[0], candidate, now) : null;
@@ -636,6 +640,7 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
   authRoutes(app, deps);
   topRoutes(app, deps);
   chatRoutes(app, deps);
+  chatSurveyRoutes(app);
   worldRoutes(app, deps);
   communityRoutes(app);
 

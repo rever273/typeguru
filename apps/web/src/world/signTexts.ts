@@ -1,7 +1,7 @@
 import type { WorldSignTexts } from "@typeguru/contracts";
 
 /** the engine side the loader needs (WorldEngine) */
-export interface SignBoards {
+interface SignBoards {
   nameBoardIds(): number[];
   setSignTexts(texts: ReadonlyMap<number, string>): void;
 }

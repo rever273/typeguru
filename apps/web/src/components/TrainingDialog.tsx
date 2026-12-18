@@ -5,7 +5,7 @@ import { TRAINING_SPEED_GUIDE } from "@typeguru/contracts";
 import { answerTrainingRecommendation, ApiRequestError } from "../api";
 import { fmtSpeed, useSpeedUnit, type SpeedUnit } from "./KeyMeters";
 
-export function TrainingDialog({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
+function TrainingDialog({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { t } = useTranslation();
   useEffect(() => {

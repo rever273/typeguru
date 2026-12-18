@@ -1,49 +1,34 @@
 import { WorldWelcome, previewWelcome } from './WorldWelcome';
-import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isTouchDevice } from '../components/touchTyping';
-import type { CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldChanges, WorldFigures, WorldHomeState, WorldLetters, WorldState, WorldWallet } from '@typeguru/contracts';
+import type { CommunityLand, CommunityStatus, WorldBlockInfo, WorldChanges, WorldFigures, WorldHomeState, WorldLetters, WorldState, WorldWallet } from '@typeguru/contracts';
 import {
-    BLOCK_CATEGORIES,
+    PALETTE_GROUPS,
     BLOCK_TYPES,
     WORLD_GUEST_BUILD_LIMIT,
     blockType,
-    buildFactor,
-    floatingAfter,
-    buildPrice,
     chunkOf,
     defaultRecipe,
-    destroyPrice,
-    findShore,
     isSpecial,
     isUnlocked,
-    isWallDecor,
     letterPayment,
-    pickCoastChunk,
-    placementError,
     randomRecipe,
     plotOf,
     planHome,
     treeStage,
     TREE_STAGE_CHARS,
-    HOME_RECIPE_VERSION,
+    upgradeRecipe,
     recipeProblem,
     seededRandom,
-    removalError,
-    removalKind,
-    removalPrice,
-    REMOVAL_FACTOR,
     wallBehind,
-    wallRot,
-    wallRotAt,
     WORLD,
-    type BlockCategory,
+    type PaletteTab,
     type HomeRecipe,
     type LetterPrice,
-    type NeighbourAt,
     type UnlockProgress,
 } from '@typeguru/core';
-import { cancelWorldHome, reportHomeVisit, fetchWorldLetters, collectWorldLetter, ApiRequestError, plantWorldTree, fetchHomePlaque, saveWorldHomeSettings, fetchWorldHome, fetchWorldHomes, startWorldHome, fetchCommunity, fetchCommunityLand, fetchSettings, fetchWorldBlock, fetchWorldSignTexts, fetchWorldChanges, fetchWorldChunks, fetchWorldTile, fetchWorldTileIndex, fetchWorldState, worldBuild, worldBuildCelebration, worldPresence, worldDestroy, worldUndo } from '../api';
+import { cancelWorldHome, reportHomeVisit, fetchWorldLetters, collectWorldLetter, ApiRequestError, plantWorldTree, fetchHomePlaque, saveWorldHomeSettings, fetchWorldHome, fetchWorldHomes, startWorldHome, fetchCommunity, fetchCommunityLand, fetchSettings, fetchWorldBlock, fetchWorldSignTexts, fetchWorldChanges, fetchWorldChunks, fetchWorldTile, fetchWorldTileIndex, fetchWorldState, worldBuildCelebration, worldPresence } from '../api';
 import { playGreeting } from '../practiceSounds';
 import { useProjectGoal, useWorldViewer } from './goals/projectGoal';
 import { HomeSuggestions, useHomeProgress, suggestionKey } from './goals/HomeSuggestionsPanel';
@@ -51,16 +36,16 @@ import type { Suggestion } from './goals/homeThemes';
 import { WorldDailyTask } from './goals/WorldDailyTask';
 import { matchesGroup, type BlockGroup } from './goals/blockGroups';
 import { useDailyTask, previewDaily } from './goals/useDailyTask';
-import { placementSound, playBlockSound, playDailyApplause } from './blockSounds';
+import { playBlockSound, playDailyApplause } from './blockSounds';
 import { currentLocale } from '../i18n';
 import { TOWER, TOWER_METRICS, isNameBoard } from '@typeguru/core';
 import { refreshTower, towerSnapshot } from './towerFeed';
 import { interactionOf } from './interactions';
 import { guardWorldWheel } from './wheelGuard';
 import { mailboxFacts, mailboxFactFor } from './mailboxFacts';
-import { WorldEngine, type Block, type CameraView, type Hover } from './engine';
+import { WorldEngine, type CameraView, type Hover } from './engine';
 import { lockShort, lockText } from './locks';
-import { isPendingId, PENDING_BASE, WorldSync, type SyncBlock } from './sync';
+import { isPendingId, WorldSync } from './sync';
 import { WorldAdmin } from './WorldAdmin';
 import { WorldIdeas } from './WorldIdeas';
 import { IDEAS, type IdeaTab } from './ideas';
@@ -83,6 +68,13 @@ import { WorldMiniMap } from './WorldMiniMap';
 import { buildReport, RequestLog } from './perfReport';
 import { WorldReport } from './WorldReport';
 import { visitDay } from './walkers';
+import { PreviewHome, type HoverLine, type LiveView, type Mode, type Target, type Notice, CAMERA_KEY, OPENING_MS, RECENT_KEY, DESTROY_KEY, DRAG_KEY, SOUND_KEY, QUALITY_KEY, DEBUG_PANEL, sameValue, ADMIN_KEY, ALBUM_HINT_PREFIX, ALBUM_HINT_MS, INVITE_KEY, DRAFT_KEY, TRY_KEY, GUIDE_KEY, GUIDE_HOME_KEY, GUIDE_BACK_KEY, ENTRY_KEY, type TryTarget, MAP_KEY, store, requestId, seedOf, SUB_ORDER, HELP_MOUSE, HELP_TOUCH, EMPTY_WALLET, NO_PROGRESS } from './worldPageConfig';
+import { goCoast, goHome } from './worldCamera';
+import { WorldBar } from './WorldBar';
+import { WorldStatus } from './WorldStatus';
+import { WorldCategories } from './WorldCategories';
+import { WorldViewTools } from './WorldViewTools';
+import { useWorldChanges } from './useWorldChanges';
 import '../styles/08-world.css';
 
 /**
@@ -90,123 +82,6 @@ import '../styles/08-world.css';
  * when it is opened (its own bundle with Three.js), and it stops drawing and asking the server when it is closed or hidden.
  */
 
-type Mode = 'build' | 'destroy';
-/** rot: the turn to build with (wall decor turns itself to face away from its wall) */
-type Target = { kind: 'build'; x: number; y: number; z: number; rot: number } | { kind: 'destroy'; block: Block };
-interface Notice {
-    key: string;
-    values?: Record<string, unknown>;
-    tone: 'info' | 'bad';
-    practice?: boolean;
-    login?: boolean;
-    idea?: string;
-}
-
-const CAMERA_KEY = 'tg_world_camera';
-/** the loading line of the first opening goes away after this long at the latest */
-const OPENING_MS = 30_000;
-const RECENT_KEY = 'tg_world_recent';
-const DESTROY_KEY = 'tg_world_destroy_ok';
-const SEED_KEY = 'tg_world_seed';
-const DRAG_KEY = 'tg_world_drag_rotate';
-const SOUND_KEY = 'tg_world_sound';
-// D145: a new key, so the plain look saved as a phone's old default is not kept; only a choice (or a slow device) is saved
-const QUALITY_KEY = 'tg_world_quality_v2';
-const PreviewHome = import.meta.env.DEV && ['home-themes','home-tight','home-pending'].includes(new URLSearchParams(location.search).get('goalPreview') ?? '')
-    ? lazy(() => import('./goals/PreviewHome')) : null;
-/** ?worldDebug in the address: the measurements panel over the map (technical, not translated; nothing is sent anywhere) */
-const DEBUG_PANEL = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('worldDebug');
-/** two small plain values (a hover line, a price tag) are the same */
-const sameValue = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
-// D151: an administrator's switch between admin mode and ordinary play, and the one-time note after a person's first block
-const ADMIN_KEY = 'tg_world_admin_mode';
-const FIRST_KEY = 'tg_world_first_block';
-const ALBUM_HINT_PREFIX = 'tg_world_album_hint.';
-const ALBUM_HINT_MS = 4_500;
-/** TG_013: the one-time invitation to design a home is dismissed for good on this device */
-const INVITE_KEY = 'tg_world_home_invite';
-
-/** TG_013 stage 2/3: the home design being tried (kept so it survives closing the panel), and a try kept through signing in */
-const DRAFT_KEY = 'tg_world_home_draft';
-const TRY_KEY = 'tg_world_try_resume';
-/** TG_013 stage 5: the ordinary building guide kept on this device (by account context), the home guide's view settings, and the mark left when going to practise */
-const GUIDE_KEY = 'tg_world_guide';
-const GUIDE_HOME_KEY = 'tg_world_guide_home';
-const GUIDE_BACK_KEY = 'tg_world_guide_back';
-/** TG_013 stage 7: open the world at the account's own home (an explicit shared link always wins) */
-const ENTRY_KEY = 'tg_world_entry_home';
-type TryTarget = { kind: 'home' } | { kind: 'idea'; id: string };
-/** D153: whether the small map is shown */
-const MAP_KEY = 'tg_world_map';
-const UNDO_SECONDS = 5;
-/** D152: the last own builds that the Undo button takes back, newest first, one per press */
-const UNDO_BUILDS = 5;
-/** D152: how long the button stays after the last build or undo (each entry must also be under a minute old: the server's limit) */
-const BUILD_UNDO_SECONDS = 8;
-const store = {
-    get<T>(key: string, fallback: T): T {
-        try {
-            const v = localStorage.getItem(key);
-            return v == null ? fallback : (JSON.parse(v) as T);
-        } catch {
-            return fallback;
-        }
-    },
-    set(key: string, value: unknown): void {
-        try {
-            localStorage.setItem(key, JSON.stringify(value));
-        } catch {
-            /* unavailable */
-        }
-    },
-};
-const requestId = (): string => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`);
-const seedOf = (): number => {
-    let s = store.get<number>(SEED_KEY, 0);
-    if (!s) store.set(SEED_KEY, (s = 1 + Math.floor(Math.random() * 1_000_000)));
-    return s;
-};
-
-const CATEGORY_ICONS: Record<BlockCategory | 'all', string> = {
-    all: 'pi-th-large',
-    terrain: 'pi-terrain',
-    roads: 'pi-road',
-    construction: 'pi-brick',
-    architecture: 'pi-landmark',
-    decor: 'pi-image',
-    stone: 'pi-stone',
-    wood: 'pi-wood',
-    colors: 'pi-palette',
-    nature: 'pi-tree',
-    letters: 'pi-key-a',
-    fantasy: 'pi-castle',
-    space: 'pi-planet',
-    street: 'pi-car',
-    harbor: 'pi-anchor',
-    winter: 'pi-snowflake',
-    unique: 'pi-crown',
-    rare: 'pi-star',
-};
-
-/** the short controls list: a phone gets only what a finger does; the full rules are in the description of TypeWorld */
-const HELP_MOUSE = [
-    ['click', 'pi-plus-circle'],
-    ['under', 'pi-arrow-down'],
-    ['drag', 'pi-arrows-alt'],
-    ['pan', 'pi-sync'],
-    ['zoom', 'pi-search-plus'],
-    ['keys', 'pi-keyboard'],
-    ['look', 'pi-eye'],
-    ['rules', 'pi-info-circle'],
-] as const;
-const HELP_TOUCH = [
-    ['touch', 'pi-mobile'],
-    ['look', 'pi-eye'],
-    ['rules', 'pi-info-circle'],
-] as const;
-
-const EMPTY_WALLET: WorldWallet = { balance: 0, earned: 0, buildSpent: 0, destroySpent: 0, built: 0, destroyed: 0 };
-const NO_PROGRESS: UnlockProgress = { letters: 0, lessons: 0 };
 
 export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }) {
     const { t } = useTranslation();
@@ -297,11 +172,11 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     useEffect(() => guardWorldWheel(), []);
     const asked = useRef(new Set<number>());
     const [rot, setRot] = useState(0);
-    const [category, setCategory] = useState<BlockCategory | 'all'>('terrain');
+    const [category, setCategory] = useState<PaletteTab | 'all'>('terrain');
     const [search, setSearch] = useState('');
     const [recent, setRecent] = useState<string[]>(() => store.get<string[]>(RECENT_KEY, []).filter((id) => blockType(id)));
     const [icons, setIcons] = useState<Record<string, string>>({});
-    const [hoverLine, setHoverLineState] = useState<{ key: string; values?: Record<string, unknown>; bad: boolean; at?: [number, number, number] } | null>(null);
+    const [hoverLine, setHoverLineState] = useState<HoverLine | null>(null);
     // the pointer moves many times a second: an unchanged line or price keeps the page as it is (no re-render of the whole World page)
     const setHoverLine = useCallback((v: typeof hoverLine) => setHoverLineState((p) => (sameValue(p, v) ? p : v)), []);
     const [pending, setPending] = useState<Target | null>(null);
@@ -330,14 +205,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         store.set(QUALITY_KEY, q);
         setQualityState(q);
     }, []);
-    // the last own build can be taken back for a few seconds (D127)
-    // D144: and the last removal, which waits that long before it is sent (actionId: the block id)
-    // D152: up to UNDO_BUILDS own builds are taken back one after another (count: how many are left)
-    const [undo, setUndo] = useState<{ kind: 'build' | 'destroy'; actionId: number; left: number; count?: number } | null>(null);
-    const undoable = useRef<Array<{ block: SyncBlock; at: number; undoRequestId?: string }>>([]);
     // D152: changes go to the server one after another (a block on a block just placed needs that one stored first); the page shows them at
     // once. `owed`: the prices of builds shown but not yet answered, kept off every wallet the server sends meanwhile
-    const queue = useRef<Promise<unknown>>(Promise.resolve());
     const owed = useRef(0);
     /** the newest wallet the server sent; the balance shown is it minus `owed` */
     const serverWallet = useRef<WorldWallet | null>(null);
@@ -345,8 +214,6 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const w = serverWallet.current;
         if (w) setState((s) => (s ? { ...s, wallet: { ...w, balance: Math.max(0, w.balance - owed.current) } } : s));
     };
-    const unanswered = useRef(0);
-    const pendingSeq = useRef(0);
     // D151: admin mode (administrators only): no points, land anywhere, blocks signed "admin"
     const [adminMode, setAdminModeState] = useState(() => store.get<boolean>(ADMIN_KEY, true));
     const setAdminMode = (on: boolean) => {
@@ -382,7 +249,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         if (offer) return defaultRecipe(OFFER_HOME);
         const saved = store.get<HomeRecipe | null>(DRAFT_KEY, null);
         try {
-            if (saved && recipeProblem(saved) === null) return { ...saved, v: HOME_RECIPE_VERSION };
+            if (saved && recipeProblem(saved) === null) return upgradeRecipe(saved);
         } catch {
             /* a stale or damaged draft: start again */
         }
@@ -533,7 +400,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const project = projectGoal.goal?.project;
         if (!project) return;
         if (project.kind === 'home') {
-            setDraftState(project.recipe);
+            setDraftState(upgradeRecipe(project.recipe));
             setIdeasTab('home');
         } else setIdeasTab(IDEAS.find(i => i.id === project.id)?.effort ?? 'simple');
         setIdeasOpen(true);
@@ -542,7 +409,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     useEffect(() => {
         if (home?.status !== 'completed' || savedProject?.kind !== 'home' || !home.recipe) return;
         const recipe = home.recipe;
-        if (Object.entries(savedProject.recipe).every(([k,v]) => sameValue(v, recipe[k as keyof typeof recipe]))) projectGoal.set(null);
+        // a goal saved before recipe v3 matches the completed home on every field but the version and the floor
+        const stale = savedProject.recipe.v < 3;
+        if (Object.entries(savedProject.recipe).every(([k,v]) => (stale && (k === 'v' || k === 'floor')) || sameValue(v, recipe[k as keyof typeof recipe]))) projectGoal.set(null);
     }, [home, savedProject]);
     const homeKey = home?.key;
     const homeKeyRef = useRef(homeKey);
@@ -825,7 +694,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const mine = useRef(new Set<number>());
     // the newest answer wins: wallet and figures from an older request never replace newer ones
     const seq = useRef({ sent: 0, applied: 0 });
-    const live = useRef({ mode, typeId, rot, state, adminOn, ideasOpen });
+    const live = useRef<LiveView>({ mode, typeId, rot, state, adminOn, ideasOpen });
     live.current = { mode, typeId, rot, state, adminOn, ideasOpen };
     /** D167/D172: the notice for a special piece this person has not opened yet, or null (open, not special, or admin mode) */
     const lockOf = (id: string | null | undefined, s: { progress?: UnlockProgress } | null = live.current.state): Notice | null => {
@@ -1177,532 +1046,19 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         });
     }, []);
 
-    // ---------- hover, click and the paid change ----------
-
-    const targetOf = (h: Hover): Target | null => {
-        const { mode: m } = live.current;
-        if (!h) return null;
-        if (m === 'build' && !live.current.typeId) return null;
-        if (m === 'destroy') return h.kind === 'block' ? { kind: 'destroy', block: h.block } : null;
-        const { rot: r, typeId: id } = live.current;
-        if (h.kind === 'water') return { kind: 'build', x: h.x, y: 0, z: h.z, rot: r };
-        const cell = (x: number, y: number, z: number, facing: number | null): Target => {
-            // D143: wall decor faces away from the wall it was pointed at, or turns to a wall next to the cell
-            const engine = engineRef.current;
-            if (!isWallDecor(id ?? undefined) || !engine) return { kind: 'build', x, y, z, rot: r };
-            const map = { has: engine.has, typeAt: (a: number, b: number, c: number) => engine.blockAt(a, b, c)?.type };
-            return { kind: 'build', x, y, z, rot: facing ?? wallRotAt(map, x, y, z, r) };
-        };
-        // Shift: the cell under the block (under a canopy, which the camera cannot see from below)
-        if (shiftRef.current) return h.block.y >= 2 ? cell(h.block.x, h.block.y - 1, h.block.z, null) : null;
-        const [nx, ny, nz] = h.normal;
-        const y = h.block.y + ny;
-        if (y < 0 || y > WORLD.maxY) return null;
-        // a cutaway: building goes on in the layers shown, never in the hidden ones above
-        const cut = engineRef.current?.cut;
-        if (cut != null && y > cut) return null;
-        return cell(h.block.x + nx, y, h.block.z + nz, ny === 0 ? wallRot(nx, nz) : null);
-    };
-
-    /** why the target cannot be done (null: it can), from what this page knows; the server decides */
-    const refusal = (target: Target, preview = false): string | null => {
-        const engine = engineRef.current;
-        const { typeId: id, state: s } = live.current;
-        if (!engine || !s) return 'LOADING';
-        if (target.kind === 'build' && !id) return 'LOADING';
-        const cell = target.kind === 'build' ? target : target.block;
-        // The outline is a hint. The server checks whether the reservation still exists when the player acts.
-        if (preview && engine.isReserved(cell.x, cell.z)) return 'ZONE_RESERVED';
-        if (target.kind === 'build' || cell.y === 0) {
-            const atTree = (tree: { x: number; z: number }) => tree.x === cell.x && tree.z === cell.z;
-            if ((home?.tree && atTree(home.tree)) || plotTrees.some(atTree)) return 'HOME_FIXTURE';
-        }
-        const map = {
-            has: engine.has,
-            land: s.figures.land,
-            typeAt: (x: number, y: number, z: number) => engine.blockAt(x, y, z)?.type,
-            rotAt: (x: number, y: number, z: number) => engine.blockAt(x, y, z)?.rot,
-            decorRots: engine.decorRots,
-        };
-        if (target.kind === 'build') return placementError(map, id!, target.x, target.y, target.z, blockType(id!)?.rotatable ? target.rot : 0, live.current.adminOn);
-        return removalError(map, target.block.x, target.block.y, target.block.z);
-    };
-    /** D148: one's own block of the last minute is taken back for free (the server allows a little more, for the wait before sending) */
-    const ownBuilt = useRef(new Map<number, number>());
-    const revisedRemovalPrices = useRef(new Map<number, number>());
-    const freeRemoval = (block: Block): boolean => {
-        const built = ownBuilt.current.get(block.id);
-        if (built !== undefined) return Date.now() - built < WORLD.freeRemovalMs;
-        const known = infosRef.current[block.id];
-        return Boolean(known && known !== 'gone' && known.mine && Date.now() - Date.parse(known.createdAt) < WORLD.freeRemovalMs);
-    };
-    const isMine = (id: number): boolean => {
-        if (mine.current.has(id) || ownBuilt.current.has(id)) return true;
-        const known = infosRef.current[id];
-        return Boolean(known && known !== 'gone' && known.mine);
-    };
-    /** D151: the blocks around a change as this person sees them (whose they are and in which order they were built) */
-    const neighbours: NeighbourAt = (x, y, z) => {
-        const b = engineRef.current?.blockAt(x, y, z);
-        // a block still waiting for its answer (a pending id) is this person's own: the server will have it as theirs when the next one arrives
-        return b ? { id: b.id, mine: isPendingId(b.id) || isMine(b.id) } : undefined;
-    };
-    /** the price this page expects and its multiplier of the build price (null: free or admin, no multiplier shown) */
-    const quoteOf = (target: Target): { price: number; factor: number | null } => {
-        if (live.current.adminOn) return { price: 0, factor: null };
-        if (target.kind === 'destroy') {
-            const bt = blockType(target.block.type);
-            if (freeRemoval(target.block)) return { price: 0, factor: null };
-            if (!bt) return { price: 0, factor: null };
-            const revised = revisedRemovalPrices.current.get(target.block.id);
-            if (revised !== undefined) return { price: revised, factor: null };
-            const kind = removalKind(target.block, isMine(target.block.id), neighbours);
-            return { price: removalPrice(bt, kind), factor: REMOVAL_FACTOR[kind] };
-        }
-        const bt = live.current.typeId ? blockType(live.current.typeId) : undefined;
-        if (!bt) return { price: 0, factor: null };
-        const factor = buildFactor(bt.id, target.x, target.y, target.z, bt.rotatable ? target.rot : 0, neighbours);
-        return { price: buildPrice(bt) * factor, factor };
-    };
-    const priceOf = (target: Target): number => quoteOf(target).price;
-    const factorText = (f: number) => (f === 0.5 ? 'Р’Р…' : String(f));
-    const placeTag = (el: HTMLElement) => {
-        const at = cursor.current;
-        if (!at) return;
-        el.style.transform = `translate(${at.x + 14}px, ${at.y + 14}px)`;
-    };
-
-    const preview = (target: Target | null) => {
-        const engine = engineRef.current;
-        if (!engine) return;
-        if (!target) {
-            engine.setGhost(null);
-            setHoverLine(null);
-            setPriceTag(null);
-            return;
-        }
-        const why = refusal(target, true);
-        const { price, factor } = quoteOf(target);
-        // D191: a rare piece is paid with album letters (and 1 point)
-        const rare = target.kind === 'build' && !live.current.adminOn ? blockType(live.current.typeId ?? '')?.letters : undefined;
-        const short = (live.current.state?.wallet.balance ?? 0) < price || (!!rare && !letterPayment(albumHaveRef.current, rare));
-        // D151: the real price at the pointer, the multiplier in brackets (an admin's change shows "admin")
-        setPriceTag(
-            why || !cursor.current
-                ? null
-                : rare
-                  ? { text: t('world.rare.tag', { total: fmt(rare.total) }), bad: short }
-                  : { text: `${fmt(price)}${live.current.adminOn ? ' (admin)' : factor !== null ? ` (\u00d7${factorText(factor)})` : ''}`, bad: short },
-        );
-        if (target.kind === 'build') {
-            engine.setGhost({
-                x: target.x,
-                y: target.y,
-                z: target.z,
-                type: live.current.typeId ?? undefined,
-                rot: target.rot,
-                tone: why || short ? 'bad' : 'ok',
-            });
-            setHoverLine(
-                why
-                    ? { key: `world.errors.${why}`, bad: true, at: [target.x, target.y, target.z] }
-                    : rare
-                      ? {
-                            key: 'world.hover.buildLetters',
-                            values: { name: t(`worldBlocks.${live.current.typeId ?? ''}`), total: fmt(rare.total), kinds: fmt(rare.kinds), x: target.x, y: target.y, z: target.z },
-                            bad: short,
-                        }
-                      : {
-                          key: 'world.hover.build',
-                          values: { name: t(`worldBlocks.${live.current.typeId ?? ''}`), price: fmt(price), x: target.x, y: target.y, z: target.z },
-                          bad: short,
-                      },
-            );
-        } else {
-            const b = target.block;
-            engine.setGhost({ x: b.x, y: b.y, z: b.z, rot: b.rot, tone: why ? 'bad' : 'destroy' });
-            setHoverLine(
-                why
-                    ? { key: `world.errors.${why}`, bad: true, at: [b.x, b.y, b.z] }
-                    : price === 0
-                      ? { key: 'world.hover.destroyFree', values: { name: t(`worldBlocks.${b.type}`), x: b.x, y: b.y, z: b.z }, bad: false }
-                      : { key: 'world.hover.destroy', values: { name: t(`worldBlocks.${b.type}`), price: fmt(price), x: b.x, y: b.y, z: b.z }, bad: true },
-            );
-        }
-    };
-
-    /** a removal refused (by this page or by the server): the blocks in the way flash with the light-blue frame, whichever of the three reasons it was */
-    const flashBlockers = (block: Block, code: string) => {
-        const engine = engineRef.current;
-        if (!engine) return;
-        const { x, y, z } = block;
-        if (code === 'WOULD_FLOAT') {
-            const hanging = floatingAfter(
-                { has: (a, b, c) => Boolean(engine.blockAt(a, b, c)) },
-                x, y, z,
-                (a, c) => syncRef.current?.isLoaded(chunkOf(a), chunkOf(c)) ?? true,
-            );
-            for (const [fx, fy, fz] of hanging) engine.flash({ x: fx, y: fy, z: fz });
-        } else if (code === 'FOUNDATION_IN_USE') {
-            for (let h = y + 1; h <= WORLD.maxY + 1; h++) if (engine.blockAt(x, h, z)) engine.flash({ x, y: h, z });
-        } else if (code === 'HOLDS_DECOR') {
-            for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-                const d = engine.blockAt(x + dx, y, z + dz);
-                const [bx, bz] = d && isWallDecor(d.type) ? wallBehind(d.rot) : [NaN, NaN];
-                if (d && bx === -dx && bz === -dz) engine.flash({ x: d.x, y: d.y, z: d.z });
-            }
-        }
-    };
-    const act = async (target: Target) => {
-        if (previewDaily || PreviewHome) return;
-        const engine = engineRef.current;
-        const sync = syncRef.current;
-        const s = live.current.state;
-        if (!engine || !sync || !s) return;
-        // D152: a block shown before the server answered cannot be removed yet (Undo takes it back once it is stored)
-        if (target.kind === 'destroy' && (isPendingId(target.block.id) || !engine.blockById(target.block.id))) return;
-        if (!s.signedIn && target.kind === 'destroy' && !isMine(target.block.id))
-            return show({ key: 'world.guestOwnOnly', tone: 'info' });
-        if (!s.signedIn && target.kind === 'build' && s.wallet.built >= WORLD_GUEST_BUILD_LIMIT)
-            return show({ key: 'world.guestLimit', tone: 'info', login: true });
-        if (!s.canEdit) return show({ key: s.mode === 'read_only' ? 'world.errors.WORLD_READ_ONLY' : 'world.errors.WORLD_BLOCKED', tone: 'bad' });
-        if (target.kind === 'destroy' && s.mode === 'no_destroy') return show({ key: 'world.errors.WORLD_DESTROY_OFF', tone: 'bad' });
-        if (target.kind === 'destroy' && !store.get<boolean>(DESTROY_KEY, false)) {
-            setWarnDestroy(true);
-            return;
-        }
-        if (target.kind === 'build') {
-            const waiting = pendingDestroy.current?.block;
-            const flushing = flushDestroy();
-            if (waiting && Math.abs(waiting.x - target.x) <= 1 && Math.abs(waiting.z - target.z) <= 1) {
-                if ((await flushing) === false || syncRef.current !== sync) return;
-            }
-        }
-        const why = refusal(target);
-        if (why) {
-            if (target.kind === 'destroy') flashBlockers(target.block, why);
-            return show({ key: `world.errors.${why}`, tone: 'bad' });
-        }
-        // Tile snapshots already supply owned IDs. The ordered server request validates the
-        // quoted price and can recognise a free removal even if the block details were never opened.
-        if (target.kind === 'destroy') return deferDestroy(target.block, priceOf(target), live.current.adminOn);
-        // D167: a special piece needs its letters first (the server checks again).
-        const lock = lockOf(live.current.typeId);
-        if (lock) return show(lock);
-        const price = priceOf(target);
-        if (!live.current.adminOn && s.wallet.balance < price)
-            return show({
-                key: 'world.notEnough',
-                values: { price: fmt(price), balance: fmt(s.wallet.balance), missing: fmt(price - s.wallet.balance) },
-                tone: 'bad',
-                practice: true,
-            });
-        // D191: a rare piece also takes letters from the album; they are taken off here at once (a quick second click sees the rest), and
-        // the album is read again after the server's answer
-        const rare = !live.current.adminOn ? blockType(live.current.typeId ?? '')?.letters : undefined;
-        if (rare) {
-            const pay = letterPayment(albumHaveRef.current, rare);
-            if (!pay) return show(rareShort(rare));
-            const left = { ...albumHaveRef.current };
-            for (const [key, n] of Object.entries(pay)) left[key] = (left[key] ?? 0) - n;
-            albumHaveRef.current = left;
-            setAlbumHave(left);
-        }
-        await commit(target, price, live.current.typeId);
-        if (rare) refreshOwnLetters.current();
-    };
-
-
-    /**
-     * D144: a removal waits UNDO_SECONDS before it is sent, so a mistake is taken back for free: the block only disappears from this page
-     * meanwhile. The next change, leaving the page or hiding it sends it at once (so later changes see the map the server will have).
-     */
-    const pendingDestroy = useRef<{ block: Block; price: number; admin: boolean; timer: ReturnType<typeof setTimeout> } | null>(null);
-    const deferDestroy = (block: Block, price: number, admin: boolean) => {
-        const sync = syncRef.current;
-        if (!sync) return;
-        // a removal still waiting is sent first: replacing it would leave its block hidden here and never removed (two quick removals)
-        if (pendingDestroy.current) void flushDestroy();
-        sync.hide(block.id);
-        if (soundRef.current) playBlockSound('remove');
-        const timer = setTimeout(() => void flushDestroy(), UNDO_SECONDS * 1000);
-        pendingDestroy.current = { block, price, admin, timer };
-        setUndo({ kind: 'destroy', actionId: block.id, left: UNDO_SECONDS });
-        onHover.current(lastHover.current);
-    };
-    /** true: the removal went through; false: refused (its block is back); undefined: nothing was waiting */
-    const flushDestroy = async (): Promise<boolean | undefined> => {
-        const p = pendingDestroy.current;
-        if (!p) return;
-        pendingDestroy.current = null;
-        clearTimeout(p.timer);
-        setUndo((u) => (u?.kind === 'destroy' && u.actionId === p.block.id ? null : u));
-        return commit({ kind: 'destroy', block: p.block }, p.price, null, p.admin);
-    };
-    const flushRef = useRef(flushDestroy);
-    flushRef.current = flushDestroy;
-    // leaving or hiding the page sends a waiting removal at once
-    useEffect(() => {
-        const onHide = () => {
-            if (document.visibilityState === 'hidden') void flushRef.current();
-        };
-        const onLeave = () => void flushRef.current();
-        document.addEventListener('visibilitychange', onHide);
-        window.addEventListener('pagehide', onLeave);
-        return () => {
-            document.removeEventListener('visibilitychange', onHide);
-            window.removeEventListener('pagehide', onLeave);
-            void flushRef.current();
-        };
-    }, []);
-
-    /** D152: runs the server part of changes one after another, in the order they were made */
-    const enqueue = <T,>(job: () => Promise<T>): Promise<T> => {
-        const next = queue.current.then(job, job);
-        queue.current = next.catch(() => {});
-        return next;
-    };
-
-    /**
-     * sends one change and applies the answer. D152: a build is shown at once (a block with a temporary id, its price taken off the balance)
-     * and goes only if the server refuses it; a refused removal brings its block back
-     */
-    const commit = async (target: Target, price: number, tid: string | null, admin = live.current.adminOn): Promise<boolean> => {
-        // read after the answer: a removal sent while the page closes still goes through when the map is already gone
-        const syncNow = () => syncRef.current;
-        if (target.kind === 'build' && !tid) return false;
-        // Distinct wall decorations can share a cell. Each removal still has its own block ID.
-        const actionKey = target.kind === 'build' ? `${target.x},${target.y},${target.z}` : `destroy:${target.block.id}`;
-        if (inFlight.current.has(actionKey)) {
-            // a removal that cannot be sent now must not stay hidden as if it were done
-            if (target.kind === 'destroy') syncNow()?.unhide(target.block);
-            return false;
-        }
-        inFlight.current.add(actionKey);
-        const id = requestId();
-        const startedTask = daily.capture();
-        // D151: an admin change names the plain price (the server charges nothing for it)
-        const rot = target.kind === 'build' && blockType(tid!)?.rotatable ? target.rot : 0;
-        // D152: the build appears now; the server's answer replaces it with the stored block or takes it away
-        let shown: SyncBlock | null = null;
-        const debit = target.kind === 'build' && !admin ? price : 0;
-        if (target.kind === 'build') {
-            shown = { id: PENDING_BASE + ++pendingSeq.current, x: target.x, y: target.y, z: target.z, type: tid!, rot };
-            syncNow()?.addPending(shown);
-            if (soundRef.current) playBlockSound(placementSound(shown.type));
-            unanswered.current++;
-            if (debit) {
-                if (!serverWallet.current && live.current.state) serverWallet.current = { ...live.current.state.wallet, balance: live.current.state.wallet.balance + owed.current };
-                owed.current += debit;
-                showBalance();
-            }
-            onHover.current(lastHover.current);
-        }
-        // once per build, whichever way its answer went (the balance shown follows the newest server wallet)
-        let settled = false;
-        // the temporary id (the shown block may take its real id in place, see confirmPending)
-        const shownId = shown?.id ?? 0;
-        const settle = () => {
-            if (!shown || settled) return;
-            settled = true;
-            syncNow()?.dropPending(shownId);
-            unanswered.current--;
-            owed.current -= debit;
-            if (debit) showBalance();
-        };
-        const send = (quotedPrice = price): Promise<WorldActionResult> =>
-            target.kind === 'build'
-                ? worldBuild({
-                      requestId: id,
-                      x: target.x,
-                      y: target.y,
-                      z: target.z,
-                      type: tid!,
-                      rot,
-                      price: admin ? buildPrice(blockType(tid!)!) : price,
-                      ...(admin ? { admin: true } : {}),
-                  })
-                : admin
-                  ? worldDestroy({ requestId: id, blockId: target.block.id, x: target.block.x, y: target.block.y, z: target.block.z, price: blockType(target.block.type)?.cost ?? 1, admin: true })
-                  : // a free removal (D148) still names the own price: the server takes it back for free, or charges that if the minute has passed
-                    worldDestroy({ requestId: id, blockId: target.block.id, x: target.block.x, y: target.block.y, z: target.block.z, price: quotedPrice || destroyPrice(blockType(target.block.type)!, true) });
-        return enqueue(async () => {
-            const stamp = ++seq.current.sent;
-            const balanceBefore = serverWallet.current?.balance;
-            let attemptedPrice = price;
-            try {
-                const sendWithRetry = async (quotedPrice: number): Promise<WorldActionResult> => {
-                    try {
-                        return await send(quotedPrice);
-                    } catch (e) {
-                        // A lost answer can be replayed with the same request ID.
-                        if (!(e instanceof ApiRequestError) || e.status !== 0) throw e;
-                        await new Promise((ok) => setTimeout(ok, 1500));
-                        return send(quotedPrice);
-                    }
-                };
-                const res = await sendWithRetry(price).catch((e: unknown) => {
-                    const revised = e instanceof ApiRequestError && e.code === 'PRICE_CHANGED'
-                        ? (e.details as { price?: unknown } | null)?.price
-                        : undefined;
-                    // A fresh quote may be cheaper when an owned block arrived through the poll.
-                    // A higher price needs a new click with that price visible.
-                    if (target.kind === 'destroy' && !admin && typeof revised === 'number' && Number.isSafeInteger(revised) && revised > 0 && revised < price) {
-                        attemptedPrice = revised;
-                        return sendWithRetry(revised);
-                    }
-                    throw e;
-                });
-                // the block shown at once becomes the stored one in place (no second rebuild of the map)
-                if (shown) syncNow()?.confirmPending(shownId, res.change);
-                settle();
-                const sync = syncNow();
-                if (!sync) return true;
-                sync.applyOwn(res.change);
-                applyServer(stamp, res.wallet, res.figures);
-                setEditedWorld(true);
-                if (target.kind === 'build') {
-                    const blockId = res.change[7];
-                    ownBuilt.current.set(blockId, Date.now());
-                    mine.current.add(blockId);
-                    if (!res.replayed) {
-                        if (!inviteDismissed) dismissInvite();
-                        if (ordinaryGuide && guidePlan && !tryTarget) {
-                            const [cx, cz] = centreOf(guidePlan);
-                            if (guidePlan.elements.some(e => e.required && e.y === target.y
-                                && e.x === target.x - ordinaryGuide.anchor.x + cx && e.z === target.z - ordinaryGuide.anchor.z + cz)) {
-                                projectBuild.current = { project: ordinaryGuide, id: blockId };
-                            }
-                        }
-                        // D152: one more build the Undo button can take back (the oldest of more than UNDO_BUILDS drops out)
-                        const block: SyncBlock = { id: blockId, x: res.change[2], y: res.change[3], z: res.change[4], type: res.change[5], rot: res.change[6] };
-                        if (!admin) daily.placed(block, startedTask, p =>
-                            sync.isLoaded(chunkOf(p.x), chunkOf(p.z)) && engineRef.current?.blockById(p.id) == null);
-                        undoable.current = [...undoable.current.filter((u) => u.block.id !== blockId), { block, at: Date.now() }].slice(-UNDO_BUILDS);
-                        showBuildUndo();
-                    }
-                    // D151: after a person's very first block, a word about points and about other people's buildings (once)
-                    if (!res.replayed && !admin && res.wallet.built === 1 && !store.get<boolean>(FIRST_KEY, false)) {
-                        store.set(FIRST_KEY, true);
-                        setFirstBlock(true);
-                    }
-                }
-                if (target.kind === 'destroy') {
-                    // D191: a rare piece taken back within its minute gives its letters back
-                    if (blockType(target.block.type)?.letters) refreshOwnLetters.current();
-                    sync.forget(target.block.id);
-                    daily.removed(target.block.id);
-                    restoreProject.current(target.block.id);
-                    ownBuilt.current.delete(target.block.id);
-                    revisedRemovalPrices.current.delete(target.block.id);
-                    dropUndoable(target.block.id);
-                    // the refund as the server made it (the price once paid), not as this page guessed it (builds still unanswered left aside)
-                    const refund = res.wallet.balance - (balanceBefore ?? res.wallet.balance);
-                    if (!res.replayed && refund > 0) show({ key: 'world.freeRemoved', values: { points: fmt(refund) }, tone: 'info' });
-                }
-                if (target.kind === 'build') {
-                    const core = home?.core;
-                    if (!admin && home?.status === 'pending' && core && target.x >= core[0] && target.x <= core[2] && target.z >= core[1] && target.z <= core[3]) {
-                        void fetchWorldHome().then(updated => {
-                            setHome(current => current?.status === 'pending' && current.key === home.key ? updated : current);
-                            refreshPlots.current();
-                        }).catch(() => {});
-                    }
-                    setRecent((list) => {
-                        const next = [tid!, ...list.filter((x) => x !== tid)].slice(0, 8);
-                        store.set(RECENT_KEY, next);
-                        return next;
-                    });
-                }
-                onHover.current(lastHover.current);
-                return true;
-            } catch (e) {
-                settle();
-                const sync = syncNow();
-                if (!sync) return false;
-                const code = e instanceof ApiRequestError ? e.code : 'NETWORK';
-                const d = (e instanceof ApiRequestError ? e.details : null) as { balance?: number; retryAt?: string; price?: number } | null;
-                if (target.kind === 'destroy') {
-                    if (code === 'PRICE_CHANGED' && typeof d?.price === 'number' && Number.isSafeInteger(d.price) && d.price > 0)
-                        revisedRemovalPrices.current.set(target.block.id, d.price);
-                    sync.unhide(target.block);
-                }
-                onHover.current(lastHover.current);
-                if (code === 'NOT_ENOUGH_POINTS')
-                    show({
-                        key: 'world.notEnough',
-                        values: { price: fmt(attemptedPrice), balance: fmt(d?.balance ?? 0), missing: fmt(attemptedPrice - (d?.balance ?? 0)) },
-                        tone: 'bad',
-                        practice: true,
-                    });
-                else if (code === 'DESTROY_LIMIT')
-                    show({
-                        key: 'world.errors.DESTROY_LIMIT_AT',
-                        values: {
-                            time: d?.retryAt
-                                ? new Date(d.retryAt).toLocaleString(currentLocale(), { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })
-                                : 'РІР‚вЂќ',
-                        },
-                        tone: 'bad',
-                    });
-                else if (code === 'GUEST_BUILD_LIMIT') show({ key: 'world.guestLimit', tone: 'info', login: true });
-                else if (code === 'GUEST_FOREIGN_DESTROY') show({ key: 'world.guestOwnOnly', tone: 'info' });
-                else if (code === 'SIGN_IN_REQUIRED' && !live.current.state?.signedIn)
-                    show({ key: 'world.guestPractise', tone: 'info', practice: true });
-                else if (code === 'BLOCK_LOCKED') {
-                    const lockInfo = e instanceof ApiRequestError ? (e.details as { progress?: UnlockProgress } | null) : null;
-                    const known = lockInfo?.progress;
-                    if (known) setState((s) => (s ? { ...s, progress: known } : s));
-                    show(lockOf(tid, { progress: lockInfo?.progress ?? NO_PROGRESS }) ?? { key: 'world.errors.BLOCK_LOCKED', tone: 'bad' });
-                }
-                else show({ key: t(`world.errors.${code}`, { defaultValue: '' }) ? `world.errors.${code}` : 'world.errors.generic', tone: 'bad' });
-                // the map was not what this page thought: catch up
-                if (
-                    ['CELL_OCCUPIED', 'STALE_TARGET', 'FOUNDATION_IN_USE', 'NO_ADJACENT_LAND', 'NO_FOUNDATION', 'NO_SUPPORT', 'FIRST_BLOCK_AT_CENTRE'].includes(
-                        code,
-                    )
-                )
-                    void sync.poll().catch(() => {});
-                if (target.kind === 'destroy') flashBlockers(target.block, code);
-                // D151: the price depends on whose blocks are around; a mismatch means this page missed something: learn the map again
-                if (code === 'PRICE_CHANGED') void sync.poll().catch(() => {});
-                if (code === 'PLOT_TAKEN') { fetchWorldHome().then(setHome).catch(() => {}); refreshPlots.current(); }
-                if (code === 'PRICE_CHANGED' || code === 'NOT_ENOUGH_POINTS') {
-                    const again = ++seq.current.sent;
-                    void fetchWorldState()
-                        .then((st) => applyServer(again, st.wallet, st.figures))
-                        .catch(() => {});
-                }
-                return false;
-            } finally {
-                inFlight.current.delete(actionKey);
-            }
-        });
-    };
-
-    /** D152: the Undo button for the builds that can still be taken back (under a minute old), or none */
-    const showBuildUndo = () => {
-        const now = Date.now();
-        undoable.current = undoable.current.filter((u) => now - u.at < WORLD.freeRemovalMs);
-        const top = undoable.current[undoable.current.length - 1];
-        // a removal waiting for its own seconds keeps the button
-        if (pendingDestroy.current) return;
-        setUndo(top ? { kind: 'build', actionId: top.block.id, left: BUILD_UNDO_SECONDS, count: undoable.current.length } : null);
-    };
-    const dropUndoable = (blockId: number) => {
-        if (!undoable.current.some((u) => u.block.id === blockId)) return;
-        undoable.current = undoable.current.filter((u) => u.block.id !== blockId);
-        setUndo((u) => (u?.kind === 'build' ? (undoable.current.length ? { ...u, count: undoable.current.length } : null) : u));
-    };
-
+    // ---------- hover, click and the paid change: useWorldChanges.ts ----------
     const lastHover = useRef<Hover>(null);
-    const tryKeys = useRef({ rotate: () => {}, cancel: () => {}, nudge: (_dx: number, _dz: number) => {} });
     const shiftRef = useRef(false);
+    const onHover = useRef<(h: Hover, at?: { x: number; y: number }, tree?: {x: number; z: number}) => void>(() => {});
+    const { act, isMine, pendingDestroy, placeTag, preview, takeBack, takeBackRef, targetOf, undo } = useWorldChanges({
+        albumHaveRef, applyServer, cursor, daily, dismissInvite, engineRef, fmt, guidePlan, home, inFlight, infosRef, inviteDismissed, lastHover, live, lockOf, mine, onHover, ordinaryGuide, owed, plotTrees, projectBuild, rareShort, refreshOwnLetters, refreshPlots, restoreProject, seq, serverWallet, setAlbumHave, setEditedWorld, setFirstBlock, setHome, setHoverLine, setPriceTag, setRecent, setState, setWarnDestroy, shiftRef, show, showBalance, soundRef, syncRef, tryTarget,
+    });
+
+    const tryKeys = useRef({ rotate: () => {}, cancel: () => {}, nudge: (_dx: number, _dz: number) => {} });
     const toDestroyRef = useRef<() => void>(() => {});
     const releaseRef = useRef<() => void>(() => {});
     const [treeTip, setTreeTip] = useState<Notice | null>(null);
     const hoverTree = useRef<{x: number; z: number} | undefined>(undefined);
-    const onHover = useRef<(h: Hover, at?: { x: number; y: number }, tree?: {x: number; z: number}) => void>(() => {});
     const onClick = useRef<(h: Hover, touch: boolean, tree?: { x: number; z: number }) => void>(() => {});
     // TG_014: picking up one's own letter: it rises into the album; a letter already gone just disappears
     const onLetter = useRef<(id: number) => void>(() => {});
@@ -2260,80 +1616,6 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         store.set(DRAG_KEY, dragRotate);
     }, [dragRotate, state]);
 
-    // the undo button counts down and goes
-    useEffect(() => {
-        if (!undo) return;
-        const timer = setTimeout(() => setUndo((u) => (u && u.actionId === undo.actionId ? (u.left > 1 ? { ...u, left: u.left - 1 } : null) : u)), 1000);
-        return () => clearTimeout(timer);
-    }, [undo]);
-    const takeBack = async () => {
-        const u = undo;
-        const sync = syncRef.current;
-        if (!u || !sync) return;
-        setUndo(null);
-        if (u.kind === 'destroy') {
-            const p = pendingDestroy.current;
-            if (!p || p.block.id !== u.actionId) return;
-            pendingDestroy.current = null;
-            clearTimeout(p.timer);
-            sync.unhide(p.block);
-            if (soundRef.current) playBlockSound(placementSound(p.block.type));
-            onHover.current(lastHover.current);
-            showBuildUndo();
-            return;
-        }
-        // D152: the newest own build first; one still waiting for its answer is waited for (it is the newest)
-        if (unanswered.current > 0) await queue.current;
-        if (syncRef.current !== sync) return;
-        const entry = undoable.current.pop();
-        if (!entry) return;
-        if (Date.now() - entry.at >= WORLD.freeRemovalMs) {
-            undoable.current = [];
-            return show({ key: 'world.errors.UNDO_EXPIRED', tone: 'bad' });
-        }
-        // Keep the request ID if the response is lost, so a retry can recover a committed undo.
-        const undoRequestId = entry.undoRequestId ??= requestId();
-        showBuildUndo();
-        sync.hide(entry.block.id);
-        if (soundRef.current) playBlockSound('remove');
-        onHover.current(lastHover.current);
-        await enqueue(async () => {
-            const stamp = ++seq.current.sent;
-            try {
-                const res = await worldUndo({ requestId: undoRequestId, actionId: entry.block.id });
-                sync.forget(entry.block.id);
-                sync.applyOwn(res.change);
-                daily.removed(entry.block.id);
-                ownBuilt.current.delete(entry.block.id);
-                applyServer(stamp, res.wallet, res.figures);
-                setEditedWorld(true);
-                restoreProject.current(entry.block.id);
-                // D191: an undone rare piece gives its letters back
-                if (blockType(entry.block.type)?.letters) refreshOwnLetters.current();
-            } catch (e) {
-                sync.unhide(entry.block);
-                const retryable = !(e instanceof ApiRequestError) || e.status === 0 || e.status === 429 || e.status >= 500;
-                if (retryable && syncRef.current === sync && Date.now() - entry.at < WORLD.freeRemovalMs) {
-                    undoable.current = [...undoable.current, entry]
-                        .sort((a, b) => a.block.id - b.block.id)
-                        .slice(-UNDO_BUILDS);
-                    showBuildUndo();
-                }
-                const code = e instanceof ApiRequestError ? e.code : 'NETWORK';
-                show({ key: t(`world.errors.${code}`, { defaultValue: '' }) ? `world.errors.${code}` : 'world.errors.generic', tone: 'bad' });
-            }
-            onHover.current(lastHover.current);
-        });
-    };
-
-    // D163: Ctrl+Z (Cmd+Z) presses the Undo button while it is shown
-    const takeBackRef = useRef<() => boolean>(() => false);
-    takeBackRef.current = () => {
-        if (!undo) return false;
-        void takeBack();
-        return true;
-    };
-
     // keys: R turns the block, B and X switch the tool, Escape drops a chosen cell, Ctrl+Z undoes
     useEffect(() => {
         // Shift changes the build target to the cell under the block: the preview follows it at once
@@ -2396,11 +1678,13 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 b.sale !== false &&
                 // a secret block shows only for its exact word (the TypeGuru Easter egg)
                 (!group || matchesGroup(b.id, group)) &&
-                (b.secret ? q === b.secret : q ? name(b.id).toLowerCase().includes(q) || b.id.includes(q) : category === 'all' || b.cat === category),
+                (b.secret ? q === b.secret : q ? name(b.id).toLowerCase().includes(q) || b.id.includes(q) : category === 'all' || b.tab === category),
         );
-        // the unique pieces and then the rare ones (D191) come last, as their tabs do
-        const last = (b: (typeof found)[number]) => (b.cat === 'unique' ? 1 : b.cat === 'rare' ? 2 : 0);
-        return found.map((b, i) => [b, i] as const).sort((x, y) => last(x[0]) - last(y[0]) || x[1] - y[1]).map(([b]) => b);
+        // in the order of the tabs (the unique pieces and then the rare ones, D191, come late), a tab's headings together (D199)
+        const tabs: string[] = PALETTE_GROUPS.flatMap((g) => g.tabs);
+        const sub = (b: (typeof found)[number]) => (b.sub ? SUB_ORDER.indexOf(b.sub) : -1);
+        return found.map((b, i) => [b, i] as const)
+            .sort((x, y) => tabs.indexOf(x[0].tab) - tabs.indexOf(y[0].tab) || sub(x[0]) - sub(y[0]) || x[1] - y[1]).map(([b]) => b);
     }, [search, category, name, group]);
     useEffect(() => {
         iconPriority.current = [
@@ -2420,21 +1704,22 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             <div className="world-grid" role="listbox" aria-label={t('world.blocksLabel')}>
                 {shown.map((b, i) => (
                     <Fragment key={b.id}>
-                        {/* D144: wall decor in two groups, for the facade and for a room */}
-                        {b.place && !search && b.place !== shown[i - 1]?.place && (
+                        {/* D199: the headings inside a tab (a plant for a room or for outside, wall pieces and furniture) */}
+                        {b.sub && !search && category !== 'all' && (b.sub !== shown[i - 1]?.sub || b.tab !== shown[i - 1]?.tab) && (
                             <div className="world-subcat" role="presentation">
-                                {t(`world.place.${b.place}`)}
+                                {t(`world.sub.${b.sub}`)}
                             </div>
                         )}
                         <button
                             type="button"
                             role="option"
                             aria-selected={b.id === typeId}
-                            className={`world-card${b.id === typeId && mode === 'build' ? ' on' : ''}${!adminOn && ((isSpecial(b) && !isUnlocked(b, progress)) || (b.letters && !letterPayment(albumHave, b.letters))) ? ' locked' : ''}`}
+                            className={`world-card${b.theme ? ` world-card-theme-${b.theme}` : ''}${b.id === typeId && mode === 'build' ? ' on' : ''}${!adminOn && ((isSpecial(b) && !isUnlocked(b, progress)) || (b.letters && !letterPayment(albumHave, b.letters))) ? ' locked' : ''}`}
                             onClick={() => chooseRef.current(b.id)}
                             data-testid={`block-${b.id}`}
                         >
                             {icons[b.id] ? <img src={icons[b.id]} alt="" /> : <span className="world-icon-empty" />}
+                            {b.theme && <span className="world-card-theme" title={t(`world.theme.${b.theme}`)} aria-label={t(`world.theme.${b.theme}`)} />}
                             <span className="world-card-name">{name(b.id)}</span>
                             {b.letters ? (
                                 // D191: the letters it costs, in their own colour; how many different ones is in the hint
@@ -2457,7 +1742,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 {shown.length === 0 && <p className="muted">{t('world.searchEmpty')}</p>}
             </div>
         ),
-        [shown, search, typeId, mode, icons, name, balance, progress, adminOn, fmt, t, albumHave],
+        [shown, search, category, typeId, mode, icons, name, balance, progress, adminOn, fmt, t, albumHave],
     );
     const figures = state?.figures;
     const albumHintKey = state?.signedIn && state.albumHintKey && !editedWorld
@@ -2588,88 +1873,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
 
     return (
         <section className="world" data-testid="world">
-            <header className="world-bar">
-                <h1 className="world-title">{t('world.title')}</h1>
-                <dl className="world-figures" aria-label={t('world.figuresLabel')}>
-                    {figures &&
-                        (
-                            [
-                                ['land', 'pi-map'],
-                                ['blocks', 'pi-blocks'],
-                                ['typed', 'pi-keyboard'],
-                                ['builders', 'pi-users'],
-                            ] as const
-                        ).map(([k, icon]) => (
-                            <div key={k} title={t(`world.figureHint.${k}`)}>
-                                <dt>
-                                    <i className={`pi ${icon}`} aria-hidden="true" /> {t(`world.figure.${k}`)}
-                                </dt>
-                                <dd>{fmt(figures[k])}</dd>
-                            </div>
-                        ))}
-                    {online !== null && (
-                        <div title={t('world.figureHint.online')} data-testid="world-online">
-                            <dt>
-                                <span className="world-online-dot" aria-hidden="true" /> {t('world.figure.online')}
-                            </dt>
-                            <dd>{fmt(online)}</dd>
-                        </div>
-                    )}
-                </dl>
-                <div className="world-wallet">
-                    <button
-                        type="button"
-                        className="btn world-points"
-                        onClick={() => setDetails((v) => !v)}
-                        aria-expanded={details}
-                        title={t('world.detailsShow')}
-                    >
-                        <i className="pi pi-star-fill" aria-hidden="true" />
-                        <span>{t('world.yourPoints')}</span>
-                        <strong data-testid="world-balance">{fmt(wallet.balance)}</strong>
-                    </button>
-                    <button type="button" className="btn btn-primary" onClick={() => onNavigate('/')}>
-                        <i className="pi pi-play-circle" aria-hidden="true" /> {t('world.practice')}
-                    </button>
-                </div>
-                {details && (
-                    <dl className="world-details">
-                        {(
-                            [
-                                ['earned', 'pi-wallet'],
-                                ['buildSpent', 'pi-hammer'],
-                                ['destroySpent', 'pi-pickaxe'],
-                                ['built', 'pi-plus-circle'],
-                                ['destroyed', 'pi-minus-circle'],
-                            ] as const
-                        ).map(([k, icon]) => (
-                            <div key={k}>
-                                <dt>
-                                    <i className={`pi ${icon}`} aria-hidden="true" /> {t(`world.detail.${k}`)}
-                                </dt>
-                                <dd>{fmt(wallet[k])}</dd>
-                            </div>
-                        ))}
-                        {figures && (
-                            <>
-                                <div>
-                                    <dt>
-                                        <i className="pi pi-building" aria-hidden="true" /> {t('world.figure.builtTotal')}
-                                    </dt>
-                                    <dd>{fmt(figures.builtTotal)}</dd>
-                                </div>
-                                <div>
-                                    <dt>
-                                        <i className="pi pi-trash" aria-hidden="true" /> {t('world.figure.destroyedTotal')}
-                                    </dt>
-                                    <dd>{fmt(figures.destroyedTotal)}</dd>
-                                </div>
-                            </>
-                        )}
-                        {/* <p className="muted world-earn">{t("world.earnHint")}</p> */}
-                    </dl>
-                )}
-            </header>
+            <WorldBar figures={figures} online={online} wallet={wallet} fmt={fmt} details={details} onToggleDetails={() => setDetails((v) => !v)} onPractice={() => onNavigate('/')} />
 
             <div className={`world-main${paletteOpen ? '' : ' world-main-wide'}`}>
                 <aside className="world-palette" aria-label={t('world.paletteLabel')}>
@@ -2720,22 +1924,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                                 placeholder={t('world.search')}
                                 aria-label={t('world.search')}
                             />
-                            {!group && <div className="world-cats">
-                                {(['all', ...BLOCK_CATEGORIES] as const).map((c) => (
-                                    <button
-                                        key={c}
-                                        type="button"
-                                        className={`world-cat${category === c && !search ? ' on' : ''}`}
-                                        onClick={() => {
-                                            setTaskGroup(null);
-                                            setCategory(c);
-                                            setSearch('');
-                                        }}
-                                    >
-                                        <i className={`pi ${CATEGORY_ICONS[c]}`} aria-hidden="true" /> {t(`world.cat.${c}`)}
-                                    </button>
-                                ))}
-                            </div>}
+                            {!group && <WorldCategories category={category} searching={!!search} onPick={(c) => { setTaskGroup(null); setCategory(c); setSearch(''); }} />}
                             {!group && recent.length > 0 && !search && (
                                 <div className="world-recent" aria-label={t('world.recent')}>
                                     {recent.map((id) => (
@@ -2948,51 +2137,10 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             </button>
                         )}
                     </div>
-                    <div className="world-tool-group">
-                        <button
-                            type="button"
-                            className={`btn world-toggle${dragRotate ? ' on' : ''}`}
-                            aria-pressed={dragRotate}
-                            onClick={() => setDragRotate((v) => !v)}
-                            title={t(dragRotate ? 'world.dragRotateHint' : 'world.dragPanHint')}
-                        >
-                            <i className={`pi ${dragRotate ? 'pi-sync' : 'pi-arrows-alt'}`} aria-hidden="true" />{' '}
-                            <span className="world-tool-label">{t(dragRotate ? 'world.dragRotate' : 'world.dragPan')}</span>
-                        </button>
-                        <button type="button" className="btn" onClick={centre} title={t('world.centre')}>
-                            <i className="pi pi-compass" aria-hidden="true" /> <span className="world-tool-label">{t('world.centre')}</span>
-                        </button>
-                        <button type="button" className="btn" onClick={() => void coast()} title={t('world.coast')}>
-                            <i className="pi pi-ocean" aria-hidden="true" /> <span className="world-tool-label">{t('world.coast')}</span>
-                        </button>
-                        <button type="button" className={`btn world-toggle${cut ? ' on' : ''}`} onClick={toggleCut} aria-pressed={!!cut} title={t('world.cut.hint')}>
-                            <i className="pi pi-layers" aria-hidden="true" /> <span className="world-tool-label">{t('world.cut.button')}</span>
-                        </button>
-                        <button type="button" className="btn" onClick={() => setMapOpen(!mapOpen)} aria-pressed={mapOpen} title={t(mapOpen ? 'world.map.hide' : 'world.map.show')}>
-                            <i className="pi pi-map" aria-hidden="true" /> <span className="world-tool-label">{t(mapOpen ? 'world.map.hide' : 'world.map.show')}</span>
-                        </button>
-                    </div>
-                    <div className="world-tool-group">
-                        {/* D145: the button names the look a click switches to */}
-                        <button
-                            type="button"
-                            className="btn"
-                            onClick={() => setQuality(quality === 'beautiful' ? 'simple' : 'beautiful')}
-                            title={t(quality === 'beautiful' ? 'world.qualitySimpleHint' : 'world.qualityBeautifulHint')}
-                        >
-                            <i className={`pi ${quality === 'beautiful' ? 'pi-image' : 'pi-sparkles'}`} aria-hidden="true" />{' '}
-                            <span className="world-tool-label">{t(quality === 'beautiful' ? 'world.qualitySimple' : 'world.qualityBeautiful')}</span>
-                        </button>
-                        <button type="button" className="btn" onClick={toggleSound} aria-pressed={soundOn} title={t('world.sound')} aria-label={t('world.sound')}>
-                            <i className={soundOn ? 'pi pi-volume-up' : 'pi pi-volume-off'} aria-hidden="true" />
-                        </button>
-                        <button type="button" className="btn" onClick={() => setReportOpen((v) => !v)} aria-expanded={reportOpen} title={t('world.report.hint')} aria-label={t('world.report.open')}>
-                            <i className="pi pi-exclamation-triangle" aria-hidden="true" />
-                        </button>
-                        <button type="button" className="btn" onClick={() => setHelp((v) => !v)} aria-expanded={help} title={t('world.help')}>
-                            <i className="pi pi-question-circle" aria-hidden="true" /> <span className="world-tool-label">{t('world.help')}</span>
-                        </button>
-                    </div>
+                    <WorldViewTools dragRotate={dragRotate} onDragRotate={() => setDragRotate((v) => !v)} onCentre={centre} onCoast={() => void coast()}
+                        cut={!!cut} onCut={toggleCut} mapOpen={mapOpen} onMap={() => setMapOpen(!mapOpen)}
+                        quality={quality} onQuality={() => setQuality(quality === 'beautiful' ? 'simple' : 'beautiful')} soundOn={soundOn} onSound={toggleSound}
+                        reportOpen={reportOpen} onReport={() => setReportOpen((v) => !v)} help={help} onHelp={() => setHelp((v) => !v)} />
                     </div>
                     {help && (
                         <div className="world-help" role="note">
@@ -3259,92 +2407,10 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 </div>
             </div>
 
-            <footer className="world-status">
-                <span className="world-selected">
-                    {mode === 'build' && typeId && selected ? (
-                        <>
-                            {icons[typeId] && <img src={icons[typeId]} alt="" />}
-                            <strong>{name(typeId)}</strong> Р’В·{' '}
-                            {selected.letters ? (
-                                // D191: a rare piece shows only its letters
-                                <span className="world-letters-price">{t('world.rare.price', { total: fmt(selected.letters.total), kinds: fmt(selected.letters.kinds) })}</span>
-                            ) : (
-                                <>
-                                    {t('world.priceBuild', { price: fmt(buildPrice(selected)) })} Р’В·{' '}
-                                    {t('world.priceDestroy', { own: fmt(destroyPrice(selected, true)), price: fmt(destroyPrice(selected)) })}
-                                </>
-                            )}
-                            {selected.rotatable && <> Р’В· {t('world.rotation', { deg: rot * 90 })}</>}
-                        </>
-                    ) : mode === 'build' ? (
-                        <strong>{t('world.lookingAround')}</strong>
-                    ) : (
-                        <strong className="world-destroy-label">{t('world.destroyMode')}</strong>
-                    )}
-                </span>
-                {pending ? (
-                    <span className="world-confirm">
-                        <button
-                            type="button"
-                            className={`btn ${pending.kind === 'destroy' ? 'btn-danger' : 'btn-primary'}`}
-                            onClick={() => {
-                                const p = pending;
-                                setPending(null);
-                                void act(p);
-                            }}
-                        >
-                            {t(pending.kind === 'destroy' ? 'world.confirmDestroy' : 'world.confirmBuild')}
-                        </button>
-                        <button
-                            type="button"
-                            className="btn"
-                            onClick={() => {
-                                setPending(null);
-                                engineRef.current?.setGhost(null);
-                            }}
-                        >
-                            {t('common.cancel')}
-                        </button>
-                    </span>
-                ) : (
-                    <span className={`world-hover${hoverLine?.bad ? ' bad' : ''}`}>
-                        {hoverLine
-                            ? t(hoverLine.key, hoverLine.values ?? {}) + (hoverLine.at ? ` Р’В· ${hoverLine.at.join(', ')}` : '')
-                            : t(mode === 'build' ? (typeId ? 'world.hintBuild' : 'world.hintLook') : 'world.hintDestroy', {
-                                  drag: t(dragRotate ? 'world.dragTurns' : 'world.dragMoves'),
-                              })}
-                    </span>
-                )}
-            </footer>
+            <WorldStatus mode={mode} typeId={typeId} selected={selected} icon={typeId ? icons[typeId] : undefined} name={name} fmt={fmt} rot={rot}
+                pending={pending} hoverLine={hoverLine} dragRotate={dragRotate}
+                onConfirm={() => { const p = pending; setPending(null); if (p) void act(p); }}
+                onCancel={() => { setPending(null); engineRef.current?.setGhost(null); }} />
         </section>
     );
-}
-
-/** D151: moves the camera to a builder's newest block (its chunks first, so the view does not open on an empty sea) */
-async function goHome(engine: WorldEngine, sync: WorldSync, [x, z]: [number, number]): Promise<void> {
-    const cx = Math.floor(x / WORLD.chunk);
-    const cz = Math.floor(z / WORLD.chunk);
-    const around: Array<[number, number]> = [];
-    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) around.push([cx + dx, cz + dz]);
-    await sync.ensure(around, [cx, cz]).catch(() => {});
-    engine.setView({ x, z, zoom: 1.4 });
-}
-
-/** moves the camera to a real coast: the less built side of the centre, a shore cell of a loaded chunk, with water in view */
-async function goCoast(engine: WorldEngine, sync: WorldSync, s: WorldState, seed: number): Promise<void> {
-    const pick = pickCoastChunk(
-        (s.landChunks ?? []).map(([cx, cz, land]) => ({ cx, cz, land })),
-        seed,
-    );
-    if (!pick) {
-        engine.setView({ x: 0, z: 0, zoom: 1.4 });
-        return;
-    }
-    const around: Array<[number, number]> = [];
-    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) around.push([pick.cx + dx, pick.cz + dz]);
-    await sync.ensure(around, [pick.cx, pick.cz]);
-    const shore = findShore(engine, pick.cx, pick.cz, pick.dir);
-    const x = shore ? shore.x + pick.dir[0] * 5 : pick.cx * WORLD.chunk + 8;
-    const z = shore ? shore.z + pick.dir[1] * 5 : pick.cz * WORLD.chunk + 8;
-    engine.setView({ x, z, zoom: 1.2 });
 }

@@ -1,7 +1,8 @@
 import { rememberKeys } from "./offline/lastKeys";
+import type { ChatSurveyQuestion, ChatSurveySummary } from "@typeguru/contracts";
 import { sendFirstTouch } from "./attribution";
 import type { RecommendationAction, SocialProvider } from "@typeguru/contracts";
-import type { AcquisitionReport, BuildersResponse, CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldHomePlots, WorldHomePlant, WorldHomePlaque, WorldTower, WorldRecap, WorldHomeSettings, WorldHomeStart, WorldHomeState, WorldChunks, WorldDestroyRequest, WorldTile, WorldTileIndex, WorldState, WorldUndoRequest, WorldAdminUser, WorldPerfReport, WorldPerfReportRow, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, KeysOverview, TopBoard, TopProfile, TopResponse, TypingLanguage, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
+import type { AcquisitionReport, BuildersResponse, CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldHomePlots, WorldHomePlant, WorldHomePlaque, WorldTower, WorldRecap, WorldHomeSettings, WorldHomeStart, WorldHomeState, WorldChunks, WorldDestroyRequest, WorldTile, WorldTileIndex, WorldState, WorldUndoRequest, WorldAdminUser, WorldPerfReport, WorldPerfReportRow, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, TopBoard, TopProfile, TopResponse, TypingLanguage, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
 
 /** The API client: same-origin JSON calls; the guest cookie is sent by the browser and never touched here. */
 
@@ -39,6 +40,14 @@ async function send<T>(method: string, path: string, body?: unknown, extraHeader
   return json as T;
 }
 
+const CHAT_SURVEY = "/api/v1/chat/survey";
+export const openChatSurvey = () => send<{ question: ChatSurveyQuestion | null }>("POST", CHAT_SURVEY, { action: "open" });
+export const respondToChatSurvey = (question: ChatSurveyQuestion, score: number | null) =>
+  send("POST", CHAT_SURVEY, { action: "respond", question, score });
+export const commentOnChatSurvey = (question: ChatSurveyQuestion, comment: string) =>
+  send("POST", CHAT_SURVEY, { action: "comment", question, comment });
+export const chatSurveySummary = () => send<ChatSurveySummary>("GET", `${CHAT_SURVEY}/summary`);
+
 export const browserTimeZone = (): string => {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -63,7 +72,6 @@ export const fetchPracticeSettings = () => send<SettingsView>("GET", "/api/v1/se
 export const savePracticeSettings = (revision: string | null, values: TypingSettings) => send<SettingsView>("PUT", "/api/v1/settings/practice", { revision, values });
 export const answerTrainingRecommendation = (action: RecommendationAction) => send<{ applied: boolean }>("POST", "/api/v1/settings/recommendation", action);
 
-export const fetchKeysOverview = () => send<KeysOverview>("GET", "/api/v1/keys/overview");
 export const startTypingKeys = () =>
   sendFirstTouch().then(() => send<TypingKeysStartResponse>("POST", "/api/v1/keys/start", {})).then((plan) => {
     rememberKeys(plan);
@@ -71,8 +79,6 @@ export const startTypingKeys = () =>
   });
 /** the complete request exactly as it will be sent again from the queue (the time zone is in the body) */
 export const sendComplete = (lessonId: string, body: TypingKeysCompleteRequest) => send<TypingKeysResult>("POST", `/api/v1/keys/${encodeURIComponent(lessonId)}/complete`, body);
-export const completeTypingKeys = (lessonId: string, body: Omit<TypingKeysCompleteRequest, "timezone">) => send<TypingKeysResult>("POST", `/api/v1/keys/${encodeURIComponent(lessonId)}/complete`, { ...body, timezone: browserTimeZone() });
-export const abortTypingKeys = (lessonId: string, body: { activeMs?: number; charsTyped?: number; errors?: number }) => send<{ status: "interrupted" }>("POST", `/api/v1/keys/${encodeURIComponent(lessonId)}/abort`, body);
 
 // ---------- accounts ----------
 
@@ -121,7 +127,7 @@ export type { BuilderRow, BuildersResponse, AuthConfig, Me, SettingsView, Stats,
 
 export const worldBuildCelebration = (body: import('@typeguru/contracts').WorldBuildCelebrationInput) =>
     send<{ event: import('@typeguru/contracts').WorldBuildCelebration | null }>("POST", "/api/v1/world/build-celebration", body);
-export type WorldCrowd = { online: number; costumes?: number[]; /** the look code of this page's own walker */ you?: number; events?: Partial<Record<"speed" | "accuracy" | "letter", number>>; builds?: import("@typeguru/contracts").WorldBuildCelebration[] };
+export type WorldCrowd = { online: number; costumes?: number[]; /** the look code of this page's own walker */ you?: number; events?: Partial<Record<import("@typeguru/contracts").WorldLessonFirework | "letter", number>>; firework?: import("@typeguru/contracts").WorldLessonFireworkEvent; builds?: import("@typeguru/contracts").WorldBuildCelebration[] };
 export const worldPresence = (viewer: string) => send<WorldCrowd>("POST", "/api/v1/world/presence?crowd=1", { viewer });
 /** D168: the shared monument being built now and this person's share */
 export const fetchCommunity = () => send<CommunityStatus>("GET", "/api/v1/community");

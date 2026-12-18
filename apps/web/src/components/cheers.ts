@@ -39,27 +39,27 @@ export interface Cheer {
   homeOffer?: { guest: boolean; preview?: boolean };
 }
 
-export const CHAR_MILESTONES = [1000, 2500, 5000, 10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000] as const;
+const CHAR_MILESTONES = [1000, 2500, 5000, 10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000] as const;
 const LESSON_MILESTONES = [10, 25, 50, 100, 250, 500, 1000];
 const TODAY_MILESTONES = [5, 10, 20];
 /** before this many lessons a "record" or a leap against the previous one says nothing */
 const RECORD_FROM_LESSON = 4;
 const FASTER_BY = 1.25;
 /** the first lessons get warm words of their own: a newcomer decides in them whether to come back */
-export const BEGINNER_LESSONS = 3;
+const BEGINNER_LESSONS = 3;
 
 /**
  * How much a cheer matters: 1 is news about the learner's progress (a new letter, a record, a level, the first lesson), 2 is nice to know,
  * 3 is a small extra. Only a few are shown at once, the most important first: two, and a third only when all three are of the first rank.
  */
-export type Importance = 1 | 2 | 3;
+type Importance = 1 | 2 | 3;
 const IMPORTANCE: Record<Cheer["text"], Importance> = {
   newKey: 1, speedRecord: 1, level: 1, dailyGoal: 1, firstLesson: 1, worldInvite: 1, worldInviteGuest: 1,
   beginnerTypist: 1, beginnerAboveAverage: 1, beginnerStart: 1,
   flawless: 2, accuracyRecord: 2, faster: 2, chars: 2, lessons: 2, today: 2, beginnerAccurate: 2, beginnerFaster: 2, beginnerHabit: 2,
   beginnerQuick: 3,
 };
-export const importanceOf = (c: Cheer): Importance => IMPORTANCE[c.text];
+const importanceOf = (c: Cheer): Importance => IMPORTANCE[c.text];
 export const CHEERS_AT_ONCE = 2;
 export const MOST_CHEERS_AT_ONCE = 3;
 
@@ -75,7 +75,7 @@ const BEGINNER_WPM = 20;
 const ACCURATE = 0.95;
 const QUICK_MS = 60_000;
 /** the "quick lesson" toast: this much above the usual pace, and at least this many lessons between two of them */
-export const QUICK_ABOVE_USUAL = 1.1;
+const QUICK_ABOVE_USUAL = 1.1;
 export const QUICK_GAP = 10;
 
 /** the warm words for the first lessons: something true about this lesson is always worth saying */

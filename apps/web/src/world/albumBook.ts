@@ -7,7 +7,7 @@ import { voxelGlyph } from "./voxelFont";
  * empty one is a grey imprint sunk into the paper. The scene renders only while something moves (opening, a page turning, sparkles).
  */
 
-export interface AlbumPage {
+interface AlbumPage {
   alphabet: readonly string[];
   counts: Readonly<Record<string, number>>;
 }

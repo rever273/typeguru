@@ -168,6 +168,57 @@
     border-color: var(--accent);
     background: var(--info-bg);
 }
+/* D199: three groups of tabs, each on its own row */
+.world-cats {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+}
+.world-cat-all {
+    align-self: flex-start;
+}
+.world-cat-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+.world-cat-group-name {
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+.world-cat-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+/* D199: a themed piece (fantasy, space) carries a coloured corner mark */
+.world-card {
+    position: relative;
+}
+.world-card-theme {
+    position: absolute;
+    top: 0.25rem;
+    left: 0.25rem;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px var(--bg);
+}
+.world-card-theme-fantasy {
+    border-color: color-mix(in srgb, var(--tone-purple) 55%, var(--border));
+}
+.world-card-theme-fantasy .world-card-theme {
+    background: var(--tone-purple);
+}
+.world-card-theme-space {
+    border-color: color-mix(in srgb, var(--tone-cyan) 55%, var(--border));
+}
+.world-card-theme-space .world-card-theme {
+    background: var(--tone-cyan);
+}
 .world-recent {
     display: flex;
     gap: 0.25rem;
@@ -874,17 +925,6 @@
     display: grid;
     gap: 0.15rem;
     min-width: 0;
-}
-.world-idea-large {
-    display: grid;
-    gap: 0.3rem;
-}
-.world-idea-large img {
-    width: 100%;
-    height: auto;
-    border-radius: 0.5rem;
-    background: rgba(120, 170, 210, 0.12);
-    cursor: zoom-out;
 }
 @media (max-width: 520px) {
     .world-idea img,
@@ -1995,7 +2035,7 @@ body:has(.shell-wide) .topbar {
     }
     .world-cats {
         flex-shrink: 0;
-        max-height: 3.85rem;
+        max-height: 6.5rem;
         overflow-y: auto;
         scrollbar-width: thin;
     }

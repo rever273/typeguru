@@ -8,6 +8,7 @@ import { note, type Note } from "../i18n/errors";
 import { AdminBadge, useAdminSeeds } from "../components/AdminBadge";
 import { Avatar, bumpAvatarVersion } from "../components/Avatar";
 import { ChatModeration } from "../components/ChatModeration";
+import { ChatSurvey, ChatSurveyAdmin, ChatWelcome } from "../components/ChatSurvey";
 import { actionForClose, backoffMs, emptyMeter, MAX_TRIES, mergeMessages, meterStep, meterWpm, shouldNotifyMessage } from "../chat/logic";
 import { ChatNotificationSound, readChatSound, saveChatSound } from "../chat/notificationSound";
 
@@ -306,6 +307,7 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
         ) : hint ? (
           <p className="small muted">{hint}</p>
         ) : null}
+        <ChatWelcome />
         <form className="chat-form" onSubmit={submit}>
           <input ref={input} className="ym-disable-keys" type="text" value={text} maxLength={CHAT_MAX_CHARS} onChange={(e) => { meter.current = meterStep(meter.current, text, e.target.value, performance.now()); setText(e.target.value); }} placeholder={writable ? t("chat.placeholder") : t("chat.readOnly")} disabled={!writable || status !== "connected"} aria-label={t("chat.message")} autoComplete="off" data-testid="chat-input" />
           <button type="submit" className="btn btn-primary" disabled={!writable || status !== "connected" || text.trim() === ""}>{t("chat.send")}</button>
@@ -313,6 +315,8 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
         </form>
         <p className="muted small">{t("chat.rules")}</p>
       </div>
+      <ChatSurvey />
+      {role === "admin" && <ChatSurveyAdmin />}
       {role && (
         <ChatModeration
           reports={reports}

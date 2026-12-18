@@ -1,8 +1,9 @@
-import { SIGN_TEXT_MAX } from "@typeguru/core";
-import { SIGN_PIECES, SIGN_WORDS } from "./signWords.js";
+import { SIGN_TEXT_MAX } from "../world.js";
+import { SIGN_PIECES, SIGN_WORDS } from "./words.js";
 
 /**
- * D196: the check of a name board's text, on the Worker only (the word list stays out of the page). Simple on purpose: a short text of
+ * D196: the check of a name board's text (Worker) and of the typing word lists (tests); the page never imports it, so the list stays out of
+ * the browser bundle. Simple on purpose: a short text of
  * letters, digits and a little punctuation, no links, and none of the listed words, also when they are written with look-alike Latin letters,
  * digits for letters, stretched letters or separators between the letters. A refused text is not stored; nothing is masked.
  */

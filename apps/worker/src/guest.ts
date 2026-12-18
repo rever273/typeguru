@@ -2,7 +2,7 @@ import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 
 /** the guest cookie: a random 256-bit id (64 hex characters); the database only ever sees its SHA-256 */
-export const GUEST_COOKIE = "tg_guest";
+const GUEST_COOKIE = "tg_guest";
 const MAX_AGE_SECONDS = 400 * 24 * 60 * 60;
 const ID_PATTERN = /^[0-9a-f]{64}$/;
 
@@ -28,9 +28,6 @@ export async function guestOwner(c: Context): Promise<string | null> {
   const id = getCookie(c, GUEST_COOKIE);
   return id && ID_PATTERN.test(id) ? guestOwnerId(id) : null;
 }
-
-/** true when the request carries a well-formed guest cookie (a write by it creates no new guest) */
-export const hasGuestCookie = (c: Context): boolean => ID_PATTERN.test(getCookie(c, GUEST_COOKIE) ?? "");
 
 /** forgets the guest of this browser (logout): the next guest write creates a fresh one, so the next person sees nothing */
 export const clearGuestCookie = (c: Context): void => {
@@ -61,9 +58,9 @@ export async function issueGuest(c: Context, ignoreCookie = false): Promise<stri
  * starts from a browser that has a guest cookie, read only by the OAuth callback. It holds the guest OWNER id (the hash), never the cookie value.
  * The guest cookie itself normally survives the redirect too (SameSite=Lax is sent on a top-level GET); this covers the cases where it did not.
  */
-export const MERGE_COOKIE = "tg_merge";
+const MERGE_COOKIE = "tg_merge";
 const MERGE_PATH = "/api/auth/callback";
-export const MERGE_COOKIE_SECONDS = 600;
+const MERGE_COOKIE_SECONDS = 600;
 
 const mergeCookieFlags = (c: Context): string => `; Path=${MERGE_PATH}; HttpOnly; SameSite=Lax${new URL(c.req.url).protocol === "https:" ? "; Secure" : ""}`;
 

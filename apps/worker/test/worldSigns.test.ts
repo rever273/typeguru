@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { Jar, raw, signInByEmail } from "./authHelpers.js";
 import { count, makeApp, resetDb, type App, type Clock } from "./helpers.js";
-import { checkSignText } from "../src/signText.js";
+import { checkSignText } from "@typeguru/core/bad-words";
 import { worldForgetStatements } from "../src/world.js";
 import { Store } from "../src/store.js";
 

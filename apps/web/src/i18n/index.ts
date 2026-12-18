@@ -5,6 +5,7 @@ import es from "./locales/es";
 import ru from "./locales/ru";
 import zh from "./locales/zh";
 import hi from "./locales/hi";
+import { chatSurvey } from "./locales/chatSurvey";
 import { pathLanguage } from "../seo/site";
 
 /**
@@ -19,9 +20,15 @@ export const LANGUAGES = [
   { code: "zh", name: "中文", flag: "CN", locale: "zh-CN" },
   { code: "es", name: "Español", flag: "ES", locale: "es-ES" },
 ] as const;
-export type Language = (typeof LANGUAGES)[number]["code"];
+type Language = (typeof LANGUAGES)[number]["code"];
 
-export const resources = { en: { translation: en }, ru: { translation: ru }, zh: { translation: zh }, es: { translation: es }, hi: { translation: hi } };
+export const resources = {
+  en: { translation: { ...en, chatSurvey: chatSurvey.en } },
+  ru: { translation: { ...ru, chatSurvey: chatSurvey.ru } },
+  zh: { translation: { ...zh, chatSurvey: chatSurvey.zh } },
+  es: { translation: { ...es, chatSurvey: chatSurvey.es } },
+  hi: { translation: { ...hi, chatSurvey: chatSurvey.hi } },
+};
 
 const STORAGE_KEY = "tg_lang";
 const readLanguage = (): Language => {

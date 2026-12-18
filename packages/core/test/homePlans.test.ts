@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { blockType, cellKey, isSpecial, isWallDecor, placementError, wallBehind, type MapView } from "../src/world.js";
-import { FAMILY_SPECS, HOME_BOUNDS, HOME_FAMILIES, HOME_RECIPE_VERSION, HOME_TUNING, ROLE_SETS, compatibleTypes, defaultRecipe, planHome, randomRecipe, recipeProblem, satisfies, seededRandom, type HomePlan } from "../src/homePlans.js";
+import { FAMILY_SPECS, HOME_BOUNDS, HOME_FAMILIES, HOME_RECIPE_VERSION, HOME_TUNING, ROLE_SETS, compatibleTypes, defaultRecipe, planHome, randomRecipe, recipeProblem, satisfies, seededRandom, upgradeRecipe, type HomePlan } from "../src/homePlans.js";
 import { TREE_CLEAR_HEIGHT, plaqueSupport, treeStage } from "../src/homeTree.js";
 
 type El = { x: number; y: number; z: number; type: string; rot: number };
@@ -214,4 +214,32 @@ it("keeps tree trunks clear of the plaque at every turn", () => {
     expect(plaque).toBeTruthy();
     expect(treeCells).not.toContainEqual([plaque!.x, plaque!.z]);
   }
+});
+
+it("v3 floors the ground storey inside its walls; older recipes keep their plans", () => {
+  expect(ROLE_SETS.floor!.every((id) => blockType(id)?.shape === "floor")).toBe(true);
+  for (const family of HOME_FAMILIES) for (const wing of [false, true]) {
+    const r = { ...defaultRecipe(family), wing: wing && FAMILY_SPECS[family].wing };
+    const plan = planHome(r);
+    const floors = plan.elements.filter((e) => e.role === "floor");
+    expect(floors.length, family).toBeGreaterThan(0);
+    const groundY = family === "beach" ? 3 : 1;
+    for (const e of floors) {
+      expect(e.required).toBe(true);
+      expect(e.type).toBe(r.floor);
+      expect(e.y).toBe(groundY);
+      expect(plan.land).toContainEqual([e.x, e.z]);
+    }
+    // the body's interior on the ground storey is fully floored
+    const { w, d } = r;
+    const inner = (w - 2) * (d - 2);
+    expect(floors.length).toBeGreaterThanOrEqual(inner);
+    expect(planHome({ ...r, v: 2 }).elements.some((e) => e.role === "floor")).toBe(false);
+  }
+  expect(recipeProblem({ ...defaultRecipe("cottage"), floor: undefined })).toBe("MATERIAL");
+  expect(recipeProblem({ ...defaultRecipe("cottage"), floor: "asphalt" })).toBe("MATERIAL");
+  expect(recipeProblem({ ...defaultRecipe("cottage"), v: 2, floor: undefined })).toBeNull();
+  const old = { ...defaultRecipe("japanese"), v: 2, floor: undefined };
+  expect(upgradeRecipe(old)).toMatchObject({ v: HOME_RECIPE_VERSION, floor: "tatami" });
+  expect(upgradeRecipe({ ...old, floor: "slate_floor" }).floor).toBe("slate_floor");
 });

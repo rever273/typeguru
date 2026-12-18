@@ -44,15 +44,15 @@ export const MAX_ATTEMPTS = 10;
 /** items of an owner who has not come back are dropped after a week */
 export const HIDDEN_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 
-export const DISCARD_NOTE = "This result could not be counted: its lesson was already closed on the server. That happens when a newer lesson was started, or when you logged in before the result was saved.";
+const DISCARD_NOTE = "This result could not be counted: its lesson was already closed on the server. That happens when a newer lesson was started, or when you logged in before the result was saved.";
 
 /** the server answer for a lesson that was saved earlier (not the latest one any more): the result is saved, nothing more to do */
-export const ALREADY_SAVED_CODE = "LESSON_ALREADY_COMPLETED";
+const ALREADY_SAVED_CODE = "LESSON_ALREADY_COMPLETED";
 
 /** the stored reason of an item that ran out of tries; the page translates it */
 export const TRIES_REASON = "It could not be saved after 10 tries. Check your connection.";
 
-export type Outcome = { kind: "retry" } | { kind: "discard"; note: string } | { kind: "fail"; reason: string };
+type Outcome = { kind: "retry" } | { kind: "discard"; note: string } | { kind: "fail"; reason: string };
 
 /** what to do with a failed send: network, timeout, 5xx (503 quota included), 408 and 429 are retried; 409 means a newer lesson replaced it; other 4xx stop */
 export function classifyFailure(status: number, message: string): Outcome {
@@ -72,7 +72,7 @@ export function memoryStorage(): QueueStorage {
   };
 }
 
-export interface SendError {
+interface SendError {
   status: number;
   message: string;
   code?: string;

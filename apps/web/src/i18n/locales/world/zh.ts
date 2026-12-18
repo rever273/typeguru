@@ -134,12 +134,44 @@ const world = {
       "harbor": "水域与码头",
       "unique": "独特",
       "rare": "稀有（用字母）",
-      "winter": "冬季与节日"
+      "winter": "冬季与节日",
+      "interior": "室内"
+    },
+    "tab": {
+      "terrain": "地形",
+      "stoneWood": "石头与木头",
+      "walls": "墙体与颜色",
+      "architecture": "建筑",
+      "floors": "道路与地面",
+      "facade": "外墙",
+      "interior": "室内",
+      "light": "灯光",
+      "nature": "植物与自然",
+      "street": "街道与公园",
+      "seaWinter": "海洋与冬季",
+      "letters": "字母",
+      "unique": "独特",
+      "rare": "稀有（用字母）",
+      "wonders": "奇物"
+    },
+    "group": {
+      "build": "建造",
+      "decor": "装饰与室内",
+      "misc": "其他"
+    },
+    "sub": {
+      "outdoor": "室外",
+      "indoor": "室内",
+      "wall": "挂墙上",
+      "furniture": "家具与物品"
+    },
+    "theme": {
+      "fantasy": "奇幻",
+      "space": "太空"
     },
     "viewLabel": "3D 世界",
     "empty": "世界仍是一片空旷的海洋。第一块陆地放在中心，世界从那里开始生长。",
     "guest": "练习获得的积分：{{points}}。登录后即可立即建造，积分会随你转入账户。",
-    "signIn": "登录后才能建造。游客时获得的积分会转入你的账户。",
     "rotate": "旋转方块",
     "rotateHint": "旋转方块（R）",
     "centre": "世界中心",
@@ -166,7 +198,6 @@ const world = {
       },
       "button": "创意",
       "title": "建筑创意",
-      "lead": "可以从这些开始。底座是建筑下面需要的土地。",
       "size": "底座 {{w}} × {{d}} · 高 {{h}}",
       "tabs": { "home": "我的家", "simple": "简单", "complex": "复杂" },
       "tabLead": { "home": "可以作为你的家的房屋。目前只能在这里查看，建造仍然是自由建造。", "simple": "只需少量方块的快速建筑。", "complex": "需要更长时间完成的大型项目。" },
@@ -315,8 +346,6 @@ const world = {
     "destroyWarnText": "一分钟内改变主意了？拆除自己刚建的方块免费，并退还积分。之后，拆除自己的方块只需一半价格。别人后来加在你建筑上的方块（在你的方块上面、你的两个方块之间或挂在你的墙上）按其建造价格拆除。其他别人的方块要花费其价格的 3 倍，每天最多 {{limit}} 个。有人花了时间建造它们。",
     "banned": "管理员已停止你在 TypeWorld 中建造。你仍然可以浏览这个世界。",
     "adminMode": "管理员模式",
-    "adminOn": "开启",
-    "adminOff": "关闭",
     "adminEnable": "开启管理员模式，建造和拆除方块不消耗积分。",
     "adminModeHint": "管理员模式：建造和拆除不花积分，可在任意位置开拓土地；你的方块署名为“admin”。点击以本人身份游戏。",
     "admin": {
@@ -345,7 +374,6 @@ const world = {
       "reportAll": "全部数据"
     },
     "home": {
-      "title": "设计你的家",
       "lead": "选择风格，调整后在地图上试放。在你亲手放置方块之前，不会建造任何东西，也不会扣费。",
       "family": "风格",
       "families": {
@@ -387,6 +415,7 @@ const world = {
       "window": "窗户",
       "door": "门",
       "chim": "烟囱",
+      "floorMaterial": "地板",
       "another": "换一个设计",
       "stats": "{{w}} × {{d}} 格，高 {{h}} · {{blocks}} 个方块 · 含土地约 {{cost}} 个字符",
       "try": "在地图上试放",
@@ -412,7 +441,6 @@ const world = {
       "titleHome": "你的家园",
       "projects": "在建项目",
       "limit": "已有两个项目。请在创意中取消一个项目后再开始。",
-      "titleIdea": "建造向导",
       "expand": "展开向导",
       "collapse": "收起向导",
       "hide": "隐藏向导",
@@ -436,7 +464,6 @@ const world = {
       "finished": "做得好！你的建筑已经完成。",
       "show": "带我去",
       "options": "其他合适的材料：{{list}}。",
-      "unmet": "清除后，这一块才会算作完成。",
       "remaining": "还需建造约 {{total}} 个字符；你有 {{balance}}。",
       "short": "还需再输入 {{n}}。",
       "afford": "你负担得起全部。",
@@ -458,7 +485,6 @@ const world = {
     },
     "plant": {
       "title": "选择你的树",
-      "lead": "种树是最后一步：它会让你的家园永久完成。不会替你种。",
       "species": "树种",
       "sp": {
         "oak": "橡树",
@@ -527,9 +553,6 @@ const world = {
         "speed": "在一节课中达到 50 WPM（{{have}} / {{need}}）",
         "accuracy": "以 100% 准确率完成一节课"
       },
-      "needChars": "已输入 {{have}} / {{need}} 个字符",
-      "cosmeticNote": "更改房屋外墙上姓名牌的图案。",
-      "laterNote": "房屋建成后即可自定义姓名牌。",
       "gone": "该家园链接已失效，正常打开世界。"
     },
     "tower": {
@@ -637,8 +660,7 @@ const world = {
         "up": "向后移",
         "down": "向前移"
       },
-      "signIn": "登录后建造",
-      "later": "仅供预览：请自己放置方块。普通项目不会占用土地。"
+      "signIn": "登录后建造"
     },
     "mailbox": {
       "fact": "信箱：{{label}}：{{value}}",
@@ -771,7 +793,7 @@ const world = {
       "UNDO_EXPIRED": "已来不及撤销这个方块。",
       "ON_FLAT": "车道上只能放自行车和雪橇。请把汽车停在铺砖的空地或陆地上。街道设施请放在人行道或地板上。台阶板和桥上不能放东西。",
       "FLAT_UNDER_BLOCK": "道路、地板或台阶板不能放在方块下面。",
-      "NO_WALL": "墙面装饰要挂在完整的方块上：请指向墙的侧面。",
+      "NO_WALL": "墙面装饰要挂在完整的方块上：请指向墙的侧面。窗户上只能挂百叶窗、窗台花箱或遮阳篷。",
       "HOLDS_DECOR": "这个方块上挂着装饰。请先拆下装饰。",
       "WOULD_FLOAT": "拆除这个方块会让其他方块悬空。请先拆除它们。",
       "NOTHING_ON_TOP": "这个方块上不能放东西：植物、树木、路灯、尖塔等形状没有平顶。",
@@ -958,6 +980,39 @@ const world = {
     "marble_tiles": "大理石地砖",
     "checker_floor": "棋盘格地板",
     "terracotta_floor": "赤陶地板",
+    "oak_parquet": "橡木拼花地板",
+    "walnut_parquet": "胡桃木人字拼",
+    "floorboards": "木地板条",
+    "tatami": "榻榻米",
+    "slate_floor": "石板地面",
+    "wall_rug": "挂毯",
+    "wall_rifle": "猎枪",
+    "wall_tv": "电视机",
+    "wall_mirror": "镜子",
+    "wall_guitar": "吉他",
+    "photo_frames": "家庭照片",
+    "wall_sconce": "壁灯",
+    "neon_sign": "霓虹招牌",
+    "satellite_dish": "卫星天线",
+    "birdhouse": "鸟屋",
+    "sofa": "沙发",
+    "armchair": "扶手椅",
+    "dining_table": "餐桌",
+    "chair": "椅子",
+    "bed": "床",
+    "wardrobe": "衣柜",
+    "fireplace": "壁炉",
+    "floor_lamp": "落地灯",
+    "houseplant": "盆栽",
+    "flower_bed": "花坛",
+    "sunflowers": "向日葵",
+    "picnic_table": "野餐桌",
+    "swing": "秋千",
+    "slide": "滑梯",
+    "bollard": "路桩",
+    "water_well": "水井",
+    "signpost": "路标",
+    "garden_lantern": "庭院灯",
     "curb": "路缘石",
     "stairs_stone": "石阶梯",
     "stairs_wood": "木阶梯",

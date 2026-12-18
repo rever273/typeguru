@@ -34,7 +34,7 @@ async function run(pageLoad: boolean, force = false): Promise<void> {
 }
 
 /** called whenever `/me` has been read: binds the queue to the identity, tries what waits for the page load once, clears away old items */
-export function setIdentity(me: Me): void {
+function setIdentity(me: Me): void {
   active = new Set([me.ownerTag, ...me.mergedTags].filter((t): t is string => Boolean(t)));
   const first = !pageLoadDone;
   pageLoadDone = true;

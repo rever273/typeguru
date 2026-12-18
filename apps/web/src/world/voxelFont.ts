@@ -73,7 +73,7 @@ const DIGITS: Record<string, string> = {
 };
 
 /** a drawing as its "on" cells [column, row from the top] and its size */
-export interface VoxelGlyph {
+interface VoxelGlyph {
   width: number;
   height: number;
   cells: Array<[number, number]>;

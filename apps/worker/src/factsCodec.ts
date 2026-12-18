@@ -6,13 +6,13 @@
  *   pairs   v2: "th2:500,e-1:300!1" = pair, count, ":" total ms, [! errors]         (v1 [[pair, count, totalMs, errors], ...])
  *   keys    v2: {"open":"etaoin","focused":"e"}                                      (v1 "open": ["e","t",...])
  */
-export interface LetterFactRow {
+interface LetterFactRow {
   letter: string;
   hits: number;
   misses: number;
   meanMs: number;
 }
-export interface PairFactRow {
+interface PairFactRow {
   pair: string;
   count: number;
   totalMs: number;

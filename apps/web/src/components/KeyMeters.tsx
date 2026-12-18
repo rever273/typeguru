@@ -55,8 +55,6 @@ const subscribe = (l: () => void) => {
 export function useSpeedUnit(): [SpeedUnit, (u: SpeedUnit) => void] {
   return [useSyncExternalStore(subscribe, getUnit, () => "wpm"), saveUnit];
 }
-/** the current unit, for code outside React (toasts) */
-export const currentUnit = getUnit;
 
 /** a speed given in CPM, written in the chosen unit (WPM = CPM ÷ 5) */
 export function fmtSpeed(cpm: number, unit: SpeedUnit, withUnit = true): string {

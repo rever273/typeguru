@@ -59,7 +59,7 @@ export class Store {
 const LESSON_COLUMNS = "id, lang, status, started_at, ended_at, target_cpm, keys_json, active_ms, chars_typed, errors, best_char_streak, facts_json, practice_config, opened_json";
 
 /** the number of latest finished lessons the statistics read */
-export const STATS_LESSONS = 300;
+const STATS_LESSONS = 300;
 
 /** the statement that reads an owner's typing settings */
 export const settingsStatement = (s: Store, owner: string): D1PreparedStatement => s.prepare("SELECT json, revision, recommendation_json FROM owner_settings WHERE owner_id = ?1", owner);
@@ -70,7 +70,7 @@ export const settingsStatement = (s: Store, owner: string): D1PreparedStatement 
  * Every state, daily row and history query is of ONE language. Routes read in one batch, so when the language is known only to the database
  * it is picked inside the query; ?1 is always the owner.
  */
-export type LangRef = TypingLanguage | { pick: "settings" } | { pick: "lesson"; id: string } | { pick: "practised"; wanted: TypingLanguage | null };
+type LangRef = TypingLanguage | { pick: "settings" } | { pick: "lesson"; id: string } | { pick: "practised"; wanted: TypingLanguage | null };
 
 /** the SQL expression of a language, and the parameter it needs (bound at position `at`) */
 function langSql(ref: LangRef, at: number): { sql: string; params: unknown[] } {
@@ -202,7 +202,7 @@ export interface StateParts {
   legacyReport?: boolean;
 }
 
-export const STATE_HEAD = "lang, state_version, rules_version, rebuild_cursor, seq, last_lesson_id, last_ended_at, xp_total, lessons_done, interrupted, active_ms_total, chars_total, chars_correct_total, errors_total, best_wpm, best_accuracy, best_streak, state_json, legacy_open";
+const STATE_HEAD = "lang, state_version, rules_version, rebuild_cursor, seq, last_lesson_id, last_ended_at, xp_total, lessons_done, interrupted, active_ms_total, chars_total, chars_correct_total, errors_total, best_wpm, best_accuracy, best_streak, state_json, legacy_open";
 
 export const stateSql = (parts: StateParts, lang?: string): string => `SELECT ${STATE_HEAD}${parts.rings ? ", rings_json" : ""}${parts.pairs ? ", pairs_json" : ""}${parts.report ? ", last_report_lesson, last_report_json" : parts.legacyReport ? ", last_report_lesson, CASE WHEN json_type(state_json, '$.q') IS NULL THEN last_report_json END AS last_report_json" : ""} FROM owner_state WHERE owner_id = ?1${lang ? " AND lang = " + lang : ""}`;
 export const ownerStatesStatement = (s: Store, owner: string, parts: StateParts): D1PreparedStatement => s.prepare(stateSql(parts), owner);
