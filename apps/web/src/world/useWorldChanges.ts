@@ -8,7 +8,7 @@ import { placementSound, playBlockSound } from './blockSounds';
 import { currentLocale } from '../i18n';
 import { WorldEngine, type Block, type Hover } from './engine';
 import { isPendingId, PENDING_BASE, WorldSync, type SyncBlock } from './sync';
-import { centreOf, type TryPlan } from './homeFit';
+import { centreOf, liftOf, type TryPlan } from './homeFit';
 import type { GuideProject } from './guide';
 import { PreviewHome, type HoverLine, type LiveView, type Target, type Notice, RECENT_KEY, DESTROY_KEY, FIRST_KEY, type TryTarget, UNDO_SECONDS, UNDO_BUILDS, BUILD_UNDO_SECONDS, store, requestId, NO_PROGRESS } from './worldPageConfig';
 
@@ -471,7 +471,7 @@ export function useWorldChanges(deps: WorldChangesDeps) {
                         if (!inviteDismissed) dismissInvite();
                         if (ordinaryGuide && guidePlan && !tryTarget) {
                             const [cx, cz] = centreOf(guidePlan);
-                            if (guidePlan.elements.some(e => e.required && e.y === target.y
+                            if (guidePlan.elements.some(e => e.required && e.y + liftOf(guidePlan, ordinaryGuide.anchor) === target.y
                                 && e.x === target.x - ordinaryGuide.anchor.x + cx && e.z === target.z - ordinaryGuide.anchor.z + cz)) {
                                 projectBuild.current = { project: ordinaryGuide, id: blockId };
                             }

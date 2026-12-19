@@ -73,6 +73,7 @@ const world = {
       structure: "Build connected steps or a corner",
     },
     guestBlocks: "Guest placements left: {{n}}",
+    guestPractice: "Practise to earn points and start building",
     guestLimit: "Log in to keep building. Your blocks and practice will move to your account.",
     guestOwnOnly: "Guests can remove their own blocks only.",
     guestPractise: "Finish a typing lesson to earn building points.",
@@ -650,7 +651,8 @@ const world = {
         "occupied": "{{name}} is in the way at {{x}}, {{y}}, {{z}}.",
         "foreign": "Someone else's {{name}} is in the way at {{x}}, {{y}}, {{z}}.",
         "monument": "Monument land at {{x}}, {{z}}.",
-        "yard": "{{name}} stands in the yard at {{x}}, {{y}}, {{z}}."
+        "yard": "{{name}} stands in the yard at {{x}}, {{y}}, {{z}}.",
+        "support": "Nothing to stand on at {{x}}, {{y}}, {{z}}: the plan would hang in the air."
       },
       "rotate": "Turn",
       "cancel": "Cancel",

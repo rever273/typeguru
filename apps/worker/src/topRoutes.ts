@@ -158,9 +158,11 @@ export function topRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!found || !language) throw new ApiError(404, "NOT_FOUND", "This person has no completed lessons on the board");
     const owner = found.user_id;
     const parts = { rings: false, pairs: false };
-    const [settingsRows, stateRows, latest] = await s.batch([
+    const [settingsRows, stateRows, latest, days] = await s.batch([
       settingsStatement(s, owner), stateStatement(s, owner, language, parts),
       latestFinishedStatement(s, owner, language, CARD_LESSONS, true),
+      // active days: the person's own calendar day of each completed lesson (the UTC date for a lesson that has none stored)
+      s.prepare("SELECT COUNT(DISTINCT COALESCE(local_day, substr(ended_at, 1, 10))) AS n FROM key_lessons WHERE owner_id = ?1 AND lang = ?2 AND status = 'completed'", owner, language),
     ]);
     const newest = latest!.results[0];
     if (!newest) throw new ApiError(404, "NOT_FOUND", "This person has no completed lessons on the board");
@@ -190,7 +192,7 @@ export function topRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const settings = settingsForLayout(parseSettings(settingsRows!.results), language);
     const stats = statsFrom(keyData(language), settings, { state: profileState, recent, daily: null, rebuilding: false }, { days: null, timezone: "UTC", now: deps.now() });
     const sm = stats.summary;
-    const body: TopProfile = { language, languages, attempts: sm.completed, completed: sm.completed, totalActiveMs: sm.totalActiveMs, totalChars: sm.totalChars, bestCharStreak: sm.bestCharStreak, avgWpm: sm.avgWpm, maxWpm: sm.maxWpm, avgAccuracy: sm.avgAccuracy, openKeys: sm.keyBuilder.openKeys, totalKeys: sm.keyBuilder.keys.length, currentCpm: sm.keyBuilder.currentCpm, goalCpm: sm.keyBuilder.goalCpm, keyProgress: stats.series.keyProgress };
+    const body: TopProfile = { language, languages, attempts: sm.completed, completed: sm.completed, activeDays: Number(days!.results[0]?.n ?? 0), totalActiveMs: sm.totalActiveMs, totalChars: sm.totalChars, bestCharStreak: sm.bestCharStreak, avgWpm: sm.avgWpm, maxWpm: sm.maxWpm, avgAccuracy: sm.avgAccuracy, openKeys: sm.keyBuilder.openKeys, totalKeys: sm.keyBuilder.keys.length, currentCpm: sm.keyBuilder.currentCpm, goalCpm: sm.keyBuilder.goalCpm, keyProgress: stats.series.keyProgress };
     return c.json(body, 200, { "Cache-Control": "public, max-age=60" });
   });
 

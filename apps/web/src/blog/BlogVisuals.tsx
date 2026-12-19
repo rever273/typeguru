@@ -6,7 +6,7 @@ import zh from "../i18n/locales/zh";
 import hi from "../i18n/locales/hi";
 import type { SiteLanguage } from "../seo/site";
 import { fingerColor, KeyMap, TypingKeyboard } from "../components/TypingKeyboard";
-import { drawn } from "../components/keyboardGeometry";
+import { defaultAngleMod, drawn } from "../components/keyboardGeometry";
 import {
   accuracyOf,
   attemptSteps,
@@ -55,7 +55,7 @@ function Chips<T extends string>({ label, options, value, onChange }: { label: s
 }
 
 function Legend({ ui, layout, current = null }: { ui: Ui; layout: string; current?: string | null }) {
-  const keys = drawn("en", layout, "ansi", "standard");
+  const keys = drawn("en", layout, "ansi", "standard", defaultAngleMod("en", layout));
   return (
     <ul className="blog-legend" aria-label={ui.legend}>
       {FINGERS.map((finger) => (
@@ -76,7 +76,7 @@ function FingerQuiz({ ui, layout, letters }: { ui: Ui; layout: string; letters: 
     <>
       <p className="blog-figure-hint">{ui.fingersPrompt}</p>
       <Chips label={ui.highlight} options={[...letters].map((ch) => ({ id: ch, label: keyName(ch) }))} value={letter} onChange={setLetter} />
-      <TypingKeyboard next={letter} layout={layout} geometry="ansi" hands highlight zones="standard" size={100} />
+      <TypingKeyboard next={letter} layout={layout} geometry="ansi" hands highlight zones="standard" angle={defaultAngleMod("en", layout)} size={100} />
       <p className="blog-figure-answer" aria-live="polite">{letter && finger ? fill(ui.fingerOf, { key: keyName(letter), finger: ui.fingers[finger] }) : " "}</p>
       <Legend ui={ui} layout={layout} current={finger} />
     </>

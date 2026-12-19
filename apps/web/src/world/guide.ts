@@ -1,5 +1,5 @@
 import { placementError, type MapView, blockType, compatibleTypes, isFloorShape, type PlanElement } from "@typeguru/core";
-import { centreOf, evaluateFit, type FitReport, type FitWorld, type TryPlan } from "./homeFit";
+import { centreOf, evaluateFit, liftOf, type FitReport, type FitWorld, type PlanAnchor, type TryPlan } from "./homeFit";
 
 /**
  * TG_013 stage 5: the building guide. Pure and local: it reads the loaded world around a plan through the same FitWorld the preview uses
@@ -14,8 +14,8 @@ export const GUIDE_MODES: readonly GuideMode[] = ["missing", "layer", "full", "h
 export interface GuideProject {
   id: string;
   rot: number;
-  /** the cell the plan's centre stands on */
-  anchor: { x: number; z: number };
+  /** the cell the plan's centre stands on, and the level of the surface under it (absent: the ground) */
+  anchor: PlanAnchor;
   /** the person's palette: a plan material -> a compatible one, shown in the picture and offered as the suggestion */
   palette: Record<string, string>;
   mode: GuideMode;
@@ -78,7 +78,7 @@ export function paletteChoices(plan: TryPlan): Array<{ type: string; count: numb
     .sort((a, b) => b.count - a.count);
 }
 
-export function guideView(plan: TryPlan, anchor: { x: number; z: number }, world: FitWorld, balance: number, mode: GuideMode, layer: number | null, treePlanted = false): GuideView {
+export function guideView(plan: TryPlan, anchor: PlanAnchor, world: FitWorld, balance: number, mode: GuideMode, layer: number | null, treePlanted = false): GuideView {
   const report = evaluateFit(plan, anchor, world, balance);
   const missingRequired = report.ghost.filter((g) => g.required);
   const layers = [...new Set(missingRequired.map((g) => g.y))].sort((a, b) => a - b);
@@ -99,8 +99,9 @@ export function guideView(plan: TryPlan, anchor: { x: number; z: number }, world
   return { report, phases, layers, layer: shownLayer, next: nextStep(plan, anchor, world, report, phases, pointAt), ghost };
 }
 
-function nextStep(plan: TryPlan, anchor: { x: number; z: number }, world: FitWorld, report: FitReport, phases: GuidePhases, missing: FitReport["ghost"]): NextStep {
+function nextStep(plan: TryPlan, anchor: PlanAnchor, world: FitWorld, report: FitReport, phases: GuidePhases, missing: FitReport["ghost"]): NextStep {
   const [cx, cz] = [anchor.x, anchor.z];
+  const lift = liftOf(plan, anchor);
   const dist = (x: number, z: number) => Math.abs(x - cx) + Math.abs(z - cz);
   if (report.unknownColumns > 0 && report.blocks.total === 0) return { kind: "loading", x: cx, z: cz };
   if (report.missingLand > 0) {
@@ -131,14 +132,14 @@ function nextStep(plan: TryPlan, anchor: { x: number; z: number }, world: FitWor
       blocked ??= { kind: "blocked", type, x, y, z, reason };
       continue;
     }
-    const el = plan.elements.find(e => e.x === x - cx + mx && e.z === z - cz + mz && e.y === y && e.type === type && e.rot === rot);
+    const el = plan.elements.find(e => e.x === x - cx + mx && e.z === z - cz + mz && e.y + lift === y && e.type === type && e.rot === rot);
     const options = el ? compatibleTypes(el).filter(t => !!blockType(t)) : [type];
     return { kind: "block", x, y, z, type, rot, options };
   }
   if (report.unknownColumns) return { kind: "loading", x: cx, z: cz };
   if (phases.structure.done < phases.structure.total) {
     for (const o of report.obstructions) {
-      const el = plan.elements.find(e => e.required && e.x === o.x - cx + mx && e.z === o.z - cz + mz && e.y === o.y);
+      const el = plan.elements.find(e => e.required && e.x === o.x - cx + mx && e.z === o.z - cz + mz && e.y + lift === o.y);
       if (el) return { kind: "blocked", x: o.x, y: o.y, z: o.z, type: el.type, reason: "CELL_OCCUPIED" };
     }
   }

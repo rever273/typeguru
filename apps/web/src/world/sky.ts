@@ -41,7 +41,10 @@ export function setSkyTime(seconds: number): void {
  */
 export type Motion =
   | "sway" | "bob" | "flame" | "rings" | "sails" | "wheel" | "cabins" | "spin" | "glow" | "blink" | "swirl"
-  | "flag" | "stop" | "ready" | "go" | "windows" | "pennant";
+  | "flag" | "stop" | "ready" | "go" | "windows" | "pennant"
+  // 2026-12-19 (owner's list): fountain water, chimney smoke, an air conditioner's fan, awnings, a sailboat's sails, lamps, string lights
+  // and baubles, neon, lava and the paint of cars
+  | "water" | "smoke" | "fan" | "awning" | "sail" | "flicker" | "twinkle" | "baubles" | "neon" | "lava" | "paint";
 const SWAY = new Set(["treeOak", "treePine", "treeBirch", "treePalm", "bush", "flowers"]);
 const BOB = new Set(["boat", "sailboat", "buoy"]);
 /** the moving parts, by shape and face index (the face numbers of shapes.ts) */
@@ -64,17 +67,42 @@ const PARTS: Readonly<Record<string, Readonly<Record<number, Motion>>>> = {
   comet: { 1: "glow" },
   gem: { 0: "glow" },
   owl: { 1: "glow" },
+  fountain: { 1: "water" },
+  chimney: { 2: "smoke" },
+  acUnit: { 0: "fan" },
+  awning: { 0: "awning" },
+  lamp: { 1: "flicker" },
+  gardenLantern: { 1: "flicker" },
+  wallLamp: { 1: "flicker" },
+  sconce: { 1: "flicker" },
+  floorLamp: { 1: "flicker" },
+  floodlight: { 1: "flicker" },
+  garland: { 1: "twinkle" },
+  xmasTree: { 2: "baubles", 3: "baubles" },
+  neonSign: { 1: "neon", 2: "neon" },
+  car: { 0: "paint" },
+  van: { 0: "paint" },
 };
 /** the motion of a block shape's face (`face`: its index; `pattern`: its picture) */
 export function motionOf(shape: string, face?: number, pattern?: string): Motion | undefined {
   if (SWAY.has(shape)) return "sway";
+  if (shape === "sailboat" && face === 2) return "sail";
   if (BOB.has(shape)) return "bob";
   if (pattern === "portal") return "swirl";
   if (pattern === "window") return "windows";
+  if (pattern === "lava") return "lava";
+  // the neon cubes (the only cubes that glow)
+  if (shape === "cube" && pattern === "light") return "neon";
   return face === undefined ? undefined : PARTS[shape]?.[face];
 }
 /** motions that only change the brightness of a glowing face (MeshBasic: no normals to turn) */
-const GLOWS = new Set<Motion>(["flame", "rings", "glow", "blink", "swirl", "stop", "ready", "go"]);
+const GLOWS = new Set<Motion>(["flame", "rings", "glow", "blink", "swirl", "stop", "ready", "go", "water", "flicker", "twinkle", "baubles", "neon", "lava", "paint"]);
+
+/** 2026-12-19: the other paints of cars and vans (linear colours); each vehicle picks one by its place, or keeps its own (index 0) */
+const PAINTS = ["#3b6fd6", "#eeeeea", "#2a2c30", "#a9adb3", "#3f8a55", "#e07a2a", "#7a2f8a"].map((h) => {
+  const c = new THREE.Color(h);
+  return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`;
+});
 
 /**
  * `windowLit(uv, seed)`: 1 where a window's panes (the window picture: four panes, see textures.ts) are lit from inside, 0 elsewhere.
@@ -97,6 +125,16 @@ float windowLit(vec2 uv, vec3 seed) {
 }`;
 /** a warm room light in the lit panes, keeping a little of the glass's own picture */
 export const WINDOW_LIGHT = `outgoingLight = mix(outgoingLight, vec3(1.0, 0.66, 0.22) * (0.8 + 0.3 * dot(outgoingLight, vec3(0.33))), 0.78 * windowLit(vMapUv, vWinSeed));`;
+
+/** a vehicle's paint by its place: 0 keeps its own, 1.. one of PAINTS (kept in vMotionGlow; always, with or without motion) */
+const PAINT_PICK = `{
+  #ifdef USE_INSTANCING
+    vec2 paintSite = instanceMatrix[3].xz;
+  #else
+    vec2 paintSite = vec2(0.0);
+  #endif
+  vMotionGlow = paintSite == vec2(0.0) ? 0.0 : floor(fract(sin(dot(paintSite, vec2(12.9898, 78.233))) * 43758.5453) * 8.0);
+}`;
 
 /** the place of the instance (its cell), for a phase of its own: neighbours never move in step */
 const SITE = `
@@ -145,6 +183,13 @@ function mover(motion: Motion): string {
         vec3 rim = vec3(0.4 * cos(a), 0.52 + 0.4 * sin(a), 0.0);
         vec3 moved = motionTurn(rim, vec3(0.0, 0.52, 0.0), vec3(0.0, 0.0, 1.0), worldTime * 0.25 + ph, 1.0);
         return v + (moved - rim) * w;
+      }`;
+    case "fan":
+      // the fan blades and hub in front of the box (z > -0.195), round the hub at (0.12, 0.7)
+      return `
+      vec3 motionMove(vec3 v, vec3 p, float w, float ph) {
+        if (p.z < -0.195 || length(p.xy - vec2(0.12, 0.7)) > 0.125) return v;
+        return motionTurn(v, vec3(0.12, 0.7, 0.0), vec3(0.0, 0.0, 1.0), worldTime * 7.0 + ph, w);
       }`;
     case "spin":
       // the globe's axis leans with its rod (turned 0.4 about z)
@@ -248,6 +293,79 @@ function body(motion: Motion | "tuft"): string {
       }`;
     case "windows":
       return "";
+    case "water":
+      // the jet on top springs up and down; the water shimmers (its picture runs down the streams and over the basins: the fragment part)
+      return `
+      float ph = dot(site, vec2(0.71, 0.53));
+      if (transformed.y > 0.69 && length(transformed.xz) < 0.07) transformed.y = 0.69 + (transformed.y - 0.69) * (1.0 + 0.22 * sin(worldTime * 4.3 + ph));
+      vMotionGlow = 1.0 + 0.07 * sin(worldTime * 2.6 + ph + transformed.y * 6.0);`;
+    case "smoke":
+      // four puffs (built tiny inside the cap, their number in uv.x - 10) rise from the chimney, grow, drift and are gone; without
+      // motion they stay unseen inside the cap
+      return `
+      if (uv.x > 9.5) {
+        float ph = dot(site, vec2(0.71, 0.53));
+        float k = uv.x - 10.0;
+        float u = fract(worldTime * 0.18 + k / 4.0 + ph * 0.13);
+        float s = (0.1 + 0.2 * u) * smoothstep(0.0, 0.12, u) * (1.0 - smoothstep(0.65, 1.0, u));
+        vec3 c = vec3(0.05 * sin(k * 2.1 + ph) + u * u * 0.3, 1.02 + u * 0.95, 0.05 * cos(k * 1.7 + ph) + u * 0.12 * sin(worldTime * 0.3 + ph));
+        transformed = c + (position - vec3(0.0, 0.93, 0.0)) * 100.0 * s;
+      }`;
+    case "awning":
+      // the canvas lifts a little in the wind, more towards its front edge and its hanging hem
+      return `
+      float ph = dot(site, vec2(0.71, 0.53));
+      vec3 p = transformed;
+      if (p.y > 0.5) {
+        float k = clamp((p.z + 0.5) / 0.55, 0.0, 1.0);
+        float hem = smoothstep(0.66, 0.56, p.y);
+        float wave = sin(worldTime * 2.1 + ph + p.x * 6.0);
+        transformed.y += k * k * 0.012 * wave;
+        transformed.z += hem * 0.018 * (0.5 + 0.5 * wave);
+      }`;
+    case "sail":
+      // the sails fill and slacken (their belly, x 0.105), then rock with the boat
+      return `
+      {
+        float ph0 = dot(site, vec2(0.71, 0.53));
+        transformed.x *= 1.0 + 0.35 * sin(worldTime * 0.8 + ph0);
+      }
+      ${body("bob")}`;
+    case "flicker":
+      // a lamp's light lives a little, and now and then it dips for a moment
+      return `
+      float ph = dot(site, vec2(0.71, 0.53));
+      float dip = step(0.992, fract(sin(floor(worldTime * 4.0 + ph * 3.0) * 12.9898 + ph) * 43758.5453));
+      vMotionGlow = 1.0 + 0.03 * sin(worldTime * 7.3 + ph) + 0.02 * sin(worldTime * 12.1 + ph * 2.0) - 0.3 * dip;`;
+    case "twinkle":
+      // each bulb of the string (x -0.375 + k 0.15) in its own slow beat
+      return `
+      float ph = dot(site, vec2(0.71, 0.53));
+      float bulb = floor((position.x + 0.45) / 0.15);
+      vMotionGlow = 0.7 + 0.4 * (0.5 + 0.5 * sin(worldTime * 2.2 + bulb * 2.4 + ph));`;
+    case "baubles":
+      // the tree's baubles (five a tier, the tier by height) shine in turn; the star breathes
+      return `
+      float ph = dot(site, vec2(0.71, 0.53));
+      float bulb = 0.0;
+      if (position.y < 0.8) {
+        float tier = floor((position.y - 0.1) / 0.21);
+        bulb = tier * 5.0 + mod(floor((atan(position.z, position.x) - tier * 0.6) / 1.256637 + 0.5) + 5.0, 5.0);
+      }
+      vMotionGlow = 0.75 + 0.35 * (0.5 + 0.5 * sin(worldTime * 1.8 + bulb * 2.1 + ph));`;
+    case "neon":
+      // neon burns steadily and now and then dims a little for a moment: a soft, slow waver, not a flash (whole glowing cubes use it too)
+      return `
+      float ph = dot(site, vec2(0.71, 0.53));
+      float u = fract(worldTime * 0.03 + fract(ph * 0.37));
+      vMotionGlow = 1.0 - 0.12 * smoothstep(0.0, 0.01, u) * (1.0 - smoothstep(0.03, 0.04, u)) * (0.5 + 0.5 * sin(worldTime * 5.0 + ph));`;
+    case "lava":
+      // molten rock breathes slowly (its picture creeps: the fragment part)
+      return `
+      float ph = dot(site, vec2(0.71, 0.53));
+      vMotionGlow = 1.0 + 0.08 * sin(worldTime * 0.9 + ph + transformed.x * 2.0 + transformed.z * 1.3);`;
+    case "paint":
+      return "";
     case "pennant":
       // a flag on a pole (x from 0.025 out to 0.525, y 0.55 to 0.95): waves run out along it, larger towards its free edge
       return `
@@ -291,7 +409,7 @@ export function motionShader(shader: THREE.WebGLProgramParametersWithUniforms, m
   }
   let vertex = shader.vertexShader.replace(
     "#include <begin_vertex>",
-    `#include <begin_vertex>\n  ${glows ? "vMotionGlow = 1.0;" : ""}\n  if (worldMotion > 0.0) {${SITE}${body(motion)}\n  }`,
+    `#include <begin_vertex>\n  ${glows ? "vMotionGlow = 1.0;" : ""}\n  ${motion === "paint" ? PAINT_PICK : ""}\n  if (worldMotion > 0.0) {${SITE}${body(motion)}\n  }`,
   );
   // the waving cloth's front and back lean with the wave, so the light runs over it
   if (motion === "flag")
@@ -316,7 +434,25 @@ export function motionShader(shader: THREE.WebGLProgramParametersWithUniforms, m
     "uniform float worldTime;\nuniform float worldMotion;\nvarying float vMotionGlow;\n" +
     shader.fragmentShader.replace(
       "#include <map_fragment>",
-      motion === "swirl"
+      motion === "water"
+        ? // the water's own colour (a clear spot of the glass picture: its glint stripe and frame repeated over a basin read as stray
+          // diagonal lines), with soft ripples running out from the middle and down the streams
+          `#ifdef USE_MAP
+            diffuseColor *= texture2D(map, vec2(0.75, 0.5));
+          #endif
+          float ripple = sin(length(vMapUv - 0.5) * 38.0 - worldMotion * worldTime * 3.2);
+          diffuseColor.rgb *= vMotionGlow * (1.0 + 0.07 * ripple * worldMotion);`
+        : motion === "lava"
+        ? // the picture creeps through the molten rock
+          `#ifdef USE_MAP
+            diffuseColor *= texture2D(map, vMapUv + worldMotion * worldTime * vec2(0.013, 0.021));
+          #endif
+          diffuseColor.rgb *= vMotionGlow;`
+        : motion === "paint"
+        ? `#include <map_fragment>
+          int paint = int(vMotionGlow + 0.5);
+          ${PAINTS.map((c, i) => `if (paint == ${i + 1}) diffuseColor.rgb = ${c};`).join("\n          ")}`
+        : motion === "swirl"
         ? // the whirl turns as a whole and winds a little to and fro (the picture is round; outside it one even colour)
           `#ifdef USE_MAP
             vec2 swirlUv = vMapUv - 0.5;

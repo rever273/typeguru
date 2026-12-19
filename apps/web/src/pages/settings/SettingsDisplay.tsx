@@ -4,7 +4,7 @@ import type { Theme } from '../../components/theme';
 import { readShowStats, saveShowStats, ShowStatsToggle } from '../KeysResult';
 import { readTypingTextSize, saveTypingTextSize, MIN_TEXT_SIZE, MAX_TEXT_SIZE } from '../../components/typingTextSize';
 import { readShowToasts, saveShowToasts } from '../../components/cheers';
-import { defaultKeyboardLayout, KEY_ZONES, readKeyZones, saveKeyZones, keyboardLayoutGroups, keyboardLayouts, keyboardViews, readKeyboardLayout, readKeyboardView, saveKeyboardLayout, saveKeyboardView, HandSample, STANDARD_LAYOUT, TypingKeyboard, type KeyboardGeometry, type KeyboardView } from '../../components/TypingKeyboard';
+import { defaultKeyboardLayout, KEY_ZONES, readAngleMod, saveAngleMod, readKeyZones, saveKeyZones, keyboardLayoutGroups, keyboardLayouts, keyboardViews, readKeyboardLayout, readKeyboardView, saveKeyboardLayout, saveKeyboardView, HandSample, STANDARD_LAYOUT, TypingKeyboard, type KeyboardGeometry, type KeyboardView } from '../../components/TypingKeyboard';
 import { KEYBOARD_SIZE_STEP, MAX_KEYBOARD_SIZE, MIN_KEYBOARD_SIZE, readKeyboardHands, readKeyboardHighlight, readKeyboardSize, saveKeyboardHands, saveKeyboardHighlight, saveKeyboardSize } from '../../components/keyboardSize';
 import { CURSOR_STYLES, DEFAULT_WORD_STYLE, readWordStyle, saveWordStyle, THEME_COLORS, type WordStyle } from '../../components/typingWordStyle';
 import { keyboardViewIcons, Slider, Title, WordLookRow, type Draft } from './controls';
@@ -29,6 +29,9 @@ export function SettingsDisplay({ draft, set, theme }: { draft: Draft; set: (cha
         setWordStyle(next);
     };
     const percent = (value: number) => `${value}%`;
+    const view = readKeyboardView(draft.typingLanguage);
+    const staggered = view === 'ansi' || view === 'iso';
+    const angleMod = readAngleMod(draft.typingLanguage);
     const pseudoControl = <label className="pseudo-percent">
         <span className="visually-hidden">{t('settings.pseudoPercent')}</span>
         <input type="number" className="settings-keyboard-size" min={0} max={100} value={draft.typingKeysPseudoPercent ?? ''} placeholder={t('settings.pseudoAuto')} aria-label={t('settings.pseudoPercent')} title={t('settings.pseudoPercentHelp')} onChange={(e) => set({ typingKeysPseudoPercent: e.target.value === '' ? null : Math.min(100, Math.max(0, Math.round(Number(e.target.value)))) })} />
@@ -109,7 +112,7 @@ export function SettingsDisplay({ draft, set, theme }: { draft: Draft; set: (cha
                                         );
                                     })}
                                 </select>
-                                {(['ansi', 'iso'] as KeyboardView[]).includes(readKeyboardView(draft.typingLanguage)) && (
+                                {staggered && (
                                     <span className="segmented key-zones" role="radiogroup" aria-label={t('settings.zones')}>
                                         {KEY_ZONES.map((zones) => (
                                             <label key={zones} className={readKeyZones() === zones ? 'on' : ''} title={t(zones === 'standard' ? 'settings.zonesStandard' : 'settings.zonesSymmetric')}>
@@ -149,24 +152,26 @@ export function SettingsDisplay({ draft, set, theme }: { draft: Draft; set: (cha
                                 </option>
                             ))}
                         </select>
-                        <input
-                            type="number"
-                            className="settings-keyboard-size"
-                            min={MIN_KEYBOARD_SIZE}
-                            max={MAX_KEYBOARD_SIZE}
-                            step={KEYBOARD_SIZE_STEP}
-                            value={keyboardSize}
-                            aria-label={t('settings.keyboardSize')}
-                            title={t('settings.keyboardSize')}
-                            onChange={(e) => {
-                                const value = Math.round(Number(e.target.value) / KEYBOARD_SIZE_STEP) * KEYBOARD_SIZE_STEP;
-                                if (value < MIN_KEYBOARD_SIZE || value > MAX_KEYBOARD_SIZE) return;
-                                saveKeyboardSize(value);
-                                setKeyboardSize(value);
-                            }}
-                            data-testid="set-keyboard-size"
-                        />
-                        <span className="muted">%</span>
+                        {staggered && (
+                            <span className="segmented key-zones" role="radiogroup" aria-label={t('settings.angle')}>
+                                {[false, true].map((on) => (
+                                    <label key={String(on)} className={angleMod === on ? 'on' : ''} title={t(on ? 'settings.angleOn' : 'settings.angleOff')}>
+                                        <input
+                                            type="radio"
+                                            name="set-angle-mod"
+                                            checked={angleMod === on}
+                                            aria-label={t(on ? 'settings.angleOn' : 'settings.angleOff')}
+                                            onChange={() => {
+                                                saveAngleMod(on, draft.typingLanguage);
+                                                refreshKeyboardView((v) => v + 1);
+                                            }}
+                                            data-testid={`set-angle-mod-${on ? 'on' : 'off'}`}
+                                        />
+                                        <i className={`pi ${on ? 'pi-angle-mod-on' : 'pi-angle-mod-off'}`} aria-hidden="true" />
+                                    </label>
+                                ))}
+                            </span>
+                        )}
                         </span>
                         <span className="settings-keyboard-row">
                         <label className="check settings-keyboard-hands">
@@ -194,6 +199,28 @@ export function SettingsDisplay({ draft, set, theme }: { draft: Draft; set: (cha
                                 data-testid="set-keyboard-highlight"
                             />{' '}
                             {t('settings.keyboardHighlight')}
+                        </label>
+                        <label className="check settings-keyboard-hands settings-keyboard-size-field">
+                            {t('settings.keyboardSizeLabel')}
+                            <input
+                                type="number"
+                                className="settings-keyboard-size"
+                                min={MIN_KEYBOARD_SIZE}
+                                max={MAX_KEYBOARD_SIZE}
+                                step={KEYBOARD_SIZE_STEP}
+                                value={keyboardSize}
+                                disabled={view === 'none'}
+                                aria-label={t('settings.keyboardSize')}
+                                title={t('settings.keyboardSize')}
+                                onChange={(e) => {
+                                    const value = Math.round(Number(e.target.value) / KEYBOARD_SIZE_STEP) * KEYBOARD_SIZE_STEP;
+                                    if (value < MIN_KEYBOARD_SIZE || value > MAX_KEYBOARD_SIZE) return;
+                                    saveKeyboardSize(value);
+                                    setKeyboardSize(value);
+                                }}
+                                data-testid="set-keyboard-size"
+                            />
+                            <span className="muted">%</span>
                         </label>
                         </span>
                         {readKeyboardView(draft.typingLanguage) !== 'none' && (

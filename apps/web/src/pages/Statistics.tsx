@@ -108,9 +108,9 @@ export function Statistics({ onNavigate }: { onNavigate: (path: string) => void 
       <CumulativeCharacters data={data.series.daily} />
       <div>
         <h4 className="chart-title">{t("stats.keysInOrder")}</h4>
-        <KeyChips keys={kb.keys} targetCpm={kb.targetCpm} goalCpm={kb.goalCpm} unit={speedUnit} />
+        <KeyChips keys={kb.keys} targetCpm={kb.targetCpm} goalCpm={kb.goalCpm} unit={speedUnit} showFocus={false} />
       </div>
-      <KeyboardSection data={data.keyboard} unit={speedUnit} lang={data.language ?? "en"} />
+      <KeyboardSection data={data.keyboard} unit={speedUnit} lang={data.language ?? "en"} days={days} />
       <KeyInsights data={data.keyInsights} lang={data.language ?? "en"} />
     </section>
   );
@@ -125,7 +125,7 @@ function LineChart({ title, points, perDay }: { title: string; points: Stats["se
         <figcaption className="muted small">{t("stats.noDataYet", { title })}</figcaption>
       </figure>
     );
-  const fmt = (v: number) => t("units.min", { value: Math.round((v / 60) * 10) / 10 });
+  const fmt = (v: number) => t("units.min", { value: Math.round((v / 60) * 100) / 100 });
   return (
     <div>
       <h4 className="chart-title">{title}</h4>

@@ -249,3 +249,114 @@ export class Birds {
     this.bodyMaterial.dispose();
   }
 }
+
+/**
+ * Owner's list of 2026-12-19: now and then, rarely, a hot-air balloon or a small airship drifts slowly across the view, high above the
+ * builds. One at a time, a handful of meshes built once; nothing is drawn while none is flying.
+ */
+export class Airship {
+  readonly group = new THREE.Group();
+  private readonly balloon = new THREE.Group();
+  private readonly ship = new THREE.Group();
+  /** the airship's model points along +x; it sits turned in `ship`, which faces the path's +z like the birds */
+  private readonly shipBody = new THREE.Group();
+  private readonly propeller: THREE.Mesh;
+  private readonly materials: THREE.Material[] = [];
+  private readonly geometries: THREE.BufferGeometry[] = [];
+  private flight: { path: FlightPath; travelled: number; craft: THREE.Group; speed: number; phase: number } | null = null;
+  /** seconds until the next one: the first comes after a few minutes, then rarely */
+  private wait = 240 + Math.random() * 240;
+
+  constructor() {
+    const mat = (color: number) => {
+      const m = new THREE.MeshLambertMaterial({ color });
+      this.materials.push(m);
+      return m;
+    };
+    const add = (into: THREE.Group, g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => {
+      this.geometries.push(g);
+      const mesh = new THREE.Mesh(g, m);
+      mesh.position.set(x, y, z);
+      into.add(mesh);
+      return mesh;
+    };
+    // the balloon: an envelope in coloured gores, a band, a basket hung on four cords
+    const gores = new THREE.SphereGeometry(1.3, 16, 12);
+    const colours = [new THREE.Color(0xd94b3b), new THREE.Color(0xf2c94c)];
+    const pos = gores.getAttribute("position");
+    const col: number[] = [];
+    for (let i = 0; i < pos.count; i++) {
+      const c = colours[Math.floor(((Math.atan2(pos.getZ(i), pos.getX(i)) / Math.PI + 1) * 8 + 0.5)) % 2]!;
+      col.push(c.r, c.g, c.b);
+      // narrower towards the bottom, like a teardrop
+      const y = pos.getY(i);
+      if (y < 0) pos.setXYZ(i, pos.getX(i) * (1 + y / 2.4), y * 1.25, pos.getZ(i) * (1 + y / 2.4));
+    }
+    gores.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+    const envelope = new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.materials.push(envelope);
+    add(this.balloon, gores, envelope, 0, 2.2, 0);
+    add(this.balloon, new THREE.BoxGeometry(0.42, 0.32, 0.42), mat(0x8a5a32), 0, 0.16, 0);
+    const cord = mat(0x4a3a2a);
+    for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+      const c = add(this.balloon, new THREE.CylinderGeometry(0.015, 0.015, 0.95, 3), cord, x * 0.24, 0.75, z * 0.24);
+      c.rotation.set(z * 0.12, 0, -x * 0.12);
+    }
+    // the airship: a long envelope, fins, a gondola with a propeller at the back
+    add(this.shipBody, new THREE.SphereGeometry(1, 18, 10).scale(2.4, 0.8, 0.8), mat(0xc9ccd2), 0, 1.6, 0);
+    add(this.shipBody, new THREE.CylinderGeometry(0.81, 0.81, 0.18, 18).rotateZ(Math.PI / 2), mat(0x3b6fd6), 0.6, 1.6, 0);
+    const fin = mat(0x3b6fd6);
+    for (const r of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+      const f = add(this.shipBody, new THREE.BoxGeometry(0.7, 0.55, 0.05), fin, -2.05, 1.6, 0);
+      f.rotation.x = r;
+      f.geometry.translate(0, 0.45, 0);
+    }
+    add(this.shipBody, new THREE.BoxGeometry(0.9, 0.28, 0.32), mat(0x5a4636), 0.1, 0.62, 0);
+    this.propeller = add(this.shipBody, new THREE.BoxGeometry(0.03, 0.5, 0.08), mat(0x2a2c30), -0.42, 0.62, 0);
+    this.shipBody.rotation.y = -Math.PI / 2;
+    this.ship.add(this.shipBody);
+    for (const g of [this.balloon, this.ship]) {
+      g.visible = false;
+      this.group.add(g);
+    }
+  }
+
+  get flying(): boolean {
+    return this.flight !== null;
+  }
+
+  update(dt: number, time: number, start: () => FlightPath | null): void {
+    if (!this.flight) {
+      this.wait -= dt;
+      if (this.wait > 0) return;
+      const path = start();
+      if (!path) {
+        this.wait = 20;
+        return;
+      }
+      const craft = Math.random() < 0.5 ? this.balloon : this.ship;
+      craft.visible = true;
+      // slow: a balloon drifts, an airship cruises
+      this.flight = { path, travelled: -6, craft, speed: craft === this.balloon ? 1.1 : 1.7, phase: Math.random() * 6 };
+      craft.rotation.y = Math.atan2(path.dir.x, path.dir.z);
+    }
+    const f = this.flight;
+    f.travelled += f.speed * dt;
+    if (f.travelled > f.path.length + 8) {
+      f.craft.visible = false;
+      this.flight = null;
+      this.wait = 600 + Math.random() * 600;
+      return;
+    }
+    f.craft.position.copy(f.path.from).addScaledVector(f.path.dir, f.travelled);
+    f.craft.position.y += Math.sin(time * 0.4 + f.phase) * 0.25;
+    if (f.craft === this.balloon) f.craft.rotation.y += dt * 0.05;
+    else f.craft.rotation.x = Math.sin(time * 0.3 + f.phase) * 0.03;
+    this.propeller.rotation.x = time * 25;
+  }
+
+  dispose(): void {
+    for (const g of this.geometries) g.dispose();
+    for (const m of this.materials) m.dispose();
+  }
+}

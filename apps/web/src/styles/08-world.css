@@ -1870,6 +1870,25 @@
 /* TG_013 stage 8: "While you were away" */
 .world-recap {
     z-index: 6;
+    width: min(22rem, 92%);
+    text-align: center;
+}
+.world-recap strong .pi {
+    color: var(--accent);
+}
+.world-recap p {
+    margin: 0.3rem 0 0.5rem;
+}
+.world-recap .world-recap-actions {
+    justify-content: center;
+    flex-wrap: wrap;
+}
+.world-recap .btn,
+.world-recap-tour .btn {
+    min-height: 0;
+    gap: 0.3rem;
+    padding: 0.3rem 0.7rem;
+    font-size: 0.85rem;
 }
 .world-recap-tour {
     position: absolute;
@@ -2451,8 +2470,12 @@ body:has(.shell-wide) .topbar {
         overscroll-behavior: auto;
     }
     /* the tool bars and notes near the sides stay over the strips */
-    .world-stage > :is(.world-tools, .world-warn, .world-help, .world-guest, .world-undo) {
+    .world-stage > :is(.world-tools, .world-warn:not(.world-recap), .world-help, .world-guest, .world-undo) {
         z-index: 4;
+    }
+    /* a prompt at the top keeps its own height (the shared phone rule above set a bottom too, stretching it down the map) */
+    .world-stage .world-warn {
+        bottom: auto;
     }
     .world-scroll-edge-left {
         left: 0;

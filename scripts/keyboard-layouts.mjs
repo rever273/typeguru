@@ -120,14 +120,13 @@ emit("en", "colemak-dh", "Colemak-DH", "popular", "en_colemak_dh_ansi", { flatFi
 emit("en", "workman", "Workman", "popular", "en_workman");
 emit("en", "dvorak-prog", "Dvorak (Programmers)", "more", "en_dvorak_prog");
 emit("en", "norman", "Norman", "more", "en_norman");
-emit("en", "canary", "Canary", "more", "en_canary", { flatFile: "en_canary_matrix" });
+emit("en", "canary", "Canary", "more", "en_canary", { flatFile: "en_canary_matrix", angle: true });
 emit("en", "graphite", "Graphite", "more", "en_graphite");
-emit("en", "graphite-angle-kp", "Graphite Angle KP", "more", "en_graphite_angle_kp");
 emit("en", "gallium", "Gallium", "more", "en_gallium", { flatFile: "en_gallium_matrix" });
 emit("en", "gallium-nl", "Gallium-NL", "more", "en_gallium_nl");
 emit("en", "sturdy", "Sturdy", "more", "en_sturdy");
 emit("en", "engram", "Engram", "more", "en_engram");
-emit("en", "nerps", "Nerps", "more", "en_nerps", { flatFile: "en_nerps_matrix" });
+emit("en", "nerps", "Nerps", "more", "en_nerps", { flatFile: "en_nerps_matrix", angle: true });
 emit("en", "hands-down-neu", "Hands Down Neu", "more", "en_hands_down_neu");
 emit("en", "hands-down-promethium", "Hands Down Promethium", "more", "en_hands_down_promethium");
 emit("en", "enthium", "Enthium", "more", "en_enthium_v14");
@@ -168,7 +167,7 @@ export interface LetterLayout {
   /** a character typed with AltGr (third level) and with AltGr and Shift (fourth level): the key it is on */
   altGraph?: Readonly<Record<string, string>>;
   altGraphShifted?: Readonly<Record<string, string>>;
-  /** the angle mod: the bottom-left keys shifted one finger over on a staggered board */
+  /** the layout is published with the angle mod: its staggered rows already have the bottom-left keys shifted, and the mod is on by default */
   angle?: true;
 }
 export const LETTER_LAYOUTS: Readonly<Record<string, LetterLayout>> = {

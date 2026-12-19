@@ -154,25 +154,25 @@ export function WorldRecap({
         if (busy) return null;
         return (
             <div className="world-warn world-first world-recap" role="dialog" aria-label={t('world.recap.title')}>
-                <strong>{t('world.recap.title')}</strong>
+                <strong><i className="pi pi-history" aria-hidden="true" /> {t('world.recap.title')}</strong>
                 <p>{t('world.recap.prompt', { count: stops.length })}</p>
-                <div>
+                <div className="world-recap-actions">
                     <button
                         type="button"
-                        className="btn btn-primary"
+                        className="btn btn-sm btn-primary"
                         onClick={() => {
                             settle.current();
                             setPhase('tour');
                             void go(0);
                         }}
                     >
-                        {t('world.recap.see')}
+                        <i className="pi pi-eye" aria-hidden="true" /> {t('world.recap.see')}
                     </button>
-                    <button type="button" className="btn" onClick={() => {
+                    <button type="button" className="btn btn-sm" onClick={() => {
                             settle.current();
                             setPhase('done');
                         }}>
-                        {t('world.recap.skip')}
+                        <i className="pi pi-times" aria-hidden="true" /> {t('world.recap.skip')}
                     </button>
                 </div>
             </div>
@@ -192,14 +192,14 @@ export function WorldRecap({
             </span>
             {sampled && <small>{t('world.recap.sampled')}</small>}
             <div>
-                <button type="button" className="btn" disabled={index === 0} onClick={() => void go(index - 1)}>
-                    {t('world.recap.prev')}
+                <button type="button" className="btn btn-sm" disabled={index === 0} onClick={() => void go(index - 1)}>
+                    <i className="pi pi-chevron-left" aria-hidden="true" /> {t('world.recap.prev')}
                 </button>
-                <button type="button" className="btn" disabled={index >= stops.length - 1} onClick={() => void go(index + 1)}>
-                    {t('world.recap.next')}
+                <button type="button" className="btn btn-sm" disabled={index >= stops.length - 1} onClick={() => void go(index + 1)}>
+                    {t('world.recap.next')} <i className="pi pi-chevron-right" aria-hidden="true" />
                 </button>
-                <button type="button" className="btn" onClick={stop}>
-                    {t('world.recap.exit')}
+                <button type="button" className="btn btn-sm" onClick={stop}>
+                    <i className="pi pi-times" aria-hidden="true" /> {t('world.recap.exit')}
                 </button>
             </div>
             {manual && <small>{t('world.recap.manual')}</small>}

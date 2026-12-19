@@ -49,7 +49,7 @@ import { isPendingId, WorldSync } from './sync';
 import { WorldAdmin } from './WorldAdmin';
 import { WorldIdeas } from './WorldIdeas';
 import { IDEAS, type IdeaTab } from './ideas';
-import { centreOf, evaluateFit, homeTry, ideaTry, type FitReport, type FitWorld, type TryPlan } from './homeFit';
+import { centreOf, evaluateFit, homeTry, ideaTry, liftOf, standLevel, type FitReport, type FitWorld, type PlanAnchor, type TryPlan } from './homeFit';
 import { WorldTryPanel } from './WorldTryPanel';
 import { WorldGuidePanel } from './WorldGuidePanel';
 import { OFFER_HOME } from '../components/worldInvites';
@@ -82,6 +82,9 @@ import '../styles/08-world.css';
  * when it is opened (its own bundle with Three.js), and it stops drawing and asking the server when it is closed or hidden.
  */
 
+
+/** owner (2026-12-19): a guest with fewer points than this is sent to practise first instead of being shown the placements left */
+const GUEST_PRACTICE_BELOW = 20;
 
 export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }) {
     const { t } = useTranslation();
@@ -262,7 +265,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     // TG_013 stage 3: a design tried on the map: local only, never a write
     const [tryTarget, setTryTarget] = useState<TryTarget | null>(null);
     const [tryRot, setTryRot] = useState(0);
-    const [tryAnchor, setTryAnchor] = useState<{ x: number; z: number } | null>(null);
+    const [tryAnchor, setTryAnchor] = useState<PlanAnchor | null>(null);
     const [tryReport, setTryReport] = useState<FitReport | null>(null);
     const [pinned, setPinned] = useState(false);
     const tryingRef = useRef(false);
@@ -273,7 +276,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const idea = IDEAS.find((i) => i.id === tryTarget.id);
         return idea ? ideaTry(idea, tryRot) : null;
     }, [tryTarget, draft, tryRot]);
-    const startTry = (target: TryTarget, at?: { x: number; z: number }, rot?: number) => {
+    const startTry = (target: TryTarget, at?: PlanAnchor, rot?: number) => {
         const engine = engineRef.current;
         setPending(null);
         engine?.setGhost(null);
@@ -305,7 +308,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const nudgeTry = (dx: number, dz: number) => {
         if (starting) return;
         if (!tryAnchor) return;
-        const next = { x: tryAnchor.x + dx, z: tryAnchor.z + dz };
+        const next = { ...tryAnchor, x: tryAnchor.x + dx, z: tryAnchor.z + dz };
         setPinned(fitAt(next)?.tone === 'ok');
         setTryAnchor(next);
     };
@@ -319,6 +322,14 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         cancelTry();
     };
     const anchorOf = (h: Hover): { x: number; z: number } | null => (h?.kind === 'block' ? { x: h.block.x, z: h.block.z } : h?.kind === 'water' ? { x: h.x, z: h.z } : null);
+    // an idea tried on the map stands on the surface under the pointer: the ground, or a raised platform somebody built (a home stays on the ground)
+    const tryAnchorOf = (h: Hover): PlanAnchor | null => {
+        const a = anchorOf(h);
+        const engine = engineRef.current;
+        if (!a || h?.kind !== 'block' || h.block.y < 1 || !engine || !tryPlan || tryPlan.kind !== 'idea') return a;
+        const y = standLevel((level) => engine.blockAt(a.x, level, a.z)?.type, h.block.y, tryPlan.size.height);
+        return y > 0 ? { ...a, y } : a;
+    };
     // TG_013 stage 4: the account's own home (from the server) and the protected plots in view
     const [home, setHome] = useState<WorldHomeState | null>(null);
     // TG_013 stage 5: the guide. An ordinary one is kept here (never a protection); the home's is rebuilt from the server recipe
@@ -381,7 +392,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         }
         return null;
     }, [ordinaryGuide, guidedHome?.recipe]);
-    const guideAnchor = useMemo<{ x: number; z: number } | null>(() => {
+    const guideAnchor = useMemo<PlanAnchor | null>(() => {
         if (ordinaryGuide) return ordinaryGuide.anchor;
         if (!guidedHome?.recipe || !guidePlan || !guidedHome.core) return null;
         // the plan's origin is where its core starts: the server keeps the core, the recipe gives the offset
@@ -1199,8 +1210,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         lastHover.current = h;
         // a design tried on the map follows the pointer; building is paused while it is shown
         if (tryingRef.current) {
-            const a = anchorOf(h);
-            if (a && !pinned && !starting) setTryAnchor((v) => (v && v.x === a.x && v.z === a.z ? v : a));
+            const a = tryAnchorOf(h);
+            if (a && !pinned && !starting) setTryAnchor((v) => (v && v.x === a.x && v.z === a.z && v.y === a.y ? v : a));
             return;
         }
         if (at) {
@@ -1288,7 +1299,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             }
         }
         if (tryingRef.current) {
-            const a = anchorOf(h);
+            const a = tryAnchorOf(h);
             if (a && !starting) {
                 setTryAnchor(a);
                 setPinned(fitAt(a)?.tone === 'ok');
@@ -1326,7 +1337,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         return () => clearTimeout(timer);
     }, [tipId, infos]);
 
-    const fitAt = (anchor: { x: number; z: number }) => {
+    const fitAt = (anchor: PlanAnchor) => {
         const engine = engineRef.current;
         if (!engine || !tryPlan) return null;
         const world: FitWorld = {
@@ -1369,7 +1380,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const guideWorld = (engine: WorldEngine): FitWorld => ({
         at: (x, y, z, decorRot) => {
             const b = engine.blockInSlot(x, y, z, decorRot);
-            return b ? { type: b.type, mine: !isPendingId(b.id) && isMine(b.id) } : undefined;
+            // an own build still waiting for the server's answer counts as placed: it is this person's (a refused one simply disappears),
+            // and the guide never finishes while a change is in flight
+            return b ? { type: b.type, mine: isPendingId(b.id) || isMine(b.id) } : undefined;
         },
         decorRots: engine.decorRots,
         ground: (x, z) => Boolean(blockType(engine.blockAt(x, 0, z)?.type ?? '')?.terrain),
@@ -1443,7 +1456,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     const now = Date.now();
                     for (const [id, entry] of completedProjects.current) if (entry.expires < now) completedProjects.current.delete(id);
                     completedProjects.current.set(last.id, { project: ordinaryGuide, expires: now + WORLD.freeRemovalMs + WORLD.freeRemovalGraceMs });
-                    const spot = { x: guideAnchor.x, y: Math.min(63, guidePlan.size.height + 3), z: guideAnchor.z };
+                    const spot = { x: guideAnchor.x, y: Math.min(63, liftOf(guidePlan, guideAnchor) + guidePlan.size.height + 3), z: guideAnchor.z };
                     const fallback = { id: `local:${last.id}`, ...spot };
                     void worldBuildCelebration({ actionId: last.id, ...spot })
                         .then(({ event }) => { if (engine.blockById(last.id)) engine.playBuildCelebration(event ?? fallback); })
@@ -1576,7 +1589,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     // a design kept through signing in comes back, rechecked against the world as it is now (a day at most)
     useEffect(() => {
         if (!state || loading || failed) return;
-        const kept = store.get<{ target: TryTarget; at: { x: number; z: number } | null; rot: number; when: number } | null>(TRY_KEY, null);
+        const kept = store.get<{ target: TryTarget; at: PlanAnchor | null; rot: number; when: number } | null>(TRY_KEY, null);
         if (!kept) return;
         store.set(TRY_KEY, null);
         if (Date.now() - kept.when < 24 * 3600_000 && kept.target && (kept.target.kind === 'home' || IDEAS.some((i) => i.id === (kept.target as { id: string }).id))) startTry(kept.target, kept.at ?? undefined, kept.rot);
@@ -2059,10 +2072,22 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     {state && state.figures.land === 0 && <div className="world-empty">{t('world.empty')}</div>}
                     {state && !state.signedIn && (
                         <div className="world-guest">
-                            <span>{guestRemaining ? t('world.guestBlocks', { n: fmt(guestRemaining) }) : t('world.guestLimit')}</span>
-                            <button type="button" className="btn btn-primary" onClick={() => onNavigate('/login')}>
-                                {t('common.logIn')}
-                            </button>
+                            {/* owner (2026-12-19): with too few points to build, say how to get them before a block is chosen in vain */}
+                            {guestRemaining && wallet.balance < GUEST_PRACTICE_BELOW ? (
+                                <>
+                                    <span>{t('world.guestPractice')}</span>
+                                    <button type="button" className="btn btn-primary" onClick={() => onNavigate('/')}>
+                                        <i className="pi pi-keyboard" aria-hidden="true" /> {t('world.practice')}
+                                    </button>
+                                </>
+                            ) : (
+                                <>
+                                    <span>{guestRemaining ? t('world.guestBlocks', { n: fmt(guestRemaining) }) : t('world.guestLimit')}</span>
+                                    <button type="button" className="btn btn-primary" onClick={() => onNavigate('/login')}>
+                                        {t('common.logIn')}
+                                    </button>
+                                </>
+                            )}
                         </div>
                     )}
                     {state?.blocked && (

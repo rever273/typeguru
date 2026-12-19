@@ -352,6 +352,10 @@ a.btn {
         margin-inline-start: auto;
     }
 }
+/* the keyboard size, after the two checkboxes: its name, the field and the percent sign */
+.settings-card .settings-keyboard-row label.settings-keyboard-size-field {
+    gap: 0.35rem;
+}
 .settings-card input.settings-keyboard-size {
     width: 4.2rem;
     padding: 0.3rem 0.35rem;

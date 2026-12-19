@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { typingKeyboardRows } from "../components/TypingKeyboard";
-import type { TypingKeyboardAnalytics, TypingLanguage } from "@typeguru/contracts";
+import type { StatsDays, TypingKeyboardAnalytics, TypingLanguage } from "@typeguru/contracts";
 import { Trans, useTranslation } from "react-i18next";
 import { currentLocale } from "../i18n";
 import { fmtDay } from "../format";
@@ -83,6 +83,12 @@ function ProgressHeatmap({ grid, letters, goalCpm, unit }: { grid: TypingKeyboar
     if (el) el.scrollLeft = el.scrollWidth;
   }, [grid.length, used.length]);
   if (grid.length === 0 || used.length === 0) return null;
+  /** a cell's hue from green (120) to red (0), or null when the key has no figure there */
+  const hue = (misses: number, total: number, cpm: number | null): number | null =>
+    metric === "errors"
+      ? total === 0 ? null : Math.round((1 - Math.min(1, misses / total / RED_ERROR_SHARE)) * 120)
+      : cpm === null ? null : Math.round(Math.min(1, Math.max(0, (cpm / goalCpm - 0.5) / 0.5)) * 120);
+  const cell = (h: number | null, tip: string, key: string | number, extra = "") => <span key={key} className={`keys-progress-cell${extra}${h === null ? " empty" : ""}`} style={h === null ? undefined : { background: `hsl(${h} 60% 42%)` }} title={tip} />;
   return (
     <div className="keys-progress">
       <h4 className="chart-title">{t("keyboard.progressTitle")}</h4>
@@ -93,40 +99,108 @@ function ProgressHeatmap({ grid, letters, goalCpm, unit }: { grid: TypingKeyboar
           <i className={`pi ${SORTS[sort]!.icon}`} aria-hidden="true" />
         </button>
       </div>
-      <div className="keys-progress-scroll" ref={scroller}>
-        <div className="keys-progress-grid" role="img" aria-label={t("keyboard.heatmapAria", { keys: used.length, lessons: grid.length })}>
-          {used.map((l) => (
-            <div key={l} className="keys-progress-row">
-              <span className="keys-progress-letter">{l}</span>
-              {cells.map((c, i) => {
-                const k = c.get(l);
-                if (!k) return <span key={i} className="keys-progress-cell empty" />;
-                const total = k.hits + k.misses;
-                const h = metric === "errors"
-                  ? total === 0 ? null : Math.round((1 - Math.min(1, k.misses / total / RED_ERROR_SHARE)) * 120)
-                  : k.cpm === null ? null : Math.round(Math.min(1, Math.max(0, (k.cpm / goalCpm - 0.5) / 0.5)) * 120);
-                const tip = `${t("keyboard.cellTip", { letter: l.toUpperCase(), date: fmtDay(grid[i]!.at, false), misses: k.misses, total, percent: total ? Math.round((k.misses / total) * 1000) / 10 : 0 })}${k.cpm === null ? "" : `, ${fmtSpeed(k.cpm, unit)}`}`;
-                return <span key={i} className={`keys-progress-cell${h === null ? " empty" : ""}`} style={h === null ? undefined : { background: `hsl(${h} 60% 42%)` }} title={tip} />;
-              })}
-              <span className="keys-progress-letter keys-progress-letter-end" aria-hidden="true">{l}</span>
-            </div>
-          ))}
+      {/* three columns of equal rows: the letters, the lessons (they scroll under nothing, so no cell edge can show over a letter), and the
+          total of each key over all these lessons */}
+      <div className="keys-progress-body" role="img" aria-label={t("keyboard.heatmapAria", { keys: used.length, lessons: grid.length })}>
+        <div className="keys-progress-col" aria-hidden="true">
+          {used.map((l) => <span key={l} className="keys-progress-letter">{l}</span>)}
+        </div>
+        <div className="keys-progress-scroll" ref={scroller}>
+          <div className="keys-progress-grid">
+            {used.map((l) => (
+              <div key={l} className="keys-progress-row">
+                {cells.map((c, i) => {
+                  const k = c.get(l);
+                  if (!k) return <span key={i} className="keys-progress-cell empty" />;
+                  const total = k.hits + k.misses;
+                  const tip = `${t("keyboard.cellTip", { letter: l.toUpperCase(), date: fmtDay(grid[i]!.at, false), misses: k.misses, total, percent: total ? Math.round((k.misses / total) * 1000) / 10 : 0 })}${k.cpm === null ? "" : `, ${fmtSpeed(k.cpm, unit)}`}`;
+                  return cell(hue(k.misses, total, k.cpm), tip, i);
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="keys-progress-col keys-progress-totals">
+          {used.map((l) => {
+            const all = cells.map((c) => c.get(l)).filter((k) => k !== undefined);
+            const misses = all.reduce((n, k) => n + k.misses, 0);
+            const total = all.reduce((n, k) => n + k.hits + k.misses, 0);
+            const speeds = all.map((k) => k.cpm).filter((v): v is number => v !== null);
+            const cpm = speeds.length === 0 ? null : speeds.reduce((a, v) => a + v, 0) / speeds.length;
+            const tip = `${t("keyboard.totalTip", { letter: l.toUpperCase(), count: grid.length, misses, total, percent: total ? Math.round((misses / total) * 1000) / 10 : 0 })}${cpm === null ? "" : `, ${fmtSpeed(cpm, unit)}`}`;
+            return (
+              <span key={l} className="keys-progress-total-row">
+                {cell(hue(misses, total, cpm), tip, l, " keys-progress-total")}
+                <span className="keys-progress-letter" aria-hidden="true">{l}</span>
+              </span>
+            );
+          })}
         </div>
       </div>
       <p className="muted small">
-        {metric === "errors" ? t("keyboard.errorsLegend", { percent: Math.round(RED_ERROR_SHARE * 100) }) : t("keyboard.speedLegend", { goal: fmtSpeed(goalCpm, unit) })} {t("keyboard.greyNote", { count: grid.length })}
+        {metric === "errors" ? t("keyboard.errorsLegend", { percent: Math.round(RED_ERROR_SHARE * 100) }) : t("keyboard.speedLegend", { goal: fmtSpeed(goalCpm, unit) })} {t("keyboard.greyNote", { count: grid.length })} {t("keyboard.totalNote")}
       </p>
     </div>
   );
 }
 
-export function KeyboardSection({ data, unit, lang = "en" }: { data: TypingKeyboardAnalytics; unit: SpeedUnit; lang?: TypingLanguage }) {
+/** bars of a learning curve at most: with more lessons several share a bar, as in the other charts */
+const CURVE_BARS = 60;
+/** the line's smoothing: a plain mean over the first lessons, then this weight for each new one (as a key's own speed is smoothed) */
+const CURVE_ALPHA = 0.1;
+
+/** the first moment of the chosen period (local midnight of its first day), or null for all time */
+const periodStart = (days: StatsDays): number | null => {
+  if (days === "all") return null;
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - (Number(days) - 1));
+  return d.getTime();
+};
+
+interface CurvePoint {
+  at: string;
+  count: number;
+  cpm: number;
+  smoothed: number;
+}
+
+/**
+ * One key's learning curve over the lessons of the period, from the progress grid (the latest finished lessons). The line is smoothed
+ * over every lesson the grid holds, so it starts settled at the period's first day; then lessons are grouped into at most CURVE_BARS bars.
+ */
+function keyCurve(grid: TypingKeyboardAnalytics["grid"], letter: string, from: number | null): CurvePoint[] {
+  const points: CurvePoint[] = [];
+  let filtered: number | null = null;
+  let n = 0;
+  for (const lesson of grid) {
+    const k = lesson.keys.find((x) => x.letter === letter);
+    if (!k || k.cpm === null || k.cpm <= 0) continue;
+    // smoothing runs on the time per press, as the key's own speed does
+    const ms = 60_000 / k.cpm;
+    n += 1;
+    const a = Math.max(CURVE_ALPHA, 1 / n);
+    filtered = filtered === null ? ms : a * ms + (1 - a) * filtered;
+    if (from === null || Date.parse(lesson.at) >= from) points.push({ at: lesson.at, count: 1, cpm: k.cpm, smoothed: 60_000 / filtered });
+  }
+  const size = Math.max(1, Math.ceil(points.length / CURVE_BARS));
+  if (size === 1) return points;
+  const out: CurvePoint[] = [];
+  for (let i = 0; i < points.length; i += size) {
+    const g = points.slice(i, i + size);
+    out.push({ at: g[0]!.at, count: g.length, cpm: g.reduce((sum, p) => sum + p.cpm, 0) / g.length, smoothed: g[g.length - 1]!.smoothed });
+  }
+  return out;
+}
+
+export function KeyboardSection({ data, unit, lang = "en", days = "all" }: { data: TypingKeyboardAnalytics; unit: SpeedUnit; lang?: TypingLanguage; days?: StatsDays }) {
   const { t } = useTranslation();
   const known = useMemo(() => data.keys.filter((k) => k.cpm !== null), [data.keys]);
   const slowest = useMemo(() => [...known].sort((a, b) => (a.confidence ?? 0) - (b.confidence ?? 0))[0]?.letter ?? null, [known]);
   const [picked, setPicked] = useState<string | null>(null);
   const selected = picked ?? slowest;
   const key = data.keys.find((k) => k.letter === selected) ?? null;
+  const curve = useMemo(() => (selected ? keyCurve(data.grid, selected, periodStart(days)) : []), [data.grid, selected, days]);
   const goal = data.goalCpm;
   const top = speedValue(Math.max(goal, ...known.map((k) => k.cpm ?? 0)) * 1.1, unit);
   const f = data.forecast;
@@ -145,16 +219,16 @@ export function KeyboardSection({ data, unit, lang = "en" }: { data: TypingKeybo
           <KeyHeatmap keys={data.keys} goalCpm={goal} selected={selected} onSelect={setPicked} unit={unit} lang={lang} />
           <div className="keys-curve">
             <h4 className="chart-title">{t("keyboard.curve", { letter: selected?.toUpperCase() ?? "—" })}</h4>
-            {!key || key.curve.length === 0 ? (
-              <p className="muted small">{t("keyboard.noKeyData")}</p>
+            {!key || curve.length === 0 ? (
+              <p className="muted small">{key && key.lessons > 0 ? t("keyboard.noKeyPeriod") : t("keyboard.noKeyData")}</p>
             ) : (
               <Chart
                 ariaLabel={t("keyboard.curveAria", { letter: key.letter })}
                 zone={{ from: speedValue(goal, unit), color: "var(--tone-mint)", label: t("keyboard.goal") }}
-                bars={{ color: "var(--tone-slate)", format: speedLabel, max: speedValue(Math.max(goal, ...key.curve.map((p) => p.cpm)) * 1.1, unit) }}
-                line={{ color: "var(--tone-blue)", format: speedLabel, max: speedValue(Math.max(goal, ...key.curve.map((p) => p.cpm)) * 1.1, unit) }}
-                points={key.curve.map((p, i) => ({ key: `${p.at}-${i}`, label: fmtDay(p.at, false), bar: speedValue(p.cpm, unit), line: speedValue(p.smoothed, unit), tip: [fmtDay(p.at, false), t("keyboard.tipThis", { value: fmtSpeed(p.cpm, unit) }), t("keyboard.tipSmoothed", { value: fmtSpeed(p.smoothed, unit) }), t("keyboard.tipGoal", { value: fmtSpeed(goal, unit) })] }))}
-                legend={t("keyboard.curveLegend", { goal: fmtSpeed(goal, unit) })}
+                bars={{ color: "var(--tone-slate)", format: speedLabel, max: speedValue(Math.max(goal, ...curve.map((p) => p.cpm)) * 1.1, unit) }}
+                line={{ color: "var(--tone-blue)", format: speedLabel, max: speedValue(Math.max(goal, ...curve.map((p) => p.cpm)) * 1.1, unit) }}
+                points={curve.map((p, i) => ({ key: `${p.at}-${i}`, label: fmtDay(p.at, false), bar: speedValue(p.cpm, unit), line: speedValue(p.smoothed, unit), tip: [fmtDay(p.at, false), p.count > 1 ? t("keyboard.tipLessonsMean", { count: p.count, value: fmtSpeed(p.cpm, unit) }) : t("keyboard.tipThis", { value: fmtSpeed(p.cpm, unit) }), t("keyboard.tipSmoothed", { value: fmtSpeed(p.smoothed, unit) }), t("keyboard.tipGoal", { value: fmtSpeed(goal, unit) })] }))}
+                legend={t("keyboard.curveLegend", { goal: fmtSpeed(goal, unit), count: data.grid.length })}
               />
             )}
           </div>

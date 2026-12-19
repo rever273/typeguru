@@ -73,6 +73,7 @@ const world = {
       structure: "Forma escalones o una esquina con bloques unidos",
     },
     guestBlocks: "Colocaciones de invitado disponibles: {{n}}",
+    guestPractice: "Practica para ganar puntos y empezar a construir",
     guestLimit: "Inicia sesión para seguir construyendo. Tus bloques y tu práctica pasarán a tu cuenta.",
     guestOwnOnly: "Los invitados solo pueden quitar sus propios bloques.",
     guestPractise: "Completa una lección de mecanografía para ganar puntos de construcción.",
@@ -650,7 +651,8 @@ const world = {
         "occupied": "«{{name}}» estorba en {{x}}, {{y}}, {{z}}.",
         "foreign": "Un «{{name}}» ajeno estorba en {{x}}, {{y}}, {{z}}.",
         "monument": "Terreno de monumento en {{x}}, {{z}}.",
-        "yard": "«{{name}}» está en el jardín, en {{x}}, {{y}}, {{z}}."
+        "yard": "«{{name}}» está en el jardín, en {{x}}, {{y}}, {{z}}.",
+        "support": "No hay apoyo en {{x}}, {{y}}, {{z}}: la construcción quedaría en el aire."
       },
       "rotate": "Girar",
       "cancel": "Cancelar",

@@ -36,6 +36,7 @@ export function KeyChips({
     numbered = true,
     unit,
     onPick,
+    showFocus = true,
 }: {
     keys: TypingKeyState[];
     previousKeys?: TypingKeyState[];
@@ -45,6 +46,8 @@ export function KeyChips({
     unit: SpeedUnit;
     /** a click on a chip: show where its letter is on the keyboard */
     onPick?: (letter: string) => void;
+    /** mark the key the lessons focus on (the practice page); Statistics shows the keys without it */
+    showFocus?: boolean;
 }) {
     const { t } = useTranslation();
     const minimumLessons = minKeyLessons(keys.filter((key) => key.included).length);
@@ -71,7 +74,7 @@ export function KeyChips({
                     else why = t('chips.needsSpeed');
                 }
                 const title = k.included
-                    ? `${t('chips.title', { letter: k.letter.toUpperCase(), speed: k.cpm == null ? t('chips.noData') : fmtSpeed(k.cpm, unit), accuracy: acc == null ? '—' : `${acc}%`, target: fmtSpeed(targetCpm, unit) })}${why}${k.focused ? t('chips.focused') : ''}`
+                    ? `${t('chips.title', { letter: k.letter.toUpperCase(), speed: k.cpm == null ? t('chips.noData') : fmtSpeed(k.cpm, unit), accuracy: acc == null ? '—' : `${acc}%`, target: fmtSpeed(targetCpm, unit) })}${why}${showFocus && k.focused ? t('chips.focused') : ''}`
                     : t('chips.later', { letter: k.letter.toUpperCase() });
                 const percent = chipPercent(k, targetCpm, goalCpm);
                 const previous = previousKeys?.[idx];
@@ -83,7 +86,7 @@ export function KeyChips({
                 } as CSSProperties : keyFillStyle(percent / 100);
                 const chip = (
                     <span
-                        className={`keys-chip keys-heat-key${!k.included ? ' off' : k.cpm === null ? ' fresh' : ''}${k.focused ? ' focused' : ''}`}
+                        className={`keys-chip keys-heat-key${!k.included ? ' off' : k.cpm === null ? ' fresh' : ''}${showFocus && k.focused ? ' focused' : ''}`}
                         style={style}
                         title={numbered ? undefined : title}
                         role="img"
@@ -110,7 +113,7 @@ export function KeyChips({
                         {hover === idx && (
                             <span className="chip-preview" aria-hidden="true" style={{ '--pos': (idx + 0.5) / keys.length } as CSSProperties}>
                                 {!k.included ? (idx === next ? `${t('game.nextLetter')} · ${k.letter.toUpperCase()}` : title) : <>
-                                    <strong>{k.letter.toUpperCase()}{k.focused && t('chips.focused')}<b>{k.cpm === null ? t('chips.noData') : `${percent}%`}</b></strong>
+                                    <strong>{k.letter.toUpperCase()}{showFocus && k.focused && t('chips.focused')}<b>{k.cpm === null ? t('chips.noData') : `${percent}%`}</b></strong>
                                     <span>{t('keyboard.speed')}<b>{k.cpm === null ? '—' : fmtSpeed(k.cpm, unit)}</b></span>
                                     <span>{t('settings.goal')}<b>{fmtSpeed(goalCpm, unit)}</b></span>
                                     <span>{t('common.accuracy')}<b>{acc === null ? '—' : `${acc}%`}</b></span>

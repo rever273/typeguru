@@ -3,7 +3,7 @@
  * functions here (no React, no storage) so the worked examples the articles quote can be tested.
  */
 import type { SiteLanguage } from "../seo/site";
-import { fingersFor, keyFor, resolveLayout, type Finger } from "../components/keyboardGeometry";
+import { defaultAngleMod, fingersFor, keyFor, resolveLayout, type Finger } from "../components/keyboardGeometry";
 
 /** a set of keys a reader can light up, with its label in the article's language */
 export type KeySet = {
@@ -87,7 +87,7 @@ export function shiftRightHand(sentence: string, offset: number, layout = "stand
   const rows = letterRows(layout);
   return [...sentence].map((ch) => {
     const lower = ch.toLowerCase();
-    const finger = fingersFor(lower, "en", layout, "ansi", "standard")[0];
+    const finger = fingersFor(lower, "en", layout, "ansi", "standard", defaultAngleMod("en", layout))[0];
     if (!isRight(finger)) return ch;
     for (const row of rows) {
       const at = row.indexOf(lower);
@@ -106,7 +106,7 @@ export function traceWord(word: string, layout: string, geometry: "ansi" | "iso"
     if (ch === " ") return [];
     const hit = keyFor(ch, "en", layout);
     if (!hit) return [];
-    return [{ ch, key: hit.key, finger: fingersFor(ch, "en", layout, geometry, "standard")[0] ?? null, shift: !!hit.shift }];
+    return [{ ch, key: hit.key, finger: fingersFor(ch, "en", layout, geometry, "standard", defaultAngleMod("en", layout))[0] ?? null, shift: !!hit.shift }];
   });
 }
 

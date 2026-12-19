@@ -15,7 +15,7 @@ import { buildPlaque, buildTree, disposeTreeShapes, type PlaqueStyleId, type Tre
 import { cornerOf, turnsCorners, type Corner } from "./corners";
 import { portalRects, type Portal } from "./portals";
 import { cubeMaterial, disposeTextures, worldFade, faceMaterial, layeredSurface, setSurfaceDetail, surfaceLayer, waterTexture } from "./textures";
-import { Birds, cornerLight, RING, disposeAmbient, groundHaze, hasTufts, landShade, plantPose, tuftAt, tuftGeometry, tuftMaterial, variesBySite, warmCorners, type FlightPath } from "./ambient";
+import { Airship, Birds, cornerLight, RING, disposeAmbient, groundHaze, hasTufts, landShade, plantPose, tuftAt, tuftGeometry, tuftMaterial, variesBySite, warmCorners, type FlightPath } from "./ambient";
 import { CoastMask, isCoastLand } from "./coast";
 import { coastalWater } from "./water";
 import { SeaLife, type SeaPlaces } from "./sealife";
@@ -210,6 +210,7 @@ export class WorldEngine {
   /** D196: called when a name board appears, goes or takes another id (the page then asks for the texts it does not know) */
   onBoardsChange?: () => void;
   private readonly birds = new Birds();
+  private readonly airship = new Airship();
   private readonly walkers = new Walkers();
   /** TG_014: the letters lying around the homes in view */
   private readonly drops = new LetterDrops();
@@ -504,6 +505,8 @@ export class WorldEngine {
     this.scene.add(this.water);
     this.birds.group.visible = false;
     this.scene.add(this.birds.group);
+    this.airship.group.visible = false;
+    this.scene.add(this.airship.group);
     this.walkers.group.visible = false;
     this.scene.add(this.walkers.group);
     this.scene.add(this.drops.group);
@@ -1762,6 +1765,7 @@ export class WorldEngine {
     }
     // D161: the birds and the sea move in this look only
     this.birds.group.visible = on;
+    this.airship.group.visible = on;
     this.walkers.group.visible = on;
     this.seaLife.group.visible = on;
     this.butterflies.group.visible = on;
@@ -2201,6 +2205,7 @@ export class WorldEngine {
       this.waterMap.offset.set(t * 0.012, Math.sin(t * 0.35) * 0.008);
       this.waterLook.setTime(t);
       this.birds.update(dt, t, this.flightPath);
+      this.airship.update(dt, t, this.highFlightPath);
       this.walkers.step(dt);
       if (!this.dropFrame) this.drops.update(dt);
       if (this.homeLife.moving) this.homeLife.update(dt, t);
@@ -2221,9 +2226,9 @@ export class WorldEngine {
     }
     this.ambientFrame = requestAnimationFrame(this.ambientStep);
   };
-  /** a flock's way across the view: high above the builds, through a point near the middle of the screen, in any direction */
-  private flightPath = (): FlightPath | null => {
-    const h = 16 + Math.random() * 8;
+  /** a flock's way across the view: high above the builds (`lift` higher still), through a point near the middle of the screen, in any direction */
+  private flightPath = (lift = 0): FlightPath | null => {
+    const h = 16 + Math.random() * 8 + lift;
     this.raycaster.setFromCamera(new THREE.Vector2((Math.random() - 0.5) * 1.0, (Math.random() - 0.5) * 0.8), this.camera);
     const centre = new THREE.Vector3();
     if (!this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -h), centre)) return null;
@@ -2253,6 +2258,8 @@ export class WorldEngine {
     }
     return found;
   };
+
+  private highFlightPath = (): FlightPath | null => this.flightPath(6);
 
   /** the tops of the letter blocks on the screen with nothing on them, for the pigeon; none when the view is too far out */
   private letterPerches = (): Perch[] => {
@@ -2583,6 +2590,7 @@ export class WorldEngine {
     this.overview.clear();
     this.parts.clear();
     this.birds.dispose();
+    this.airship.dispose();
     this.walkers.dispose();
     this.drops.dispose();
     cancelAnimationFrame(this.dropFrame);

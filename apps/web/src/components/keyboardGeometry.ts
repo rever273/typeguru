@@ -29,7 +29,7 @@ export interface KeyDef {
  * so the rows move 0.5, 0.25 and 0.5 u to the right. Finger zones are the diagonal columns 1-Q-A-Z, 2-W-S-X ... 7-U-J-M.
  */
 const ROW_FINGERS: Finger[] = ["lp", "lp", "lr", "lm", "li", "li", "ri", "ri", "rm", "rr", "rp", "rp", "rp"];
-/** the angle mod (Colemak-DH on a staggered board): the bottom-left keys move one finger over, and so does the digit row */
+/** the angle mod on a staggered board (see withAngle): the bottom-left keys move one finger over, and so does the digit row */
 const ANGLE_ROW_FINGERS: Finger[] = ["lp", "lp", "lr", "lm", "lm", "li", "li", "ri", "ri", "rm", "rr", "rp", "rp"];
 const ANGLE_BOTTOM_FINGERS: Finger[] = ["lr", "lm", "li", "li", "li", "ri", "ri", "rm", "rr", "rp"];
 /**
@@ -134,7 +134,7 @@ const modLabel = (id: string): string => (id.startsWith("ctrl") ? "Ctrl" : id.st
 interface BuildOptions { angle: boolean; symmetric: boolean; needed: ReadonlySet<string> }
 const BUILDERS: Record<KeyboardGeometry, (rows: Rows, options: BuildOptions) => KeyDef[]> = {
   ansi: (rows, { angle, symmetric }) => standardKeys(rows, false, angle, symmetric),
-  iso: (rows, { symmetric }) => standardKeys(rows, true, false, symmetric),
+  iso: (rows, { angle, symmetric }) => standardKeys(rows, true, angle, symmetric),
   matrix: (rows, { needed }) => ergoKeys(rows, needed),
 };
 interface KeyStroke { key: string; shift: boolean; altGraph?: boolean }
@@ -149,6 +149,7 @@ interface PhysicalLayout {
   deadKeys?: Readonly<Record<string, KeyStroke>>;
   /** the rows of a flat (matrix, split) board when they differ from the staggered ones */
   flatRows?: Rows;
+  /** the staggered rows are published with the angle mod (its bottom-left keys already shifted); the mod is then on by default */
   angle?: boolean;
 }
 const KEYBOARD_LAYOUTS: Record<TypingLanguage, PhysicalLayout> = {
@@ -182,8 +183,8 @@ const LAYOUT_SETS = layoutRecord((lang) => {
   const { deadKeys } = KEYBOARD_LAYOUTS[lang];
   const sets: Record<string, Layout> = { [STANDARD_LAYOUT]: KEYBOARD_LAYOUTS[lang] };
   for (const [id, { iso, ...layout }] of Object.entries(LETTER_LAYOUTS)) {
-    // an ANSI layout is also drawn on an ISO board (most of Europe and Russia), except an angle mod, which is made for ANSI rows
-    if (layout.lang === lang) sets[id] = { ...layout, deadKeys, geometries: iso ? ["iso", "matrix"] : layout.angle ? ["ansi", "matrix"] : ["ansi", "iso", "matrix"] };
+    // an ANSI layout is also drawn on an ISO board (most of Europe and Russia)
+    if (layout.lang === lang) sets[id] = { ...layout, deadKeys, geometries: iso ? ["iso", "matrix"] : ["ansi", "iso", "matrix"] };
   }
   return sets;
 });
@@ -222,22 +223,40 @@ const isoOf = (rows: Rows): Rows => {
   return { digits: rows.digits, top: rows.top, home: rows.home + backslash, bottom: backslash + rows.bottom };
 };
 
+/**
+ * The angle mod (colemakmods.github.io/ergonomic-mods/angle.html) on a staggered board: the bottom-left keys move one key to the left
+ * and keep their usual fingers, so each left-hand column runs as straight as the right-hand ones. On ANSI the first of them (Z on
+ * QWERTY) goes round to the freed B key; on ISO they move onto the extra key beside Shift, and what that key had goes to B.
+ */
+const ANGLE_KEYS = 5;
+const rotate = (bottom: string, n: number, back: boolean): string => {
+  const keys = [...bottom], left = keys.slice(0, n);
+  return [...(back ? [left[n - 1]!, ...left.slice(0, -1)] : [...left.slice(1), left[0]!]), ...keys.slice(n)].join("");
+};
+const withAngle = (rows: Rows, iso: boolean): Rows => ({ ...rows, bottom: rotate(rows.bottom, iso ? ANGLE_KEYS + 1 : ANGLE_KEYS, false) });
+/** a layout published with the angle mod, as it is without it (its ANSI rows turned back) */
+const withoutAngle = (rows: Rows): Rows => ({ ...rows, bottom: rotate(rows.bottom, ANGLE_KEYS, true) });
+
 const DRAWN = new Map<string, KeyDef[]>();
 const INDEX = new WeakMap<KeyDef[], Map<string, KeyDef>>();
 /** the key with this id on a drawing */
 export const keyOn = (keys: KeyDef[], id: string): KeyDef | undefined => INDEX.get(keys)?.get(id);
-export function drawn(lang: TypingLanguage, layoutId: string, geometry: KeyboardGeometry, zones: KeyZones = readKeyZones()): KeyDef[] {
+export function drawn(lang: TypingLanguage, layoutId: string, geometry: KeyboardGeometry, zones: KeyZones = readKeyZones(), angleMod: boolean = readAngleMod(lang, layoutId)): KeyDef[] {
   const { id, layout } = resolveLayout(lang, layoutId);
   const at = layout.geometries.includes(geometry) ? geometry : layout.geometries[0];
-  // the zones only change a staggered board: the columns of a flat one already belong to one finger each
-  const symmetric = zones === "symmetric" && (at === "ansi" || at === "iso");
-  const cacheKey = `${lang}/${id}/${at}${symmetric ? "/symmetric" : ""}`;
+  // the zones and the angle mod only change a staggered board: the columns of a flat one already belong to one finger each
+  const staggered = at === "ansi" || at === "iso";
+  const symmetric = zones === "symmetric" && staggered;
+  const angle = angleMod && staggered;
+  const cacheKey = `${lang}/${id}/${at}${symmetric ? "/symmetric" : ""}${angle ? "/angle" : ""}`;
   let keys = DRAWN.get(cacheKey);
   if (!keys) {
     const flat = at === "matrix";
     const iso = layout.geometries[0] === "iso";
-    const rows = flat ? layout.flatRows ?? (iso ? flatOf(layout.rows) : layout.rows) : at === "iso" && !iso ? isoOf(layout.rows) : layout.rows;
-    keys = BUILDERS[at](rows, { angle: !!layout.angle, symmetric, needed: flat ? alphabetKeys(lang, id) : new Set() });
+    const plain = layout.angle ? withoutAngle(layout.rows) : layout.rows;
+    const staggeredRows = at === "iso" && !iso ? isoOf(plain) : plain;
+    const rows = flat ? layout.flatRows ?? (iso ? flatOf(layout.rows) : layout.rows) : angle ? withAngle(staggeredRows, at === "iso") : staggeredRows;
+    keys = BUILDERS[at](rows, { angle, symmetric, needed: flat ? alphabetKeys(lang, id) : new Set() });
     // a character on two keys (the full stop of Statica): the first one is the key the hints use, the other one gets its own id
     const index = new Map<string, KeyDef>();
     for (const key of keys) {
@@ -338,10 +357,10 @@ export function typedWithAltGraph(ch: string, lang: TypingLanguage): boolean {
   return [...likely].some((id) => !!keyFor(ch, lang, id)?.altGraph);
 }
 
-export function fingersFor(ch: string | null, lang: TypingLanguage = "en", layoutId: string = readKeyboardLayout(lang), geometry: KeyboardGeometry = firstGeometry(lang, layoutId), zones: KeyZones = readKeyZones()): Finger[] {
+export function fingersFor(ch: string | null, lang: TypingLanguage = "en", layoutId: string = readKeyboardLayout(lang), geometry: KeyboardGeometry = firstGeometry(lang, layoutId), zones: KeyZones = readKeyZones(), angleMod: boolean = readAngleMod(lang, layoutId)): Finger[] {
   const hit = keyFor(ch, lang, layoutId);
   if (!hit) return [];
-  const keys = drawn(lang, layoutId, geometry, zones);
+  const keys = drawn(lang, layoutId, geometry, zones, angleMod);
   const fingers = new Set<Finger>();
   for (const stroke of hit.prefix ? [hit.prefix, hit] : [hit]) {
     const finger = keyOn(keys, stroke.key)?.finger;
@@ -381,6 +400,7 @@ export const readKeyboardView = (lang: TypingLanguage = "en"): KeyboardView => {
 // a choice made in another tab reaches this one at once
 if (typeof window !== "undefined") window.addEventListener("storage", (event) => {
   if (event.key === null || event.key === KEY_ZONES_KEY) chosenZones = null;
+  if (event.key === null || event.key?.startsWith(ANGLE_MOD_KEY + ".")) chosenAngles.clear();
   if (event.key === null || event.key?.startsWith(KEYBOARD_LAYOUT_KEY + ".")) for (const lang of Object.keys(chosenLayouts) as TypingLanguage[]) delete chosenLayouts[lang];
 });
 const KEY_ZONES_KEY = "tg_keyboard_zones";
@@ -396,7 +416,34 @@ export const saveKeyZones = (zones: KeyZones): void => {
   try { localStorage.setItem(KEY_ZONES_KEY, zones); } catch { /* unavailable */ }
 };
 
+const ANGLE_MOD_KEY = "tg_keyboard_angle";
+const chosenAngles = new Map<string, boolean>();
+/** whether the layout's authors publish it with the angle mod: the mod is then on until the person switches it off */
+export const defaultAngleMod = (lang: TypingLanguage, layoutId: string): boolean => !!resolveLayout(lang, layoutId).layout.angle;
+/** The angle mod on a staggered keyboard, one choice per language and layout on this browser; the layout's own default otherwise. */
+export const readAngleMod = (lang: TypingLanguage, layoutId: string = readKeyboardLayout(lang)): boolean => {
+  const { id } = resolveLayout(lang, layoutId);
+  const key = `${ANGLE_MOD_KEY}.${lang}.${id}`;
+  const known = chosenAngles.get(key);
+  if (known !== undefined) return known;
+  let on = defaultAngleMod(lang, id);
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved === "1" || saved === "0") on = saved === "1";
+  } catch { /* unavailable */ }
+  chosenAngles.set(key, on);
+  return on;
+};
+export const saveAngleMod = (on: boolean, lang: TypingLanguage, layoutId: string = readKeyboardLayout(lang)): void => {
+  const { id } = resolveLayout(lang, layoutId);
+  const key = `${ANGLE_MOD_KEY}.${lang}.${id}`;
+  chosenAngles.set(key, on);
+  try { localStorage.setItem(key, on ? "1" : "0"); } catch { /* unavailable */ }
+};
+
 const KEYBOARD_LAYOUT_KEY = "tg_typing_layout";
+/** a layout that became another one with the angle mod set: a saved choice of it is turned into that */
+export const RENAMED_LAYOUTS: Readonly<Record<string, { id: string; angle: boolean }>> = { "graphite-angle-kp": { id: "graphite", angle: true } };
 const chosenLayouts: Partial<Record<TypingLanguage, string>> = {};
 /** The letter layout drawn on the keyboard, one per language on this browser; the language's most widespread one by default. */
 export const readKeyboardLayout = (lang: TypingLanguage = "en"): string => {
@@ -405,7 +452,12 @@ export const readKeyboardLayout = (lang: TypingLanguage = "en"): string => {
   let id = DEFAULT_LAYOUTS[lang];
   try {
     const own = localStorage.getItem(KEYBOARD_LAYOUT_KEY + "." + lang);
-    if (own && hasLayout(lang, own)) id = own;
+    const renamed = own && Object.hasOwn(RENAMED_LAYOUTS, own) ? RENAMED_LAYOUTS[own]! : null;
+    if (renamed && hasLayout(lang, renamed.id)) {
+      id = renamed.id;
+      localStorage.setItem(KEYBOARD_LAYOUT_KEY + "." + lang, id);
+      if (localStorage.getItem(`${ANGLE_MOD_KEY}.${lang}.${id}`) === null) saveAngleMod(renamed.angle, lang, id);
+    } else if (own && hasLayout(lang, own)) id = own;
   } catch { /* unavailable */ }
   return (chosenLayouts[lang] = id);
 };

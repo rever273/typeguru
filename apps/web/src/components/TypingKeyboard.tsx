@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from 're
 import { readKeyboardHands, readKeyboardHighlight, readKeyboardSize } from './keyboardSize';
 import { type TypingLanguage } from '@typeguru/contracts';
 import {
+    defaultAngleMod,
     drawn,
     fingersFor,
     firstGeometry,
@@ -268,6 +269,7 @@ export function TypingKeyboard({
     highlight = readKeyboardHighlight(),
     peek = null,
     zones,
+    angle,
     size: fixedSize,
 }: {
     position?: number;
@@ -282,13 +284,15 @@ export function TypingKeyboard({
     peek?: KeyPeek | null;
     /** the finger zones to draw (the person's choice when absent); the blog's figures always use the standard ones */
     zones?: KeyZones;
+    /** the angle mod (the person's choice for the layout when absent) */
+    angle?: boolean;
     /** the drawing's size in percent (the person's choice when absent) */
     size?: number;
 }) {
     const { id: layoutId, layout: physical } = resolveLayout(lang, layout ?? readKeyboardLayout(lang));
     const actualGeometry = physical.geometries.includes(geometry) ? geometry : physical.geometries[0];
     const flat = actualGeometry === 'matrix';
-    const keys = drawn(lang, layoutId, actualGeometry, zones);
+    const keys = drawn(lang, layoutId, actualGeometry, zones, angle);
     const { w: KEYBOARD_W, h: KEYBOARD_H } = sizeOf(keys);
     const shown = peek ? peek.letter : highlight ? next : null;
     const hit = keyFor(shown, lang, layoutId);
@@ -299,7 +303,7 @@ export function TypingKeyboard({
             if (stroke.shift) lit.add(keyOn(keys, stroke.key)?.finger?.startsWith('l') ? 'shift-r' : 'shift-l');
             if (stroke.altGraph) lit.add('alt-r');
         }
-    const fingers = peek || !highlight ? [] : fingersFor(next, lang, layoutId, actualGeometry, zones);
+    const fingers = peek || !highlight ? [] : fingersFor(next, lang, layoutId, actualGeometry, zones, angle);
     const thumb = thumbFor(prev, lang, layoutId);
     // the ergonomic view has a space key under each thumb: both light, as one key
     if (lit.has(' ') && flat) lit.add(SPACE_RIGHT);
@@ -467,7 +471,7 @@ export function KeyMap({
 }) {
     const { id, layout: physical } = resolveLayout('en', layout);
     const at = physical.geometries.includes(geometry) ? geometry : physical.geometries[0];
-    const keys = drawn('en', id, at, 'standard');
+    const keys = drawn('en', id, at, 'standard', defaultAngleMod('en', id));
     const { w, h } = sizeOf(keys);
     return (
         <svg viewBox={`-2 -2 ${w + 4} ${h + 4}`} className="tk-svg tk-map" role="img" aria-label={label} data-layout={id}>

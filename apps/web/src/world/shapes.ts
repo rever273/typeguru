@@ -80,10 +80,22 @@ function make(shape: BlockShape | "canopy" | "portal" | "chestBase" | "chestLid"
       b.profile(0, 10, [[0.38, 0.11], [0.29, 0.19], [0.235, 0.82], [0.38, 0.9]]);
       b.box(-0.4, 0.9, -0.4, 0.4, 1, 0.4, one, -0.04);
       break;
-    case "chimney":
+    case "chimney": {
       b.box(-0.28, 0, -0.28, 0.28, 0.86, 0.28, one);
       b.box(-0.36, 0.86, -0.36, 0.36, 1, 0.36, () => 1);
+      // 2026-12-19: four puffs of smoke (2), built a hundredth of their size inside the cap; the smoke motion (sky.ts) lets them out,
+      // their number in uv.x - 10 (unseen without motion, and their shadow stays inside the cap)
+      for (let k = 0; k < 4; k++) {
+        const puff = new THREE.IcosahedronGeometry(1, 1);
+        const pos = puff.getAttribute("position");
+        for (let i = 0; i < pos.count; i += 3) {
+          const v = (j: number) => new THREE.Vector3().fromBufferAttribute(pos, j).multiplyScalar(0.01).add(new THREE.Vector3(0, 0.93, 0));
+          b.tri(2, v(i), v(i + 1), v(i + 2), () => [10 + k, 0]);
+        }
+        puff.dispose();
+      }
       break;
+    }
     case "arch": {
       const opening = new THREE.Shape();
       opening.moveTo(-0.5, 0);
@@ -522,6 +534,9 @@ const ANIM_PIECES: Readonly<Record<string, readonly PieceDef[]>> = {
   armillary: [{ name: "base", pivot: [0, 0, 0] }, { name: "sphere", pivot: [0, 0.62, 0] }],
   crown: [{ name: "base", pivot: [0, 0, 0] }, { name: "crown", pivot: [0, 0.16, 0] }],
   goldenRing: [{ name: "base", pivot: [0, 0, 0] }, { name: "ring", pivot: [0, 0.49, 0] }],
+  swing: [{ name: "base", pivot: [0, 0, 0] }, { name: "seat", pivot: [0, 0.95, 0] }],
+  well: [{ name: "base", pivot: [0, 0, 0] }, { name: "winch", pivot: [0, 0.74, 0] }, { name: "rope", pivot: [0, 0.74, 0] }, { name: "bucket", pivot: [0, 0.5, 0] }],
+  bicycle: [{ name: "base", pivot: [0, 0, 0] }, { name: "wheelBack", pivot: [-0.27, 0.2, 0], parent: "base" }, { name: "wheelFront", pivot: [0.27, 0.2, 0], parent: "base" }],
 };
 
 const animCache = new Map<string, AnimPart[]>();

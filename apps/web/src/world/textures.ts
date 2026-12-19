@@ -1060,6 +1060,8 @@ function blank(): THREE.DataTexture {
 
 /** whether a surface can be a layer: drawn by a plain lit, opaque material at the usual picture size, without a shader of its own */
 export function layeredSurface(face: Face): boolean {
+  // 2026-12-19: molten rock creeps and breathes in its own material (sky.ts lava), so it is never a layer
+  if (face.p === "lava") return false;
   const m = faceMaterial(face);
   return (
     m instanceof THREE.MeshLambertMaterial &&

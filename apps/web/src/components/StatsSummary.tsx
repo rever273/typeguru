@@ -7,6 +7,8 @@ interface SummaryFigures {
   totalActiveMs: number;
   attempts: number;
   completed: number;
+  /** the Top card counts only completed lessons, so it shows the days with lessons where Statistics shows attempts */
+  activeDays?: number;
   avgWpm: number | null;
   maxWpm: number | null;
   avgAccuracy: number | null;
@@ -35,7 +37,7 @@ export function StatsSummary({ figures: s, unit }: { figures: SummaryFigures; un
       {stat(s.maxWpm === null ? "—" : fmtSpeed(s.maxWpm * 5, unit, false), t("stats.bestSpeed", { unit: u }))}
       {stat(String(s.bestCharStreak ?? "?"), t("stats.streak"), t("stats.streakTitle"))}
       {stat(`${s.openKeys} / ${s.totalKeys}`, t("stats.openKeys"), t("stats.openKeysTitle", { total: s.totalKeys }))}
-      {stat(String(s.attempts), t("stats.attempts"))}
+      {s.activeDays === undefined ? stat(String(s.attempts), t("stats.attempts")) : stat(String(s.activeDays), t("stats.activeDays"), t("stats.activeDaysTitle"))}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TYPING_LANGUAGES, TYPING_PROFILES } from "@typeguru/contracts";
-import { drawn, fingersFor, keyboardLayouts, keyboardViews, keyFor, readKeyboardLayout, saveKeyZones, thumbFor, typedWithAltGraph, typingKeyboardRows } from "../src/components/TypingKeyboard";
+import { defaultAngleMod, drawn, RENAMED_LAYOUTS, fingersFor, keyboardLayouts, keyboardViews, keyFor, readAngleMod, readKeyboardLayout, saveAngleMod, saveKeyZones, thumbFor, typedWithAltGraph, typingKeyboardRows } from "../src/components/TypingKeyboard";
 
 describe("thumb for the space bar", () => {
   it("is on the hand opposite to the previous character", () => {
@@ -41,7 +41,7 @@ describe("letter layouts", () => {
     expect(keyboardViews("en", "standard")).toEqual(["none", "ansi", "iso", "matrix"]);
     expect(keyboardViews("en", "uk")).toEqual(["none", "iso", "matrix"]);
     expect(keyboardViews("ru", "statica")).toEqual(["none", "ansi", "iso", "matrix"]);
-    expect(keyboardViews("en", "colemak-dh")).toEqual(["none", "ansi", "matrix"]);
+    expect(keyboardViews("en", "colemak-dh")).toEqual(["none", "ansi", "iso", "matrix"]);
     // on an ISO board the backslash is beside Enter and left of Z
     expect(fingersFor("\\", "en", "standard", "iso")).toEqual(["rp"]);
     expect(drawn("en", "standard", "iso").filter((k) => k.label === "\\")).toHaveLength(2);
@@ -95,6 +95,48 @@ describe("letter layouts", () => {
       expect(fingersFor("z", "en", "standard", "matrix")).toEqual(["lp"]);
     } finally {
       saveKeyZones("standard");
+    }
+  });
+
+  // the letters of the bottom row, left to right, without the Shift keys
+  const bottom = (lang: "en" | "ru" | "es", layout: string, geometry: "ansi" | "iso", angle: boolean) =>
+    drawn(lang, layout, geometry, "standard", angle).filter((k) => k.y === drawn(lang, layout, geometry, "standard", angle).find((x) => x.id === "shift-l")!.y && !k.id.startsWith("shift")).map((k) => k.label).join("");
+
+  it("swaps the bottom-left keys with the angle mod on any layout, on ANSI and on ISO", () => {
+    expect(bottom("en", "standard", "ansi", false)).toBe("zxcvbnm,./");
+    expect(bottom("en", "standard", "ansi", true)).toBe("xcvbznm,./");
+    expect(bottom("en", "standard", "iso", true)).toBe("zxcvb\\nm,./");
+    expect(bottom("en", "uk", "iso", true)).toBe("zxcvb\\nm,./");
+    expect(bottom("ru", "standard", "ansi", true)).toBe("\u0447\u0441\u043c\u0438\u044f\u0442\u044c\u0431\u044e.");
+    // Colemak-DH is published with the mod: off, it is the plain row; on ISO it matches the published ISO layout
+    expect(bottom("en", "colemak-dh", "ansi", true)).toBe("xcdvzkh,./");
+    expect(bottom("en", "colemak-dh", "ansi", false)).toBe("zxcdvkh,./");
+    expect(bottom("en", "colemak-dh", "iso", true)).toBe("zxcdv\\kh,./");
+    expect(bottom("en", "colemak-dh", "iso", false)).toBe("\\zxcdvkh,./");
+    // Graphite Angle KP was Graphite with the mod: a saved choice of it becomes that
+    expect(keyboardLayouts("en")).not.toContain("graphite-angle-kp");
+    expect(RENAMED_LAYOUTS["graphite-angle-kp"]).toEqual({ id: "graphite", angle: true });
+    // the fingers stay with their columns: Z by the pinky on the extra ISO key, the key it left by the ring finger
+    expect(fingersFor("z", "en", "standard", "iso", "standard", true)).toEqual(["lp"]);
+    expect(fingersFor("x", "en", "standard", "iso", "standard", true)).toEqual(["lr"]);
+    expect(fingersFor("b", "en", "standard", "iso", "standard", true)).toEqual(["li"]);
+    expect(fingersFor("z", "en", "standard", "ansi", "standard", true)).toEqual(["li"]);
+    expect(fingersFor("z", "en", "standard", "matrix", "standard", true)).toEqual(["lp"]);
+  });
+
+  it("starts the angle mod as the layout's authors publish it and keeps the person's choice per layout", () => {
+    expect(defaultAngleMod("en", "colemak-dh")).toBe(true);
+    expect(defaultAngleMod("en", "canary")).toBe(true);
+    expect(defaultAngleMod("en", "standard")).toBe(false);
+    expect(defaultAngleMod("ru", "standard")).toBe(false);
+    expect(readAngleMod("en", "colemak-dh")).toBe(true);
+    saveAngleMod(false, "en", "colemak-dh");
+    try {
+      expect(readAngleMod("en", "colemak-dh")).toBe(false);
+      expect(readAngleMod("en", "canary")).toBe(true);
+      expect(fingersFor("z", "en", "colemak-dh", "ansi")).toEqual(["lp"]);
+    } finally {
+      saveAngleMod(true, "en", "colemak-dh");
     }
   });
 

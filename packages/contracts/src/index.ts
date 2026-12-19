@@ -560,6 +560,8 @@ export const TopProfileSchema = z
     languages: z.array(TypingLanguageSchema),
     attempts: z.number().int(),
     completed: z.number().int(),
+    /** the days (the person's own calendar days) with at least one completed lesson in this layout */
+    activeDays: z.number().int(),
     totalActiveMs: z.number(),
     totalChars: z.number().int(),
     bestCharStreak: z.number().int().nullable(),

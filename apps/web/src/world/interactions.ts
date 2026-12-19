@@ -12,7 +12,8 @@ import { sphereSpark } from "./worldLife";
  * have (a cat, a piano, a vending machine) get nothing: see docs/architecture.md.
  */
 type InteractionKind = "mailbox" | "lamp" | "wallLamp" | "bell" | "fountain" | "door" | "beam" | "stars" | "rocket" | "globe" | "clock" | "chest" | "torch" | "snowman" | "owl" | "robot" | "egg" | "typewriter" | "gift" | "duck" | "balloon" | "mushroom" | "cactus" | "manhole" | "hydrant"
-  | "scooter" | "inkwell" | "streetClock" | "phone" | "vending" | "hourglass" | "gramophone" | "key" | "genie" | "piano" | "carousel" | "armillary" | "crown" | "ring" | "crystal";
+  | "scooter" | "inkwell" | "streetClock" | "phone" | "vending" | "hourglass" | "gramophone" | "key" | "genie" | "piano" | "carousel" | "armillary" | "crown" | "ring" | "crystal"
+  | "swing" | "well" | "fireplace" | "tv" | "honk" | "bicycle" | "birdhouse" | "guitar" | "buoy" | "bed" | "dish" | "cart" | "chimney";
 const KINDS: Record<string, InteractionKind> = {
   mailbox: "mailbox",
   street_lamp: "lamp",
@@ -62,16 +63,35 @@ const KINDS: Record<string, InteractionKind> = {
   crystal_purple: "crystal",
   crystal_blue: "crystal",
   crystal_green: "crystal",
+  // 2026-12-19 (owner's list): more pieces answer a click
+  swing: "swing",
+  water_well: "well",
+  fireplace: "fireplace",
+  wall_tv: "tv",
+  car: "honk",
+  taxi: "honk",
+  van: "honk",
+  bicycle: "bicycle",
+  birdhouse: "birdhouse",
+  wall_guitar: "guitar",
+  buoy: "buoy",
+  bed: "bed",
+  satellite_dish: "dish",
+  food_cart: "cart",
+  chimney_brick: "chimney",
+  chimney_stone: "chimney",
+  chimney_dark: "chimney",
 };
 export const interactionOf = (type: string | undefined): InteractionKind | undefined => (type ? KINDS[type] : undefined);
 export const COOLDOWN_MS = 2500;
 export const MAX_EFFECTS = 6;
 const LENGTH: Record<InteractionKind, number> = { mailbox: 2, lamp: 1.4, wallLamp: 1.4, bell: 2.4, fountain: 2.2, door: 1.8, beam: 5, stars: 2.5, rocket: 2.2, globe: 2.4, clock: 2, chest: 3.6, torch: 1.8, snowman: 2.4, owl: 2.8, robot: 2, egg: 2.4, typewriter: 2, gift: 3.4, duck: 2.6, balloon: 3.2, mushroom: 2.2, cactus: 2.8, manhole: 2.4, hydrant: 2.4,
-  scooter: 2.6, inkwell: 3, streetClock: 2.8, phone: 2.6, vending: 2.8, hourglass: 3.2, gramophone: 3.2, key: 3, genie: 3.4, piano: 3, carousel: 3.6, armillary: 3, crown: 3, ring: 3, crystal: 3.4 };
+  scooter: 2.6, inkwell: 3, streetClock: 2.8, phone: 2.6, vending: 2.8, hourglass: 3.2, gramophone: 3.2, key: 3, genie: 3.4, piano: 3, carousel: 3.6, armillary: 3, crown: 3, ring: 3, crystal: 3.4,
+  swing: 3.2, well: 3.2, fireplace: 2.6, tv: 2.6, honk: 1.8, bicycle: 2.4, birdhouse: 3.2, guitar: 2.6, buoy: 2.4, bed: 3.2, dish: 2.4, cart: 2.6, chimney: 2.4 };
 /** pieces drawn in moving parts while they play: the standing block is hidden and its own pieces (same surfaces) stand in for it */
 /** the armillary sphere's axis, tilted as in its shape (shapes.ts) */
 const ARMILLARY_AXIS = new THREE.Vector3(-Math.sin(0.41), Math.cos(0.41), 0);
-const IN_PARTS = new Set<InteractionKind>(["chest", "owl", "bell", "duck", "gift", "balloon", "mushroom", "cactus", "manhole", ...(["scooter", "inkwell", "streetClock", "phone", "vending", "hourglass", "gramophone", "key", "genie", "piano", "carousel", "armillary", "crown", "ring"] as const)]);
+const IN_PARTS = new Set<InteractionKind>(["chest", "owl", "bell", "duck", "gift", "balloon", "mushroom", "cactus", "manhole", ...(["scooter", "inkwell", "streetClock", "phone", "vending", "hourglass", "gramophone", "key", "genie", "piano", "carousel", "armillary", "crown", "ring", "swing", "well", "bicycle"] as const)]);
 
 /** the parts of an opening chest that move: the lid on its hinge, the straw lining, the thing that comes out and its small extras */
 interface ChestFx {
@@ -339,7 +359,8 @@ export class Interactions {
       case "gramophone":
       case "piano":
       case "carousel":
-        // notes float up from the horn, the lid or the canopy
+      case "guitar":
+        // notes float up from the horn, the lid, the canopy or the strings
         for (let i = 0; i < 6; i++) {
           // a note head and its stem (the stem is sized in the head's units)
           const note = this.part(e, i % 4 ? 0x1e1e22 : 0xd9a520, 0.06, 0.05, 0.02, 0, -5, 0, 0.95);
@@ -431,6 +452,74 @@ export class Interactions {
         // the egg glows warm through its cracks and puffs of smoke rise from it
         this.part(e, 0xff8a3a, 0.62, 0.9, 0.62, 0, 0.4, 0, 0.35);
         for (let i = 0; i < 5; i++) this.part(e, 0xb9b0b8, 0.1, 0.1, 0.1, 0, 0.8, 0, 0.5);
+        break;
+      case "well":
+        // drops fall from the bucket as it comes up
+        for (let i = 0; i < 8; i++) this.part(e, i % 2 ? 0x8fd4ff : 0xdff4ff, 0.03, 0.03, 0.03, 0, -5, 0, 0.9);
+        break;
+      case "fireplace":
+        // the fire flares up, sparks fly up the chimney and a puff of smoke rolls out under the mantel
+        this.part(e, 0xffb347, 0.42, 0.34, 0.26, 0, 0.2, -0.17, 0.45);
+        for (let i = 0; i < 8; i++) this.part(e, i % 2 ? 0xffd45e : 0xff7a1f, 0.03, 0.03, 0.03, 0, -5, 0);
+        for (let i = 0; i < 2; i++) this.part(e, 0x8a8580, 0.12, 0.12, 0.12, 0, -5, 0, 0.5);
+        break;
+      case "tv": {
+        // the screen flashes white, then shows colour bars that roll, then a bright line closes it
+        this.part(e, 0xffffff, 0.78, 0.42, 0.004, 0, 0.55, -0.441, 0.9);
+        const bars = [0xffffff, 0xf2e94a, 0x4ae8f2, 0x4ad86a, 0xe84ad8, 0xe84a4a];
+        bars.forEach((c, i) => this.part(e, c, 0.13, 0.42, 0.004, -0.325 + i * 0.13, 0.55, -0.44, 0.95));
+        break;
+      }
+      case "honk":
+        // the headlights flash, rings of the horn spread ahead and a puff of exhaust comes out behind
+        for (const z of [-0.165, 0.165]) this.part(e, 0xfff6c8, 0.08, 0.09, 0.12, 0.5, 0.255, z, 0.8);
+        for (let i = 0; i < 3; i++) this.ring(e, 0xffffff, 0.16, 0.55, 0.3, 0, 0.7);
+        for (let i = 0; i < 3; i++) this.part(e, 0xd8d6d2, 0.08, 0.08, 0.08, -0.5, 0.14, 0.15, 0.6);
+        break;
+      case "bicycle":
+        // the bell on the handlebar rings
+        for (let i = 0; i < 2; i++) this.ring(e, 0xffe28a, 0.06, 0.2, 0.6, 0.13);
+        break;
+      case "birdhouse": {
+        // a little bird hops out of the round door, flies a loop in front of the house and slips back in
+        const bird = new THREE.Group();
+        e.group.add(bird);
+        this.part(e, 0x5a8fd6, 0.07, 0.06, 0.1, 0, 0, 0, 1, bird);
+        this.part(e, 0x5a8fd6, 0.055, 0.055, 0.055, 0, 0.04, 0.05, 1, bird);
+        this.part(e, 0xff9a2a, 0.02, 0.02, 0.035, 0, 0.035, 0.09, 1, bird);
+        this.part(e, 0xf2e8d8, 0.05, 0.03, 0.06, 0, -0.012, 0.01, 1, bird);
+        for (const s of [-1, 1]) this.part(e, 0x3f6fb6, 0.09, 0.01, 0.06, s * 0.07, 0.01, 0, 1, bird).userData.wing = s;
+        for (let i = 0; i < 2; i++) this.part(e, 0xffd36a, 0.05, 0.05, 0.05, 0, -5, 0, 0.9);
+        break;
+      }
+      case "buoy":
+        // its light flashes and the rings of its bell spread over the water
+        this.part(e, 0xfff1b8, 0.24, 0.2, 0.24, 0, 1.35, 0, 0.6);
+        for (let i = 0; i < 3; i++) this.ring(e, 0xffffff, 0.3, 0, 0.88, 0, 0.6);
+        break;
+      case "bed":
+        // three Zs float up from the pillow
+        for (let i = 0; i < 3; i++) {
+          const z = new THREE.Group();
+          e.group.add(z);
+          this.part(e, 0x5b6fd6, 1, 0.18, 0.18, 0, 0.5, 0, 1, z);
+          this.part(e, 0x5b6fd6, 1, 0.18, 0.18, 0, -0.5, 0, 1, z);
+          this.part(e, 0x5b6fd6, 1.2, 0.18, 0.18, 0, 0, 0, 1, z).rotation.z = Math.atan2(1, 1);
+        }
+        break;
+      case "dish": {
+        // rings of signal leave the dish along its axis
+        const axis = new THREE.Vector3(-Math.sin(0.9), Math.cos(0.9), 0);
+        for (let i = 0; i < 4; i++) this.ring(e, 0x8af4ff, 0.2, 0, 0.58, -0.25, 0.7).quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), axis);
+        break;
+      }
+      case "cart":
+        // steam rises from the food under the canopy
+        for (let i = 0; i < 5; i++) this.part(e, 0xf4f4f0, 0.1, 0.1, 0.1, 0, -5, 0, 0.5);
+        break;
+      case "chimney":
+        // a big burst of smoke
+        for (let i = 0; i < 6; i++) this.part(e, 0xdcdad6, 0.2, 0.2, 0.2, 0, -5, 0, 0.6);
         break;
       case "typewriter":
         // keys jump up one after another, and the bell rings
@@ -871,7 +960,8 @@ export class Interactions {
       }
       case "gramophone":
       case "piano":
-      case "carousel": {
+      case "carousel":
+      case "guitar": {
         const R = e.rep ?? {};
         const env = Math.sin(Math.PI * k) ** 0.5;
         if (e.kind === "gramophone") {
@@ -881,7 +971,7 @@ export class Interactions {
         } else if (e.kind === "piano") {
           // the lid bounces to the music
           if (R.lid) R.lid.rotation.z = 0.1 * Math.abs(Math.sin(e.t * 7)) * env;
-        } else {
+        } else if (e.kind === "carousel") {
           // the ride turns one and a half times, the horses going up and down their poles
           const spin = THREE.MathUtils.smoothstep(k, 0, 1);
           if (R.base) R.base.rotation.y = 2 * Math.PI * 1.5 * spin;
@@ -891,7 +981,7 @@ export class Interactions {
           }
         }
         // the notes rise from the horn's mouth, over the lid or round the canopy
-        const from = e.kind === "gramophone" ? [0.07, 0.72, 0.16] : e.kind === "piano" ? [0, 0.8, 0] : [0, 0.95, 0];
+        const from = e.kind === "gramophone" ? [0.07, 0.72, 0.16] : e.kind === "piano" ? [0, 0.8, 0] : e.kind === "guitar" ? [0, 0.4, -0.36] : [0, 0.95, 0];
         p.forEach((m, i) => {
           if (i % 2) return;
           const n = i / 2;
@@ -1077,6 +1167,154 @@ export class Interactions {
         });
         break;
       }
+      case "swing": {
+        // the seat swings out high and the swing dies away
+        const R = e.rep ?? {};
+        if (R.seat) R.seat.rotation.x = 0.75 * Math.sin(2 * Math.PI * 1.6 * k) * (1 - k) ** 1.2 * Math.min(1, k * 8);
+        break;
+      }
+      case "well": {
+        // the winch turns, the bucket comes up full and goes back down, dripping
+        const R = e.rep ?? {};
+        const up = 0.16 * Math.sin(Math.PI * THREE.MathUtils.smoothstep(k, 0.05, 0.95));
+        if (R.winch) R.winch.rotation.x = up / 0.03;
+        if (R.bucket) R.bucket.position.y = 0.5 + up;
+        if (R.rope) R.rope.scale.y = Math.max(0.05, (0.19 - up) / 0.19);
+        p.forEach((m, i) => {
+          const s = (k * 3 + i / p.length) % 1;
+          m.visible = up > 0.05;
+          m.position.set(Math.sin(i * 2.3) * 0.04, 0.46 + up - s * (0.08 + up), Math.cos(i * 1.9) * 0.04);
+          opacity(m, 0.9 * (1 - s));
+        });
+        break;
+      }
+      case "fireplace": {
+        opacity(p[0]!, (0.3 + 0.2 * Math.sin(e.t * 17) * Math.sin(e.t * 7)) * fade);
+        p[0]!.scale.y = 0.34 * (1 + 0.25 * Math.sin(e.t * 13));
+        p.slice(1, 9).forEach((m, i) => {
+          const s = (k * 2.2 + i / 8) % 1;
+          m.position.set(Math.sin(i * 2.7 + s * 4) * 0.12, 0.2 + s * 0.32, -0.2 + Math.cos(i * 1.3) * 0.05);
+          m.visible = k < 0.9;
+          m.scale.setScalar(0.03 * (1 - s));
+        });
+        p.slice(9).forEach((m, i) => {
+          const s = Math.min(1, Math.max(0, (k - 0.2 - i * 0.15) / 0.6));
+          m.visible = s > 0 && s < 1;
+          m.position.set((i - 0.5) * 0.15, 0.5 + s * 0.15, 0.05 + s * 0.35);
+          m.scale.setScalar(0.1 + 0.2 * s);
+          opacity(m, 0.45 * (1 - s));
+        });
+        break;
+      }
+      case "tv": {
+        const on = THREE.MathUtils.smoothstep(k, 0.05, 0.15);
+        opacity(p[0]!, 0.9 * (1 - on) * (k < 0.15 ? 1 : 0) + (k > 0.9 ? 0.9 * Math.sin(Math.PI * (k - 0.9) / 0.1) : 0));
+        p[0]!.scale.y = k > 0.9 ? 0.42 * (1 - (k - 0.9) / 0.1) + 0.01 : 0.42;
+        p.slice(1).forEach((m, i) => {
+          m.visible = k > 0.12 && k < 0.9;
+          // the bars roll sideways once, slowly
+          const x = (((-0.325 + i * 0.13 + 0.39 + k * 0.4) % 0.78) + 0.78) % 0.78 - 0.39;
+          m.position.x = x;
+          opacity(m, 0.9);
+        });
+        break;
+      }
+      case "honk": {
+        const flash = (Math.sin(2 * Math.PI * 2 * k) > 0 && k < 0.7) ? 1 : 0;
+        p.slice(0, 2).forEach((m) => opacity(m, 0.85 * flash));
+        p.slice(2, 5).forEach((m, i) => {
+          const r = Math.min(1, Math.max(0, (k - i * 0.12) / 0.5));
+          m.visible = r > 0 && r < 1;
+          m.rotation.y = Math.PI / 2;
+          m.position.x = 0.55 + r * 0.3;
+          m.scale.setScalar(1 + r * 2);
+          opacity(m, 0.7 * (1 - r));
+        });
+        p.slice(5).forEach((m, i) => {
+          const s = Math.min(1, Math.max(0, (k - i * 0.1) / 0.7));
+          m.visible = s > 0 && s < 1;
+          m.position.set(-0.52 - s * 0.35, 0.14 + s * 0.2, 0.15 + Math.sin(i * 2) * 0.05);
+          m.scale.setScalar(0.06 + 0.16 * s);
+          opacity(m, 0.55 * (1 - s));
+        });
+        break;
+      }
+      case "bicycle": {
+        // it rolls ahead and back, its wheels turning; the bell rings at the start
+        const R = e.rep ?? {};
+        const d = 0.18 * Math.sin(2 * Math.PI * k) * (1 - 0.3 * k);
+        if (R.base) R.base.position.x = d;
+        for (const w of [R.wheelBack, R.wheelFront]) if (w) w.rotation.z = -d / 0.19;
+        p.forEach((m, i) => {
+          const r = Math.min(1, Math.max(0, (k - i * 0.08) / 0.3));
+          m.visible = r > 0 && r < 1;
+          m.position.x = 0.2 + d;
+          m.scale.setScalar(1 + r * 2.5);
+          opacity(m, 0.7 * (1 - r));
+        });
+        break;
+      }
+      case "birdhouse": {
+        // out of the door, a loop ahead of the house, back in
+        const sm = THREE.MathUtils.smoothstep;
+        const out = sm(k, 0.05, 0.25) * (1 - sm(k, 0.8, 0.97));
+        const a = 2 * Math.PI * sm(k, 0.25, 0.8);
+        const bird = p[0]!.parent!;
+        bird.visible = k > 0.04 && k < 0.97;
+        bird.position.set(0.22 * Math.sin(a) * out, 0.58 + 0.12 * (1 - Math.cos(a)) * out * 0.5 + 0.05 * out, -0.1 + 0.32 * out);
+        bird.rotation.y = a > 0 && a < 2 * Math.PI ? Math.cos(a) * 0.9 : 0;
+        const flap = Math.sin(e.t * 40) * 0.8 * out;
+        p.slice(4, 6).forEach((m) => (m.rotation.z = (m.userData.wing as number) * flap));
+        p.slice(6).forEach((m, i) => {
+          const s = Math.min(1, Math.max(0, (k - 0.3 - i * 0.2) / 0.4));
+          m.visible = s > 0 && s < 1;
+          m.position.set(0.1 + 0.1 * i, 0.8 + s * 0.3, 0.1);
+          m.scale.setScalar(0.05 * Math.sin(Math.PI * s));
+        });
+        break;
+      }
+      case "buoy": {
+        opacity(p[0]!, (Math.sin(2 * Math.PI * 3 * k) > 0 ? 0.7 : 0.1) * fade);
+        p.slice(1).forEach((m, i) => {
+          const r = (k * 1.5 + i / 3) % 1;
+          m.rotation.x = Math.PI / 2;
+          m.scale.setScalar(1 + r * 3);
+          opacity(m, 0.55 * (1 - r) * fade);
+        });
+        break;
+      }
+      case "bed":
+        p.forEach((m, i) => {
+          if (i % 3) return;
+          const z = m.parent!;
+          const s = Math.min(1, Math.max(0, (k - (i / 3) * 0.22) / 0.6));
+          z.visible = s > 0 && s < 1;
+          z.position.set(0.1 + 0.15 * s + 0.04 * Math.sin(s * 9), 0.5 + s * 0.6, -0.3 + 0.1 * s);
+          z.scale.setScalar(0.05 + 0.06 * s);
+          z.rotation.y = -0.3;
+          for (const part of z.children) opacity(part as THREE.Mesh, Math.sin(Math.PI * s));
+        });
+        break;
+      case "dish":
+        p.forEach((m, i) => {
+          const r = Math.min(1, Math.max(0, (k * 1.4 - i * 0.18)));
+          m.visible = r > 0 && r < 1;
+          m.position.set(-Math.sin(0.9) * r * 0.9, 0.58 + Math.cos(0.9) * r * 0.9, -0.25);
+          m.scale.setScalar(1 + r * 1.5);
+          opacity(m, 0.7 * (1 - r));
+        });
+        break;
+      case "cart":
+      case "chimney":
+        p.forEach((m, i) => {
+          const s = Math.min(1, Math.max(0, (k * 1.3 - i * (e.kind === "cart" ? 0.12 : 0.07))));
+          m.visible = s > 0 && s < 1;
+          if (e.kind === "cart") m.position.set((i - 2) * 0.12 + Math.sin(s * 6 + i) * 0.04, 0.68 + s * 0.6, Math.cos(i * 1.7) * 0.08);
+          else m.position.set(Math.sin(i * 2.4) * 0.15 * s, 1.05 + s * 1.3, Math.cos(i * 2.4) * 0.15 * s);
+          m.scale.setScalar((e.kind === "cart" ? 0.06 + 0.12 * s : 0.15 + 0.3 * s));
+          opacity(m, (e.kind === "cart" ? 0.5 : 0.65) * (1 - s));
+        });
+        break;
       case "typewriter": {
         p.slice(0, 6).forEach((m, i) => {
           const s = Math.min(1, Math.max(0, (k * 2 - i * 0.08) % 1));

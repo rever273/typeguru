@@ -73,6 +73,7 @@ const world = {
       structure: "用相连的方块搭出台阶或拐角",
     },
     guestBlocks: "访客剩余放置次数：{{n}}",
+    guestPractice: "练习打字赚取积分，即可开始建造",
     guestLimit: "登录即可继续建造。你的方块和练习进度会转入账户。",
     guestOwnOnly: "访客只能移除自己放置的方块。",
     guestPractise: "完成一节打字课即可获得建造积分。",
@@ -650,7 +651,8 @@ const world = {
         "occupied": "{{x}}, {{y}}, {{z}} 处的“{{name}}”挡住了。",
         "foreign": "{{x}}, {{y}}, {{z}} 处别人的“{{name}}”挡住了。",
         "monument": "{{x}}, {{z}} 处是纪念碑用地。",
-        "yard": "院子里 {{x}}, {{y}}, {{z}} 处有“{{name}}”。"
+        "yard": "院子里 {{x}}, {{y}}, {{z}} 处有“{{name}}”。",
+        "support": "{{x}}, {{y}}, {{z}} 处没有支撑：建筑会悬在空中。"
       },
       "rotate": "旋转",
       "cancel": "取消",

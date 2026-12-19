@@ -1221,50 +1221,71 @@ kbd {
     }
 }
 /* per-key progress heatmap: sessions left to right, keys top to bottom */
+/* the letters, the scrolling lessons and the totals stand side by side; every row has the same whole-pixel height and gap, so the three
+   columns line up and no cell edge falls on a letter */
+.keys-progress-body {
+    --kp-row: 15px;
+    --kp-gap: 2px;
+    display: flex;
+    gap: 4px;
+    align-items: flex-start;
+}
+.keys-progress-col {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    gap: var(--kp-gap);
+}
 .keys-progress-scroll {
+    flex: 1 1 auto;
+    min-width: 0;
     overflow-x: auto;
 }
 .keys-progress-grid {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--kp-gap);
     width: max-content;
     min-width: 100%;
 }
 .keys-progress-row {
     display: flex;
     gap: 2px;
-    align-items: stretch;
 }
 .keys-progress-letter {
-    flex: 0 0 1.4rem;
-    font-size: 0.8rem;
-    line-height: 1;
-    align-self: center;
-    text-transform: uppercase;
-    /* the letters stay at both edges while the lessons scroll under them */
-    position: sticky;
-    left: 0;
-    z-index: 1;
-    align-self: stretch;
     display: flex;
     align-items: center;
-    background: var(--surface);
+    width: 1.1rem;
+    height: var(--kp-row);
+    font-size: 0.8rem;
+    line-height: 1;
+    text-transform: uppercase;
     color: color-mix(in srgb, currentColor 80%, transparent);
-}
-.keys-progress-letter-end {
-    left: auto;
-    right: 0;
-    justify-content: flex-end;
 }
 .keys-progress-cell {
     flex: 1 1 0;
     min-width: 0.9rem;
-    height: 0.95rem;
+    height: var(--kp-row);
     border-radius: 2px;
 }
 .keys-progress-cell.empty {
     background: rgba(128, 138, 156, 0.18);
+}
+/* the total of each key: a wider cell set apart from the lessons, the letter after it */
+.keys-progress-totals {
+    padding-left: 6px;
+    border-left: 1px solid var(--border);
+}
+.keys-progress-total-row {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+}
+.keys-progress-cell.keys-progress-total {
+    flex: 0 0 1.6rem;
+}
+.keys-progress-total-row .keys-progress-letter {
+    justify-content: flex-end;
 }
 .keys-progress-switch {
     margin: 0.3rem 0 0.6rem;

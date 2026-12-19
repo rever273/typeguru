@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { defaultRecipe, planHome, compatibleTypes } from "@typeguru/core";
 import { IDEAS } from "../src/world/ideas";
-import { ideaTry, homeTry, centreOf, type FitWorld } from "../src/world/homeFit";
+import { ideaTry, homeTry, centreOf, evaluateFit, standLevel, type FitWorld } from "../src/world/homeFit";
 import { applyPalette, guideView, paletteChoices } from "../src/world/guide";
 
 type Cells = Record<string, { type: string; mine: boolean }>;
@@ -184,4 +184,43 @@ it("guides a roof across a gap using side contact and distinguishes missing supp
   expect(next(world({}))).toMatchObject({ kind: "blocked", type: "red_brick", reason: "NO_SUPPORT", y: 3 });
   expect(next(world({ "41,3,40": { type: "red_brick", mine: true } }))).toMatchObject({ kind: "block", x: 40, y: 3, z: 40 });
   expect(next({ ...world({}), known: () => false }).kind).toBe("loading");
+
+});
+
+describe("an idea on a raised surface", () => {
+  it("an idea stands on a raised platform: its first level sits on the platform, and every column of it needs something to stand on", () => {
+    const plan = lighthouse();
+    const [cx, cz] = centreOf(plan);
+    const platform: Cells = {};
+    for (const [x, z] of plan.land) platform[`${x + at.x - cx},1,${z + at.z - cz}`] = { type: "stone", mine: false };
+    const raised = { ...at, y: 1 };
+    const view = guideView(plan, raised, world(platform), 0, "missing", null);
+    expect(view.report.tone).toBe("ok");
+    expect(Math.min(...view.report.ghost.map((g) => g.y))).toBe(2);
+    expect(view.next).toMatchObject({ kind: "block", y: 2 });
+    // on the ground the same platform is in the way
+    expect(evaluateFit(plan, at, world(platform), 0).tone).toBe("bad");
+    // a column of the platform missing: the plan would hang over it
+    const [first] = plan.land;
+    const holed = { ...platform };
+    delete holed[`${first![0] + at.x - cx},1,${first![1] + at.z - cz}`];
+    const hanging = evaluateFit(plan, raised, world(holed), 0);
+    expect(hanging.tone).toBe("bad");
+    expect(hanging.obstructions[0]).toMatchObject({ kind: "support", y: 1 });
+    // the plan built on the platform finishes the guide
+    const built: Cells = { ...platform };
+    for (const e of plan.elements) built[`${e.x + at.x - cx},${e.y + 1},${e.z + at.z - cz}`] = { type: e.type, mine: true };
+    expect(guideView(plan, raised, world(built), 0, "missing", null).next.kind).toBe("done");
+    // a home ignores the level: it always stands on the ground
+    const home = homeTry(defaultRecipe("cottage"));
+    expect(evaluateFit(home, { ...at, y: 3 }, world({}), 0).ghost.some((g) => g.y === 1)).toBe(true);
+  });
+
+  it("the surface under the pointer: a cube carries, a plant or a floor tile does not, the top of the world is a limit", () => {
+    const column: Record<number, string> = { 1: "stone", 2: "stone", 3: "solar_panel" };
+    expect(standLevel((y) => column[y], 2, 10)).toBe(2);
+    expect(standLevel((y) => column[y], 3, 10)).toBe(2);
+    expect(standLevel(() => undefined, 1, 10)).toBe(0);
+    expect(standLevel(() => "stone", 60, 10)).toBeLessThanOrEqual(60 - 10);
+  });
 });

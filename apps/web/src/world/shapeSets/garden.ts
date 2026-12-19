@@ -45,8 +45,10 @@ export function gardenShape(b: Builder, shape: string): boolean {
         rodIn(b, 0, new THREE.Vector3(x, 0, 0.34), new THREE.Vector3(x * 0.95, 0.96, 0), 0.025);
       }
       rodIn(b, 0, new THREE.Vector3(-0.45, 0.96, 0), new THREE.Vector3(0.45, 0.96, 0), 0.028);
+      b.part("seat");
       for (const x of [-0.15, 0.15]) rodIn(b, 0, new THREE.Vector3(x, 0.95, 0), new THREE.Vector3(x, 0.33, 0), 0.006);
       b.box(-0.18, 0.3, -0.07, 0.18, 0.34, 0.07, () => 1);
+      b.part("base");
       break;
     case "slide": {
       // a ladder and a platform (1) at the back, a chute (0) with side rails (1) down to the front
@@ -68,9 +70,13 @@ export function gardenShape(b: Builder, shape: string): boolean {
       // a stone ring (0), two posts, a winch and a bucket (1) under a little roof (2)
       b.profile(0, 14, [[0, 0], [0.42, 0], [0.4, 0.45], [0.31, 0.45], [0.31, 0.38], [0, 0.38]]);
       for (const x of [-0.37, 0.37]) b.box(x - 0.035, 0.38, -0.035, x + 0.035, 0.92, 0.035, () => 1);
+      b.part("winch");
       b.mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.74, 6), 1, at(0, 0.74, 0, 1, 1, 1, 0, Math.PI / 2));
+      b.part("rope");
       rodIn(b, 1, new THREE.Vector3(0, 0.74, 0), new THREE.Vector3(0, 0.55, 0), 0.005);
+      b.part("bucket");
       b.mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.09, 8), 1, at(0, 0.5, 0));
+      b.part("base");
       for (const s of [-1, 1]) b.mesh(new THREE.BoxGeometry(0.3, 0.025, 0.56), 2, at(s * 0.13, 0.98, 0, 1, 1, 1, 0, -s * 0.6));
       break;
     case "signpost":

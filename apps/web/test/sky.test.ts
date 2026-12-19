@@ -53,10 +53,15 @@ describe("TypeWorld sky: daylight, wind and boats", () => {
     expect(of("traffic_light")).toEqual(["stop:light", "ready:light", "go:light"]);
     expect(of("banner_red")).toEqual(["flag:plain", "flag:metal"]);
     expect(of("window_white")).toEqual(["windows:window"]);
-    const glowing = new Set(["flame", "rings", "glow", "blink", "swirl", "stop", "ready", "go"]);
+    // the lights that only change brightness belong to glowing faces
+    const brightness = new Set(["flame", "rings", "glow", "blink", "swirl", "stop", "ready", "go", "flicker", "twinkle", "baubles", "neon"]);
     for (const x of parts) {
-      if (x.motion === "sway" || x.motion === "bob") continue;
-      expect(glowing.has(x.motion!), `${x.id} ${x.motion} on ${x.p}`).toBe(["flame", "light", "portal"].includes(x.p));
+      if (brightness.has(x.motion!)) expect(["flame", "light", "portal"].includes(x.p), `${x.id} ${x.motion} on ${x.p}`).toBe(true);
     }
+    // the owner's list of 2026-12-19: water, smoke, fans, awnings, sails, lava and car paint move too
+    expect(of("fountain")).toEqual(["water:glass"]);
+    expect(of("chimney_brick")).toContain("smoke:plain");
+    expect(of("car")).toContain("paint:plain");
+    expect(parts.some((x) => x.motion === "lava")).toBe(true);
   });
 });

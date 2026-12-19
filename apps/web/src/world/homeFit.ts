@@ -1,4 +1,4 @@
-import { WORLD, blockType, isWallDecor, planHome, roleOfType, satisfies, turnElements, type HomeRecipe, type PlanElement } from "@typeguru/core";
+import { WORLD, blockType, isFlat, isTopless, isWallDecor, planHome, roleOfType, satisfies, turnElements, type HomeRecipe, type PlanElement } from "@typeguru/core";
 import type { Idea } from "./ideas";
 
 /**
@@ -65,7 +65,7 @@ export interface FitWorld {
 export type FitTone = "ok" | "warn" | "bad" | "unknown";
 
 export interface Obstruction {
-  kind: "plot" | "occupied" | "foreign" | "monument" | "yard";
+  kind: "plot" | "occupied" | "foreign" | "monument" | "yard" | "support";
   x: number;
   y: number;
   z: number;
@@ -102,6 +102,34 @@ export interface FitReport {
 
 const SHOWN_OBSTRUCTIONS = 3;
 
+/** where a plan is tried: the cell its centre stands on and, for an ordinary idea, the level of the surface it stands on (0 = the ground) */
+export interface PlanAnchor {
+  x: number;
+  z: number;
+  /** an idea may stand on a raised surface (a platform somebody built): its first level is then y + 1; a home always stands on the ground */
+  y?: number;
+}
+
+/** the level a plan's own y = 0 sits at in the world */
+export function liftOf(plan: Pick<TryPlan, "kind">, anchor: PlanAnchor): number {
+  return plan.kind === "idea" ? Math.max(0, Math.floor(anchor.y ?? 0)) : 0;
+}
+
+/** a block a plan can stand on: a whole cube (not a floor tile, a slab, a roof, a plant or a piece of furniture) */
+export function carries(type: string | undefined): boolean {
+  return !!type && blockType(type)?.shape === "cube" && !isFlat(type) && !isTopless(type);
+}
+
+/**
+ * The surface under the pointer an idea would stand on: the block pointed at when it can carry, else the first one below it that can (or
+ * the ground); never so high that the plan would rise above the world's top.
+ */
+export function standLevel(typeAt: (y: number) => string | undefined, y: number, height: number): number {
+  let level = Math.min(y, WORLD.maxY - height);
+  while (level > 0 && !carries(typeAt(level))) level--;
+  return Math.max(0, level);
+}
+
 /** the plan's own origin at its centre: the anchor is the cell under the pointer */
 export function centreOf(plan: Pick<TryPlan, "land" | "optionalLand">): [number, number] {
   const all = [...plan.land, ...plan.optionalLand];
@@ -110,8 +138,9 @@ export function centreOf(plan: Pick<TryPlan, "land" | "optionalLand">): [number,
   return [Math.floor((Math.min(...xs) + Math.max(...xs)) / 2), Math.floor((Math.min(...zs) + Math.max(...zs)) / 2)];
 }
 
-export function evaluateFit(plan: TryPlan, anchor: { x: number; z: number }, world: FitWorld, balance: number): FitReport {
+export function evaluateFit(plan: TryPlan, anchor: PlanAnchor, world: FitWorld, balance: number): FitReport {
   const [cx, cz] = centreOf(plan);
+  const lift = liftOf(plan, anchor);
   const ox = anchor.x - cx;
   const oz = anchor.z - cz;
   const grassCost = blockType("grass")?.cost ?? 10;
@@ -153,6 +182,20 @@ export function evaluateFit(plan: TryPlan, anchor: { x: number; z: number }, wor
   for (const [x, z] of plan.land) check(x, z, true, false);
   for (const [x, z] of plan.optionalLand) check(x, z, false, false);
   for (const [x, z] of plan.yard) check(x, z, false, true);
+  // on a raised surface every column of the plan's first level needs a block under it to stand on (the ground below still carries it all)
+  if (lift > 0) {
+    const under = new Set<string>();
+    for (const e of plan.elements) {
+      if (e.y !== 1) continue;
+      const wx = e.x + ox;
+      const wz = e.z + oz;
+      const col = `${wx},${wz}`;
+      if (under.has(col) || !world.known(wx, wz)) continue;
+      under.add(col);
+      const b = world.at(wx, lift, wz);
+      if (!b || !carries(b.type)) note({ kind: "support", x: wx, y: lift, z: wz, ...(b ? { type: b.type } : {}) }, col);
+    }
+  }
 
   // the elements: a compatible block of this person's own already standing counts as placed; anything else in the cell is in the way
   let total = 0;
@@ -163,8 +206,9 @@ export function evaluateFit(plan: TryPlan, anchor: { x: number; z: number }, wor
   for (const e of plan.elements) {
     const wx = e.x + ox;
     const wz = e.z + oz;
+    const wy = e.y + lift;
     if (!world.known(wx, wz)) continue;
-    const found = world.at(wx, e.y, wz, isWallDecor(e.type) ? e.rot : undefined);
+    const found = world.at(wx, wy, wz, isWallDecor(e.type) ? e.rot : undefined);
     const cost = blockType(e.type)?.cost ?? 0;
     if (e.required) total++;
     if (found && satisfies(e, found.type) && found.mine) {
@@ -173,13 +217,13 @@ export function evaluateFit(plan: TryPlan, anchor: { x: number; z: number }, wor
     }
     if (found && (plan.kind === "idea" || !(blockType(found.type)?.cat === "decor" && blockType(e.type)?.cat === "decor"))) {
       if (e.required) {
-        note({ kind: found.mine ? "occupied" : "foreign", x: wx, y: e.y, z: wz, type: found.type }, `${wx},${wz}`);
-        wrong.push({ x: wx, y: e.y, z: wz, type: found.type });
+        note({ kind: found.mine ? "occupied" : "foreign", x: wx, y: wy, z: wz, type: found.type }, `${wx},${wz}`);
+        wrong.push({ x: wx, y: wy, z: wz, type: found.type });
       }
       continue;
     }
     if (e.required) structure += cost;
-    ghost.push({ x: wx, y: e.y, z: wz, type: e.type, rot: e.rot, required: e.required });
+    ghost.push({ x: wx, y: wy, z: wz, type: e.type, rot: e.rot, required: e.required });
   }
 
   // missing ground: a missing area is reachable when a cell of it touches existing ground (land grows from the shore, one cell at a time)

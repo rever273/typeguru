@@ -582,7 +582,7 @@ describe("GET /api/v1/top/profile", () => {
     const card = await raw(app, "GET", `/api/v1/top/profile?seed=${seed}`);
     expect(card.status).toBe(200);
     const parsed = TopProfileSchema.parse(card.body);
-    expect(parsed).toMatchObject({ language: "en", completed: 1, openKeys: expect.any(Number) });
+    expect(parsed).toMatchObject({ language: "en", completed: 1, activeDays: 1, openKeys: expect.any(Number) });
     expect(parsed.totalKeys).toBeGreaterThan(parsed.openKeys - 1);
     const guestId = (await sha256Hex(gjar.get("tg_guest")!)).slice(0, 32);
     expect(JSON.stringify(card.body)).not.toContain(guestId);
@@ -603,7 +603,10 @@ describe("GET /api/v1/top/profile during a rebuild", () => {
   it("shows all completed lessons even with a running lesson, stale state, or a rebuild behind its cursor", async () => {
     const clock = start();
     const app = makeApp(clock, BIG);
-    const cookie = await seedLessons(34, "e".repeat(64), { start: clock.ms - 20_000_000 });
+    // 34 lessons eight hours apart: they fall on a dozen calendar days (seeded lessons store no local day, so their UTC date counts)
+    const spacingMs = 8 * 3_600_000;
+    const seedStart = clock.ms - 35 * spacingMs;
+    const cookie = await seedLessons(34, "e".repeat(64), { start: seedStart, spacingMs });
     const jar = new Jar();
     jar.set("tg_guest", cookie);
     const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
@@ -611,8 +614,12 @@ describe("GET /api/v1/top/profile during a rebuild", () => {
     const seed = (await raw(app, "GET", "/api/v1/top?board=level", { jar })).body.mySeed;
     const owner = (await sha256Hex(cookie)).slice(0, 32);
     const endpoint = `/api/v1/top/profile?seed=${seed}`;
+    // active days: the distinct calendar days of the completed lessons (the seeded ones, and today's lesson played through the API)
+    const days = new Set(Array.from({ length: 34 }, (_, i) => new Date(seedStart + i * spacingMs).toISOString().slice(0, 10)));
+    days.add(new Date(clock.ms).toISOString().slice(0, 10));
+    expect(days.size).toBeGreaterThan(10);
     const before = TopProfileSchema.parse((await raw(app, "GET", endpoint)).body);
-    expect(before).toMatchObject({ completed: 35, attempts: 35 });
+    expect(before).toMatchObject({ completed: 35, attempts: 35, activeDays: days.size });
     expect(before.keyProgress).toHaveLength(30);
 
     expect((await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).status).toBe(201);

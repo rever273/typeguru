@@ -89,10 +89,14 @@ export function streetShape(b: Builder, shape: string): boolean {
         b.mesh(new THREE.CylinderGeometry(r, r, from.distanceTo(to), 5), slot, new THREE.Matrix4().compose(from.clone().add(to).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1)));
       };
       const v = (x: number, y: number, z = 0) => new THREE.Vector3(x, y, z);
-      for (const x of [-0.27, 0.27]) b.mesh(new THREE.TorusGeometry(0.17, 0.024, 4, 16), 0, at(x, 0.2, 0));
       const [rear, front, crank, seat, head] = [v(-0.27, 0.2), v(0.27, 0.2), v(-0.03, 0.2), v(-0.1, 0.48), v(0.2, 0.48)];
-      for (const wheel of [rear, front]) for (const angle of [0, Math.PI / 3, -Math.PI / 3])
-        b.mesh(new THREE.BoxGeometry(0.33, 0.009, 0.009), 0, at(wheel.x, wheel.y, 0, 1, 1, 1, 0, angle));
+      for (const wheel of [rear, front]) {
+        // each wheel is a piece of its own, so it can roll when clicked
+        b.part(wheel === rear ? "wheelBack" : "wheelFront");
+        b.mesh(new THREE.TorusGeometry(0.17, 0.024, 4, 16), 0, at(wheel.x, 0.2, 0));
+        for (const angle of [0, Math.PI / 3, -Math.PI / 3]) b.mesh(new THREE.BoxGeometry(0.33, 0.009, 0.009), 0, at(wheel.x, wheel.y, 0, 1, 1, 1, 0, angle));
+      }
+      b.part("base");
       rod(1, rear, crank);
       rod(1, rear, seat);
       rod(1, crank, seat);
