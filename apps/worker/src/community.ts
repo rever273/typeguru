@@ -284,6 +284,6 @@ export function communityRoutes(app: Hono<AppEnv>): void {
     const pending = owner ? n(results[2]!.results[0]?.chars) : 0;
     const charsToNext = Math.max(0, price - n(share?.carry) - pending);
     const last: [number, number, number] | null = share?.last_x != null ? [n(share.last_x), n(share.last_y), n(share.last_z)] : null;
-    return c.json({ active: { slug: String(row.slug), ord: n(row.ord), count: MONUMENTS.length, placed: n(row.placed), total, mine, charsToNext, centre, last } } satisfies CommunityStatus);
+    return c.json({ active: { slug: String(row.slug), ord: n(row.ord), count: MONUMENTS.length, placed: n(row.placed), total, mine, charsToNext, centre, zone: def ? { ...def.zone } : undefined, last } } satisfies CommunityStatus);
   });
 }

@@ -17,8 +17,12 @@ export function achievementShape(b: Builder, shape: string): boolean {
           const a = (k * Math.PI) / 6;
           b.mesh(new THREE.BoxGeometry(0.012, k % 3 ? 0.03 : 0.05, 0.004), 2, at(Math.sin(a) * 0.215, hub.y + Math.cos(a) * 0.215, z, 1, 1, 1, 0, -a));
         }
+        // the hands are pieces of their own: a click winds them backwards (interactions.ts, "rewind")
+        b.part("hour");
         b.mesh(new THREE.BoxGeometry(0.018, 0.17, 0.005), 2, at(Math.sin(0.9) * 0.08, hub.y + Math.cos(0.9) * 0.08, z * 1.03, 1, 1, 1, 0, -0.9));
+        b.part("minute");
         b.mesh(new THREE.BoxGeometry(0.01, 0.21, 0.005), 2, at(Math.sin(-2.3) * 0.1, hub.y + Math.cos(-2.3) * 0.1, z * 1.06, 1, 1, 1, 0, 2.3));
+        b.part("base");
         b.mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.01, 8), 2, at(0, hub.y, z * 1.08, 1, 1, 1, 0, 0, Math.PI / 2));
       }
       b.mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.08, 8), 0, at(0, 0.8, 0));

@@ -4,6 +4,7 @@ import { animParts, chestPartGeometry, shapeGeometry } from "./shapes";
 import { motionOf } from "./sky";
 import { faceMaterial } from "./textures";
 import { sphereSpark } from "./worldLife";
+import { explorer } from "./explorer";
 
 /**
  * TG_013 stage 10: small local reactions of real catalog pieces to a click (or tap) while looking around. Purely visual and local: no request,
@@ -13,7 +14,7 @@ import { sphereSpark } from "./worldLife";
  */
 type InteractionKind = "mailbox" | "lamp" | "wallLamp" | "bell" | "fountain" | "door" | "beam" | "stars" | "rocket" | "globe" | "clock" | "chest" | "torch" | "snowman" | "owl" | "robot" | "egg" | "typewriter" | "gift" | "duck" | "balloon" | "mushroom" | "cactus" | "manhole" | "hydrant"
   | "scooter" | "inkwell" | "streetClock" | "phone" | "vending" | "hourglass" | "gramophone" | "key" | "genie" | "piano" | "carousel" | "armillary" | "crown" | "ring" | "crystal"
-  | "swing" | "well" | "fireplace" | "tv" | "honk" | "bicycle" | "birdhouse" | "guitar" | "buoy" | "bed" | "dish" | "cart" | "chimney";
+  | "swing" | "well" | "fireplace" | "tv" | "honk" | "bicycle" | "birdhouse" | "guitar" | "buoy" | "bed" | "dish" | "cart" | "chimney" | "diogenes" | "rewind";
 const KINDS: Record<string, InteractionKind> = {
   mailbox: "mailbox",
   street_lamp: "lamp",
@@ -81,17 +82,23 @@ const KINDS: Record<string, InteractionKind> = {
   chimney_brick: "chimney",
   chimney_stone: "chimney",
   chimney_dark: "chimney",
+  // 2026-12-20 (owner): Diogenes lives in the barrel
+  barrel: "diogenes",
+  // 2026-12-21 (owner): the bronze stopwatch turns time back
+  bronze_stopwatch: "rewind",
 };
 export const interactionOf = (type: string | undefined): InteractionKind | undefined => (type ? KINDS[type] : undefined);
 export const COOLDOWN_MS = 2500;
 export const MAX_EFFECTS = 6;
 const LENGTH: Record<InteractionKind, number> = { mailbox: 2, lamp: 1.4, wallLamp: 1.4, bell: 2.4, fountain: 2.2, door: 1.8, beam: 5, stars: 2.5, rocket: 2.2, globe: 2.4, clock: 2, chest: 3.6, torch: 1.8, snowman: 2.4, owl: 2.8, robot: 2, egg: 2.4, typewriter: 2, gift: 3.4, duck: 2.6, balloon: 3.2, mushroom: 2.2, cactus: 2.8, manhole: 2.4, hydrant: 2.4,
   scooter: 2.6, inkwell: 3, streetClock: 2.8, phone: 2.6, vending: 2.8, hourglass: 3.2, gramophone: 3.2, key: 3, genie: 3.4, piano: 3, carousel: 3.6, armillary: 3, crown: 3, ring: 3, crystal: 3.4,
-  swing: 3.2, well: 3.2, fireplace: 2.6, tv: 2.6, honk: 1.8, bicycle: 2.4, birdhouse: 3.2, guitar: 2.6, buoy: 2.4, bed: 3.2, dish: 2.4, cart: 2.6, chimney: 2.4 };
+  swing: 3.2, well: 3.2, fireplace: 2.6, tv: 2.6, honk: 1.8, bicycle: 2.4, birdhouse: 3.2, guitar: 2.6, buoy: 2.4, bed: 3.2, dish: 2.4, cart: 2.6, chimney: 2.4, diogenes: 4.6, rewind: 5.5 };
+/** every kind of reaction (the explorer's notebook counts the ones found) */
+export const REACTION_KINDS = Object.keys(LENGTH) as InteractionKind[];
 /** pieces drawn in moving parts while they play: the standing block is hidden and its own pieces (same surfaces) stand in for it */
 /** the armillary sphere's axis, tilted as in its shape (shapes.ts) */
 const ARMILLARY_AXIS = new THREE.Vector3(-Math.sin(0.41), Math.cos(0.41), 0);
-const IN_PARTS = new Set<InteractionKind>(["chest", "owl", "bell", "duck", "gift", "balloon", "mushroom", "cactus", "manhole", ...(["scooter", "inkwell", "streetClock", "phone", "vending", "hourglass", "gramophone", "key", "genie", "piano", "carousel", "armillary", "crown", "ring", "swing", "well", "bicycle"] as const)]);
+const IN_PARTS = new Set<InteractionKind>(["chest", "owl", "bell", "duck", "gift", "balloon", "mushroom", "cactus", "manhole", ...(["scooter", "inkwell", "streetClock", "phone", "vending", "hourglass", "gramophone", "key", "genie", "piano", "carousel", "armillary", "crown", "ring", "swing", "well", "bicycle", "rewind"] as const)]);
 
 /** the parts of an opening chest that move: the lid on its hinge, the straw lining, the thing that comes out and its small extras */
 interface ChestFx {
@@ -106,7 +113,7 @@ interface ChestFx {
 
 interface Effect {
   key: string;
-  kind: InteractionKind | "buildCelebration";
+  kind: InteractionKind | "buildCelebration" | "word";
   group: THREE.Group;
   t: number;
   length: number;
@@ -173,7 +180,9 @@ export class Interactions {
       const count = this.opens.get(key) ?? Math.abs(b.x + 2 * b.z + b.y);
       this.opens.set(key, count + 1);
       e.variant = count % 3;
+      explorer.click(`chest:${e.variant}`);
     }
+    explorer.click(kind);
     if (IN_PARTS.has(kind)) {
       e.type = b.type;
       e.spot = b;
@@ -206,6 +215,65 @@ export class Interactions {
     return true;
   }
 
+  /**
+   * the Easter egg "type what you see": the letters of a word typed at them light up one after another, hop and throw a few sparks.
+   * Bright copies of the letters over the standing ones (their shared glyph geometry) and one instanced mesh of sparks.
+   */
+  playWord(cells: readonly Spot[], reduced: boolean): boolean {
+    if (this.effects.length >= MAX_EFFECTS || cells.length === 0) return false;
+    const group = new THREE.Group();
+    const e: Effect = { key: "", kind: "word", group, t: 0, length: reduced ? 1.4 : 1.6 + cells.length * 0.09, still: reduced, parts: [] };
+    cells.forEach((c, i) => {
+      const t = blockType(c.type);
+      if (!t) return;
+      const glow = this.mat(new THREE.Color().setHSL((i / cells.length) * 0.8, 1, 0.62).getHex(), 0);
+      glow.blending = THREE.AdditiveBlending;
+      glow.depthWrite = false;
+      glow.transparent = true;
+      const m = new THREE.Mesh(shapeGeometry(t), [glow, glow]);
+      m.userData.shared = true;
+      m.userData.delay = i * 0.09;
+      m.position.set(c.x, c.y, c.z);
+      m.rotation.y = (c.rot * Math.PI) / 2;
+      group.add(m);
+      e.parts.push(m);
+    });
+    const sparks = new THREE.InstancedMesh(this.geo, this.mat(0xfff3b0), Math.min(48, cells.length * 6));
+    sparks.frustumCulled = false;
+    sparks.visible = !reduced;
+    group.add(sparks);
+    e.parts.push(sparks);
+    this.effects.push(e);
+    this.group.add(group);
+    this.step(e, 0);
+    return true;
+  }
+  private stepWord(e: Effect): void {
+    const sparks = e.parts[e.parts.length - 1] as THREE.InstancedMesh;
+    const letters = e.parts.slice(0, -1);
+    letters.forEach((m) => {
+      const u = e.still ? 0.5 : Math.max(0, Math.min(1, (e.t - (m.userData.delay as number)) / 0.9));
+      const hop = e.still ? 0 : Math.sin(Math.PI * Math.min(1, u * 1.6)) * 0.35;
+      m.userData.baseY ??= m.position.y;
+      m.position.y = (m.userData.baseY as number) + hop;
+      m.scale.setScalar(1.02 + hop * 0.15);
+      ((m.material as THREE.MeshBasicMaterial[])[0]!).opacity = 0.85 * Math.sin(Math.PI * u) * Math.min(1, (e.length - e.t) / 0.4);
+    });
+    if (!sparks.visible) return;
+    const k = e.t / e.length;
+    for (let i = 0; i < sparks.count; i++) {
+      const from = letters[i % Math.max(1, letters.length)];
+      if (!from) break;
+      const a = i * 2.39996;
+      const r = 0.25 + k * 1.1;
+      this.sparkPose.position.set(from.position.x + Math.cos(a) * r, ((from.userData.baseY as number | undefined) ?? from.position.y) + 0.6 + k * 1.6 * (0.6 + (i % 3) * 0.3), from.position.z + Math.sin(a) * r);
+      this.sparkPose.scale.setScalar(0.07 * (1 - k));
+      this.sparkPose.updateMatrix();
+      sparks.setMatrixAt(i, this.sparkPose.matrix);
+    }
+    sparks.instanceMatrix.needsUpdate = true;
+  }
+
   /** the standing block's own pieces, joined by their hinges, in the block's place */
   private replicate(e: Effect): void {
     const type = e.type ? blockType(e.type) : undefined;
@@ -228,6 +296,51 @@ export class Interactions {
 
   private build(e: Effect): void {
     switch (e.kind) {
+      case "diogenes": {
+        // Diogenes of Sinope rises out of his barrel to the waist, bare-chested, a cloth over one shoulder, and holds up his lantern
+        // ("I am looking for a man"); everything below the lid stays inside the barrel, hidden by it
+        const SKIN = 0xd8a079, SHADE = 0xbf855f, GREY = 0xd9d6cf, CLOTH = 0xe9dfc6;
+        const man = new THREE.Group();
+        const head = new THREE.Group();
+        const arm = new THREE.Group();
+        e.group.add(man);
+        man.add(head, arm);
+        this.part(e, SKIN, 0.27, 0.3, 0.16, 0, 0.15, 0, 1, man);
+        this.part(e, SHADE, 0.2, 0.012, 0.005, 0, 0.2, 0.081, 1, man);
+        this.part(e, SHADE, 0.012, 0.1, 0.005, 0, 0.09, 0.081, 1, man);
+        const cloth = this.part(e, CLOTH, 0.07, 0.4, 0.172, 0.04, 0.15, 0, 1, man);
+        cloth.rotation.z = 0.62;
+        this.part(e, CLOTH, 0.29, 0.06, 0.175, 0, 0.02, 0, 1, man);
+        // the right arm rests on the rim; the left (in `arm`, turning at the shoulder) holds the lantern
+        const rest = this.part(e, SKIN, 0.07, 0.2, 0.07, -0.17, 0.12, 0.04, 1, man);
+        rest.rotation.z = -0.35;
+        arm.position.set(0.17, 0.27, 0);
+        this.part(e, SKIN, 0.07, 0.22, 0.07, 0, -0.1, 0, 1, arm);
+        this.part(e, SKIN, 0.07, 0.07, 0.2, 0, -0.2, 0.1, 1, arm);
+        this.part(e, 0x3a2c1e, 0.012, 0.06, 0.012, 0, -0.18, 0.2, 1, arm);
+        this.part(e, 0x5a4632, 0.085, 0.012, 0.085, 0, -0.215, 0.2, 1, arm);
+        this.part(e, 0x5a4632, 0.085, 0.012, 0.085, 0, -0.32, 0.2, 1, arm);
+        this.part(e, 0xffd36a, 0.07, 0.09, 0.07, 0, -0.268, 0.2, 0.95, arm);
+        const glow = this.part(e, 0xffc45a, 0.2, 0.2, 0.2, 0, -0.268, 0.2, 0.3, arm);
+        (glow.material as THREE.MeshBasicMaterial).blending = THREE.AdditiveBlending;
+        (glow.material as THREE.MeshBasicMaterial).depthWrite = false;
+        // the head: bald on top with a grey fringe, bushy brows, a long grey beard
+        head.position.set(0, 0.3, 0);
+        this.part(e, SKIN, 0.17, 0.18, 0.17, 0, 0.1, 0, 1, head);
+        this.part(e, GREY, 0.18, 0.08, 0.04, 0, 0.12, -0.075, 1, head);
+        for (const x of [-0.085, 0.085]) this.part(e, GREY, 0.02, 0.07, 0.14, x, 0.11, -0.01, 1, head);
+        for (const x of [-0.04, 0.04]) {
+          this.part(e, 0x2a2420, 0.025, 0.025, 0.01, x, 0.12, 0.086, 1, head);
+          this.part(e, GREY, 0.05, 0.016, 0.012, x, 0.145, 0.088, 1, head);
+        }
+        this.part(e, SHADE, 0.03, 0.04, 0.03, 0, 0.09, 0.095, 1, head);
+        this.part(e, GREY, 0.16, 0.09, 0.05, 0, 0.03, 0.08, 1, head);
+        this.part(e, GREY, 0.12, 0.1, 0.045, 0, -0.04, 0.085, 1, head);
+        this.part(e, GREY, 0.07, 0.06, 0.04, 0, -0.1, 0.09, 1, head);
+        man.position.y = e.still ? 0.62 : -0.1;
+        e.group.userData.diogenes = { man, head, arm, glow };
+        break;
+      }
       case "mailbox":
         // the front door of the box drops open and a letter peeks out
         this.part(e, 0x3a4a5c, 0.2, 0.16, 0.02, 0, 0.63, 0.24);
@@ -334,6 +447,11 @@ export class Interactions {
       case "inkwell":
         // the quill writes in the air: a trail of ink dots follows its tip
         for (let i = 0; i < 12; i++) this.part(e, 0x26305a, 0.03, 0.03, 0.03, 0, -5, 0, 0.9);
+        break;
+      case "rewind":
+        // time runs backwards: ripples close in on the hub instead of spreading, and pale sparks spiral back into it, on both faces
+        for (let i = 0; i < 4; i++) this.ring(e, 0x6fc3ff, 0.25, 0, 0.47, (i % 2 ? -1 : 1) * 0.075, 0);
+        for (let i = 0; i < 12; i++) this.part(e, i % 3 ? 0x8fd0ff : 0xffd36a, 0.035, 0.035, 0.012, 0, 0.47, 0, 0.9);
         break;
       case "streetClock":
         // it chimes when the hands come round
@@ -609,6 +727,10 @@ export class Interactions {
     const fade = e.still ? 1 : Math.sin(Math.PI * k);
     const p = e.parts;
     const opacity = (m: THREE.Mesh, v: number) => ((m.material as THREE.MeshBasicMaterial).opacity = v);
+    if (e.kind === "word") {
+      this.stepWord(e);
+      return;
+    }
     if (e.kind === "buildCelebration") {
       const mesh = p[0] as THREE.InstancedMesh;
       const t = e.still ? 0.38 : k;
@@ -633,6 +755,21 @@ export class Interactions {
       return;
     }
     switch (e.kind) {
+      case "diogenes": {
+        const D = e.group.userData.diogenes as { man: THREE.Group; head: THREE.Group; arm: THREE.Group; glow: THREE.Mesh };
+        // out (ease) in the first sixth, looking about with the lantern raised, back down in the last sixth
+        const up = k < 0.17 ? 1 - (1 - k / 0.17) ** 3 : k > 0.83 ? 1 - ((k - 0.83) / 0.17) ** 2 : 1;
+        D.man.position.y = -0.1 + 0.72 * up + Math.sin(e.t * 3) * 0.006 * up;
+        const look = k > 0.17 && k < 0.83 ? (k - 0.17) / 0.66 : 0;
+        D.head.rotation.y = Math.sin(look * Math.PI * 2) * 0.6;
+        D.head.rotation.x = -0.12 * Math.sin(look * Math.PI);
+        D.arm.rotation.x = -1.1 * Math.min(1, look * 5) * Math.min(1, (1 - look) * 5);
+        D.arm.rotation.y = Math.sin(look * Math.PI * 2) * 0.4;
+        const flame = 0.3 + 0.08 * Math.sin(e.t * 17) + 0.05 * Math.sin(e.t * 29);
+        opacity(D.glow, flame * Math.min(1, look * 6));
+        D.glow.scale.setScalar(0.2 + 0.03 * Math.sin(e.t * 13));
+        break;
+      }
       case "mailbox": {
         const open = Math.sin(Math.PI * k) * 1.3;
         p[0]!.rotation.x = open;
@@ -892,6 +1029,31 @@ export class Interactions {
           m.visible = write > 0.3;
           m.position.set(x, y - 0.02, z);
           opacity(m, 0.9 * (1 - i / p.length) * write);
+        });
+        break;
+      }
+      case "rewind": {
+        const R = e.rep ?? {};
+        // the hands go back exactly 24 hours (anticlockwise: the minute hand 24 turns, the hour hand 2), slowly at first, then fast,
+        // and end where they started, so the standing piece takes over with no jump
+        const back = 2 * Math.PI * 24 * THREE.MathUtils.smootherstep(k, 0.04, 0.92);
+        if (R.minute) R.minute.rotation.z = back;
+        if (R.hour) R.hour.rotation.z = back / 12;
+        // the stopwatch trembles a little while time flows the wrong way
+        if (R.base) R.base.rotation.z = 0.025 * Math.sin(e.t * 40) * Math.sin(Math.PI * k);
+        const flow = Math.sin(Math.PI * k);
+        p.slice(0, 4).forEach((m, i) => {
+          const r = 1 - ((k * 2.5 + i / 4) % 1);
+          m.scale.setScalar(0.25 + r * 2.4);
+          opacity(m, 0.85 * (1 - r) * flow);
+        });
+        p.slice(4).forEach((m, i) => {
+          const u = (k * 1.6 + i / 12) % 1;
+          const a = i * 0.52 + u * 5;
+          const r = 0.62 * (1 - u);
+          m.position.set(Math.sin(a) * r, 0.47 + Math.cos(a) * r, (i % 2 ? -1 : 1) * 0.085);
+          m.rotation.z = -a;
+          opacity(m, 0.9 * u * flow);
         });
         break;
       }

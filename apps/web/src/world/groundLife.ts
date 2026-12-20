@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { soundAt } from "./worldSounds";
+import { explorer } from "./explorer";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 type GroundCell = readonly [x: number, z: number];
@@ -237,6 +239,9 @@ export class GroundLife {
       const animal = animalOn(spot.terrain);
       if (!animal) return;
       this.lastSeen.set(spot.terrain, ++this.sightings);
+      explorer.see(animal.shape);
+      const voice = animal.shape === "frog" ? "croak" : animal.shape === "mouse" ? "squeak" : animal.shape === "grasshopper" ? "cricket" : null;
+      if (voice) soundAt(voice, spot.x, spot.z);
       this.wait = 20 + Math.random() * 15;
       let geometry = this.models.get(spot.terrain);
       if (!geometry) {

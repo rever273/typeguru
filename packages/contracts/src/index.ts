@@ -1094,6 +1094,8 @@ export interface CommunityStatus {
     charsToNext: number;
     /** the cell at the middle of its zone, where "Look" opens the world for someone with no block in it yet */
     centre: [number, number];
+    /** the bounds of its zone, inclusive: the building machines work there only (absent from an older server) */
+    zone?: { x0: number; z0: number; x1: number; z1: number };
     /** the newest block placed with this person's characters [x, y, z], or null */
     last: [number, number, number] | null;
   } | null;

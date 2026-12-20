@@ -172,6 +172,11 @@ describe("shared monuments (D168)", () => {
     expect(kept.length).toBeGreaterThan(100);
     expect(opening.length).toBeGreaterThan(100);
     expect(kept.length + opening.length).toBe(monumentFootprint("babel").length);
+    // D205: a palm or flowers standing alone on the land opens with it; the structure's columns stay
+    const keptSet = new Set(kept.map(([x, z]) => `${x},${z}`));
+    const plants = monumentCells("babel").filter((c) => c.y >= 1 && ["palm_tree", "flowers_yellow"].includes(c.type));
+    expect(plants.some((c) => !keptSet.has(`${c.x},${c.z}`))).toBe(true);
+    expect(monumentCells("babel").filter((c) => c.y >= 1 && c.type.startsWith("stone")).every((c) => keptSet.has(`${c.x},${c.z}`))).toBe(true);
     const reserved = () => db.prepare("SELECT COUNT(*) AS c FROM community_reserved WHERE slug = 'babel'").first<{ c: number }>().then((r) => r!.c);
     expect(await reserved()).toBe(monumentFootprint("babel").length);
     const build = (n: number, [x, z]: [number, number]) => raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: `req-open-${n}`, x, y: 0, z, type: "grass", rot: 0, price: 10, admin: true } });

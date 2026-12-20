@@ -541,6 +541,44 @@ describe("TypeWorld map rules", () => {
     expect((await build(app, clock, a, 0, 61, 0)).body.error.code).toBe("OUT_OF_BOUNDS");
   });
 
+  it("D206: above a floor tile a block hangs on a wall beside it, not on the tile alone", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 10_000);
+    await build(app, clock, a, 0, 0, 0);
+    await build(app, clock, a, 1, 0, 0);
+    await build(app, clock, a, 2, 0, 0);
+    await build(app, clock, a, 0, 1, 0, "oak_parquet");
+    await build(app, clock, a, 2, 1, 0, "oak_parquet");
+    await build(app, clock, a, 1, 1, 0);
+    await build(app, clock, a, 1, 2, 0);
+    // both tiles touch the wall at (1, 2, 0); the stairs stand at their normal height, and a block may go on top
+    expect((await build(app, clock, a, 2, 2, 0, "stairs_wood")).status).toBe(201);
+    expect((await build(app, clock, a, 0, 2, 0, "stairs_wood")).status).toBe(201);
+    expect((await build(app, clock, a, 0, 3, 0)).status).toBe(201);
+  });
+
+  it("D206: a floor tile goes under stairs already hanging on a wall", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 10_000);
+    await build(app, clock, a, 0, 0, 0);
+    await build(app, clock, a, 1, 0, 0);
+    await build(app, clock, a, 1, 1, 0);
+    await build(app, clock, a, 1, 2, 0);
+    expect((await build(app, clock, a, 0, 2, 0, "stairs_wood")).status).toBe(201);
+    expect((await build(app, clock, a, 0, 1, 0, "oak_parquet")).status).toBe(201);
+  });
+
+  it("D206: a block over a floor tile with no wall beside it is refused", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 10_000);
+    await build(app, clock, a, 0, 0, 0);
+    await build(app, clock, a, 0, 1, 0, "oak_parquet");
+    expect((await build(app, clock, a, 0, 2, 0, "stairs_wood")).body.error.code).toBe("ON_FLAT");
+  });
+
   it("D143: wall decor hangs on a full block behind it, also above a floor", async () => {
     const clock = start();
     const app = makeApp(clock);

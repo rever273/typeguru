@@ -190,7 +190,7 @@ const ruleCodeOf = (e: unknown): string | null => {
   return Object.keys(RULE_STATUS).find((code) => text.includes(code)) ?? null;
 };
 const MAP_RULES: Record<string, string> = {
-  ON_FLAT: "Only vehicles stand on a road, street furniture on a pavement or a floor; nothing on a slab or a bridge",
+  ON_FLAT: "Only vehicles stand on a road; furniture and street pieces on a pavement or a floor, a block above one only beside a wall; nothing on a slab or a bridge",
   FLAT_UNDER_BLOCK: "A road, a floor or a slab cannot go under a block",
   NO_WALL: "Wall decor must hang on a wall block behind it",
   HOLDS_DECOR: "Wall decor hangs on this block. Remove the decor first",
@@ -818,11 +818,21 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
           // D143: wall decor also reads the wall behind it, in the same round trip
           const [dx, dz] = wallBehind(body.rot);
           const decor = isWallDecor(body.type);
-          const [around, wall] = await s.batch([
+          const [around, sides, wall] = await s.batch([
             s.prepare("SELECT y, type, id, creator_id FROM world_blocks WHERE x = ?1 AND z = ?2 AND y IN (?3, ?4)", body.x, body.z, body.y - 1, body.y + 1),
+            // D206: the four cells beside it and beside the cell above, for a block hanging on a wall over a floor tile
+            s.prepare(
+              "SELECT x, y, z, type FROM world_blocks WHERE y IN (?3, ?3 + 1) AND ((x = ?1 - 1 AND z = ?2) OR (x = ?1 + 1 AND z = ?2) OR (x = ?1 AND z = ?2 - 1) OR (x = ?1 AND z = ?2 + 1))",
+              body.x,
+              body.z,
+              body.y,
+            ),
             ...(decor ? [s.prepare("SELECT type, id, creator_id FROM world_blocks WHERE x = ?1 AND z = ?2 AND y = ?3", body.x + dx, body.z + dz, body.y)] : []),
           ]);
-          const typeAt = (_a: number, b: number) => around!.results.find((r) => n(r.y) === b)?.type as string | undefined;
+          const typeAt = (a: number, b: number, cz: number) =>
+            (a === body.x && cz === body.z
+              ? around!.results.find((r) => n(r.y) === b)?.type
+              : sides!.results.find((r) => n(r.x) === a && n(r.y) === b && n(r.z) === cz)?.type) as string | undefined;
           const flat = flatError({ typeAt }, body.type, body.x, body.y, body.z);
           if (flat) throw mapRuleError(flat);
           // the wall rule is checked here, like the thin-block rules; the trigger keeps the rest

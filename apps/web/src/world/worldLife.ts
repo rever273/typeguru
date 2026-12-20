@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { soundAt } from "./worldSounds";
+import { explorer } from "./explorer";
 import { blockType } from "@typeguru/core";
 import { WORLD_LESSON_FIREWORK_COOLDOWN_MS, type WorldLessonFirework, type WorldLessonFireworkEvent } from "@typeguru/contracts";
 import { cornerOf } from "./corners";
@@ -107,6 +109,16 @@ export class WorldLife {
     }
   }
 
+  /** how far the moving car nearest to (x, z) is, while the traffic is shown */
+  nearestCar(x: number, z: number): number {
+    return this.street.mesh.visible ? this.street.nearestCar(x, z) : Infinity;
+  }
+
+  /** a click on a moving car makes it honk (streetLife.ts) */
+  honk(ray: THREE.Ray, limit?: number): boolean {
+    return this.street.mesh.visible && this.street.honk(ray, limit);
+  }
+
   /** the look is off: no cat and no sparks left in the air */
   clear() {
     this.street.clear();
@@ -135,6 +147,8 @@ export class WorldLife {
             sessionStorage.setItem(FIREWORK_SESSION_KEY, JSON.stringify([this.lastFirework, now]));
           } catch { /* session storage unavailable */ }
           this.burstKind = next.kind;
+          explorer.see(`firework_${next.kind}`);
+          soundAt("firework", next.x, next.z);
           this.sparks.position.copy(this.pendingOrigin);
           this.sparks.count = BURSTS[next.kind].count;
           this.burst = BURSTS[next.kind].duration;
@@ -154,6 +168,10 @@ export class WorldLife {
         if (Math.abs(p.x) > 0.92 || Math.abs(p.y) > 0.92 || p.z > 1) continue;
         const path = roofRoute(b, at);
         if (path && Math.random() * ++seen < 1) this.route = path;
+      }
+      if (this.route) {
+        explorer.see("cat");
+        soundAt("meow", this.route[0]!.x, this.route[0]!.z);
       }
     }
     const route = this.route;

@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { soundAt } from "./worldSounds";
+import { explorer } from "./explorer";
 import type { BlockType } from "@typeguru/core";
 import { cloudShader, motionShader } from "./sky";
 
@@ -170,6 +172,8 @@ export class Birds {
   private flock: { path: FlightPath; travelled: number; birds: Array<{ side: number; back: number; up: number; phase: number }> } | null = null;
   /** seconds until the next flock */
   private wait = 20 + Math.random() * 25;
+  /** seconds until the flock calls again */
+  private call = 0;
 
   constructor() {
     const wing = (s: number) => {
@@ -210,6 +214,7 @@ export class Birds {
         return { side: (i % 2 ? -1 : 1) * rank * 0.9 + (Math.random() - 0.5) * 0.3, back: rank * 1.1 + (Math.random() - 0.5) * 0.4, up: (Math.random() - 0.5) * 0.6, phase: Math.random() * Math.PI * 2 };
       });
       this.flock = { path, travelled: 0, birds };
+      explorer.see("birds");
     }
     const f = this.flock;
     f.travelled += SPEED * dt;
@@ -220,6 +225,10 @@ export class Birds {
       return;
     }
     const { from, dir } = f.path;
+    if ((this.call -= dt) <= 0) {
+      this.call = 1.5 + Math.random() * 3;
+      soundAt("chirp", from.x + dir.x * f.travelled, from.z + dir.z * f.travelled);
+    }
     const side = new THREE.Vector3(-dir.z, 0, dir.x);
     const yaw = Math.atan2(dir.x, dir.z);
     const m = new THREE.Matrix4();
@@ -339,6 +348,7 @@ export class Airship {
       // slow: a balloon drifts, an airship cruises
       this.flight = { path, travelled: -6, craft, speed: craft === this.balloon ? 1.1 : 1.7, phase: Math.random() * 6 };
       craft.rotation.y = Math.atan2(path.dir.x, path.dir.z);
+      explorer.see(craft === this.balloon ? "balloon" : "airship");
     }
     const f = this.flight;
     f.travelled += f.speed * dt;

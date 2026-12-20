@@ -24,6 +24,10 @@ import { animalOn, GroundLife, wildlifePatch, type GroundLifeSpot } from "./grou
 import { chooseViews, disposeOverview, OVERVIEW_ZOOM, OVERVIEW_ZOOM_OUT, overviewMesh, viewSwitch } from "./overview";
 import { CLOUD_SHADE, cloudStrength, daylight, disposeSky, motionOf, setSkyTime, worldMotion, type Daylight } from "./sky";
 import { Construction, type Cell } from "./construction";
+import { SailingShip, Ufo } from "./rareSights";
+import { explorer } from "./explorer";
+import type { LetterCell } from "./letterWords";
+import type { Ambient } from "./worldSounds";
 
 /**
  * The 3D view of TypeWorld (Three.js, WebGL). One InstancedMesh per block type holds every loaded block of that type, so a frame costs
@@ -72,6 +76,8 @@ interface Events {
   onGreet?(voice: number): void;
   /** TG_014: a click on one of the viewer's own letters around their home */
   onLetter?(id: number): void;
+  /** a click made a passing car honk */
+  onHonk?(): void;
   onView(): void;
 }
 
@@ -211,6 +217,9 @@ export class WorldEngine {
   onBoardsChange?: () => void;
   private readonly birds = new Birds();
   private readonly airship = new Airship();
+  /** 2026-12-20: a sailing ship on the sea and a flying saucer, rarer than the airship (rareSights.ts) */
+  private readonly ship = new SailingShip();
+  private readonly ufo = new Ufo();
   private readonly walkers = new Walkers();
   /** TG_014: the letters lying around the homes in view */
   private readonly drops = new LetterDrops();
@@ -346,6 +355,7 @@ export class WorldEngine {
     const view = new THREE.Vector3(event.x, event.y, event.z).project(this.camera);
     if (Math.abs(view.x) > 1.1 || Math.abs(view.y) > 1.1 || Math.abs(view.z) > 1) return;
     if (!this.interactions.playBuild(event.x, event.y, event.z, this.reducedMotion)) return;
+    explorer.see("celebration");
     this.seenBuildCelebrations.add(event.id);
     if (this.seenBuildCelebrations.size > 96) {
       const oldest = this.seenBuildCelebrations.values().next().value;
@@ -507,6 +517,10 @@ export class WorldEngine {
     this.scene.add(this.birds.group);
     this.airship.group.visible = false;
     this.scene.add(this.airship.group);
+    for (const g of [this.ship.group, this.ufo.group]) {
+      g.visible = false;
+      this.scene.add(g);
+    }
     this.walkers.group.visible = false;
     this.scene.add(this.walkers.group);
     this.scene.add(this.drops.group);
@@ -1190,10 +1204,31 @@ export class WorldEngine {
 
   // ---------- 2026-12-14: machines at work on the monuments (construction.ts) ----------
 
-  /** new blocks from the log: those on a monument's land send the machines there */
+  /** the bounds of the monument being built now (null: none); the machines work there only */
+  private machineZone: { x0: number; z0: number; x1: number; z1: number } | null = null;
+  private inMachineZone(x: number, z: number): boolean {
+    const m = this.machineZone;
+    return !!m && x >= m.x0 && x <= m.x1 && z >= m.z0 && z <= m.z1 && this.reservedCells.has(`${x},${z}`);
+  }
+
+  /**
+   * 2026-12-20 (owner: the cranes stayed by the finished Babel): the monument being built now, or null. When it changes the machines leave
+   * the old one, and go to the newest blocks of the new one.
+   */
+  setMachineZone(zone: { x0: number; z0: number; x1: number; z1: number } | null): void {
+    const same = (a: typeof zone, b: typeof zone) => (a && b ? a.x0 === b.x0 && a.z0 === b.z0 && a.x1 === b.x1 && a.z1 === b.z1 : a === b);
+    if (same(zone, this.machineZone)) return;
+    this.machineZone = zone;
+    this.machineNewest = 0;
+    this.machines.leave();
+    this.runMachines();
+    this.constructionFromNewest();
+  }
+
+  /** new blocks from the log: those on the land of the monument being built send the machines there */
   construction(cells: readonly Cell[]): void {
     if (this.disposed) return;
-    const monument = cells.filter((c) => this.reservedCells.has(`${c.x},${c.z}`) && this.has(c.x, c.y, c.z));
+    const monument = cells.filter((c) => this.inMachineZone(c.x, c.z) && this.has(c.x, c.y, c.z));
     if (monument.length === 0) return;
     for (const c of monument) this.machineNewest = Math.max(this.machineNewest, this.cells.get(cellKey(c.x, c.y, c.z))?.id ?? 0);
     this.machines.arrive(monument, performance.now());
@@ -1205,10 +1240,10 @@ export class WorldEngine {
    * area (the page opened where the monument was built earlier, the active part loads later)
    */
   constructionFromNewest(): void {
-    if (this.disposed || this.reservedCells.size === 0) return;
+    if (this.disposed || this.reservedCells.size === 0 || !this.machineZone) return;
     const newest: Block[] = [];
     for (const b of this.byId.values()) {
-      if (!this.reservedCells.has(`${b.x},${b.z}`)) continue;
+      if (!this.inMachineZone(b.x, b.z)) continue;
       newest.push(b);
       if (newest.length > 64) {
         newest.sort((a, b) => b.id - a.id);
@@ -1766,12 +1801,15 @@ export class WorldEngine {
     // D161: the birds and the sea move in this look only
     this.birds.group.visible = on;
     this.airship.group.visible = on;
+    this.ship.group.visible = this.ufo.group.visible = on;
     this.walkers.group.visible = on;
     this.seaLife.group.visible = on;
     this.butterflies.group.visible = on;
     this.pigeon.group.visible = on;
     this.life.group.visible = on;
     if (!on) {
+      this.ship.clear();
+      this.ufo.clear();
       this.butterflies.clear();
       this.groundLife.clear();
       this.pigeon.clear();
@@ -2206,6 +2244,8 @@ export class WorldEngine {
       this.waterLook.setTime(t);
       this.birds.update(dt, t, this.flightPath);
       this.airship.update(dt, t, this.highFlightPath);
+      this.ship.update(dt, t, this.seaLane, WATER_Y);
+      this.ufo.update(dt, t, this.ufoPath, this.groundTop);
       this.walkers.step(dt);
       if (!this.dropFrame) this.drops.update(dt);
       if (this.homeLife.moving) this.homeLife.update(dt, t);
@@ -2260,6 +2300,95 @@ export class WorldEngine {
   };
 
   private highFlightPath = (): FlightPath | null => this.flightPath(6);
+  private ufoPath = (): FlightPath | null => (this.camera.zoom >= 0.5 && !this.shown.overview ? this.flightPath(4) : null);
+  /** the height just above the highest block of a column (0 over the sea) */
+  private groundTop = (x: number, z: number): number => {
+    for (let y = WORLD.maxY; y >= 0; y--) if (this.has(x, y, z)) return y + 1;
+    return WATER_Y;
+  };
+  /** a sailing ship's way: through open sea near the middle of the view, crossing it, with no land or anything built on the water near it */
+  private seaLane = (): FlightPath | null => {
+    if (this.camera.zoom < 0.45 || this.shown.overview) return null;
+    const w = (this.camera.right - this.camera.left) / this.camera.zoom;
+    const hh = (this.camera.top - this.camera.bottom) / this.camera.zoom;
+    const half = Math.min(70, Math.hypot(w, hh) / 2 / Math.max(0.3, Math.cos(this.controls.getPolarAngle())) + 4);
+    const clear = (x: number, z: number): boolean => {
+      // beyond the loaded map is the open ocean; inside it, the way keeps clear of land and of piers and boats
+      const around = this.coast.isKnown(x - 2, z - 2) && this.coast.isKnown(x + 2, z + 2) && this.coast.isKnown(x - 2, z + 2) && this.coast.isKnown(x + 2, z - 2);
+      if (this.coast.isKnown(x, z) && !this.coast.isOpenSea(x, z, around ? 2 : 0)) return false;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (this.has(x + dx, 0, z + dz)) return false;
+      return true;
+    };
+    for (let tries = 0; tries < 6; tries++) {
+      // a point of sea on the screen
+      this.raycaster.setFromCamera(new THREE.Vector2((Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.1), this.camera);
+      const centre = new THREE.Vector3();
+      if (!this.raycaster.ray.intersectPlane(new THREE.Plane(UP_Y, -WATER_Y), centre)) return null;
+      centre.set(Math.round(centre.x), WATER_Y, Math.round(centre.z));
+      // the middle of the way lies in sea the map has loaded (not in an island still loading)
+      if (!this.coast.isOpenSea(centre.x, centre.z, 3) || !clear(centre.x, centre.z)) continue;
+      const turn = Math.random() * Math.PI * 2;
+      for (let k = 0; k < 6; k++) {
+        const a = turn + (k * Math.PI) / 6;
+        const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+        let ok = true;
+        for (let d = -half; d <= half && ok; d += 2) ok = clear(Math.round(centre.x + dir.x * d), Math.round(centre.z + dir.z * d));
+        // either way along the line; a ship may sail it in both directions
+        if (ok) return Math.random() < 0.5
+          ? { from: centre.clone().addScaledVector(dir, -half), dir, length: half * 2 }
+          : { from: centre.clone().addScaledVector(dir, half), dir: dir.clone().negate(), length: half * 2 };
+      }
+    }
+    return null;
+  };
+
+  // ---------- sounds of places and the letter Easter egg ----------
+
+  /** 0..1 for each place that sounds: how near the middle of the view the nearest one is, and how close the camera has come */
+  soundLevels(): Record<Ambient, number> {
+    const none = { fountain: 0, construction: 0, traffic: 0 };
+    if (this.disposed || this.covered || this.shown.overview) return none;
+    const close = THREE.MathUtils.smoothstep(this.camera.zoom, 0.55, 1.6);
+    if (close <= 0) return none;
+    const t = this.controls.target;
+    const near = (d: number, reach: number) => Math.max(0, 1 - d / reach) ** 1.5 * close;
+    const FOUNTAIN_REACH = 10;
+    let fountain = Infinity;
+    for (let rz = Math.floor((t.z - FOUNTAIN_REACH) / REGION); rz <= Math.floor((t.z + FOUNTAIN_REACH) / REGION); rz++)
+      for (let rx = Math.floor((t.x - FOUNTAIN_REACH) / REGION); rx <= Math.floor((t.x + FOUNTAIN_REACH) / REGION); rx++)
+        for (const b of this.byGroup.get(`fountain|${rx}:${rz}`) ?? []) fountain = Math.min(fountain, Math.hypot(b.x - t.x, b.z - t.z));
+    let site = Infinity;
+    for (const c of this.machines.sites()) site = Math.min(site, Math.hypot(c.x - t.x, c.z - t.z));
+    return { fountain: near(fountain, FOUNTAIN_REACH), construction: near(site, 26), traffic: near(this.life.nearestCar(t.x, t.z), 12) };
+  }
+  /** 0..1: how well a sound at (x, z) is heard: near the middle of the view and with the camera close (as soundLevels) */
+  soundLevelAt(x: number, z: number): number {
+    if (this.disposed || this.covered || this.shown.overview || !this.ambientOn) return 0;
+    const close = THREE.MathUtils.smoothstep(this.camera.zoom, 0.45, 1.4);
+    const t = this.controls.target;
+    return Math.max(0, 1 - Math.hypot(x - t.x, z - t.z) / 28) ** 1.3 * close;
+  }
+
+  /** the letter blocks on the screen (at most 400), for the words typed at them */
+  letterCellsInView(): (LetterCell & { rot: number; type: string })[] {
+    if (this.shown.overview) return [];
+    const out: (LetterCell & { rot: number; type: string })[] = [];
+    const p = new THREE.Vector3();
+    for (const [group, blocks] of this.byGroup) {
+      if (!group.startsWith("letter_")) continue;
+      for (const b of blocks) {
+        p.set(b.x, b.y + 0.5, b.z).project(this.camera);
+        if (Math.abs(p.x) > 1 || Math.abs(p.y) > 1 || p.z > 1) continue;
+        out.push({ x: b.x, y: b.y, z: b.z, ch: b.type.slice(7), rot: b.rot, type: b.type });
+        if (out.length >= 400) return out;
+      }
+    }
+    return out;
+  }
+  playWord(cells: readonly { x: number; y: number; z: number; rot: number; type: string }[]): void {
+    if (this.disposed || !this.interactions.playWord(cells, this.reducedMotion)) return;
+    this.startEffects();
+  }
 
   /** the tops of the letter blocks on the screen with nothing on them, for the pigeon; none when the view is too far out */
   private letterPerches = (): Perch[] => {
@@ -2539,6 +2668,10 @@ export class WorldEngine {
       const ray = this.raycaster.ray;
       const limit = hit?.kind === "block" ? ray.origin.distanceTo(new THREE.Vector3(hit.block.x, hit.block.y + 0.5, hit.block.z)) + 0.25 : Infinity;
       if (this.walkers.greet(ray, limit, this.events.onGreet)) return;
+      if (this.life.honk(ray, limit)) {
+        this.events.onHonk?.();
+        return;
+      }
     }
     this.events.onClick(hit, d.touch);
   };
@@ -2591,6 +2724,8 @@ export class WorldEngine {
     this.parts.clear();
     this.birds.dispose();
     this.airship.dispose();
+    this.ship.dispose();
+    this.ufo.dispose();
     this.walkers.dispose();
     this.drops.dispose();
     cancelAnimationFrame(this.dropFrame);

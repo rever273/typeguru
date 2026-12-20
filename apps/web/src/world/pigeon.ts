@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { soundAt } from "./worldSounds";
+import { explorer } from "./explorer";
 import type { BlockType } from "@typeguru/core";
 
 /**
@@ -125,6 +127,7 @@ export class Pigeon {
       }
       const perch = all[Math.floor(Math.random() * all.length)]!;
       this.phase = { kind: "in", perch, from: this.far(perch.at), time: 0 };
+      explorer.see("pigeon");
       this.bird.visible = true;
     } else if (ph.kind !== "off" && !stands(ph.perch.key)) {
       // its letter was taken away: off it goes
@@ -139,7 +142,10 @@ export class Pigeon {
       // the last bit of the way it turns to the way the perch faces and spreads its wings to land
       if (u > 0.8) this.bird.rotation.y = blendAngle(this.bird.rotation.y, now.perch.facing, (u - 0.8) / 0.2);
       this.flap(time, u > 0.82 ? 0.9 : null);
-      if (u >= 1) this.phase = { kind: "sit", perch: now.perch, time: 0, stay: 10 + Math.random() * 14 };
+      if (u >= 1) {
+        this.phase = { kind: "sit", perch: now.perch, time: 0, stay: 10 + Math.random() * 14 };
+        soundAt("coo", now.perch.at.x, now.perch.at.z);
+      }
     } else if (now.kind === "sit") {
       this.bird.position.copy(now.perch.at);
       this.bird.rotation.y = now.perch.facing;
@@ -147,6 +153,8 @@ export class Pigeon {
       this.left.visible = this.right.visible = false;
       // now a peck, now a look to one side
       const beat = (now.time + 0.7) % 3.1;
+      // it coos now and then while it sits
+      if (Math.floor(now.time / 6.2) !== Math.floor((now.time - dt) / 6.2)) soundAt("coo", now.perch.at.x, now.perch.at.z);
       this.head.rotation.x = beat < 0.35 ? Math.sin((beat / 0.35) * Math.PI) * 0.9 : 0;
       this.head.rotation.y = Math.sin(Math.floor(now.time / 2.3) * 2.7) * 0.7;
       this.head.position.z = 0.09 + 0.012 * Math.sin(time * 6) * (beat > 1.5 && beat < 2.4 ? 1 : 0);

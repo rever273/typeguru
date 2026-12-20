@@ -61,6 +61,10 @@ import { WorldPlaquePanel } from './WorldPlaquePanel';
 import { WorldSignPanel } from './WorldSignPanel';
 import { SignTextLoader } from './signTexts';
 import { LetterAlbum } from './LetterAlbum';
+import { WorldExplorer } from './WorldExplorer';
+import { explorer } from './explorer';
+import { letterWords, typedWord, WORD_BUFFER, type LetterWord } from './letterWords';
+import { playClickSound, playLifeSound, playWordSound, setWorldSoundSink, WorldAmbience } from './worldSounds';
 import type { DropHome } from './letterDrops';
 import { TREE_CLEAR_HEIGHT, type TreeSpecies } from '@typeguru/core';
 import { applyPalette, guideView, type GuideMode, type GuideProject, type GuideView } from './guide';
@@ -534,9 +538,38 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const [albumOpen, setAlbumOpen] = useState(false);
     const [albumHintActive, setAlbumHintActive] = useState(false);
     const albumSeen = useRef(false);
+    // the explorer's notebook (local statistics of what was seen, explorer.ts), a modal like the album
+    const [explorerOpen, setExplorerOpen] = useState(false);
     useEffect(() => {
-        engineRef.current?.setCovered(albumOpen);
-    }, [albumOpen]);
+        engineRef.current?.setCovered(albumOpen || explorerOpen);
+    }, [albumOpen, explorerOpen]);
+    // the sounds of places near the middle of the view (a fountain, the monument's building site), and the time spent looking around
+    useEffect(() => {
+        const ambience = new WorldAmbience();
+        let lastInput = performance.now();
+        const input = () => (lastInput = performance.now());
+        for (const kind of ['pointerdown', 'pointermove', 'keydown', 'wheel'] as const) window.addEventListener(kind, input, { passive: true });
+        const sound = setInterval(() => {
+            const engine = engineRef.current;
+            const seen = document.visibilityState === 'visible';
+            ambience.set(engine ? engine.soundLevels() : { fountain: 0, construction: 0, traffic: 0 }, soundRef.current && seen);
+        }, 500);
+        // the birds, the cat, the sea and the fireworks are heard when they happen near the middle of the view
+        setWorldSoundSink((kind, x, z) => {
+            const engine = engineRef.current;
+            if (engine && soundRef.current && document.visibilityState === 'visible') playLifeSound(kind, engine.soundLevelAt(x, z));
+        });
+        const clock = setInterval(() => {
+            if (document.visibilityState === 'visible' && performance.now() - lastInput < 120_000) explorer.time(5);
+        }, 5000);
+        return () => {
+            clearInterval(sound);
+            clearInterval(clock);
+            for (const kind of ['pointerdown', 'pointermove', 'keydown', 'wheel'] as const) window.removeEventListener(kind, input);
+            ambience.dispose();
+            setWorldSoundSink(null);
+        };
+    }, []);
     const [plotPlaques, setPlotPlaques] = useState<Array<{ key: string; x: number; y: number; z: number; rot: number; style: 'starter' | 'keyboard' | 'speed' | 'accuracy' }>>([]);
     const plotPlaquesRef = useRef(plotPlaques);
     plotPlaquesRef.current = plotPlaques;
@@ -769,6 +802,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             let soundEnabled: Promise<boolean> | undefined;
             engine = new WorldEngine(host.current, {
                 onGreet: (voice) => {
+                    explorer.click('greet');
                     if (!soundRef.current) return;
                     soundEnabled ??= fetchSettings().then(s => s.values.typingSoundsEnabled ?? true).catch(() => false);
                     playGreeting(voice, soundEnabled);
@@ -776,6 +810,10 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 onHover: (h, at, tree) => onHover.current(h, at, tree),
                 onClick: (h, touch, tree) => onClick.current(h, touch, tree),
                 onLetter: (id) => onLetter.current(id),
+                onHonk: () => {
+                    explorer.click('horn');
+                    if (soundRef.current) playClickSound('horn');
+                },
                 canGreet: () => live.current.mode === 'build' && !live.current.typeId,
                 onView: () => onView.current(),
             });
@@ -793,6 +831,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         signLoader.current = signs;
         engine.onBoardsChange = () => signs.boardsChanged();
         if (reservedRuns.current) engine.setReserved(reservedRuns.current);
+        engine.setMachineZone(activeZone.current);
         const log = new RequestLog();
         log.start();
         requestLog.current = log;
@@ -877,7 +916,15 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             }, 250);
         };
         refreshChunks.current = load;
+        let walked: { x: number; z: number } | null = null;
         onView.current = () => {
+            // the way the view travelled; a jump (the map, a link, a search) is no walk
+            const v = engine.view;
+            if (walked) {
+                const d = Math.hypot(v.x - walked.x, v.z - walked.z);
+                if (d < 40) explorer.move(d);
+            }
+            walked = { x: v.x, z: v.z };
             load();
             placeMonument.current();
             placeActivity.current();
@@ -1090,6 +1137,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const [monumentNow, setMonumentNow] = useState<CommunityStatus['active']>(null);
     /** the outline of the monuments' land, kept for an engine made later */
     const reservedRuns = useRef<CommunityLand['runs'] | null>(null);
+    /** the zone of the monument being built now: the building machines stay there (they leave a finished one) */
+    const activeZone = useRef<NonNullable<NonNullable<CommunityStatus['active']>['zone']> | null>(null);
     const monumentLabel = useRef<HTMLDivElement>(null);
     const placeMonument = useRef<() => void>(() => {});
     // other people building right now: their new blocks flash in the engine and their name floats over the newest one for a few seconds
@@ -1163,12 +1212,15 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 if (off) return;
                 setMonumentNow(status.active);
                 const active = status.active?.slug ?? null;
+                activeZone.current = status.active?.zone ?? null;
+                engineRef.current?.setMachineZone(activeZone.current);
                 if (outlined === active) return;
                 const land = await fetchCommunityLand();
                 if (off) return;
                 outlined = active;
                 reservedRuns.current = land.runs;
                 engineRef.current?.setReserved(land.runs);
+                engineRef.current?.constructionFromNewest();
             } catch { /* retry on the next refresh */ }
             finally { reading = false; }
         };
@@ -1281,7 +1333,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         // one fact (its own, random, the same for an hour). A tap still shows the block's details as before.
         if (h?.kind === 'block' && live.current.mode === 'build' && !live.current.typeId && !tryingRef.current && !plantOpenRef.current && interactionOf(h.block.type)) {
             const played = engineRef.current?.interact(h.block) ?? false;
-            if (played && soundRef.current) playBlockSound('special');
+            if (played && soundRef.current && !playClickSound(interactionOf(h.block.type)!)) playBlockSound('special');
             if (h.block.type === 'mailbox') {
                 const fact = mailboxFactFor(h.block.id, mailboxFacts(towerSnapshot(), state?.figures));
                 if (fact) show({ key: 'world.mailbox.fact', values: { label: t(`world.mailbox.${fact.key}`), value: fact.value.toLocaleString() }, tone: 'info' });
@@ -1629,6 +1681,33 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         store.set(DRAG_KEY, dragRotate);
     }, [dragRotate, state]);
 
+    // the Easter egg "type what you see": the letters typed lately and the words spelled in letter blocks in view (re-read every 1.5 s at most)
+    const typed = useRef({ buffer: '', at: 0, words: [] as LetterWord[], read: 0, cells: new Map<string, { x: number; y: number; z: number; rot: number; type: string }>() });
+    /** a letter typed while looking around; true when it continues or ends a word in view (its hotkey, if any, is then left alone) */
+    const typeLetter = (ch: string): boolean => {
+        const engine = engineRef.current;
+        if (!engine) return false;
+        const now = performance.now();
+        const st = typed.current;
+        if (now - st.at > 2000) st.buffer = '';
+        st.at = now;
+        st.buffer = (st.buffer + ch).slice(-WORD_BUFFER);
+        if (now - st.read > 1500) {
+            const cells = engine.letterCellsInView();
+            st.cells = new Map(cells.map((c) => [`${c.x},${c.y},${c.z}`, c]));
+            st.words = letterWords(cells);
+            st.read = now;
+        }
+        if (!st.words.length) return false;
+        const { match, started } = typedWord(st.buffer, st.words);
+        if (!match) return started;
+        st.buffer = '';
+        explorer.word(match.word);
+        engine.playWord(match.cells.map((c) => st.cells.get(`${c.x},${c.y},${c.z}`)!).filter(Boolean));
+        if (soundRef.current) playWordSound(match.word.length);
+        return true;
+    };
+
     // keys: R turns the block, B and X switch the tool, Escape drops a chosen cell, Ctrl+Z undoes
     useEffect(() => {
         // Shift changes the build target to the cell under the block: the preview follows it at once
@@ -1653,6 +1732,11 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             }
             if (e.ctrlKey || e.metaKey || e.altKey) return;
             const k = e.key.toLowerCase();
+            // the Easter egg: typing a word spelled with letter blocks in view makes them light up (by the key's place: any layout)
+            if (!tryingRef.current && !live.current.typeId && live.current.mode === 'build' && /^Key[A-Z]$/.test(e.code) && !e.repeat && typeLetter(e.code.slice(3).toLowerCase())) {
+                e.preventDefault();
+                return;
+            }
             if (tryingRef.current) {
                 const arrows: Record<string, [number, number]> = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
                 if (k === 'r') tryKeys.current.rotate();
@@ -2109,6 +2193,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         >
                             <i className="pi pi-book" aria-hidden="true" /> <span className="world-tool-label">{t('world.album.button')}</span>
                         </button>
+                        <button type="button" className="btn world-explorer-open" onClick={() => setExplorerOpen(true)} aria-haspopup="dialog" title={t('world.explorer.title')}>
+                            <i className="pi pi-compass" aria-hidden="true" /> <span className="world-tool-label">{t('world.explorer.button')}</span>
+                        </button>
                         {state?.admin && (
                             <>
                                 <button
@@ -2282,6 +2369,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             </div>
                         </div>
                     )}
+                    {explorerOpen && <WorldExplorer onClose={() => setExplorerOpen(false)} />}
                     {albumOpen && (
                         <LetterAlbum
                             onClose={() => setAlbumOpen(false)}

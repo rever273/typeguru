@@ -125,9 +125,10 @@ describe("TypeWorld floating and thin blocks (D129)", () => {
     expect(wallError(map, "ivy", 0, 2, 1, 3)).toBe("NO_WALL");
     expect(wallError(map, "red_brick", 0, 2, 1, 2)).toBeNull();
     expect(wallRotAt(map, 0, 2, 1, 2)).toBe(0);
-    // a floor under a decoration is fine both ways; a full block still cannot stand on the floor
+    // a floor under a decoration is fine both ways; a full block over the floor needs a wall beside it (D206)
     expect(flatError(map, "ivy", 0, 2, 1)).toBeNull();
-    expect(flatError(map, "red_brick", 0, 2, 1)).toBe("ON_FLAT");
+    expect(flatError(map, "red_brick", 0, 2, 1)).toBeNull();
+    expect(flatError({ typeAt: (x, y, z) => (cellKey(x, y, z) === cellKey(0, 1, 1) ? "sidewalk" : undefined) }, "red_brick", 0, 2, 1)).toBe("ON_FLAT");
     expect(flatError({ typeAt: (x, y, z) => (cellKey(x, y, z) === cellKey(0, 2, 1) ? "ivy" : undefined) }, "sidewalk", 0, 1, 1)).toBeNull();
   });
 
@@ -365,6 +366,31 @@ describe("D162: street furniture on a pavement", () => {
     expect(flatError(at({ "0,1,0": "sidewalk" }), "red_brick", 0, 2, 0)).toBe("ON_FLAT");
     expect(flatError(at({ "0,1,0": "slab_stone" }), "bus_stop", 0, 2, 0)).toBe("ON_FLAT");
     expect(flatError(at({ "0,1,0": "red_brick" }), "bus_stop", 0, 2, 0)).toBe("ON_GROUND_ONLY");
+    // D206: above a floor tile a block hangs on a wall beside it (not on a road, not beside a thin floor or decor), at its normal height
+    expect(flatError(at({ "0,1,0": "sidewalk" }), "stairs_wood", 0, 2, 0)).toBe("ON_FLAT");
+    expect(flatError(at({ "0,1,0": "oak_parquet", "1,2,0": "red_brick" }), "stairs_wood", 0, 2, 0)).toBeNull();
+    expect(flatError(at({ "0,1,0": "oak_parquet", "0,2,1": "red_brick" }), "red_brick", 0, 2, 0)).toBeNull();
+    expect(flatError(at({ "0,1,0": "oak_parquet", "1,2,0": "stairs_wood" }), "stairs_wood", 0, 2, 0)).toBeNull();
+    expect(flatError(at({ "0,1,0": "oak_parquet", "1,2,0": "oak_parquet" }), "stairs_wood", 0, 2, 0)).toBe("ON_FLAT");
+    expect(flatError(at({ "0,1,0": "asphalt", "1,2,0": "red_brick" }), "stairs_wood", 0, 2, 0)).toBe("ON_FLAT");
+    expect(flatError(at({ "0,1,0": "slab_stone", "1,2,0": "red_brick" }), "stairs_wood", 0, 2, 0)).toBe("ON_FLAT");
+    expect(restsOnFloor("stairs_wood", "sidewalk")).toBe(false);
+    // and the other way round: a floor tile goes under a block hanging on a wall, not under one standing alone
+    expect(flatError(at({ "0,2,0": "stairs_wood", "1,2,0": "red_brick" }), "oak_parquet", 0, 1, 0)).toBeNull();
+    expect(flatError(at({ "0,2,0": "stairs_wood" }), "oak_parquet", 0, 1, 0)).toBe("FLAT_UNDER_BLOCK");
+    expect(flatError(at({ "0,2,0": "stairs_wood", "1,2,0": "red_brick" }), "asphalt", 0, 1, 0)).toBe("FLAT_UNDER_BLOCK");
+    // D207: a manhole cover lies in a road or a pavement; it and a kick scooter stay off roofs, like a bicycle
+    expect(flatError(at({ "0,1,0": "asphalt" }), "manhole_cover", 0, 2, 0)).toBeNull();
+    expect(flatError(at({ "0,1,0": "sidewalk" }), "manhole_cover", 0, 2, 0)).toBeNull();
+    expect(flatError(at({ "0,1,0": "red_brick" }), "manhole_cover", 0, 2, 0)).toBe("ON_GROUND_ONLY");
+    expect(flatError(at({ "0,1,0": "red_brick" }), "kick_scooter", 0, 2, 0)).toBe("ON_GROUND_ONLY");
+    expect(flatError(at({ "0,1,0": "asphalt" }), "kick_scooter", 0, 2, 0)).toBeNull();
+    expect(flatError(at({ "0,1,0": "asphalt" }), "rubber_duck", 0, 2, 0)).toBe("ON_FLAT");
+    // D207: nothing stands on a rare piece, and none goes under a block
+    for (const id of ["rubber_duck", "grand_piano", "manhole_cover", "kick_scooter", "golden_ring"]) {
+      expect(flatError(at({ "0,1,0": id }), "red_brick", 0, 2, 0)).toBe("NOTHING_ON_TOP");
+      expect(flatError(at({ "0,2,0": "red_brick" }), id, 0, 1, 0)).toBe("TOPLESS_UNDER_BLOCK");
+    }
     expect(blockType("wooden_crate")!.faces[0]!.p).toBe("crate");
   });
 

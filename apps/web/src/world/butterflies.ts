@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { explorer } from "./explorer";
 
 /**
  * 2026-12-14 (owner): butterflies about the flowers. A few of them flutter round flower blocks in the view, now and then one flies over to
@@ -145,6 +146,7 @@ export class Butterflies {
       taken.delete(key(f.home));
       f.to = next.clone();
     }
+    if (free.length && this.flies.length < MAX) explorer.see("butterfly");
     for (const v of free) {
       if (this.flies.length >= MAX) break;
       this.flies.push({ home: v.clone(), to: null, phase: Math.random() * Math.PI * 2, colour: COLOURS[Math.floor(Math.random() * COLOURS.length)]!, size: 0, leaving: false });

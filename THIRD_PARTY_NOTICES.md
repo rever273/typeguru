@@ -60,7 +60,9 @@ The word filter `packages/core/src/badWords/words.ts` (TypeWorld name boards, an
 
 ## Sounds: `apps/web/public/sounds`
 
-Kenney "Interface Sounds" (https://kenney.nl/assets/interface-sounds), CC0 1.0. See `apps/web/public/sounds/CREDITS.txt`.
+Kenney "Interface Sounds" (https://kenney.nl/assets/interface-sounds), CC0 1.0.
+TypeWorld sounds in `apps/web/public/sounds/world`: sound packs by rubberduck on OpenGameArt.org, CC0 1.0.
+See `apps/web/public/sounds/CREDITS.txt` for the source of each file.
 
 ## Fonts and icons
 

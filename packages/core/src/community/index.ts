@@ -121,15 +121,22 @@ export function monumentFootprint(slug: string): Array<[number, number]> {
 }
 
 /**
+ * D205 (owner, 2026-12-20): plants and stones standing on a monument's land are part of the land, not of the structure: they open with it
+ * when the monument is finished (trees and flowers around Babel stayed locked).
+ */
+const LAND_SHAPES: ReadonlySet<string> = new Set(["treeOak", "treePine", "treeBirch", "treePalm", "deadTree", "flowers", "bush", "cactus", "boulder", "mushroom"]);
+
+/**
  * D188: the columns that stay kept once a monument is finished: those with a block above the ground (the structure, and the ground under
- * it, which carries it). The land around it (columns whose only monument blocks are at ground level) opens for building and removing.
+ * it, which carries it), plants and stones aside (D205). The land around it (columns with only ground and such plants) opens for building
+ * and removing.
  */
 export function monumentStructure(slug: string): Array<[number, number]> {
   const seen = new Set<string>();
   const out: Array<[number, number]> = [];
   for (const c of monumentCells(slug)) {
     const key = `${c.x},${c.z}`;
-    if (c.y >= 1 && !seen.has(key)) {
+    if (c.y >= 1 && !LAND_SHAPES.has(blockType(c.type)?.shape ?? "") && !seen.has(key)) {
       seen.add(key);
       out.push([c.x, c.z]);
     }

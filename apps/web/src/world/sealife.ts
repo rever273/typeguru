@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { soundAt } from "./worldSounds";
+import { explorer } from "./explorer";
 
 /**
  * D165: dolphins and, rarely, a whale leaping out of the open sea. Like the birds they move only in the "beautiful" look, and only in
@@ -86,6 +88,7 @@ export class SeaLife {
 
   /** a widening ring of foam on the water */
   private splash(x: number, z: number, size: number, life = 1.1): void {
+    soundAt("splash", x, z);
     const r = this.rings.find((r) => !r.mesh.visible) ?? this.rings[0]!;
     r.mesh.position.set(x, this.waterY + 0.02, z);
     r.mesh.visible = true;
@@ -135,6 +138,7 @@ export class SeaLife {
       }
       const n = 1 + Math.floor(Math.random() * MAX_DOLPHINS);
       const members = Array.from({ length: n }, (_, i) => ({ side: i === 0 ? 0 : (i % 2 ? 0.8 : -0.8) + (Math.random() - 0.5) * 0.3, delay: i === 0 ? 0 : 0.15 + Math.random() * 0.45, splashed: -1 }));
+      explorer.see("dolphin");
       this.pod = { from: way.centre.clone().addScaledVector(way.dir, -span / 2), dir: way.dir, t: 0, jumps, members };
     }
     const p = this.pod;
@@ -187,6 +191,8 @@ export class SeaLife {
         this.whaleWait = 20;
         return;
       }
+      explorer.see("whale");
+      soundAt("whale", way.centre.x, way.centre.z);
       this.breach = { at: way.centre.addScaledVector(way.dir, -1.5), dir: way.dir, t: 0, splashed: 0 };
     }
     const w = this.breach;

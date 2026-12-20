@@ -517,6 +517,7 @@ const ANIM_PIECES: Readonly<Record<string, readonly PieceDef[]>> = {
   scooter: [{ name: "base", pivot: [0, 0, 0] }, { name: "wheelBack", pivot: [0, 0.075, -0.36], parent: "base" }, { name: "wheelFront", pivot: [0, 0.075, 0.33], parent: "base" }],
   inkwell: [{ name: "base", pivot: [0, 0, 0] }, { name: "quill", pivot: [0.01, 0.38, 0] }],
   streetClock: [{ name: "base", pivot: [0, 0, 0] }, { name: "hour", pivot: [0, 0.77, 0] }, { name: "minute", pivot: [0, 0.77, 0] }],
+  stopwatch: [{ name: "base", pivot: [0, 0, 0] }, { name: "hour", pivot: [0, 0.47, 0] }, { name: "minute", pivot: [0, 0.47, 0] }],
   phoneBooth: [{ name: "base", pivot: [0, 0, 0] }, { name: "phone", pivot: [0, 0.525, -0.27] }],
   vending: [{ name: "base", pivot: [0, 0, 0] }],
   hourglass: [{ name: "base", pivot: [0, 0.5, 0] }],

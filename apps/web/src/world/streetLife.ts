@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { soundAt } from "./worldSounds";
+import { explorer } from "./explorer";
 import { FLOOR_HEIGHT, isRoadway, WORLD } from "@typeguru/core";
 import type { Block } from "./engine";
 
@@ -31,7 +33,12 @@ type Car = {
   from: Lane; to: Lane; progress: number; colour: number; age: number; exiting: boolean; turn?: Lane[];
   /** TG_013 stage 10: now and then one car is the postal van; it stops once by a mailbox beside its route and a letter flies in */
   van?: { stop: number; letter: number; mailbox?: Block; delivered: boolean };
+  /** where it was drawn last (its middle), for a click; and the seconds left of a honk (it hops and flashes its lights) */
+  at?: THREE.Vector3;
+  honk?: number;
 };
+/** how long a clicked car honks */
+const HONK_S = 0.7;
 /** the chance that a new car is the postal van (never two at once), how long it stops and how long the letter flies */
 const VAN_CHANCE = 0.12;
 const VAN_STOP = 1.6;
@@ -266,6 +273,7 @@ export class StreetLife {
     }
     if (!route) return;
     const van = !this.cars.some(c => c.van) && Math.random() >= 1 - VAN_CHANCE; // the top of the range, so the other random choices' low draws never make a van
+    if (van) explorer.see("van");
     this.cars.push({ from: route.start, to: route.next, age: route.entering ? 1 : 0,
       progress: route.entering ? 0 : -0.12, colour: van ? VAN_COLOUR : colours[Math.floor(Math.random() * colours.length)]!, exiting: false,
       ...(van ? { van: { stop: 0, letter: 0, delivered: false } } : {}) });
@@ -338,14 +346,17 @@ export class StreetLife {
       const size = Math.min(1, car.age * 4, (1.34 - car.progress) / 0.34);
       this.root.makeRotationY(Math.atan2(-dz, dx));
       this.root.scale(this.point.setScalar(size));
-      this.root.setPosition(THREE.MathUtils.lerp(car.from.x, car.to.x, car.progress), level(car.from.tile) + FLOOR_HEIGHT,
+      const honk = car.honk && car.honk > 0 ? (car.honk = Math.max(0, car.honk - dt)) : 0;
+      const hop = honk ? Math.abs(Math.sin((HONK_S - honk) * Math.PI * 2 / HONK_S * 1.5)) * 0.08 : 0;
+      this.root.setPosition(THREE.MathUtils.lerp(car.from.x, car.to.x, car.progress), level(car.from.tile) + FLOOR_HEIGHT + hop,
         THREE.MathUtils.lerp(car.from.z, car.to.z, car.progress));
+      (car.at ??= new THREE.Vector3()).setFromMatrixPosition(this.root).y += 0.2;
       this.box(0, 0.124, 0, 0.69, 0.15, 0.34, car.colour);
       this.box(-0.035, 0.247, 0, 0.42, 0.11, 0.3, 0x2b435c);
       this.box(-0.045, 0.31, 0, 0.395, 0.035, 0.317, car.colour);
       for (const s of [-1, 1]) {
         for (const x of [-0.21, 0.21]) this.box(x, 0.068, s * 0.159, 0.13, 0.136, 0.054, 0x242534);
-        this.box(0.347, 0.144, 0.107 * s, 0.018, 0.051, 0.08, 0xfff4b3);
+        this.box(0.347, 0.144, 0.107 * s, honk ? 0.05 : 0.018, honk ? 0.08 : 0.051, honk ? 0.11 : 0.08, honk && Math.sin(honk * 30) > 0 ? 0xffffff : 0xfff4b3);
       }
       this.box(-0.348, 0.131, 0, 0.018, 0.045, 0.27, 0xcc3844);
       if (van) {
@@ -372,6 +383,30 @@ export class StreetLife {
     }
   }
 
+  /** how far the moving car nearest to (x, z) is (Infinity: none) */
+  nearestCar(x: number, z: number): number {
+    let best = Infinity;
+    for (const car of this.cars) if (car.at) best = Math.min(best, Math.hypot(car.at.x - x, car.at.z - z));
+    return best;
+  }
+
+  /** a click: the moving car the ray passes nearest (within its size, nearer than `limit`) honks; false when none is hit */
+  honk(ray: THREE.Ray, limit = Infinity): boolean {
+    let best: Car | undefined;
+    let bestAlong = limit;
+    for (const car of this.cars) {
+      if (!car.at || ray.distanceSqToPoint(car.at) > 0.45 * 0.45) continue;
+      const along = ray.origin.distanceTo(car.at);
+      if (along < bestAlong) {
+        best = car;
+        bestAlong = along;
+      }
+    }
+    if (!best) return false;
+    best.honk = HONK_S;
+    return true;
+  }
+
   private parrot(camera: THREE.Camera, at: Lookup) {
     if (!this.window) {
       let seen = 0;
@@ -379,6 +414,10 @@ export class StreetLife {
         if (!this.visible(w, camera)) continue;
         if (!windowFlightClear(w, at)) continue;
         if (Math.random() * ++seen < 1) this.window = w;
+      }
+      if (this.window) {
+        explorer.see("parrot");
+        soundAt("squawk", this.window.x, this.window.z);
       }
     }
     const w = this.window;

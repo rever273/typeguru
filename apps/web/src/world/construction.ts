@@ -62,6 +62,11 @@ export class Construction {
     return this.slots.some((s) => s.body || s.next);
   }
 
+  /** the blocks the machines standing now work on (where the building site sounds from) */
+  sites(): Cell[] {
+    return this.slots.flatMap((s) => (s.body && s.target && s.opacity > 0.05 ? [s.target] : []));
+  }
+
   /** new monument blocks, oldest first: the machines go to the newest of them, a few cells apart */
   arrive(cells: readonly Cell[], now: number): void {
     if (cells.length === 0) return;
@@ -97,6 +102,14 @@ export class Construction {
       slot.next = { kind, at: spot, target: site };
       if (slot.body) slot.fading = "out";
       else this.place(slot);
+    }
+  }
+
+  /** the work is over (the monument is finished, or another is being built now): every machine fades away */
+  leave(): void {
+    for (const s of this.slots) {
+      s.next = null;
+      if (s.body) s.fading = "out";
     }
   }
 

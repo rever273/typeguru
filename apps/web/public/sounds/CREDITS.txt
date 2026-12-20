@@ -5,3 +5,23 @@ https://github.com/Calinou/kenney-interface-sounds
 incorrect.wav: error_001.wav
 complete.wav: confirmation_003.wav
 shoot.wav: pluck_001.wav (the soft key sound)
+
+TypeWorld sounds (world/), all Creative Commons CC0 1.0 Universal, from OpenGameArt.org by rubberduck.
+Converted to mono MP3; loops cross-faded to repeat without a seam, one-shots trimmed and level-matched.
+
+https://opengameart.org/content/100-cc0-sfx-2
+  world/fountain.mp3: sfx100v2_loop_water_01.ogg
+  world/construction.mp3: sfx100v2_loop_construction_site.ogg
+  world/traffic.mp3: sfx100v2_loop_highway.ogg
+  world/items.mp3: sfx100v2_items_01.ogg
+https://opengameart.org/content/100-cc0-metal-and-wood-sfx
+  world/door.mp3: door_open_01.ogg
+  world/chest.mp3: lock_open_01.ogg
+  world/keys.mp3: keys_01.ogg
+  world/metal.mp3: metal_close_01.ogg
+  world/crack.mp3: wood_cracking_01.ogg
+https://opengameart.org/content/40-cc0-water-splash-slime-sfx
+  world/splash.mp3: splash_06.ogg
+  world/bubble.mp3: bubble_01.ogg
+
+The other TypeWorld sounds (car horn, bells, chimes, notes, birds, the cat, frogs) are synthesised in the browser.

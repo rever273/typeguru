@@ -1072,7 +1072,7 @@ export const isRoadway = (typeId: string | undefined): boolean => {
 export const restsOnFloor = (typeId: string | undefined, floorId: string | undefined): boolean => {
   const t = byId.get(typeId ?? "");
   if (!t || !isFloorShape(floorId)) return false;
-  return !!t.vehicle || (!!t.onFloor && !isRoadway(floorId));
+  return !!t.vehicle || t.shape === "manhole" || (!!t.onFloor && !isRoadway(floorId));
 };
 
 /** D196: a name board, the piece that carries a short text (world_sign_texts) */
@@ -1100,7 +1100,9 @@ const TOPLESS = new Set<BlockShape>(["treeOak", "treePine", "treeBirch", "treePa
   "sofa", "armchair", "table", "chair", "bed", "wardrobe", "fireplace", "floorLamp", "houseplant", "flowerBed", "sunflowers", "picnicTable", "swing", "slide", "bollard", "well", "signpost", "gardenLantern",
   "fountain", "windmill", "balloon", "ferrisWheel", "beacon", "chest", "sphinx", "dragonEgg", "runeStone", "bell", "rocket", "satellite", "robot", "teleporter", "telescope", "trophy", "globe", "crystalTree", "meteorite", "typewriter", "quill", "alphabetTree", "stopwatch", "raceFlag", "bolt", "comet", "gem", "laurel", "books", "owl", "scroll", "abcBlocks",
   // 2026-12-16 (owner): nothing stands on a fence (its thin rails carry no block), and a fence does not go under one
-  "fence"]);
+  "fence",
+  // D207: the rare pieces (D191) are small things like the unique ones: nothing stands on them and they do not go under a block
+  "manhole", "duck", "scooter", "inkwell", "streetClock", "phoneBooth", "vending", "hourglass", "gramophone", "goldenKey", "magicLamp", "piano", "carousel", "armillary", "crown", "goldenRing"]);
 export const isTopless = (typeId: string | undefined): boolean => {
   const t = typeId ? byId.get(typeId) : undefined;
   return !!t && TOPLESS.has(t.shape);
@@ -1114,7 +1116,8 @@ const GROUND_CATS = new Set<BlockCategory>(["nature", "street", "harbor", "winte
 // (D199: furniture and a houseplant, category "interior", also stand on a block: an upper storey's floor of planks)
 export const isGroundOnly = (typeId: string | undefined): boolean => {
   const t = typeId ? byId.get(typeId) : undefined;
-  return !!t && GROUND_CATS.has(t.cat) && t.shape !== "cube" && !SEA_LEVEL.has(t.shape);
+  // D207: a kick scooter rides the ground like a bicycle, and a manhole cover lies in a road, never on a roof
+  return !!t && (GROUND_CATS.has(t.cat) || !!t.vehicle || t.shape === "manhole") && t.shape !== "cube" && !SEA_LEVEL.has(t.shape);
 };
 
 /** D143: wall decor hangs on the wall block behind its cell (local -z turned by `rot` quarter turns) */
@@ -1214,6 +1217,13 @@ export function placementError(map: MapView, typeId: string, x: number, y: numbe
   return wallError(map, typeId, x, y, z, rot) ?? flatError(map, typeId, x, y, z);
 }
 
+/** D206: a full block, an arch or stairs (something that holds a neighbour by its side) stands next to (x, y, z) */
+const besideWall = (map: Pick<MapView, "typeAt">, x: number, y: number, z: number): boolean =>
+  [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => {
+    const t = map.typeAt!(x + dx!, y, z + dz!);
+    return isWallSurface(t) || byId.get(t ?? "")?.shape === "stairs";
+  });
+
 /** D129: nothing stands on a road, a floor or a slab, and those are not put under a block (either would leave a gap in the air); D148: the same for shapes without a flat top */
 export function flatError(map: Pick<MapView, "typeAt">, typeId: string, x: number, y: number, z: number): WorldRuleCode | null {
   if (!map.typeAt || y < 1) return null;
@@ -1225,13 +1235,15 @@ export function flatError(map: Pick<MapView, "typeAt">, typeId: string, x: numbe
   const onFloor = restsOnFloor(typeId, below);
   // Existing parked vehicles retain their original support and height. Reserve new road space for traffic.
   if (isRoadway(below) && (typeId === "car" || typeId === "taxi" || typeId === "van")) return "ON_FLAT";
-  if (isFlat(below) && !onFloor) return "ON_FLAT";
+  // D206: above a pavement or a floor tile a block may hang on a wall beside it (stairs up a wall indoors), as it may over empty air
+  if (isFlat(below) && !onFloor && !(isFloorShape(below) && !isRoadway(below) && besideWall(map, x, y, z))) return "ON_FLAT";
   if (isTopless(below)) return "NOTHING_ON_TOP";
   // D158: trees, plants, rocks, lamps and benches stand on land (level 1 always does), never on a wall, a roof or beside a wall in the air
   if (y > 1 && isGroundOnly(typeId) && !onFloor && byId.get(under ?? "")?.cat !== "terrain") return "ON_GROUND_ONLY";
   const above = map.typeAt(x, y + 1, z);
   if (above === undefined || isWallDecor(above)) return null;
-  if (isFlat(typeId)) return "FLAT_UNDER_BLOCK";
+  // D206: the same both ways: a floor tile goes under a block that hangs on a wall beside it
+  if (isFlat(typeId) && !(isFloorShape(typeId) && !isRoadway(typeId) && besideWall(map, x, y + 1, z))) return "FLAT_UNDER_BLOCK";
   if (isTopless(typeId)) return "TOPLESS_UNDER_BLOCK";
   return null;
 }
