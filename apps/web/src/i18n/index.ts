@@ -1,10 +1,6 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import en from "./locales/en";
-import es from "./locales/es";
-import ru from "./locales/ru";
-import zh from "./locales/zh";
-import hi from "./locales/hi";
 import { chatSurvey } from "./locales/chatSurvey";
 import { pathLanguage } from "../seo/site";
 
@@ -22,12 +18,12 @@ export const LANGUAGES = [
 ] as const;
 type Language = (typeof LANGUAGES)[number]["code"];
 
-export const resources = {
-  en: { translation: { ...en, chatSurvey: chatSurvey.en } },
-  ru: { translation: { ...ru, chatSurvey: chatSurvey.ru } },
-  zh: { translation: { ...zh, chatSurvey: chatSurvey.zh } },
-  es: { translation: { ...es, chatSurvey: chatSurvey.es } },
-  hi: { translation: { ...hi, chatSurvey: chatSurvey.hi } },
+// English is bundled (it is also the fallback); every other language is its own file, fetched only when it is used
+const LOADERS: Record<Exclude<Language, "en">, () => Promise<{ default: object }>> = {
+  ru: () => import("./locales/ru"),
+  zh: () => import("./locales/zh"),
+  es: () => import("./locales/es"),
+  hi: () => import("./locales/hi"),
 };
 
 const STORAGE_KEY = "tg_lang";
@@ -51,9 +47,25 @@ const applyToDocument = (language: string) => {
 };
 i18n.on("languageChanged", applyToDocument);
 
-// the resources are bundled, so the first render already has its texts
-void i18n.use(initReactI18next).init({ resources, lng: readLanguage(), fallbackLng: "en", initAsync: false, interpolation: { escapeValue: false } });
-applyToDocument(i18n.language);
+void i18n.use(initReactI18next).init({
+  resources: { en: { translation: { ...en, chatSurvey: chatSurvey.en } } },
+  lng: readLanguage(),
+  fallbackLng: "en",
+  initAsync: false,
+  interpolation: { escapeValue: false },
+});
+
+/** fetches a language's texts once; English is always there */
+export async function loadLanguage(code: string): Promise<void> {
+  if (code === "en" || i18n.hasResourceBundle(code, "translation") || !(code in LOADERS)) return;
+  const { default: texts } = await LOADERS[code as keyof typeof LOADERS]();
+  i18n.addResourceBundle(code, "translation", { ...texts, chatSurvey: chatSurvey[code as Language] }, true, true);
+}
+
+/** resolves when the starting language has its texts: main.tsx renders only then, so the page never flashes English first */
+export const languageReady: Promise<void> = loadLanguage(i18n.language)
+  .catch(() => i18n.changeLanguage("en").then(() => undefined))
+  .then(() => applyToDocument(i18n.language));
 
 export function setLanguage(code: Language): void {
   try {
@@ -61,7 +73,7 @@ export function setLanguage(code: Language): void {
   } catch {
     /* unavailable */
   }
-  void i18n.changeLanguage(code);
+  void loadLanguage(code).then(() => i18n.changeLanguage(code));
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('tg:interface-language', { detail: code }));
 }
 

@@ -261,9 +261,14 @@ export function communityRoutes(app: Hono<AppEnv>): void {
   // the land kept for the monuments, outlined in the world so nobody plans a build there; it changes only with a release
   app.get("/api/v1/community/land", async (c) => {
     // a finished monument keeps only the columns of its structure (D188); one tiny read of the campaign table
-    const done = await c.get("store").prepare("SELECT slug FROM community_builds WHERE finished_at IS NOT NULL").all<Record<string, unknown>>();
+    const s = c.get("store");
+    const [done, open] = await s.batch([
+      s.prepare("SELECT slug FROM community_builds WHERE finished_at IS NOT NULL"),
+      s.prepare("SELECT x0, z0, x1, z1 FROM community_builds WHERE reserved_at IS NULL"),
+    ]);
     c.header("Cache-Control", "public, max-age=600");
-    return c.json({ runs: communityLand(new Set(done.results.map((r) => String(r.slug)))) } satisfies CommunityLand);
+    const zones = open!.results.map((r) => ({ x0: n(r.x0), z0: n(r.z0), x1: n(r.x1), z1: n(r.z1) }));
+    return c.json({ runs: communityLand(new Set(done!.results.map((r) => String(r.slug)))), zones } satisfies CommunityLand);
   });
   app.get("/api/v1/community", async (c) => {
     const s = c.get("store");

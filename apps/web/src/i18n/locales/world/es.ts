@@ -349,6 +349,26 @@ const world = {
     "adminMode": "Modo admin",
     "adminEnable": "Activa el modo admin para construir y quitar bloques sin gastar puntos.",
     "adminModeHint": "Modo admin: construir y quitar sin puntos y empezar tierra en cualquier sitio; tus bloques se firman «admin». Haz clic para jugar como tú.",
+    "community": {
+      "label": "Construcción comunitaria",
+      "title": "Construcción comunitaria",
+      "shared": "Todos la construyen juntos: el progreso es compartido y los tipos de bloque y sus giros están fijados.",
+      "progress": "Construido",
+      "exact": "Solo se acepta el bloque exacto de cada celda y no se puede construir nada más dentro del área.",
+      "leave": "No es para mí",
+      "leaveYes": "Sí, ocultarla",
+      "leaveNo": "Mantenerla",
+      "leaveHint": "Dejar de ver esta construcción comunitaria (los bloques fantasma y la pista)",
+      "leaveAsk": "¿Ocultar esta construcción comunitaria? Se van los bloques fantasma y la pista. Puedes recuperarla en las ideas complejas.",
+      "back": "Construirla con todos",
+      "backHint": "Volver a mostrar esta construcción comunitaria",
+      "items": {
+        "lighthouse": {
+          "name": "Faro de Alejandría",
+          "desc": "El gran faro del puerto antiguo: base cuadrada de piedra caliza, cuerpo octogonal, parte superior redonda de mármol y linterna de cristal. Lo construyen todos juntos en su propia isla."
+        }
+      }
+    },
     "admin": {
       "open": "Bloqueos",
       "title": "Bloqueo de constructores",
@@ -360,6 +380,11 @@ const world = {
       "since": "bloqueado desde {{date}}",
       "ban": "Bloquear",
       "unban": "Desbloquear",
+      "clear": "Borrar todos sus bloques",
+      "clearAsk": "¿Borrar {{n}} bloques de {{name}}? Los bloques sobre los que otros construyen se quedan.",
+      "clearYes": "Sí, borrar",
+      "clearNo": "Cancelar",
+      "clearDone": "Borrados: {{n}}. Se quedan porque otros construyen sobre ellos: {{kept}}.",
       "showBanned": "Mostrar bloqueados",
       "hideBanned": "Ocultar bloqueados",
       "banned": "Constructores bloqueados",
@@ -428,7 +453,7 @@ const world = {
       "started": "Parcela elegida. Coloca tu primer bloque dentro del contorno dorado para protegerla.",
       "errors": {
         "plot": "Allí ya hay otra casa protegida.",
-        "monument": "Ese lugar está reservado para un monumento compartido.",
+        "monument": "Ese lugar está reservado para un monumento compartido o una construcción comunitaria.",
         "structure": "En esa parcela hay una construcción ajena.",
         "ocean": "No hay tierra cerca: primero crece desde una orilla.",
         "HOME_ACTIVE": "Ya estás construyendo una casa.",
@@ -456,7 +481,7 @@ const world = {
       "nextLand": "ampliar terreno en {{x}}, {{z}} (junto a tierra).",
       "nextReach": "el terreno que falta aún no toca tierra: amplía desde una orilla o desde tu propio terreno.",
       "nextBlock": "<material>{{name}}</material> — coloca en {{x}}, {{y}}, {{z}}.",
-      "copyMaterial": "Copiar el nombre del material",
+      "findMaterial": "Buscar este bloque en la paleta",
       "nextBlocked": "Aún no se puede colocar <material>{{name}}</material> en {{x}}, {{y}}, {{z}}.",
       "nextTree": "Elige un árbol abajo, selecciona una casilla iluminada del patio y pulsa Plantar.",
       "nextDone": "todo está en su sitio.",
@@ -714,7 +739,7 @@ const world = {
       "in": {
         "occupied": "«{{name}}» estorba en {{x}}, {{y}}, {{z}}.",
         "foreign": "Un «{{name}}» ajeno estorba en {{x}}, {{y}}, {{z}}.",
-        "monument": "Terreno de monumento en {{x}}, {{z}}.",
+        "monument": "Terreno de monumento o construcción comunitaria en {{x}}, {{z}}.",
         "yard": "«{{name}}» está en el jardín, en {{x}}, {{y}}, {{z}}.",
         "support": "No hay apoyo en {{x}}, {{y}}, {{z}}: la construcción quedaría en el aire."
       },
@@ -842,6 +867,11 @@ const world = {
       "NO_ADJACENT_LAND": "La tierra nueva debe tocar tierra existente por un lado, no solo por una esquina.",
       "NO_FOUNDATION": "No hay tierra debajo de esta celda.",
       "NO_SUPPORT": "Un bloque debe tocar otro bloque.",
+      "COMMUNITY_BLUEPRINT": "Este lugar está reservado a la construcción comunitaria: aquí va {{name}}.",
+      "COMMUNITY_EMPTY": "Este lugar está reservado a la construcción comunitaria: esta celda se queda vacía.",
+      "COMMUNITY_OPTED": "Este lugar está reservado a la construcción comunitaria.",
+      "COMMUNITY_TAKEN": "Alguien acaba de construir esta celda.",
+      "COMMUNITY_LAND": "La isla bajo la construcción comunitaria se queda mientras se construye.",
       "STALE_TARGET": "Este bloque ha cambiado mientras tanto.",
       "FOUNDATION_IN_USE": "Quita primero lo que hay sobre esta tierra.",
       "DESTROY_LIMIT": "Has alcanzado el límite diario para destruir bloques de otras personas.",
@@ -1107,6 +1137,8 @@ const world = {
     "fence_iron": "Verja de hierro",
     "bridge_wood": "Puente de madera",
     "bridge_stone": "Puente de piedra",
+    "footbridge_wood": "Pasarela de madera",
+    "footbridge_stone": "Pasarela de piedra",
     "oak_tree": "Roble",
     "cherry_tree": "Cerezo en flor",
     "pine_tree": "Pino",

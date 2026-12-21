@@ -10,6 +10,7 @@ import { streetShape } from "./shapeSets/street";
 import { uniqueShape } from "./shapeSets/unique";
 import { achievementShape } from "./shapeSets/achievements";
 import { rareShape } from "./shapeSets/rare";
+import { buildFlat } from "./flatForms";
 
 /**
  * The shapes of TypeWorld, built from a few primitives. A cell is 1×1×1 with its origin at the bottom centre: x and z from -0.5 to 0.5,
@@ -23,7 +24,7 @@ import { rareShape } from "./shapeSets/rare";
 /** the themed shape sets, tried in turn by make() for a shape it does not draw itself */
 const SHAPE_SETS = [furnitureShape, gardenShape, wallPieceShape, wallDecorShape, ancientShape, streetShape, uniqueShape, achievementShape, rareShape] as const;
 
-function make(shape: BlockShape | "canopy" | "portal" | "chestBase" | "chestLid", glyph: NonNullable<BlockType["glyph"]> = [], remap: readonly number[] = [], letterPedestal = true, keep?: { builder?: Builder }): THREE.BufferGeometry {
+function make(shape: BlockShape | "canopy" | "portal" | "chestBase" | "chestLid" | "footbridgeWood" | "footbridgeStone",glyph: NonNullable<BlockType["glyph"]> = [], remap: readonly number[] = [], letterPedestal = true, keep?: { builder?: Builder }): THREE.BufferGeometry {
   const b = new Builder();
   if (keep) keep.builder = b;
   switch (shape) {
@@ -132,6 +133,26 @@ function make(shape: BlockShape | "canopy" | "portal" | "chestBase" | "chestLid"
         b.box(x, 1.335, -0.5, x + 0.08, 1.42, 0.5, () => 1);
       }
       break;
+    case "footbridgeWood":
+    case "footbridgeStone": {
+      // 2026-12-21: a footbridge at the height of the bridge deck, running along z: a narrow deck (0, its top) on two beams (1) over thin posts
+      // into the water, and a low rail on both sides: a post at each end and a handrail (wood), or a solid parapet with a cap (stone)
+      b.box(-0.34, 0.97, -0.5, 0.34, 1.125, 0.5, (dir) => (dir === "top" ? 0 : 1));
+      b.box(-0.3, 0.86, -0.5, -0.22, 0.97, 0.5, () => 1);
+      b.box(0.22, 0.86, -0.5, 0.3, 0.97, 0.5, () => 1);
+      for (const x of [-0.26, 0.26]) b.box(x - 0.045, 0, -0.045, x + 0.045, 0.86, 0.045, () => 1);
+      for (const x of [-0.34, 0.27]) {
+        if (shape === "footbridgeStone") {
+          b.box(x, 1.125, -0.5, x + 0.07, 1.3, 0.5, () => 1);
+          b.box(x - 0.02, 1.3, -0.5, x + 0.09, 1.355, 0.5, () => 1);
+        } else {
+          for (const z of [-0.44, 0.44]) b.box(x, 1.125, z - 0.04, x + 0.07, 1.4, z + 0.04, () => 1, 0.01);
+          b.box(x, 1.32, -0.5, x + 0.07, 1.39, 0.5, () => 1);
+          b.box(x + 0.015, 1.2, -0.5, x + 0.055, 1.24, 0.5, () => 1);
+        }
+      }
+      break;
+    }
     case "treeOak":
     case "treeBirch": {
       const birch = shape === "treeBirch";
@@ -301,7 +322,7 @@ export function plainCubeGeometry(): THREE.BufferGeometry {
 
 export function shapeGeometry(t: BlockType): THREE.BufferGeometry {
   const remap = slotsOf(t);
-  const shape = t.id === "canvas" ? "canopy" : t.id === "magic_portal" ? "portal" : t.shape;
+  const shape = t.id === "canvas" ? "canopy" : t.id === "magic_portal" ? "portal" : t.id === "footbridge_wood" ? "footbridgeWood" : t.id === "footbridge_stone" ? "footbridgeStone" : t.shape;
   const key = `${shape === "letter" ? `letter:${t.id}` : shape}|${remap.join(",")}`;
   let g = cache.get(key);
   if (!g) {
@@ -370,6 +391,18 @@ export function cornerGeometry(t: BlockType, kind: "outer" | "inner", side: 1 | 
   let g = cache.get(key);
   if (!g) {
     g = makeCorner(t.shape, kind, side, remap);
+    cache.set(key, g);
+  }
+  return g;
+}
+
+/** 2026-12-21: the form of a road that curves or of a paving tile that joins across (flatForms.ts) */
+export function flatFormGeometry(t: BlockType, form: string): THREE.BufferGeometry {
+  const remap = slotsOf(t);
+  const key = `${t.shape}:${form}|${t.faces[0]?.p}|${remap.join(",")}`;
+  let g = cache.get(key);
+  if (!g) {
+    g = buildFlat(t, form, remap);
     cache.set(key, g);
   }
   return g;

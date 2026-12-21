@@ -16,7 +16,8 @@ import { trainingSample, TRAINING_POLICY, type TrainingSample } from "./recommen
 
 /** the format of the stored state; a different value in the database means "rebuild from the raw lessons" */
 /** 2: the Top figures (ring, best windows, XP reached time, anomaly flag; TG_006) are part of the core */
-export const STATE_FORMAT_VERSION = 2;
+/** 3: a key's latest presses (the window of its time, keys-guided-v9) are in the rings; the core has no speed weight */
+export const STATE_FORMAT_VERSION = 3;
 
 /** finished lessons in the order the facts are numbered: by end time, then id */
 export const byEnd = (a: { endedAt: string; id: string }, b: { endedAt: string; id: string }): number => (a.endedAt < b.endedAt ? -1 : a.endedAt > b.endedAt ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -233,14 +234,16 @@ export function serializeState(s: OwnerState): StoredState {
   const k: Record<string, unknown[]> = {};
   const samples: Record<string, number[][]> = {};
   const recent: Record<string, Array<[number, number]>> = {};
+  const presses: Record<string, Array<[number, number, number]>> = {};
   for (const [letter, a] of Object.entries(s.keys)) {
-    k[letter] = [a.n, a.filtered, a.best, a.um, a.up, a.hits, a.misses, a.weight];
+    k[letter] = [a.n, a.filtered, a.best, a.um, a.up, a.hits, a.misses];
     samples[letter] = a.samples.map((x) => [x.index, x.at, x.timeToType, x.filteredTimeToType]);
     recent[letter] = a.recent;
+    if (a.presses.length) presses[letter] = a.presses;
   }
   return {
     core: JSON.stringify({ m: s.mostOpen, o: s.openEver, t: s.today, k, l: s.top, ...(s.training.count ? { q: s.training.count } : {}) }),
-    rings: JSON.stringify({ s: samples, r: recent, f: s.forecast.map((f) => [f.cpm, f.activeMs]), ...(s.training.recent.length ? { e: s.training.recent } : {}) }),
+    rings: JSON.stringify({ s: samples, r: recent, p: presses, f: s.forecast.map((f) => [f.cpm, f.activeMs]), ...(s.training.recent.length ? { e: s.training.recent } : {}) }),
     pairs: JSON.stringify(s.pairs),
   };
 }
@@ -266,15 +269,16 @@ export const scalarsOf = (s: OwnerState): StateScalars => ({
 
 /** the inverse of serializeState; a part that is not given stays empty and is marked as not loaded (such a state is never folded) */
 export function deserializeState(scalars: StateScalars, parts: { core: string; rings?: string | null; pairs?: string | null }): OwnerState {
-  const core = JSON.parse(parts.core) as { m: number; o: string[]; t: [string, number] | null; l: TopState; q?: number; k: Record<string, [number, number | null, number | null, number, number, number, number, number]> };
+  const core = JSON.parse(parts.core) as { m: number; o: string[]; t: [string, number] | null; l: TopState; q?: number; k: Record<string, [number, number | null, number | null, number, number, number, number]> };
   const s: OwnerState = { ...emptyState(), ...scalars, mostOpen: core.m, openEver: core.o, today: core.t, top: core.l };
-  for (const [letter, [n, filtered, best, um, up, hits, misses, weight]] of Object.entries(core.k)) s.keys[letter] = { n, weight, filtered, best, um, up, hits, misses, samples: [], recent: [] };
+  for (const [letter, [n, filtered, best, um, up, hits, misses]] of Object.entries(core.k)) s.keys[letter] = { n, presses: [], filtered, best, um, up, hits, misses, samples: [], recent: [] };
   s.loaded = { rings: parts.rings != null, pairs: parts.pairs != null };
   s.training.count = core.q ?? 0;
   if (parts.rings != null) {
-    const rings = JSON.parse(parts.rings) as { s: Record<string, number[][]>; r: Record<string, Array<[number, number]>>; f: Array<[number, number]>; e?: TrainingSample[] };
+    const rings = JSON.parse(parts.rings) as { s: Record<string, number[][]>; r: Record<string, Array<[number, number]>>; p?: Record<string, Array<[number, number, number]>>; f: Array<[number, number]>; e?: TrainingSample[] };
     for (const [letter, list] of Object.entries(rings.s)) (s.keys[letter] ??= emptyKeyAcc()).samples = list.map(([index, at, timeToType, filteredTimeToType]) => ({ index: index!, at: at!, timeToType: timeToType!, filteredTimeToType: filteredTimeToType! }));
     for (const [letter, list] of Object.entries(rings.r)) (s.keys[letter] ??= emptyKeyAcc()).recent = list;
+    for (const [letter, list] of Object.entries(rings.p ?? {})) (s.keys[letter] ??= emptyKeyAcc()).presses = list;
     s.forecast = rings.f.map(([cpm, activeMs]) => ({ cpm, activeMs }));
     s.training.recent = rings.e ?? [];
   }

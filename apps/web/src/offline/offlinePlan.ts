@@ -16,7 +16,7 @@ const loadData = {
 export async function makeOfflinePlan(): Promise<TypingKeysStartResponse> {
   const last = lastKeys();
   const lang = last?.lang ?? "en";
-  const [{ default: data }, { offlineLessonTokens, emptyState, minKeyLessons, planLessonFrom }] = await Promise.all([(loadData[lang] ?? loadData.en)(), import("@typeguru/core")]);
+  const [{ default: data }, { offlineLessonTokens, emptyState, minKeyLessons, planLessonFrom }] = await Promise.all([(loadData[lang] ?? loadData.en)(), import("./offlineCore")]);
   const id = `${OFFLINE_PREFIX}${Date.now().toString(36)}`;
   if (!last) {
     const plan = planLessonFrom(data, {}, emptyState(), Math.random);

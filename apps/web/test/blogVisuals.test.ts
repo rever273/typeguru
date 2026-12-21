@@ -3,7 +3,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { accuracyOf, attemptSteps, handChanges, recallPlace, rowChanges, shiftedLabels, shiftRightHand, traceWord } from "../src/blog/visuals";
 import { BlogFigure } from "../src/blog/BlogVisuals";
-import { blogContent, type BlogLanguage } from "../src/blog/content";
+import type { BlogLanguage } from "../src/blog/content";
+import { blogContent } from "../src/blog/allContent";
 import { Blog, blogGroups, richText } from "../src/pages/Blog";
 
 describe("blog figures", () => {

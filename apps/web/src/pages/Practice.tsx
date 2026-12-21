@@ -148,6 +148,8 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
     }, [screen, error]);
     // the last start failed because the server could not be reached: "Practise offline" is offered
     const [down, setDown] = useState(false);
+    /** Ctrl+Left: the lesson starts again (the game is mounted anew with the same plan) */
+    const [restarts, setRestarts] = useState(0);
     const start = useCallback((checkInitialLayout = true) => startLesson(setScreen, setError, setDown, checkInitialLayout), []);
     const practiseOffline = useCallback(() => {
         makeOfflinePlan()
@@ -390,7 +392,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                 {screen.kind === 'keys' && (
                     <div style={{ display: syncingLayout ? 'none' : 'contents' }}>
                         <KeysGame
-                            key={screen.plan.lessonId}
+                            key={`${screen.plan.lessonId}-${restarts}`}
                             plan={screen.plan}
                             previousKeys={previousRow && previousRow.lessonNumber + 1 === screen.plan.lessonNumber &&
                                 previousRow.lang === screen.plan.lang && previousRow.ownerTag === screen.plan.ownerTag ? previousRow.keys : undefined}
@@ -402,7 +404,9 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                             lastReport={lastReport}
                             highlightReport={highlightReport && !showStats}
                             onReportOpened={() => setHighlightReport(false)}
-                            autoReport={autoReport}
+                            autoReport={autoReport && restarts === 0}
+                            onRestart={() => setRestarts((n) => n + 1)}
+                            onNewText={screen.offline ? undefined : () => void start(false)}
                             onExit={() => {
                                 setError(note('practice.saveFailed'));
                                 toOverview();

@@ -586,6 +586,10 @@ arch("floodlight", "floodlight", [f("metal", "#3a3d42", "#2a2d31"), f("light", "
 // D151: bridges (deck on top, beams, posts and rails): built at sea level like land, nothing stands on them
 arch("bridge_wood", "bridge", [f("planks", "#b5895a", "#946d44"), f("planks", "#6e4a32", "#5a3a26")]);
 arch("bridge_stone", "bridge", [f("paving", "#a5a29b", "#8a8780"), f("stoneBricks", "#9e9e98", "#7c7c76")]);
+// 2026-12-21: footbridges, the same kind as the bridges (sea level, nothing on top), narrower, with a low rail: for the sides of a road bridge,
+// joined to a pavement; the people of the street walk over them (walkers.ts). Their shapes are drawn from the id (shapes.ts)
+arch("footbridge_wood", "bridge", [f("planks", "#b5895a", "#946d44"), f("planks", "#6e4a32", "#5a3a26")]);
+arch("footbridge_stone", "bridge", [f("paving", "#a5a29b", "#8a8780"), f("stoneBricks", "#9e9e98", "#7c7c76")]);
 
 // ---- wall decor (26, D143): pieces hung on a wall; each fills the cell in front of the wall it hangs on ----
 const dec = (id: string, shape: BlockShape, faces: Face[], place: "outdoor" | "indoor") => {

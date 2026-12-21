@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { blockType, cellKey, isWallDecor, placementError, type MapView } from "@typeguru/core";
-import { LANGUAGES, resources } from "../src/i18n";
+import { LANGUAGES } from "../src/i18n";
+import { resources } from "../src/i18n/allResources";
 import { IDEAS, ideaSize, ideasOfTab, type IdeaBlock } from "../src/world/ideas";
 
 /** builds a plan level by level (on land under every column), as a person would: each block must pass the page's own rules */

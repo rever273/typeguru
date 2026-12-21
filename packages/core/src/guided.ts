@@ -6,20 +6,21 @@
 import { polynomialRegression, r2, type Polynomial } from "./regression.js";
 
 /**
- * Smooth each key's time with a plain mean for the first WARMUP_LESSONS samples,
- * then weight each new sample by SMOOTHING_ALPHA.
+ * The error rate fades by SMOOTHING_ALPHA per lesson with the key. Before keys-guided-v9 the key's time did as well (a plain mean of
+ * the first WARMUP_LESSONS lessons, then this smoothing); the replay of recorded v4 lessons still uses that (`plainSpeed`).
  */
 export const SMOOTHING_ALPHA = 0.1;
 export const WARMUP_LESSONS = 10;
 /**
- * A lesson's mean is the mean of the key's clean presses, sometimes only one of them, so one hesitation could cost a key a quarter of its
- * speed (keys-guided-v7). A slower lesson (and the first one) weighs by its clean presses, fully from FULL_SAMPLE_PRESSES on, and once
- * SLOW_LIMIT_AFTER lessons have set the key's usual time it counts as at most SLOW_LIMIT times that. A faster lesson counts in full:
- * a hesitation cannot make a press fast, and weighing it down too would hide the progress of a rarely met key for a long time.
+ * The key's time (keys-guided-v9, D175) is the mean time of its latest clean presses, each press counting once, whatever lesson it was in:
+ * the newest SPEED_FULL_PRESSES in full, the SPEED_FADING_PRESSES before them weighed SPEED_FADE per lesson they are older than the
+ * newest of them (the lesson where the full part ends). A lesson only reports the mean of its clean presses, so each of its presses
+ * counts as that mean. The same definition as characters per minute of a lesson, for one key: a rarely met key is neither faster nor
+ * slower than it is typed (an average of lesson means overstates or understates it), and one hesitation moves it by its share of presses.
  */
-export const FULL_SAMPLE_PRESSES = 5;
-export const SLOW_LIMIT = 1.5;
-export const SLOW_LIMIT_AFTER = 3;
+export const SPEED_FULL_PRESSES = 100;
+export const SPEED_FADING_PRESSES = 100;
+export const SPEED_FADE = 0.9;
 /** default: a key counts as reached only with at most 5% wrong presses */
 export const DEFAULT_MIN_ACCURACY = 0.95;
 /** how fast readiness falls with errors above the limit: 5 points of extra error rate cost a quarter */
@@ -125,8 +126,8 @@ export const RECENT_RING = 10;
 export interface KeyAcc {
   /** valid timed samples so far */
   n: number;
-  /** the sum of their weights (at most 1 a lesson, see FULL_SAMPLE_PRESSES): what the early mean is taken over */
-  weight: number;
+  /** the latest timed lessons of the key as [lesson index, mean ms, clean presses], oldest first, covering the presses the time is taken over */
+  presses: Array<[number, number, number]>;
   filtered: number | null;
   best: number | null;
   /** unscaled smoothed wrong presses and all presses (see above) */
@@ -140,7 +141,7 @@ export interface KeyAcc {
   recent: Array<[number, number]>;
 }
 
-export const emptyKeyAcc = (): KeyAcc => ({ n: 0, weight: 0, filtered: null, best: null, um: 0, up: 0, hits: 0, misses: 0, samples: [], recent: [] });
+export const emptyKeyAcc = (): KeyAcc => ({ n: 0, presses: [], filtered: null, best: null, um: 0, up: 0, hits: 0, misses: 0, samples: [], recent: [] });
 
 /** one finished lesson's facts about one key as the reducer takes them; `open` is the number of keys open in that lesson */
 export interface KeyFold {
@@ -152,9 +153,37 @@ export interface KeyFold {
   meanMs: number;
 }
 
+/** the clean presses of a lesson's key: the correct ones without a wrong key before them (each missed position is one of the hits) */
+export const cleanPresses = (hits: number, misses: number): number => Math.max(1, hits - misses);
+
 /**
- * folds one lesson into a key's running state (mutates and returns it). `plainSpeed`: the rule before keys-guided-v7, where every lesson's
- * mean counts in full; only the replay of recorded v4 lessons uses it.
+ * The key's time from its latest lessons ([lesson index, mean ms, clean presses], oldest first; see SPEED_FULL_PRESSES): the newest
+ * SPEED_FULL_PRESSES presses in full, the next SPEED_FADING_PRESSES weighed SPEED_FADE per lesson older than the lesson where the full
+ * part ends. Null without presses.
+ */
+export function windowTime(presses: ReadonlyArray<readonly [number, number, number]>): number | null {
+  let sum = 0, weight = 0, seen = 0, edge: number | null = null;
+  for (let i = presses.length - 1; i >= 0 && seen < SPEED_FULL_PRESSES + SPEED_FADING_PRESSES; i--) {
+    const [index, ms, n] = presses[i]!;
+    const take = Math.min(n, SPEED_FULL_PRESSES + SPEED_FADING_PRESSES - seen);
+    const full = Math.max(0, Math.min(take, SPEED_FULL_PRESSES - seen));
+    sum += full * ms;
+    weight += full;
+    const fading = take - full;
+    if (fading > 0) {
+      edge ??= index;
+      const w = Math.pow(SPEED_FADE, edge - index + 1);
+      sum += fading * w * ms;
+      weight += fading * w;
+    }
+    seen += take;
+  }
+  return weight > 0 ? sum / weight : null;
+}
+
+/**
+ * folds one lesson into a key's running state (mutates and returns it). `plainSpeed`: the rule before keys-guided-v7, where the key's time
+ * is smoothed per lesson (every lesson's mean in full); only the replay of recorded v4 lessons uses it.
  */
 export function foldKey(acc: KeyAcc, r: KeyFold, plainSpeed = false): KeyAcc {
   acc.hits += r.hits;
@@ -167,14 +196,23 @@ export function foldKey(acc: KeyAcc, r: KeyFold, plainSpeed = false): KeyAcc {
   }
   if (isKeyTiming(r.meanMs)) {
     acc.n += 1;
-    // the clean presses are the correct ones without a wrong key before them: each missed position is one of the hits
-    const faster = acc.filtered != null && r.meanMs <= acc.filtered;
-    const weight = plainSpeed || faster ? 1 : Math.min(1, Math.max(1, r.hits - r.misses) / FULL_SAMPLE_PRESSES);
-    acc.weight += weight;
-    const ms = plainSpeed || acc.filtered == null || acc.n <= SLOW_LIMIT_AFTER ? r.meanMs : Math.min(r.meanMs, SLOW_LIMIT * acc.filtered);
-    // a weighted mean over the first lessons, then exponential smoothing; with full weights this is alphaAt(n)
-    const a = Math.max(SMOOTHING_ALPHA * weight, weight / acc.weight);
-    acc.filtered = acc.filtered == null ? ms : a * ms + (1 - a) * acc.filtered;
+    if (plainSpeed) {
+      // a plain mean over the first lessons, then exponential smoothing: alphaAt(n)
+      const a = Math.max(SMOOTHING_ALPHA, 1 / acc.n);
+      acc.filtered = acc.filtered == null ? r.meanMs : a * r.meanMs + (1 - a) * acc.filtered;
+    } else {
+      acc.presses.push([r.lessonIndex, r.meanMs, cleanPresses(r.hits, r.misses)]);
+      // keep the lessons the time is taken over: drop the oldest while the newer ones hold all the presses it counts
+      let newer = 0;
+      for (let i = acc.presses.length - 1; i > 0; i--) {
+        newer += acc.presses[i]![2];
+        if (newer >= SPEED_FULL_PRESSES + SPEED_FADING_PRESSES) {
+          acc.presses.splice(0, i);
+          break;
+        }
+      }
+      acc.filtered = windowTime(acc.presses) ?? r.meanMs;
+    }
     // the best counts from the third sample on, so one lucky first lesson is not the best ever
     if (acc.n >= Math.min(WARMUP_LESSONS, 3)) acc.best = Math.min(acc.best ?? Infinity, acc.filtered);
     acc.samples.push({ index: r.lessonIndex, at: r.at, timeToType: r.meanMs, filteredTimeToType: acc.filtered });

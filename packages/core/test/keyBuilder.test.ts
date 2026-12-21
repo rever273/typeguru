@@ -1,6 +1,6 @@
 // Ported from the source app (tests/unit/typing/keyBuilder.test.ts): the progression rules of Key Builder.
 import { describe, expect, it } from "vitest";
-import { accuracyOutlook, accuracyScore, confidence, DEFAULT_TARGET_CPM, goalForecast, keyStats, learningRate, lessonKeys, polynomialRegression, r2, keyLessonText, pseudoShare, realWordPool, maxPseudoLength, MAX_PSEUDO_LEN, RARE_RANK, type KeyLessonRow } from "../src/index.js";
+import { accuracyOutlook, accuracyScore, confidence, DEFAULT_TARGET_CPM, emptyKeyAcc, foldKey, goalForecast, keyStats, learningRate, lessonKeys, polynomialRegression, r2, keyLessonText, pseudoShare, realWordPool, maxPseudoLength, MAX_PSEUDO_LEN, RARE_RANK, type KeyLessonRow } from "../src/index.js";
 import { loadData, seeded } from "./helpers.js";
 
 const target = 60000 / DEFAULT_TARGET_CPM; // ms per key at the target
@@ -77,8 +77,8 @@ describe("guided keys", () => {
   const letters = ["e", "t", "a", "o", "i", "n", "s", "h"];
   const rows = (letter: string, times: number[]): KeyLessonRow[] => times.map((ms, i) => ({ lessonIndex: i, at: i * 60000, letter, hits: 20, misses: 1, meanMs: ms }));
 
-  it("starts with a plain mean, then smooths with alpha 0.1; the best counts from the third lesson; errors are smoothed too", () => {
-    const twelve = keyStats("e", Array.from({ length: 12 }, (_, i) => ({ lessonIndex: i, at: i, letter: "e", hits: 19, misses: i < 10 ? 1 : 0, meanMs: i === 0 ? 1000 : 300 })));
+  it("replays of v4 lessons: a plain mean, then smoothing with alpha 0.1; the best counts from the third lesson; errors are smoothed too", () => {
+    const twelve = keyStats("e", Array.from({ length: 12 }, (_, i) => ({ lessonIndex: i, at: i, letter: "e", hits: 19, misses: i < 10 ? 1 : 0, meanMs: i === 0 ? 1000 : 300 })), true);
     const mean10 = (1000 + 9 * 300) / 10; // a slow first lesson weighs 1/10, not 100% falling by 10% a lesson
     expect(twelve.samples[9]!.filteredTimeToType).toBeCloseTo(mean10);
     expect(twelve.timeToType).toBeCloseTo(0.1 * 300 + 0.9 * (0.1 * 300 + 0.9 * mean10));
@@ -223,35 +223,69 @@ describe("accuracy outlook", () => {
   });
 });
 
-describe("speed of a key from uneven lessons (keys-guided-v7)", () => {
+describe("speed of a key over its latest presses (keys-guided-v9)", () => {
   /** `steady` lessons at 200 ms (300 CPM) with five presses, then the given lessons */
   const after = (steady: number, last: Array<[presses: number, meanMs: number, misses?: number]>, plain = false) => {
     const lessons: Array<[number, number, number?]> = [...Array.from({ length: steady }, (): [number, number] => [5, 200]), ...last];
     const rows = lessons.map(([hits, meanMs, misses = 0], i) => ({ lessonIndex: i, at: i, letter: "k", hits, misses, meanMs }));
     return keyStats("k", rows, plain).timeToType!;
   };
-  it("one hesitated press barely moves the key", () => {
-    expect(after(20, [[1, 2000]])).toBeCloseTo(202, 6);
-    expect(after(20, [[1, 2000]], true)).toBeCloseTo(380, 6);
+  it("is the plain mean of every press until there are a hundred", () => {
+    expect(after(0, [[1, 2000], [5, 200], [5, 200], [5, 200]])).toBeCloseTo((2000 + 15 * 200) / 16, 9);
+    expect(after(0, [[3, 300], [1, 100]])).toBeCloseTo((3 * 300 + 100) / 4, 9);
   });
-  it("a slower lesson weighs by its clean presses: missed positions do not count", () => {
-    expect(after(20, [[5, 250]])).toBeCloseTo(205, 6);
-    expect(after(20, [[5, 250, 3]])).toBeCloseTo(202, 6);
-    expect(after(20, [[12, 250]])).toBeCloseTo(205, 6);
+  it("one hesitated press moves the key by its share of the presses, not of the lessons", () => {
+    const t = after(40, [[1, 2000]]);
+    expect(t).toBeGreaterThan(200 + 1800 / 200);
+    expect(t).toBeLessThan(200 + 1800 / 100);
+    // the smoothing per lesson before keys-guided-v7 let that one press weigh a tenth of everything
+    expect(after(40, [[1, 2000]], true)).toBeCloseTo(380, 6);
   });
-  it("a full slow lesson counts as at most half as slow again, a fast one in full", () => {
-    expect(after(20, [[5, 3000]])).toBeCloseTo(210, 6);
-    expect(after(20, [[5, 100]])).toBeCloseTo(190, 6);
+  it("counts the clean presses: missed positions do not", () => {
+    expect(after(0, [[5, 200], [5, 400, 3]])).toBeCloseTo((5 * 200 + 2 * 400) / 7, 9);
   });
-  it("a faster lesson counts in full, so a rarely met key shows its progress", () => {
-    expect(after(20, [[1, 100]])).toBeCloseTo(190, 6);
-    expect(after(0, [...Array.from({ length: 5 }, (): [number, number] => [1, 600]), ...Array.from({ length: 30 }, (): [number, number] => [1, 250])])).toBeLessThan(270);
+  it("200 presses at a new speed show exactly that speed, slower or faster", () => {
+    expect(after(40, Array.from({ length: 10 }, (): [number, number] => [20, 300]))).toBeCloseTo(300, 9);
+    expect(after(40, Array.from({ length: 10 }, (): [number, number] => [20, 150]))).toBeCloseTo(150, 9);
   });
-  it("still follows a real slowdown", () => {
-    expect(after(20, Array.from({ length: 30 }, (): [number, number] => [5, 320]))).toBeGreaterThan(310);
+  it("older presses past the newest hundred fade by lesson", () => {
+    // 100 presses at 200 ms, before them 100 at 400 ms (one lesson): the older lesson weighs 0.9
+    expect(after(0, [[100, 400], [100, 200]])).toBeCloseTo((100 * 200 + 0.9 * 100 * 400) / (100 + 0.9 * 100), 9);
   });
-  it("a slow first lesson seen once does not stay with the key", () => {
-    expect(after(0, [[1, 2000], [5, 200], [5, 200], [5, 200]])).toBeLessThan(320);
+  it("splits a lesson across the hundred and keeps only the lessons of the latest 200 presses", () => {
+    expect(after(0, [[150, 300], [60, 200]])).toBeCloseTo((60 * 200 + 40 * 300 + 0.9 * 100 * 300) / (100 + 0.9 * 100), 9);
+    expect(after(0, [[50, 400], [100, 300], [100, 200]])).toBeCloseTo((100 * 200 + 0.9 * 100 * 300) / (100 + 0.9 * 100), 9);
+    const acc = emptyKeyAcc();
+    for (const [i, [hits, meanMs]] of ([[50, 400], [100, 300], [100, 200]] as const).entries()) foldKey(acc, { lessonIndex: i, at: i, open: 6, hits, misses: 0, meanMs });
+    expect(acc.presses.map(([index]) => index)).toEqual([1, 2]);
+  });
+  it("is neither faster nor slower than the presses, whether a key is met once a lesson or thirty times", () => {
+    for (const presses of [1, 3, 30]) {
+      let shown = 0;
+      let real = 0;
+      for (let seed = 1; seed <= 20; seed++) {
+        const random = seeded(seed * 7919);
+        const gauss = () => Math.sqrt(-2 * Math.log(random() + 1e-12)) * Math.cos(2 * Math.PI * random());
+        const rows: KeyLessonRow[] = [];
+        let sum = 0;
+        let count = 0;
+        for (let i = 0; i < 300; i++) {
+          let total = 0;
+          for (let k = 0; k < presses; k++) {
+            // a skewed press time with an occasional hesitation, as typing is
+            let ms = 250 * Math.exp(0.35 * gauss());
+            if (random() < 0.03) ms += 300 + random() * 1500;
+            total += Math.min(ms, 3000);
+          }
+          rows.push({ lessonIndex: i, at: i, letter: "k", hits: presses, misses: 0, meanMs: total / presses });
+          sum += total;
+          count += presses;
+        }
+        shown += 60000 / keyStats("k", rows).timeToType!;
+        real += 60000 / (sum / count);
+      }
+      expect(Math.abs(shown / real - 1)).toBeLessThan(0.02);
+    }
   });
 });
 

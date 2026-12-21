@@ -349,6 +349,26 @@ const world = {
     "adminMode": "Admin mode",
     "adminEnable": "Turn on admin mode to build and remove blocks without spending points.",
     "adminModeHint": "Admin mode: build and remove without points and start land anywhere; your blocks are signed “admin”. Click to play as yourself.",
+    "community": {
+      "label": "Community build",
+      "title": "Community build",
+      "shared": "Everybody builds this together: progress is shared, and block types and turns are fixed.",
+      "progress": "Built",
+      "exact": "Only the exact block of each cell is accepted, and nothing else can be built inside the area.",
+      "leave": "Not for me",
+      "leaveYes": "Yes, hide it",
+      "leaveNo": "Keep it",
+      "leaveHint": "Stop seeing this community build (the ghost blocks and the hint)",
+      "leaveAsk": "Hide this community build for you? Its ghost blocks and hint go away. You can take it back from the Complex ideas.",
+      "back": "Build it with everybody",
+      "backHint": "Show this community build again",
+      "items": {
+        "lighthouse": {
+          "name": "Lighthouse of Alexandria",
+          "desc": "The great lighthouse of the ancient harbour: a square limestone base, an octagonal middle, a round marble top and a glass lantern. Built by everybody together on its own island."
+        }
+      }
+    },
     "admin": {
       "open": "Bans",
       "title": "Builder bans",
@@ -360,6 +380,11 @@ const world = {
       "since": "banned since {{date}}",
       "ban": "Ban",
       "unban": "Unban",
+      "clear": "Delete all their blocks",
+      "clearAsk": "Delete {{n}} blocks built by {{name}}? Blocks that other people build on stay.",
+      "clearYes": "Yes, delete",
+      "clearNo": "Cancel",
+      "clearDone": "Deleted: {{n}}. Kept because others build on them: {{kept}}.",
       "showBanned": "Show banned",
       "hideBanned": "Hide banned",
       "banned": "Banned builders",
@@ -428,7 +453,7 @@ const world = {
       "started": "Plot chosen. Place your first block inside the gold outline to protect it.",
       "errors": {
         "plot": "Another home is protected there.",
-        "monument": "That place is kept for a shared monument.",
+        "monument": "That place is kept for a shared monument or a community build.",
         "structure": "Somebody else's building stands in that plot.",
         "ocean": "There is no land nearby: extend from a shoreline first.",
         "HOME_ACTIVE": "You are already building a home.",
@@ -456,7 +481,7 @@ const world = {
       "nextLand": "grow land at {{x}}, {{z}} (next to ground).",
       "nextReach": "the missing land touches no ground yet: extend from a shoreline or your own land.",
       "nextBlock": "<material>{{name}}</material> — place at {{x}}, {{y}}, {{z}}.",
-      "copyMaterial": "Copy material name",
+      "findMaterial": "Find this block in the palette",
       "nextBlocked": "<material>{{name}}</material> at {{x}}, {{y}}, {{z}} cannot be placed yet.",
       "nextTree": "Choose a tree below, select a highlighted yard cell and press Plant.",
       "nextDone": "everything here is in place.",
@@ -714,7 +739,7 @@ const world = {
       "in": {
         "occupied": "{{name}} is in the way at {{x}}, {{y}}, {{z}}.",
         "foreign": "Someone else's {{name}} is in the way at {{x}}, {{y}}, {{z}}.",
-        "monument": "Monument land at {{x}}, {{z}}.",
+        "monument": "Monument or community build land at {{x}}, {{z}}.",
         "yard": "{{name}} stands in the yard at {{x}}, {{y}}, {{z}}.",
         "support": "Nothing to stand on at {{x}}, {{y}}, {{z}}: the plan would hang in the air."
       },
@@ -842,6 +867,11 @@ const world = {
       "NO_ADJACENT_LAND": "New land must touch existing land on a side, not only at a corner.",
       "NO_FOUNDATION": "There is no land under this cell.",
       "NO_SUPPORT": "A block must touch another block.",
+      "COMMUNITY_BLUEPRINT": "This place is kept for the community build: put {{name}} here.",
+      "COMMUNITY_EMPTY": "This place is kept for the community build: nothing goes in this cell.",
+      "COMMUNITY_OPTED": "This place is kept for the community build.",
+      "COMMUNITY_TAKEN": "Someone just built this cell.",
+      "COMMUNITY_LAND": "The island under the community build stays while it is being built.",
       "STALE_TARGET": "This block has changed meanwhile.",
       "FOUNDATION_IN_USE": "Remove what stands on this land first.",
       "DESTROY_LIMIT": "You have reached today's limit of destroying other people's blocks.",
@@ -1107,6 +1137,8 @@ const world = {
     "fence_iron": "Iron fence",
     "bridge_wood": "Wooden bridge",
     "bridge_stone": "Stone bridge",
+    "footbridge_wood": "Wooden footbridge",
+    "footbridge_stone": "Stone footbridge",
     "oak_tree": "Oak tree",
     "cherry_tree": "Cherry blossom",
     "pine_tree": "Pine tree",

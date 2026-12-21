@@ -267,3 +267,14 @@ select {
 
 
 .analytics-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+
+/* the world's place while its own file (Three.js) arrives: the size of .world-stage (08-world.css, which comes with that file) */
+.world-pending {
+    display: grid;
+    place-items: center;
+    height: calc(100vh - var(--topbar-h, 4.25rem) - 8.75rem);
+    min-height: 26rem;
+    border-radius: 0.75rem;
+    border: 1px solid var(--border);
+    color: var(--muted, inherit);
+}

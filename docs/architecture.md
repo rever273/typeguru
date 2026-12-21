@@ -43,7 +43,9 @@ The guided progression rule `keys-guided-v6` requires each open key to have a va
 
 **Focus** (`keys-guided-v8`). A letter opened by progress (past the first six) is the focus for its first three timed lessons. Otherwise the focus is the open key with the lowest score: 80% its speed against the target (capped at the target), 20% its error rate allowing for chance (the lower Wilson bound, the figure the accuracy rules use), so one slip on a rarely met key does not take the focus. Three words in four of a lesson contain the focused letter; the others are drawn from the open letters only. Replays of recorded v4 lessons keep the older focus and text.
 
-**Key speed** (`keys-guided-v7`). A lesson gives each key the mean time of its clean presses, which may be a single press. In the smoothed speed a faster lesson counts in full; a slower one (and the first) weighs by its clean presses (fully from 5 on), and after 3 lessons with the key counts as at most 1.5 times the key's smoothed time, so one hesitation cannot undo many lessons. A real slowdown still shows, over more lessons. The raw mean stays in the lesson facts.
+**Key speed** (`keys-guided-v9`). A key's speed is the mean time of its latest clean presses (correct, with no wrong key before them, pauses over 3 s not timed): the newest 100 count in full, the 100 before them weigh 0.9 for each lesson they are older than the newest of them. Each press counts once whatever lesson it was in, so this is characters per minute for one key: a rarely met key is shown as fast as it is typed, and one hesitation moves the key by its share of the presses. A lesson reports only the mean of a key's clean presses, so each of them counts as that mean. Before 100 presses the speed is the plain mean of all of them. Replays of recorded v4 lessons keep the older per-lesson smoothing. The XP shown while the state is rebuilt is the ledger's total.
+
+**Speed of a lesson and of a test.** A lesson's time is its active time: intervals over 3 s between keys are pauses and are left out. A test (D134) counts every moment from its first key to its last, pauses included, as typing tests do.
 
 ## Data model
 

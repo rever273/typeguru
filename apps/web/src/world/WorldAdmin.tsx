@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { WorldAdminUser, WorldPerfReportRow } from '@typeguru/contracts';
-import { worldAdminBan, worldAdminBans, worldAdminReports, worldAdminUsers } from '../api';
+import { worldAdminBan, worldAdminBans, worldAdminClearBlocks, worldAdminReports, worldAdminUsers } from '../api';
 import { currentLocale } from '../i18n';
 
 /**
@@ -17,6 +17,8 @@ export function WorldAdmin({ onClose }: { onClose: () => void }) {
     const [reports, setReports] = useState<WorldPerfReportRow[] | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(false);
+    // D209: the "delete all their blocks" button asks first (how many blocks), runs only on the second click, never by itself
+    const [clearing, setClearing] = useState<{ id: string; blocks: number; removed: number; kept: number; running: boolean } | null>(null);
     const fmt = (n: number) => n.toLocaleString(currentLocale());
 
     useEffect(() => {
@@ -56,15 +58,80 @@ export function WorldAdmin({ onClose }: { onClose: () => void }) {
         }
     };
 
+    const askClear = async (u: WorldAdminUser) => {
+        setBusy(true);
+        setError(false);
+        try {
+            const r = await worldAdminClearBlocks(u.id, true);
+            setClearing({ id: u.id, blocks: r.blocks, removed: 0, kept: 0, running: false });
+        } catch {
+            setError(true);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    // steps of up to 500 blocks until a step removes nothing (blocks that hold up other people's stay)
+    const runClear = async (u: WorldAdminUser) => {
+        setBusy(true);
+        setError(false);
+        let removed = 0;
+        let kept = 0;
+        try {
+            let after: { y: number; id: number } | undefined;
+            for (let i = 0; i < 400; i++) {
+                const r = await worldAdminClearBlocks(u.id, false, after);
+                removed += r.removed;
+                kept += r.kept;
+                setClearing({ id: u.id, blocks: r.blocks, removed, kept, running: true });
+                if (!r.next) break;
+                after = r.next;
+            }
+            setClearing((c) => c && { ...c, running: false });
+        } catch {
+            setError(true);
+            setClearing((c) => c && { ...c, running: false });
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const clearBox = (u: WorldAdminUser) => {
+        if (clearing?.id !== u.id) return null;
+        const done = !clearing.running && clearing.removed > 0;
+        return (
+            <span className="world-admin-clear" role="group" aria-label={t('world.admin.clear')}>
+                {done || (!clearing.running && !clearing.blocks) ? (
+                    <span>{t('world.admin.clearDone', { n: fmt(clearing.removed), kept: fmt(clearing.kept) })}</span>
+                ) : (
+                    <>
+                        <span>{t('world.admin.clearAsk', { n: fmt(clearing.blocks), name: u.name || '—' })}</span>
+                        <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void runClear(u)}>
+                            <i className="pi pi-trash" aria-hidden="true" /> {t('world.admin.clearYes')}
+                        </button>
+                        <button type="button" className="btn" disabled={busy} onClick={() => setClearing(null)}>
+                            {t('world.admin.clearNo')}
+                        </button>
+                    </>
+                )}
+            </span>
+        );
+    };
+
     const row = (u: WorldAdminUser) => (
         <li key={u.id} className="world-admin-row">
             <span className="world-admin-name">
                 <strong>{u.name || '—'}</strong>
                 <span className="muted">
+                    {u.guest && <>{t('world.admin.guest')} · </>}
                     {t('world.admin.built', { n: fmt(u.built) })}
                     {u.since && <> · {t('world.admin.since', { date: new Date(u.since).toLocaleDateString(currentLocale()) })}</>}
                 </span>
+                {clearBox(u)}
             </span>
+            <button type="button" className="btn" disabled={busy || !u.built} onClick={() => void askClear(u)}>
+                <i className="pi pi-trash" aria-hidden="true" /> {t('world.admin.clear')}
+            </button>
             <button type="button" className={`btn ${u.banned ? '' : 'btn-danger'}`} disabled={busy} onClick={() => void change(u, !u.banned)}>
                 <i className={`pi ${u.banned ? 'pi-check-circle' : 'pi-ban'}`} aria-hidden="true" /> {t(u.banned ? 'world.admin.unban' : 'world.admin.ban')}
             </button>

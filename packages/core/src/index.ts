@@ -20,3 +20,5 @@ export * from "./homeCosmetics.js";
 export * from "./tower.js";
 export * from "./letters.js";
 export * from "./recap.js";
+export * from "./communityIdeas.js";
+export * from "./communityZones.js";

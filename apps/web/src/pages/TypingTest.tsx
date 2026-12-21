@@ -34,13 +34,16 @@ export function TypingTest({ onNavigate }: { onNavigate: (path: string) => void 
   const start = useCallback(() => {
     const request = ++latest.current;
     setError(null);
-    setScreen({ kind: "loading" });
+    // a new text asked for in the middle of a test (Ctrl+Right): the old one stays on screen until the new one is here, so nothing blinks
+    setScreen((now) => (now.kind === "test" ? now : { kind: "loading" }));
     api.startTest()
       .then((r) => { if (request === latest.current) setScreen({ kind: "test", plan: planOf(r) }); })
       .catch((e) => { if (request === latest.current) setError(errorNote(e)); });
   }, []);
   useEffect(start, [start]);
   const noop = useCallback(() => undefined, []);
+  /** Ctrl+Left: the same test again from its start */
+  const [restarts, setRestarts] = useState(0);
   // the last test's report stays one click away while the next test is typed, and after a look at another page (this tab only)
   const [last, setLast] = useState<TestRun | null>(readLastTest);
   const finished = (run: TestRun) => { saveLastTest(run); setLast(run); setScreen({ kind: "report", run }); };
@@ -52,7 +55,7 @@ export function TypingTest({ onNavigate }: { onNavigate: (path: string) => void 
       {screen.kind === "loading" && !error && <p className="muted">{t("common.loading")}</p>}
       {screen.kind === "test" && (
         <KeysGame
-          key={screen.plan.lessonId}
+          key={`${screen.plan.lessonId}-${restarts}`}
           plan={screen.plan}
           onResult={noop}
           onLocal={noop}
@@ -61,6 +64,8 @@ export function TypingTest({ onNavigate }: { onNavigate: (path: string) => void 
           onShowStats={noop}
           lastReport={null}
           onTestResult={finished}
+          onRestart={() => setRestarts((n) => n + 1)}
+          onNewText={start}
           testReport={last ? (close) => <TestReport run={last} onNext={null} onDone={close} /> : undefined}
         />
       )}
@@ -128,11 +133,11 @@ function TestReport({ run, onNext, onDone }: { run: TestRun; onNext: (() => void
   const peak = peakCpm(run.timeline ?? []);
   // two rows filled column by column: speed over peak, accuracy over errors, time over words, characters over streak
   const stats = [
-    { label: unit.toUpperCase(), value: unit === "wpm" ? String(Math.round(r.wpm)) : String(r.cpm), tip: t(unit === "wpm" ? "report.tips.wpm" : "report.tips.cpm") },
+    { label: unit.toUpperCase(), value: unit === "wpm" ? String(Math.round(r.wpm)) : String(r.cpm), tip: t(unit === "wpm" ? "test.tipWpm" : "test.tipCpm") },
     { label: t("test.peak", { unit: unit.toUpperCase() }), value: peak == null ? "—" : speed(peak), tip: t("test.peakTip", { chars: PEAK_CHARS }) },
     { label: t("common.accuracy"), value: `${Math.round(r.accuracy * 1000) / 10}%`, tip: t("report.tips.accuracy") },
     { label: t("common.errors"), value: String(r.errors), tip: t("report.tips.errors") },
-    { label: t("common.time"), value: fmtDuration(r.activeMs), tip: t("report.tips.time") },
+    { label: t("common.time"), value: fmtDuration(r.activeMs), tip: t("test.tipTime") },
     { label: t("test.words"), value: String(run.tokens.length), tip: t("test.wordsTip") },
     { label: t("test.chars"), value: (r.charsTyped - r.errors).toLocaleString(currentLocale()), tip: t("test.charsTip") },
     { label: t("test.streak"), value: String(r.bestCharStreak ?? "—"), tip: t("stats.streakTitle") },

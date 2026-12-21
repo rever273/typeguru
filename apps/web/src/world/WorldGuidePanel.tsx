@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { GUIDE_MODES, paletteChoices, type GuideMode, type GuideView } from './guide';
 import type { TryPlan } from './homeFit';
+import { wheelLayer } from './wheelGuard';
 
 /**
  * TG_013 stage 5: the building guide's panel. One collapsible, dismissible box: progress by phase, what to place next and why something
@@ -27,6 +28,7 @@ export function WorldGuidePanel({
     onPalette,
     onPractise,
     onDismissMilestone,
+    onMaterial,
     extra,
 }: {
     plan: TryPlan;
@@ -51,14 +53,16 @@ export function WorldGuidePanel({
     onPalette?: (from: string, to: string) => void;
     onPractise: () => void;
     onDismissMilestone: () => void;
+    /** a click on a material's name puts it into the palette's search */
+    onMaterial: (label: string) => void;
     /** the planting step, shown once the structure stands */
     extra?: ReactNode;
 }) {
     const { t } = useTranslation();
     const n = (v: number) => v.toLocaleString();
     const { phases, report, next } = view;
-    /** a material name that copies itself to the clipboard on a click */
-    const copyMaterial = (label: string) => <button type="button" className="world-guide-material" title={t('world.guide.copyMaterial')} onClick={() => void navigator.clipboard?.writeText(label).catch(() => {})} />;
+    /** a material name that searches the palette for itself on a click */
+    const copyMaterial = (label: string) => <button type="button" className="world-guide-material" title={t('world.guide.findMaterial')} onClick={() => onMaterial(label)} />;
     const phaseRow = (key: 'land' | 'structure' | 'planting') => {
         const p = phases[key];
         if (!p.total) return null;
@@ -165,7 +169,7 @@ export function WorldGuidePanel({
                             </button>
                         ))}
                         {mode === 'layer' && view.layers.length > 0 && (
-                            <select value={view.layer ?? ''} onChange={(e) => onLayer(Number(e.target.value))} aria-label={t('world.guide.layer')}>
+                            <select value={view.layer ?? ''} data-wheel-step onWheel={(e) => wheelLayer(e.deltaY, view.layers, view.layer, onLayer)} onChange={(e) => onLayer(Number(e.target.value))} aria-label={t('world.guide.layer')}>
                                 {view.layers.map((y) => (
                                     <option key={y} value={y}>
                                         {t('world.guide.layerN', { n: y })}

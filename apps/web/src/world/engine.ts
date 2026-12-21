@@ -7,7 +7,8 @@ import { Butterflies } from "./butterflies";
 import { perchOf, Pigeon, type Perch } from "./pigeon";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { blockType, cellKey, chunkKey, chunkOf, FLOOR_HEIGHT, isNameBoard, restsOnFloor, slotOf, slotsClash, wallBehind, WORLD, type BlockType } from "@typeguru/core";
-import { cornerGeometry, disposeShapes, plainCubeGeometry, shapeGeometry } from "./shapes";
+import { cornerGeometry, disposeShapes, flatFormGeometry, plainCubeGeometry, shapeGeometry } from "./shapes";
+import { FLAT_REACH, flatFormOf, isFlatForm } from "./flatForms";
 import { HomeLife, type FinishedHome, type LitHome } from "./homeLife";
 import { Interactions } from "./interactions";
 import { buildTower, type TowerHandle, type TowerScreen } from "./tower";
@@ -646,6 +647,16 @@ export class WorldEngine {
         this.dirty.add(this.groupOf(n));
         this.looks.delete(n);
       }
+    // 2026-12-21: a flat piece reads its neighbours' neighbours too (a road inside a staircase of bends needs the bends beside it to be
+    // bends, and those read the cell between their roads, flatForms.ts): the flat pieces up to two cells away lose their look as well
+    if (blockType(b.type)?.shape === "floor")
+      for (let dx = -FLAT_REACH; dx <= FLAT_REACH; dx++)
+        for (let dz = -FLAT_REACH; dz <= FLAT_REACH; dz++)
+          for (const n of this.occupants(cellKey(b.x + dx, b.y, b.z + dz)))
+            if (blockType(n.type)?.shape === "floor") {
+              this.dirty.add(this.groupOf(n));
+              this.looks.delete(n);
+            }
   }
 
   /**
@@ -672,6 +683,9 @@ export class WorldEngine {
       } else if (turnsCorners(t.id)) {
         const c = cornerOf(b, this.blockAt);
         if (c) form = `${c.kind}:${c.side}`;
+      } else if (t.shape === "floor") {
+        // a road that bends and a paving tile that joins across its neighbours are drawn by their own meshes (flatForms.ts)
+        form = flatFormOf(b, this.blockAt);
       }
       // soft contact darkening: a block with others close above it gets less sky; solid ones also darken the corners under solid cubes
       let near = covered ? 2 : 0;
@@ -871,8 +885,8 @@ export class WorldEngine {
       }
       if (!mesh) {
         const [kind, side] = form.split(":") as [Corner["kind"], string];
-        const geometry = form === "buried" ? shapeGeometry(t!) : cornerGeometry(t!, kind, Number(side) as 1 | -1);
-        mesh = new THREE.InstancedMesh(geometry, this.materialsOf(t!, form === "buried", form === "buried"), Math.max(8, 2 ** Math.ceil(Math.log2(blocks.length * 1.25))));
+        const geometry = form === "buried" ? shapeGeometry(t!) : isFlatForm(form) ? flatFormGeometry(t!, form) : cornerGeometry(t!, kind, Number(side) as 1 | -1);
+        mesh = new THREE.InstancedMesh(geometry, this.materialsOf(t!, form === "buried", form === "buried" || t!.shape === "floor"), Math.max(8, 2 ** Math.ceil(Math.log2(blocks.length * 1.25))));
         this.parts.set(key, mesh);
         this.scene.add(mesh);
       }
@@ -1389,7 +1403,8 @@ export class WorldEngine {
       }
       // D162: a roof piece or stairs shows the corner it would make
       const corner = turnsCorners(t.id) ? cornerOf({ x: g.x, y: g.y, z: g.z, type: t.id, rot: g.rot }, this.blockAt) : null;
-      this.ghostMesh = new THREE.Mesh(corner ? cornerGeometry(t, corner.kind, corner.side) : shapeGeometry(t), mats);
+      const flat = t.shape === "floor" ? flatFormOf({ x: g.x, y: g.y, z: g.z, type: t.id, rot: g.rot }, this.blockAt) : "";
+      this.ghostMesh = new THREE.Mesh(corner ? cornerGeometry(t, corner.kind, corner.side) : flat ? flatFormGeometry(t, flat) : shapeGeometry(t), mats);
       if (variesBySite(t.shape)) this.ghostMesh.rotation.y = plantPose(g.x, g.z, this.ghostMesh.scale, t.shape);
       this.ghost.add(this.ghostMesh);
     } else if (g.tone === "destroy") {
@@ -1403,7 +1418,9 @@ export class WorldEngine {
 
   // A depth pass keeps only the nearest surface of a translucent plan at every pixel.
   private readonly planDepth = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, transparent: true });
-  private planGhost: { group: THREE.Group; meshes: THREE.InstancedMesh[] } | null = null;
+  // D211: two slots, a design tried or guided and the community idea's, so both can be drawn at once
+  private planGhosts = new Map<string, { group: THREE.Group; meshes: THREE.InstancedMesh[] }>();
+  private readonly planGhostMaterials = new Map<string, THREE.Material[]>();
   private static readonly PLAN_TONES = { ok: 0x47d16c, warn: 0xf2c230, bad: 0xff1919, unknown: 0x9aa5b1, yard: 0x7fb8ff } as const;
 
   /**
@@ -1411,11 +1428,12 @@ export class WorldEngine {
    * never picked, never counts as occupied and is never synced; `null` (or a new design) frees it. Block shapes and ghost materials
    * are the shared cached ones: only the instance buffers belong to the ghost.
    */
-  setPlanGhost(spec: { blocks: ReadonlyArray<{ x: number; y: number; z: number; type: string; rot: number }>; marks: ReadonlyArray<{ x: number; z: number; tone: keyof typeof WorldEngine.PLAN_TONES }>; tone: keyof typeof WorldEngine.PLAN_TONES } | null): void {
-    if (this.planGhost) {
-      this.scene.remove(this.planGhost.group);
-      for (const m of this.planGhost.meshes) m.dispose();
-      this.planGhost = null;
+  setPlanGhost(spec: { blocks: ReadonlyArray<{ x: number; y: number; z: number; type: string; rot: number }>; marks: ReadonlyArray<{ x: number; z: number; tone: keyof typeof WorldEngine.PLAN_TONES }>; tone: keyof typeof WorldEngine.PLAN_TONES } | null, slot: "plan" | "community" = "plan"): void {
+    const old = this.planGhosts.get(slot);
+    if (old) {
+      this.scene.remove(old.group);
+      for (const m of old.meshes) m.dispose();
+      this.planGhosts.delete(slot);
     }
     if (!spec) {
       this.requestRender();
@@ -1425,7 +1443,7 @@ export class WorldEngine {
     const meshes: THREE.InstancedMesh[] = [];
     const matrix = new THREE.Matrix4();
     const quat = new THREE.Quaternion();
-    const tint = new THREE.Color(WorldEngine.PLAN_TONES[spec.tone]).lerp(new THREE.Color(0xffffff), spec.tone === "bad" ? 0 : 0.35);
+    const tint = new THREE.Color(spec.tone === "ok" ? 0xdbe9ff : WorldEngine.PLAN_TONES[spec.tone]).lerp(new THREE.Color(0xffffff), spec.tone === "bad" ? 0 : 0.35);
     const byType = new Map<string, Array<{ x: number; y: number; z: number; rot: number }>>();
     for (const b of spec.blocks) {
       const list = byType.get(b.type);
@@ -1435,16 +1453,22 @@ export class WorldEngine {
     for (const [typeId, list] of byType) {
       const t = blockType(typeId);
       if (!t) continue;
-      let mats = this.ghostMaterials.get(t.id);
+      // a template reads as a template: paler and more see-through than a block that stands (D211); its own materials, the cursor's stay as they are
+      let mats = this.planGhostMaterials.get(t.id);
       if (!mats) {
         mats = this.materialsOf(t).map((m) => {
           const c = m.clone();
           c.transparent = true;
-          c.opacity = 0.62;
+          c.opacity = 0.5;
           c.depthWrite = false;
+          const lit = c as THREE.Material & { emissive?: THREE.Color; emissiveIntensity?: number };
+          if (lit.emissive) {
+            lit.emissive.setHex(0x8fb4e8);
+            lit.emissiveIntensity = 0.5;
+          }
           return c;
         });
-        this.ghostMaterials.set(t.id, mats);
+        this.planGhostMaterials.set(t.id, mats);
       }
       const mesh = new THREE.InstancedMesh(shapeGeometry(t), mats, list.length);
       list.forEach((b, i) => {
@@ -1481,7 +1505,7 @@ export class WorldEngine {
       meshes.push(marks);
     }
     this.scene.add(group);
-    this.planGhost = { group, meshes };
+    this.planGhosts.set(slot, { group, meshes });
     this.requestRender();
   }
   /** TG_013 stage 4: the outlines of protected home plots in view (own: gold, others: pale); one line mesh, replaced as a whole */
@@ -2123,7 +2147,8 @@ export class WorldEngine {
     for (const b of [...blocks, ...land.values()]) {
       const c = turnsCorners(b.type) ? cornerOf(b, near) : null;
       const cap = blockType(b.type)?.faces[1]?.p === "grassSide" && near(b.x, b.y + 1, b.z);
-      const key = cap && solid(cap.type) ? b.type + "|buried" : c ? `${b.type}|${c.kind}:${c.side}` : b.type;
+      const flat = blockType(b.type)?.shape === "floor" ? flatFormOf(b, near) : "";
+      const key = cap && solid(cap.type) ? b.type + "|buried" : c ? `${b.type}|${c.kind}:${c.side}` : flat ? `${b.type}|${flat}` : b.type;
       const list = byType.get(key);
       if (list) list.push(b);
       else byType.set(key, [b]);
@@ -2140,7 +2165,8 @@ export class WorldEngine {
       const t = blockType(type);
       if (!t) continue;
       const [kind, side] = (form ?? "").split(":") as [Corner["kind"], string];
-      const mesh = new THREE.InstancedMesh(form && form !== "buried" ? cornerGeometry(t, kind, Number(side) as 1 | -1) : shapeGeometry(t), this.materialsOf(t, form === "buried"), list.length);
+      const geometry = !form || form === "buried" ? shapeGeometry(t) : isFlatForm(form) ? flatFormGeometry(t, form) : cornerGeometry(t, kind, Number(side) as 1 | -1);
+      const mesh = new THREE.InstancedMesh(geometry, this.materialsOf(t, form === "buried"), list.length);
       if (t.faces[0]?.p === "rockfield") fieldFaces(mesh, list, cells);
       const portals = type === "magic_portal" ? portalRects(list) : undefined;
       if (portals) mesh.count = portals.size;
@@ -2348,10 +2374,11 @@ export class WorldEngine {
   soundLevels(): Record<Ambient, number> {
     const none = { fountain: 0, construction: 0, traffic: 0 };
     if (this.disposed || this.covered || this.shown.overview) return none;
-    const close = THREE.MathUtils.smoothstep(this.camera.zoom, 0.55, 1.6);
+    // 2026-12-21: quieter overall: a place is heard only with the camera close (zoom) and the view's middle near it (distance), both falling off steeply
+    const close = THREE.MathUtils.smoothstep(this.camera.zoom, 0.7, 1.8) ** 1.5;
     if (close <= 0) return none;
     const t = this.controls.target;
-    const near = (d: number, reach: number) => Math.max(0, 1 - d / reach) ** 1.5 * close;
+    const near = (d: number, reach: number) => Math.max(0, 1 - d / reach) ** 2 * close;
     const FOUNTAIN_REACH = 10;
     let fountain = Infinity;
     for (let rz = Math.floor((t.z - FOUNTAIN_REACH) / REGION); rz <= Math.floor((t.z + FOUNTAIN_REACH) / REGION); rz++)
@@ -2359,14 +2386,15 @@ export class WorldEngine {
         for (const b of this.byGroup.get(`fountain|${rx}:${rz}`) ?? []) fountain = Math.min(fountain, Math.hypot(b.x - t.x, b.z - t.z));
     let site = Infinity;
     for (const c of this.machines.sites()) site = Math.min(site, Math.hypot(c.x - t.x, c.z - t.z));
-    return { fountain: near(fountain, FOUNTAIN_REACH), construction: near(site, 26), traffic: near(this.life.nearestCar(t.x, t.z), 12) };
+    return { fountain: near(fountain, FOUNTAIN_REACH), construction: near(site, 20), traffic: near(this.life.nearestCar(t.x, t.z), 12) };
   }
   /** 0..1: how well a sound at (x, z) is heard: near the middle of the view and with the camera close (as soundLevels) */
   soundLevelAt(x: number, z: number): number {
     if (this.disposed || this.covered || this.shown.overview || !this.ambientOn) return 0;
-    const close = THREE.MathUtils.smoothstep(this.camera.zoom, 0.45, 1.4);
+    // 2026-12-21: the sound grows as the camera comes close (zoom) to the source (its distance from the middle of the view), and is faint otherwise
+    const close = THREE.MathUtils.smoothstep(this.camera.zoom, 0.6, 1.7) ** 1.5;
     const t = this.controls.target;
-    return Math.max(0, 1 - Math.hypot(x - t.x, z - t.z) / 28) ** 1.3 * close;
+    return Math.max(0, 1 - Math.hypot(x - t.x, z - t.z) / 20) ** 2 * close;
   }
 
   /** the letter blocks on the screen (at most 400), for the words typed at them */
@@ -2672,6 +2700,12 @@ export class WorldEngine {
         this.events.onHonk?.();
         return;
       }
+      // 2026-12-21: the flock, the balloon or airship, the ship and the saucer answer a click (the sound comes with them, at their distance)
+      const sight = this.birds.poke(ray, limit) ? "birds" : this.airship.poke(ray, limit) ? this.airship.kind : this.ship.poke(ray, limit) ? "ship" : this.ufo.poke(ray, limit) ? "ufo" : null;
+      if (sight) {
+        explorer.click(sight);
+        return;
+      }
     }
     this.events.onClick(hit, d.touch);
   };
@@ -2738,6 +2772,7 @@ export class WorldEngine {
     disposeAmbient();
     disposeSky();
     this.setPlanGhost(null);
+    this.setPlanGhost(null, "community");
     this.setPlotOutlines([]);
     this.setTrees([]);
     this.setPlaques([]);
@@ -2748,6 +2783,7 @@ export class WorldEngine {
     this.planMarkGeometry?.dispose();
     this.planMarkMaterial?.dispose();
     for (const mats of this.ghostMaterials.values()) for (const m of mats) m.dispose();
+    for (const mats of this.planGhostMaterials.values()) for (const m of mats) m.dispose();
     if (this.destroyMesh) {
       this.destroyMesh.geometry.dispose();
       (this.destroyMesh.material as THREE.Material).dispose();

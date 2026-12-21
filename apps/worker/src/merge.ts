@@ -70,6 +70,8 @@ export async function beginMerge(s: Store, guestId: string, userId: string, nowI
       nowIso,
     ),
     s.prepare("SELECT user_id FROM merges WHERE guest_id = ?1", guestId),
+    // D209: a stopped guest is stopped as the account from this moment (the merge may take several requests): the ban is copied now, the guest's own row goes with the merge
+    s.prepare("INSERT OR IGNORE INTO world_blocked(owner_id, created_at) SELECT ?2, created_at FROM world_blocked WHERE owner_id = ?1 AND NOT EXISTS (SELECT 1 FROM user_roles WHERE user_id = ?2 AND role = 'admin') AND EXISTS (SELECT 1 FROM merges WHERE guest_id = ?1 AND user_id = ?2)", guestId, userId),
   ]);
   return results[3]!.results.length > 0;
 }

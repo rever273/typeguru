@@ -1,9 +1,5 @@
 import { useId, useState } from "react";
-import en from "../i18n/locales/en";
-import ru from "../i18n/locales/ru";
-import es from "../i18n/locales/es";
-import zh from "../i18n/locales/zh";
-import hi from "../i18n/locales/hi";
+import texts from "virtual:typeguru-blog-ui";
 import type { SiteLanguage } from "../seo/site";
 import { fingerColor, KeyMap, TypingKeyboard } from "../components/TypingKeyboard";
 import { defaultAngleMod, drawn } from "../components/keyboardGeometry";
@@ -27,13 +23,12 @@ import {
  * stored or sent) and has a text equivalent beside the drawing, which is aria-hidden or labelled. The prerendered page shows the first
  * state, so the figure is readable before the script runs.
  */
-type Ui = typeof en.blogUi;
-const UI: Record<SiteLanguage, Ui> = { en: en.blogUi, ru: ru.blogUi, es: es.blogUi, zh: zh.blogUi, hi: hi.blogUi };
-export const blogUi = (lang: SiteLanguage): Ui => UI[lang];
-const SETTINGS: Record<SiteLanguage, Record<string, unknown>> = { en: en.settings, ru: ru.settings, es: es.settings, zh: zh.settings, hi: hi.settings };
+// the texts come from `virtual:typeguru-blog-ui` (../../blogIndex.ts): only the blog's part of each interface language
+type Ui = (typeof texts)["en"]["ui"];
+export const blogUi = (lang: SiteLanguage): Ui => texts[lang].ui;
 /** a layout's name as the settings page shows it (the English QWERTY for "standard") */
 const layoutName = (id: string, lang: SiteLanguage): string => {
-  const name = SETTINGS[lang][id === "standard" ? "layout_standard_en" : `layout_${id.replace(/-/g, "_")}`];
+  const name = texts[lang].layouts[id === "standard" ? "layout_standard_en" : `layout_${id.replace(/-/g, "_")}`];
   return typeof name === "string" ? name : id;
 };
 const fill = (text: string, values: Record<string, string | number>): string => text.replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(values[name] ?? ""));

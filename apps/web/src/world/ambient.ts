@@ -148,6 +148,8 @@ export function disposeAmbient(): void {
 const MAX_BIRDS = 7;
 /** cells a second */
 const SPEED = 5.5;
+const REACT_S = 1.8;
+const SCARE_S = 2.4;
 
 export interface FlightPath {
   /** where the flock enters, at its height */
@@ -174,6 +176,9 @@ export class Birds {
   private wait = 20 + Math.random() * 25;
   /** seconds until the flock calls again */
   private call = 0;
+  /** 2026-12-21: seconds left of a scare (a click on the flock): it flaps hard, spreads and climbs, then settles back into its flight */
+  private scare = 0;
+  private readonly spots: THREE.Vector3[] = [];
 
   constructor() {
     const wing = (s: number) => {
@@ -197,6 +202,18 @@ export class Birds {
     return this.flock !== null;
   }
 
+  /** a click that hits a bird of the flock (the ray passes within its reach, nearer than `limit`) scares the whole flock */
+  poke(ray: THREE.Ray, limit: number): boolean {
+    if (!this.flock || this.scare > 0) return false;
+    for (const spot of this.spots) {
+      if (ray.distanceSqToPoint(spot) > 0.9 * 0.9 || ray.origin.distanceTo(spot) > limit) continue;
+      this.scare = SCARE_S;
+      soundAt("flutter", spot.x, spot.z);
+      return true;
+    }
+    return false;
+  }
+
   /** moves the birds on by `dt` seconds; `start` gives a path across the view when a new flock is due */
   update(dt: number, time: number, start: () => FlightPath | null): void {
     if (!this.flock) {
@@ -217,9 +234,13 @@ export class Birds {
       explorer.see("birds");
     }
     const f = this.flock;
-    f.travelled += SPEED * dt;
+    this.scare = Math.max(0, this.scare - dt);
+    // 0 at rest, up to 1 in the middle of a scare
+    const fright = Math.sin(Math.PI * (this.scare / SCARE_S)) ** 0.7;
+    f.travelled += SPEED * dt * (1 + fright * 0.8);
     if (f.travelled > f.path.length + 12) {
       this.flock = null;
+      this.scare = 0;
       this.left.count = this.right.count = this.body.count = 0;
       this.wait = 90 + Math.random() * 90;
       return;
@@ -240,14 +261,16 @@ export class Birds {
     const sway = Math.sin(f.travelled * 0.05) * 2;
     f.birds.forEach((b, i) => {
       const along = f.travelled - b.back;
-      pos.copy(from).addScaledVector(dir, along).addScaledVector(side, b.side + sway).add(new THREE.Vector3(0, b.up + Math.sin(time * 1.3 + b.phase) * 0.15, 0));
-      const beating = Math.max(0, Math.sin(time * 0.6 + b.phase * 0.3));
-      const flap = 0.06 + beating * 0.38 * Math.sin(time * 9 + b.phase);
+      pos.copy(from).addScaledVector(dir, along).addScaledVector(side, (b.side + sway) * (1 + fright * 0.7)).add(new THREE.Vector3(0, b.up + Math.sin(time * 1.3 + b.phase) * 0.15 + fright * (1.2 + (i % 3) * 0.5), 0));
+      const beating = Math.max(Math.max(0, Math.sin(time * 0.6 + b.phase * 0.3)), fright);
+      const flap = 0.06 + beating * 0.38 * Math.sin(time * (9 + fright * 14) + b.phase);
+      (this.spots[i] ??= new THREE.Vector3()).copy(pos);
       m.compose(pos, q, one);
       this.body.setMatrixAt(i, m);
       this.left.setMatrixAt(i, wingTurn.makeRotationZ(-flap).premultiply(m));
       this.right.setMatrixAt(i, wingTurn.makeRotationZ(flap).premultiply(m));
     });
+    this.spots.length = f.birds.length;
     this.left.count = this.right.count = this.body.count = f.birds.length;
     for (const mesh of [this.left, this.right, this.body]) mesh.instanceMatrix.needsUpdate = true;
   }
@@ -270,6 +293,10 @@ export class Airship {
   /** the airship's model points along +x; it sits turned in `ship`, which faces the path's +z like the birds */
   private readonly shipBody = new THREE.Group();
   private readonly propeller: THREE.Mesh;
+  /** the balloon's burner flame, lit while it answers a click */
+  private readonly flame: THREE.Mesh;
+  /** 2026-12-21: seconds left of an answer to a click: the balloon fires its burner and hops up, the airship rolls over and revs */
+  private react = 0;
   private readonly materials: THREE.Material[] = [];
   private readonly geometries: THREE.BufferGeometry[] = [];
   private flight: { path: FlightPath; travelled: number; craft: THREE.Group; speed: number; phase: number } | null = null;
@@ -306,6 +333,10 @@ export class Airship {
     this.materials.push(envelope);
     add(this.balloon, gores, envelope, 0, 2.2, 0);
     add(this.balloon, new THREE.BoxGeometry(0.42, 0.32, 0.42), mat(0x8a5a32), 0, 0.16, 0);
+    const fire = new THREE.MeshBasicMaterial({ color: 0xffb02e, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending });
+    this.materials.push(fire);
+    this.flame = add(this.balloon, new THREE.ConeGeometry(0.2, 0.9, 8).translate(0, 0.45, 0), fire, 0, 0.55, 0);
+    this.flame.visible = false;
     const cord = mat(0x4a3a2a);
     for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
       const c = add(this.balloon, new THREE.CylinderGeometry(0.015, 0.015, 0.95, 3), cord, x * 0.24, 0.75, z * 0.24);
@@ -334,8 +365,25 @@ export class Airship {
     return this.flight !== null;
   }
 
+  /** a click on the craft in flight: true when the ray passes within its size (nearer than `limit`) */
+  poke(ray: THREE.Ray, limit: number): boolean {
+    const f = this.flight;
+    if (!f || this.react > 0) return false;
+    const balloon = f.craft === this.balloon;
+    const centre = f.craft.position.clone().add(new THREE.Vector3(0, balloon ? 1.8 : 1.6, 0));
+    if (ray.distanceSqToPoint(centre) > (balloon ? 1.5 : 1.9) ** 2 || ray.origin.distanceTo(centre) > limit) return false;
+    this.react = REACT_S;
+    soundAt(balloon ? "burner" : "engine", centre.x, centre.z);
+    return true;
+  }
+  /** which craft is hit, for the notebook: "balloon" or "airship" */
+  get kind(): "balloon" | "airship" {
+    return this.flight?.craft === this.balloon ? "balloon" : "airship";
+  }
+
   update(dt: number, time: number, start: () => FlightPath | null): void {
     if (!this.flight) {
+      this.react = 0;
       this.wait -= dt;
       if (this.wait > 0) return;
       const path = start();
@@ -360,9 +408,23 @@ export class Airship {
     }
     f.craft.position.copy(f.path.from).addScaledVector(f.path.dir, f.travelled);
     f.craft.position.y += Math.sin(time * 0.4 + f.phase) * 0.25;
-    if (f.craft === this.balloon) f.craft.rotation.y += dt * 0.05;
-    else f.craft.rotation.x = Math.sin(time * 0.3 + f.phase) * 0.03;
-    this.propeller.rotation.x = time * 25;
+    // 0 -> 1 -> 0 over the answer to a click
+    this.react = Math.max(0, this.react - dt);
+    const u = 1 - this.react / REACT_S;
+    const bump = this.react > 0 ? Math.sin(Math.PI * u) : 0;
+    if (f.craft === this.balloon) {
+      f.craft.rotation.y += dt * 0.05;
+      // the burner flares and the balloon hops up, then sinks back
+      f.craft.position.y += bump * 1.1;
+      this.flame.visible = bump > 0.02;
+      this.flame.scale.set(1 + 0.2 * Math.sin(time * 40), bump * (0.8 + 0.3 * Math.sin(time * 33)), 1);
+    } else {
+      // a full roll about its own length, eased, with a lift at the middle of it
+      f.craft.rotation.z = this.react > 0 ? 2 * Math.PI * (u * u * (3 - 2 * u)) : 0;
+      f.craft.position.y += bump * 0.5;
+      f.craft.rotation.x = Math.sin(time * 0.3 + f.phase) * 0.03;
+    }
+    this.propeller.rotation.x = time * 25 * (1 + bump * 1.5);
   }
 
   dispose(): void {

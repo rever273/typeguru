@@ -40,6 +40,8 @@ export const LIMITS = {
   /** TG_013 stage 8: "While you were away" reads per IP (up to ~6,000 rows each; a page asks at most once, after a day away) */
   worldRecapPerIp: { scope: "world-recap-ip", max: 6, windowSeconds: 600 },
   /** TypeWorld chunk snapshots per IP (up to 64 chunks each; a page keeps what it read, so it asks only for new ground) */
+  /** D211: the list of the community idea's missing cells (cached by the idea's version; a page asks every two minutes while it is open and visible) */
+  communityCellsPerIp: { scope: "community-cells-ip", max: 600, windowSeconds: 600 },
   worldChunksPerIp: { scope: "world-chunks-ip", max: 600, windowSeconds: 600 },
   /** TypeWorld tiles read from the database per IP (4×4 chunks each; tiles found in the cache are not counted) */
   worldTilesPerIp: { scope: "world-tiles-ip", max: 2400, windowSeconds: 600 },

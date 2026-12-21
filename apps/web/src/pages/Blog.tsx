@@ -1,30 +1,18 @@
-import { Fragment, useState, type MouseEvent, type ReactNode } from "react";
-import { blogContent, type BlogArticle, type BlogContent, type BlogLanguage, type GuideBlock } from "../blog/content.ts";
+import { Fragment, use, useState, type MouseEvent, type ReactNode } from "react";
+import { loadBlogLanguage, loadedBlogLanguage, type BlogArticle, type BlogContent, type BlogLanguage, type GuideBlock } from "../blog/content.ts";
 import { BlogFigure, blogUi, TypePad } from "../blog/BlogVisuals";
 import type { SiteLanguage } from "../seo/site";
+import { blogPath, hasBlog, parseBlogPath } from "../blog/blogIndex";
+
+export { blogPath, hasBlog, parseBlogPath };
 
 function GuideSection({ section: [heading, body], icon = "pi-book-open" }: { section: readonly [string, string]; icon?: string }) {
   return <section><h2><i aria-hidden="true" className={`pi ${icon}`} />{heading}</h2><p>{body}</p></section>;
-}
-export function blogPath(lang: SiteLanguage, slug = ""): string {
-  return `${lang === "en" ? "" : `/${lang}`}/blog/${slug ? `${slug}/` : ""}`;
 }
 export function grossWpm(characters: string, seconds: string): number | null {
   const count = Number(characters), duration = Number(seconds);
   return characters !== "" && seconds !== "" && Number.isFinite(count) && Number.isFinite(duration) && count >= 0 && duration > 0 ? count / 5 / (duration / 60) : null;
 }
-/** whether this build has a blog (the articles are private content, see src/blog/content.ts) */
-export const hasBlog = blogContent !== null;
-export function parseBlogPath(path: string, content: BlogContent | null = blogContent): { lang: SiteLanguage; slug: string } | null {
-  const match = /^\/(?:(ru|es|zh|hi)\/)?blog(?:\/([a-z-]+))?\/?$/.exec(path);
-  if (!match) return null;
-  const lang = (match[1] ?? "en") as SiteLanguage;
-  const slug = match[2] ?? "";
-  const text = content?.[lang];
-  if (!text) return null;
-  return !slug || text.articles.some((article) => article.slug === slug) ? { lang, slug } : null;
-}
-
 /** text with [label](/path) links, the only markup a guide's paragraph has */
 export function richText(text: string): ReactNode[] {
   const parts: ReactNode[] = [];
@@ -154,10 +142,12 @@ function openInPlace(event: MouseEvent, navigate: (path: string) => void) {
   if (hash) requestAnimationFrame(() => document.getElementById(hash)?.scrollIntoView());
 }
 
-export function Blog({ lang, slug, content = blogContent, onNavigate }: { lang: SiteLanguage; slug: string; content?: BlogContent | null; onNavigate?: (path: string) => void }) {
+/** `content`: every language (the prerender and tests); without it the page uses its own language's file, waiting for it if needed */
+export function Blog({ lang, slug, content, onNavigate }: { lang: SiteLanguage; slug: string; content?: BlogContent | null; onNavigate?: (path: string) => void }) {
   const [characters, setCharacters] = useState("");
   const [seconds, setSeconds] = useState("60");
-  const text = content?.[lang];
+  const own = content === undefined ? loadedBlogLanguage(lang) : undefined;
+  const text = content !== undefined ? content?.[lang] : own !== undefined ? own : use(loadBlogLanguage(lang));
   if (!text) return null;
   const article = text.articles.find((item) => item.slug === slug);
   const speed = grossWpm(characters, seconds);

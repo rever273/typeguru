@@ -148,6 +148,48 @@ function masonry(g: Ctx, r: () => number, c: string, mortar: string, stone: bool
   }
 }
 
+/**
+ * 2026-12-21: paving stones laid in a running bond that look the same turned half a turn (a tile turned 0 or 180 degrees is the same
+ * picture, so tiles always line up: only the quarter turns differ). The rows are shifted by a quarter stone so that the middle of the tile
+ * is a centre of symmetry (the stone at row r, column k has its twin at row 5 - r, column 1 - k), the tones are shared by twins and the
+ * stones are lit all round, not from one side.
+ */
+function pavers(g: Ctx, r: () => number, c: string, mortar: string): void {
+  fill(g, mortar);
+  const rows = 6, cols = 3;
+  const h = SIZE / rows;
+  const w = SIZE / cols;
+  const gap = 1.25;
+  const tones: number[][] = [];
+  for (let row = 0; row < rows; row++) {
+    tones.push([]);
+    for (let col = 0; col < cols; col++) tones[row]!.push(row < rows / 2 ? (r() - 0.5) * 0.15 : tones[rows - 1 - row]![(((1 - col) % cols) + cols) % cols]!);
+  }
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const x = (col + (row % 2) / 2 + 0.25) * w;
+      const y = row * h;
+      const tone = tones[row]![col]!;
+      // Wrap the same piece across the seam, including its colour.
+      for (let left = x; left + w > 0; left -= SIZE) {
+        g.save();
+        g.translate(left, y);
+        g.beginPath();
+        g.roundRect(gap / 2, gap / 2, w - gap, h - gap, 1);
+        g.clip();
+        const wash = g.createLinearGradient(0, 0, 0, h);
+        wash.addColorStop(0, shade(c, tone + 0.12));
+        wash.addColorStop(0.2, shade(c, tone + 0.02));
+        wash.addColorStop(0.8, shade(c, tone + 0.02));
+        wash.addColorStop(1, shade(c, tone + 0.12));
+        g.fillStyle = wash;
+        g.fillRect(0, 0, w, h);
+        g.restore();
+      }
+    }
+  }
+}
+
 function draw(g: Ctx, face: Face, r: () => number): void {
   const c = face.c;
   const a = face.a ?? shade(c, -0.2);
@@ -407,7 +449,7 @@ function draw(g: Ctx, face: Face, r: () => number): void {
       }
       return;
     case "paving":
-      masonry(g, r, c, a, false);
+      pavers(g, r, c, a);
       return;
     case "fabric":
       // Broad folds follow the warp. Keep the fine weave out of the relief map.

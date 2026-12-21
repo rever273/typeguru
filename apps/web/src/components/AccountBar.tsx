@@ -52,7 +52,7 @@ export function AccountBar({ onNavigate }: { onNavigate: (path: string) => void 
     if (!me.user) {
         return (
             <div className="account-bar">
-                <a className="hdr-button hdr-login" href="/login" onClick={go('/login')} data-testid="log-in">
+                <a className="hdr-button hdr-login" href="/login" onClick={go('/login')} data-testid="log-in" aria-label={t('common.logIn')}>
                     <i className="pi pi-sign-in" aria-hidden="true" /> <span>{t('common.logIn')}</span>
                 </a>
             </div>

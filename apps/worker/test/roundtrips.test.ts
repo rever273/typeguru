@@ -100,7 +100,8 @@ describe("D1 round trips of TypeWorld", () => {
     c.ms += 1000;
     await t("world/build", "POST", "/api/v1/world/build", { requestId: "trip-000001", x: 0, y: 1, z: 0, type: "red_brick", rot: 0, price: 15 });
     console.log("D1 round trips of TypeWorld (account)\n" + Object.entries(out).map(([k, v]) => `${k}: ${v}`).join("\n"));
-    const bounds: Trips = { "world/state": 3, "world/chunks": 2, "world/changes": 2, "world/build": 5 };
+    // D211: a build also reads the community ideas (one small table), side by side with the other reads: one call more, no wait more
+    const bounds: Trips = { "world/state": 3, "world/chunks": 2, "world/changes": 2, "world/build": 6 };
     for (const [route, n] of Object.entries(bounds)) expect(out[route], route).toBeLessThanOrEqual(n);
   }, 60_000);
 });

@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { blockType, isFlat, isTopless, lessonText, restsOnFloor, WORLD } from "@typeguru/core";
+import { blockType, isFlat, isTopless, lessonText, restrictionAt, restsOnFloor, WORLD } from "@typeguru/core";
 import { COMMUNITY, landRuns, MONUMENTS, monumentCells, monumentFootprint, monumentOpening, monumentPrice, monumentStructure } from "@typeguru/core/community";
 import { guestOwnerId } from "../src/guest.js";
 import { communityForgetStatements, communityLand, runCommunity } from "../src/community.js";
@@ -243,6 +243,10 @@ describe("shared monuments (D168)", () => {
     const r = await raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: "req-zone-1", x: m.zone.x0, y: 0, z: m.zone.z0, type: "grass", rot: 0, price: 10, admin: true } });
     expect(r.status).toBe(403);
     expect(r.body.error.code).toBe("ZONE_RESERVED");
+    // the page learns the closed rectangles from the land route: this one now, and it asks the same shared rule as the database
+    const closed = (await raw(app, "GET", "/api/v1/community/land")).body.zones as Array<{ x0: number; z0: number; x1: number; z1: number }>;
+    expect(closed).toContainEqual(m.zone);
+    expect(restrictionAt({ reserved: () => false, zones: closed, ideas: [] }, { kind: "build", x: m.zone.x0, y: 0, z: m.zone.z0, type: "grass" })).toEqual({ code: "ZONE_RESERVED" });
     // just outside the zone an administrator still starts an island
     const outside = await raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: "req-zone-2", x: m.zone.x0 - 1, y: 0, z: m.zone.z0, type: "grass", rot: 0, price: 10, admin: true } });
     expect(outside.status).toBe(201);
@@ -251,7 +255,15 @@ describe("shared monuments (D168)", () => {
     expect((await runCommunity(store(), new Date(clock.ms), babelOnly)).reserved).toEqual(["babel"]);
     const corner = await raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: "req-zone-3", x: m.zone.x0, y: 0, z: m.zone.z0, type: "grass", rot: 0, price: 10, admin: true } });
     expect(corner.status).toBe(201);
+    // the same on the page's side: the reserved monument's rectangle is no longer a closed zone, only its own columns are
+    const landRoute = (await raw(app, "GET", "/api/v1/community/land")).body;
+    expect(landRoute.zones).not.toContainEqual(m.zone);
+    const columns = new Set<string>();
+    for (const [z, x0, x1] of landRoute.runs as number[][]) for (let x = x0!; x <= x1!; x++) columns.add(`${x},${z}`);
+    const page = { reserved: (x: number, z: number) => columns.has(`${x},${z}`), zones: landRoute.zones, ideas: [] };
+    expect(restrictionAt(page, { kind: "build", x: m.zone.x0, y: 0, z: m.zone.z0, type: "grass" })).toBeNull();
     const land = monumentCells("babel")[0]!;
+    expect(restrictionAt(page, { kind: "build", x: land.x, y: 0, z: land.z, type: "grass" })).toEqual({ code: "ZONE_RESERVED" });
     const onLand = await raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: "req-zone-4", x: land.x, y: 0, z: land.z, type: "grass", rot: 0, price: 10, admin: true } });
     expect(onLand.status).toBe(403);
     expect(onLand.body.error.code).toBe("ZONE_RESERVED");
@@ -286,10 +298,10 @@ describe("shared monuments (D168)", () => {
     const b = (await builds("babel"))!;
     const price = b.price as number;
     expect(price).toBe(monumentPrice(MONUMENTS[0]!, b.total as number));
-    // the pace is slower than the first one (a block costs 1/0.24 as much)
-    expect(COMMUNITY.slower).toBe(0.24);
+    // the pace is slower than the first one (a block costs 1/0.12 as much)
+    expect(COMMUNITY.slower).toBe(0.12);
     const before = Math.round((COMMUNITY.dailyChars * COMMUNITY.baseDays) / (MONUMENTS[0]!.priceCells ?? (b.total as number)));
-    expect(Math.abs(price - (COMMUNITY.dailyChars * COMMUNITY.baseDays) / (MONUMENTS[0]!.priceCells ?? (b.total as number)) / 0.24)).toBeLessThanOrEqual(1);
+    expect(Math.abs(price - (COMMUNITY.dailyChars * COMMUNITY.baseDays) / (MONUMENTS[0]!.priceCells ?? (b.total as number)) / 0.12)).toBeLessThanOrEqual(1);
     // a monument started at the earlier price: its blocks so far stay, the next run charges the current one and stores it
     await db.prepare("UPDATE community_builds SET price = ?2 WHERE slug = ?1").bind("babel", before).run();
     await db.prepare("INSERT INTO community_queue(owner_id, chars, created_at) VALUES (?1, ?2, ?3)").bind(id, before * 5, new Date(clock.ms).toISOString()).run();

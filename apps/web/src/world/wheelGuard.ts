@@ -22,9 +22,19 @@ export function guardWorldWheel(): () => void {
     // pinch zoom of the browser and sideways scrolling stay with the browser
     if (event.ctrlKey || event.defaultPrevented || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
     if (!(event.target instanceof Element)) return;
+    // a select that steps with the wheel (a guide's layer) takes the wheel itself: nothing behind it scrolls
+    if (event.target.closest('[data-wheel-step]')) return event.preventDefault();
     const zone = event.target.closest(ZONE);
     if (zone && !scrollsInside(event.target, zone, event.deltaY)) event.preventDefault();
   };
   window.addEventListener('wheel', onWheel, { passive: false });
   return () => window.removeEventListener('wheel', onWheel);
+}
+
+/** The wheel over a layer select moves one layer down the list (wheel down) or up it, stopping at the ends. */
+export function wheelLayer(deltaY: number, layers: readonly number[], current: number | null | undefined, set: (layer: number) => void): void {
+  if (!deltaY || layers.length === 0) return;
+  const at = current == null ? -1 : layers.indexOf(current);
+  const next = Math.min(layers.length - 1, Math.max(0, at + (deltaY > 0 ? 1 : -1)));
+  if (layers[next] !== current) set(layers[next]!);
 }

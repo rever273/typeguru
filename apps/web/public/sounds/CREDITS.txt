@@ -24,4 +24,4 @@ https://opengameart.org/content/40-cc0-water-splash-slime-sfx
   world/splash.mp3: splash_06.ogg
   world/bubble.mp3: bubble_01.ogg
 
-The other TypeWorld sounds (car horn, bells, chimes, notes, birds, the cat, frogs) are synthesised in the browser.
+The other TypeWorld sounds (car horn, bells, chimes, notes, birds, the cat, frogs, the splash of dolphins and whales) are synthesised in the browser.

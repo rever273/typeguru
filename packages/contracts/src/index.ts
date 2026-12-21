@@ -6,12 +6,12 @@ import { z } from "zod";
  */
 
 /** Key Builder: letters open one by one as the open ones reach the target speed */
-export const TYPING_KEYS_RULES_VERSION = "keys-guided-v8";
+export const TYPING_KEYS_RULES_VERSION = "keys-guided-v9";
 /**
- * Top v2 replays historical lessons with the lower qualification threshold; the key-opening gate is independent. keys-guided-v7 smooths
- * key speeds differently (FULL_SAMPLE_PRESSES, SLOW_LIMIT), so every stored state is rebuilt from the raw lessons.
+ * Top v2 replays historical lessons with the lower qualification threshold; the key-opening gate is independent. keys-guided-v9 takes a
+ * key's speed over its latest presses (SPEED_FULL_PRESSES), so every stored state is rebuilt from the raw lessons.
  */
-export const TYPING_KEYS_STATE_RULES_VERSION = "keys-guided-v7/top-v2";
+export const TYPING_KEYS_STATE_RULES_VERSION = "keys-guided-v9/top-v2";
 /** typing-keys-xp-v2 (TG_006): per word of the text +3 without a wrong key, +1 with one, -1 with two or more; a lesson never pays less than 0. v1 rows stay in the ledger */
 export const TYPING_KEYS_XP_VERSION = "typing-keys-xp-v2";
 export const TYPING_KEYS_XP_VERSION_V1 = "typing-keys-xp-v1";
@@ -853,7 +853,35 @@ export interface WorldAdminUser {
   banned: boolean;
   /** banned since (ISO), when banned */
   since?: string;
+  /** a guest (named "Guest-" and the first ten characters of its public seed) rather than an account */
+  guest?: boolean;
 }
+/** D209: an administrator removes every block a person (an account or a guest) placed, only on an explicit confirmation */
+export const WorldClearBlocksRequestSchema = z.object({ userId: z.string().min(1).max(64), count: z.boolean().optional(), after: z.object({ y: z.number().int(), id: z.number().int() }).strict().optional() }).strict();
+export type WorldClearBlocksRequest = z.infer<typeof WorldClearBlocksRequestSchema>;
+/** `blocks`: what the person still has standing; `removed` and `kept` of this step (kept: something of others rests on it) */
+export interface WorldClearBlocksResult {
+  blocks: number;
+  removed: number;
+  kept: number;
+  /** where the next step goes on (the blocks are taken from the highest down); null: the last step */
+  next: { y: number; id: number } | null;
+}
+
+/** D210: a community build everybody sees as a shared idea (a blueprint at a fixed place, built by anybody, exact blocks only) */
+export interface CommunityIdeaState {
+  id: string;
+  /** the centre column of the blueprint */
+  x: number;
+  z: number;
+  total: number;
+  /** blocks of the blueprint standing now, counted by the server from the world */
+  placed: number;
+  /** this person declined it: no ghosts and no hint, but the Ideas window still offers it back */
+  optedOut: boolean;
+}
+export const CommunityOptOutRequestSchema = z.object({ id: z.string().regex(/^[a-z0-9_-]{1,40}$/) }).strict();
+export type CommunityOptOutRequest = z.infer<typeof CommunityOptOutRequestSchema>;
 
 /**
  * D157: a lag report, sent only when a person presses "Lag report" in TypeWorld. Numbers the browser measured, plus the graphics card
@@ -1079,6 +1107,8 @@ export interface WorldBlockInfo {
 /** D168: the land of every approved monument, where nobody builds: runs of columns [z, x0, x1] (inclusive) */
 export interface CommunityLand {
   runs: Array<[number, number, number]>;
+  /** the rectangles of the monuments not reserved yet: the database closes them whole (the active monument's rectangle is not one: only its own columns are) */
+  zones: Array<{ x0: number; z0: number; x1: number; z1: number }>;
 }
 
 export interface CommunityStatus {

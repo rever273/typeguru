@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TypingKeysResult } from "@typeguru/contracts";
 import { CHEERS_AT_ONCE, dailyGoalCheer, lessonCheers, levelCheer, MOST_CHEERS_AT_ONCE, pickCheers, QUICK_GAP, type Cheer } from "../src/components/cheers";
-import { resources } from "../src/i18n";
+import { resources } from "../src/i18n/allResources";
 
 const result = (over: Partial<TypingKeysResult> = {}) =>
   ({ newKeys: [], lessonNumber: 7, wpm: 30, cpm: 150, previousCpm: 150, accuracy: 0.95, errors: 5, lessonsToday: 2, highlights: { speedRecord: false, accuracyRecord: false, charsBefore: 100, charsTotal: 200 }, ...over }) as TypingKeysResult;

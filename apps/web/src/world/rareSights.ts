@@ -39,6 +39,10 @@ export class SailingShip {
   private readonly pennant: THREE.Mesh;
   private readonly sails: THREE.Mesh[] = [];
   private readonly parts = new Parts();
+  /** the foam ring of a horn blast and the seconds left of it (2026-12-21: a click makes the ship sound its horn, bob and kick up foam) */
+  private readonly foam: THREE.Mesh;
+  private readonly foamMaterial = new THREE.MeshBasicMaterial({ color: 0xf4fbff, transparent: true, opacity: 0, depthWrite: false });
+  private blast = 0;
   private voyage: { path: FlightPath; travelled: number; phase: number } | null = null;
   private wait = 180 + Math.random() * 240;
 
@@ -65,12 +69,25 @@ export class SailingShip {
     this.pennant.geometry.translate(0, 0, -0.22);
     this.body.scale.setScalar(1.25);
     this.ship.add(this.body);
+    this.parts.materials.push(this.foamMaterial);
+    this.foam = p.add(this.ship, new THREE.RingGeometry(0.6, 1, 28).rotateX(-Math.PI / 2), this.foamMaterial, 0, 0.2, 0);
+    this.foam.visible = false;
     this.ship.visible = false;
     this.group.add(this.ship);
   }
 
   get sailing(): boolean {
     return this.voyage !== null;
+  }
+
+  /** a click on the ship: true when the ray passes within its size (nearer than `limit`) */
+  poke(ray: THREE.Ray, limit: number): boolean {
+    if (!this.voyage || this.blast > 0) return false;
+    const centre = this.ship.position.clone().add(new THREE.Vector3(0, 1.1, 0));
+    if (ray.distanceSqToPoint(centre) > 2.3 * 2.3 || ray.origin.distanceTo(centre) > limit) return false;
+    this.blast = BLAST_S;
+    soundAt("shipHorn", centre.x, centre.z);
+    return true;
   }
 
   /** `lane`: a way across open sea in view at the water level, or null */
@@ -100,11 +117,20 @@ export class SailingShip {
       return;
     }
     this.ship.position.copy(v.path.from).addScaledVector(v.path.dir, v.travelled);
-    this.ship.position.y = waterY - 0.18 + Math.sin(time * 1.1 + v.phase) * 0.05;
+    this.blast = Math.max(0, this.blast - dt);
+    const u = 1 - this.blast / BLAST_S;
+    const bump = this.blast > 0 ? Math.sin(Math.PI * u) : 0;
+    // it dips at the blast and bobs back, and a ring of foam spreads round the hull
+    this.ship.position.y = waterY - 0.18 + Math.sin(time * 1.1 + v.phase) * 0.05 - bump * 0.18 * Math.cos(u * 9) ** 2;
+    this.foam.visible = this.blast > 0;
+    if (this.blast > 0) {
+      this.foam.scale.set(1.4 + u * 1.8, 1, 2.6 + u * 2.4);
+      this.foamMaterial.opacity = 0.7 * (1 - u);
+    }
     // it grows out of the haze at the start and sinks back into it at the end of its way
     const edge = Math.min(v.travelled, v.path.length - v.travelled);
     this.ship.scale.setScalar(Math.min(1, edge / 3));
-    this.body.rotation.z = Math.sin(time * 0.9 + v.phase) * 0.05;
+    this.body.rotation.z = Math.sin(time * 0.9 + v.phase) * 0.05 + bump * Math.sin(u * 14) * 0.1;
     this.body.rotation.x = Math.sin(time * 0.7 + v.phase * 2) * 0.025;
     this.pennant.rotation.y = Math.sin(time * 5) * 0.35;
     for (const s of this.sails) s.scale.z = 1 + Math.sin(time * 1.3 + v.phase) * 0.6;
@@ -120,6 +146,9 @@ export class SailingShip {
   }
 }
 
+/** how long the ship's blast of its horn, with the bobbing and the foam, lasts; and the saucer's answer to a click */
+const BLAST_S = 1.5;
+const ZIP_S = 1.4;
 /** how long the saucer takes to come in, hovers with its beam on, and goes */
 const UFO_IN = 3.2;
 const UFO_HOVER = 4.5;
@@ -133,6 +162,9 @@ export class Ufo {
   private readonly beamMaterial: THREE.MeshBasicMaterial;
   private readonly lights: THREE.Mesh[] = [];
   private readonly parts = new Parts();
+  /** 2026-12-21: seconds left of a click's answer: the saucer wobbles, flashes its beam and zips aside and back */
+  private zip = 0;
+  private zipSide = 1;
   private visit: { from: THREE.Vector3; stop: THREE.Vector3; away: THREE.Vector3; t: number; ground: number } | null = null;
   private wait = 360 + Math.random() * 360;
 
@@ -163,6 +195,17 @@ export class Ufo {
 
   get flying(): boolean {
     return this.visit !== null;
+  }
+
+  /** a click on the saucer: true when the ray passes within its size (nearer than `limit`) */
+  poke(ray: THREE.Ray, limit: number): boolean {
+    if (!this.visit || this.zip > 0) return false;
+    const at = this.craft.position;
+    if (ray.distanceSqToPoint(at) > 1.6 * 1.6 || ray.origin.distanceTo(at) > limit) return false;
+    this.zip = ZIP_S;
+    this.zipSide = Math.random() < 0.5 ? -1 : 1;
+    soundAt("zip", at.x, at.z);
+    return true;
   }
 
   /** `start`: a high way across the view (its middle is where the saucer stops); `ground`: the height of the top at a cell */
@@ -203,9 +246,18 @@ export class Ufo {
       this.wait = 900 + Math.random() * 900;
       return;
     }
-    this.craft.rotation.y = time * 1.8;
-    this.craft.rotation.z = v.t < UFO_IN ? 0.12 * (1 - v.t / UFO_IN) : 0;
+    this.zip = Math.max(0, this.zip - dt);
+    const u = 1 - this.zip / ZIP_S;
+    const bump = this.zip > 0 ? Math.sin(Math.PI * u) : 0;
+    // it darts aside and up, and comes back at once, wobbling
+    this.craft.position.y += bump * bump * 1.2;
+    this.craft.position.x += this.zipSide * Math.sin(Math.PI * Math.min(1, u * 1.6)) * 2.4 * (this.zip > 0 ? 1 : 0);
+    this.craft.rotation.y = time * 1.8 * (1 + bump * 4);
+    this.craft.rotation.z = (v.t < UFO_IN ? 0.12 * (1 - v.t / UFO_IN) : 0) + bump * Math.sin(u * 30) * 0.35;
     this.lights.forEach((l, i) => (l.material as THREE.MeshBasicMaterial).color.setHSL(((i / 8) + time * 0.6) % 1, 1, Math.sin(time * 8 + i) > 0 ? 0.65 : 0.4));
+    // a click flashes the beam, even when it is not on
+    const flash = this.zip > 0 ? bump * (0.6 + 0.4 * Math.sin(u * 50)) : 0;
+    beam = Math.max(beam, flash);
     this.beam.visible = beam > 0;
     if (beam > 0) {
       const reach = Math.max(1, this.craft.position.y - 0.2 - v.ground);
@@ -216,6 +268,7 @@ export class Ufo {
   }
 
   clear(): void {
+    this.zip = 0;
     this.craft.visible = this.beam.visible = false;
     if (this.visit) this.wait = 60;
     this.visit = null;

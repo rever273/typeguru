@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { soundAt } from "./worldSounds";
 import { explorer } from "./explorer";
 import { FLOOR_HEIGHT, isRoadway, WORLD } from "@typeguru/core";
+import { roadBend, roadDiagonal, roadRamp } from "./flatForms";
 import type { Block } from "./engine";
 
 type Lookup = (x: number, y: number, z: number) => Block | undefined;
@@ -37,6 +38,148 @@ type Car = {
   at?: THREE.Vector3;
   honk?: number;
 };
+/** where a single-lane car drives, to the right of the middle of its tile (laneAt) */
+const LANE = 0.216;
+/** the lane on a 45 degree road, which is 0.7 wide across (one cell wide along each axis): a car's width fits to its side of the middle */
+const DIAG_LANE = 0.16;
+type Piece = { len: number; at: (f: number) => readonly [number, number, number] };
+type Route = { pieces: Piece[]; length: number };
+
+/**
+ * 2026-12-21: a road tile that bends (flatForms.ts roadBend) is driven along its arc, not across its corner: the quarter circle round the
+ * corner the two roads share, at the car's lane. A car entering by the road behind it (heading dx, dz) leaves by the other road. Gives the
+ * lane's entry point, the exit direction and point, and the arc: x, z and the heading (an angle) at t, 0 at the entry and 1 at the exit.
+ */
+export function bendArc(tile: Block, dx: number, dz: number, at: Lookup) {
+  const bend = roadBend(tile, at);
+  if (!bend) return;
+  const behind = bend.findIndex(([x, z]) => x === -dx && z === -dz);
+  if (behind < 0) return;
+  const [ex, ez] = bend[1 - behind]!;
+  const rx = -dz, rz = dx;
+  const sign = Math.sign(dx * ez - dz * ex);
+  const r = 0.5 + (ex === rx && ez === rz ? -LANE : LANE);
+  const px = tile.x - 0.5 * dx + 0.5 * ex, pz = tile.z - 0.5 * dz + 0.5 * ez;
+  const entry = [tile.x - 0.5 * dx + LANE * rx, tile.z - 0.5 * dz + LANE * rz] as const;
+  const a0 = Math.atan2(entry[1] - pz, entry[0] - px);
+  const heading = Math.atan2(dz, dx);
+  const arc = (t: number) => [px + r * Math.cos(a0 + sign * t * Math.PI / 2), pz + r * Math.sin(a0 + sign * t * Math.PI / 2), heading + sign * t * Math.PI / 2] as const;
+  // round 3: inside a staircase of bends the road is a straight 45 degree line (flatForms.ts roadDiagonal), the lane at the car's right of it
+  if (roadDiagonal(tile, at)) {
+    const k = Math.SQRT1_2;
+    const hx = (dx + ex) * k, hz = (dz + ez) * k;
+    const e0 = [tile.x - 0.5 * dx - DIAG_LANE * hz, tile.z - 0.5 * dz + DIAG_LANE * hx];
+    // where that line crosses the side the car comes in by and the side it leaves by
+    const tIn = (-0.5 - ((e0[0]! - tile.x) * dx + (e0[1]! - tile.z) * dz)) / (hx * dx + hz * dz);
+    const tOut = (0.5 - ((e0[0]! - tile.x) * ex + (e0[1]! - tile.z) * ez)) / (hx * ex + hz * ez);
+    const at2 = (t: number) => [e0[0]! + hx * t, e0[1]! + hz * t, Math.atan2(hz, hx)] as const;
+    const mid = (tIn + tOut) / 2;
+    const [a, m, z] = [at2(tIn), at2(mid), at2(tOut)];
+    return { exit: [ex, ez] as const, entry: [a[0], a[1]] as const, out: z, first: run(a[0], a[1], m[0], m[1], a[2], a[2]), second: run(m[0], m[1], z[0], z[1], a[2], a[2]) };
+  }
+  // round 5: where a straight road meets a run of diagonal pieces the turn is 45 degrees: a curve from the straight road's lane (square to
+  // its side) into the diagonal's lane (at 45 degrees), the heading easing between them
+  const ramp = roadRamp(tile, at);
+  if (ramp) {
+    const k = Math.SQRT1_2;
+    const hx = (dx + ex) * k, hz = (dz + ez) * k;
+    const off = [-hz * DIAG_LANE, hx * DIAG_LANE];
+    // the diagonal's lane crosses the side it shares with the diagonal piece (the one the car leaves by, or comes in by) at this point
+    const side = ramp[0] === ex && ramp[1] === ez ? [ex, ez] : [-dx, -dz];
+    const cross = (off[0]! * side[0]! + off[1]! * side[1]!) / (hx * side[0]! + hz * side[1]!);
+    const [sx, sz] = side;
+    const onDiag = [tile.x + 0.5 * sx! + off[0]! - hx * cross, tile.z + 0.5 * sz! + off[1]! - hz * cross] as const;
+    const onStraight = side[0] === ex && side[1] === ez ? [tile.x - 0.5 * dx + LANE * rx, tile.z - 0.5 * dz + LANE * rz] as const : [tile.x + 0.5 * ex + LANE * -ez, tile.z + 0.5 * ez + LANE * ex] as const;
+    const h0 = Math.atan2(dz, dx), h1 = Math.atan2(hz, hx);
+    const [p0, p1] = side[0] === ex && side[1] === ez ? [onStraight, onDiag] : [onDiag, onStraight];
+    const [a0h, a1h] = side[0] === ex && side[1] === ez ? [h0, h1] : [h1, Math.atan2(ez, ex)];
+    const pull = 0.2 * Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+    const c0 = [p0[0] + Math.cos(a0h) * pull, p0[1] + Math.sin(a0h) * pull], c1 = [p1[0] - Math.cos(a1h) * pull, p1[1] - Math.sin(a1h) * pull];
+    const curve = (t: number) => {
+      const w = [(1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3];
+      const x = w[0]! * p0[0] + w[1]! * c0[0]! + w[2]! * c1[0]! + w[3]! * p1[0];
+      const z = w[0]! * p0[1] + w[1]! * c0[1]! + w[2]! * c1[1]! + w[3]! * p1[1];
+      const vx = 3 * ((1 - t) ** 2 * (c0[0]! - p0[0]) + 2 * t * (1 - t) * (c1[0]! - c0[0]!) + t * t * (p1[0] - c1[0]!));
+      const vz = 3 * ((1 - t) ** 2 * (c0[1]! - p0[1]) + 2 * t * (1 - t) * (c1[1]! - c0[1]!) + t * t * (p1[1] - c1[1]!));
+      return [x, z, Math.atan2(vz, vx)] as const;
+    };
+    const piece = (t0: number, t1: number): Piece => {
+      let len = 0, [px, pz] = curve(t0);
+      for (let i = 1; i <= 12; i++) {
+        const [x, z] = curve(t0 + ((t1 - t0) * i) / 12);
+        len += Math.hypot(x - px, z - pz);
+        [px, pz] = [x, z];
+      }
+      return { len, at: (f) => curve(t0 + (t1 - t0) * f) };
+    };
+    return { exit: [ex, ez] as const, entry: [p0[0], p0[1]] as const, out: curve(1), first: piece(0, 0.5), second: piece(0.5, 1) };
+  }
+  return { exit: [ex, ez] as const, entry, out: arc(1), first: part(arc, r, 0, 0.5), second: part(arc, r, 0.5, 1) };
+}
+
+/** a straight run from one point to another at a heading */
+const run = (x0: number, z0: number, x1: number, z1: number, heading: number, to = heading): Piece =>
+  ({ len: Math.hypot(x1 - x0, z1 - z0), at: (f) => [x0 + (x1 - x0) * f, z0 + (z1 - z0) * f, heading + Math.atan2(Math.sin(to - heading), Math.cos(to - heading)) * f] });
+/** the part of an arc between t0 and t1 */
+const part = (arc: (t: number) => readonly [number, number, number], r: number, t0: number, t1: number): Piece =>
+  ({ len: r * Math.PI / 2 * (t1 - t0), at: (f) => arc(t0 + (t1 - t0) * f) });
+
+/** the path of a car between two lanes when it enters a bending tile, leaves one, or both; otherwise none (the straight line between the lanes) */
+export function routeOf(car: Pick<Car, "from" | "to">, at: Lookup): Route | undefined {
+  const { from, to } = car;
+  if (from.tile === to.tile) return;
+  const enter = bendArc(to.tile, to.dx, to.dz, at);
+  const leave = bendArc(from.tile, from.dx, from.dz, at);
+  const leaving = leave && leave.exit[0] === to.dx && leave.exit[1] === to.dz ? leave : undefined;
+  if (!enter && !leaving) return;
+  const pieces: Piece[] = [];
+  let x = from.x, z = from.z;
+  const lane = Math.atan2(to.dz, to.dx);
+  let before = lane;
+  if (leaving) {
+    pieces.push(leaving.second);
+    [x, z, before] = leaving.out;
+  }
+  const [tx, tz] = enter ? enter.entry : [to.x, to.z];
+  // a short link between two pieces (the lanes of an arc and of a diagonal are a little apart) turns from the one's heading to the other's
+  pieces.push(run(x, z, tx, tz, before, enter ? enter.first.at(0)[2] : lane));
+  if (enter) pieces.push(enter.first);
+  return { pieces, length: pieces.reduce((n, p) => n + p.len, 0) };
+}
+
+/** the position and heading of a car `s` along its route; before the start and past the end it goes on straight along its heading */
+export function onRoute(route: Route, s: number): readonly [number, number, number] {
+  let left = s;
+  const last = route.pieces[route.pieces.length - 1]!;
+  for (const piece of route.pieces) {
+    if (left <= piece.len || piece === last) {
+      const [x, z, h] = piece.at(piece.len > 0 ? Math.min(1, Math.max(0, left / piece.len)) : left > 0 ? 1 : 0);
+      const over = left < 0 ? left : left > piece.len ? left - piece.len : 0;
+      return [x + Math.cos(h) * over, z + Math.sin(h) * over, h];
+    }
+    left -= piece.len;
+  }
+  return [0, 0, 0];
+}
+
+/** 2026-12-21 (owner): cars drive only on a connected road of at least this many tiles (before: any road with four tiles in a row) */
+export const MIN_NETWORK = 8;
+/** how many road tiles are joined to `tile` (counted up to MIN_NETWORK) */
+export function connectedRoad(tile: Block, at: Lookup): number {
+  const seen = new Set<Block>([tile]);
+  const queue = [tile];
+  for (let i = 0; i < queue.length && seen.size < MIN_NETWORK; i++) {
+    for (const [dx, dz] of dirs) {
+      const next = along(queue[i]!, dx, dz, at);
+      if (next && !seen.has(next)) {
+        seen.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  return seen.size;
+}
+
 /** how long a clicked car honks */
 const HONK_S = 0.7;
 /** the chance that a new car is the postal van (never two at once), how long it stops and how long the letter flies */
@@ -192,6 +335,9 @@ export function nextLane(lane: Lane, at: Lookup): Lane | undefined {
       scan = along(scan, tx, tz, at);
     if (!scan) continue;
     if (along(scan, -dx, -dz, at) && !along(scan, tx, tz, at)) continue;
+    // a bending tile has its own single lane: the road across its width is the next leg of the bend, not a second lane (else an S-bend's
+    // second corner would take the lane of the tile beyond it and be driven sideways)
+    if (roadBend(turn, at)) return { tile: turn, dx: tx, dz: tz, width: 1, x: turn.x - tz * LANE, z: turn.z + tx * LANE };
     const next = laneAt(turn, tx, tz, at);
     return next.width > 3 ? { tile: turn, dx: tx, dz: tz, width: 1, x: turn.x, z: turn.z } : next;
   }
@@ -249,6 +395,8 @@ export class StreetLife {
   private spawn(at: Lookup, camera: THREE.Camera) {
     let seen = 0;
     let route: { start: Lane; next: Lane; entering: boolean } | undefined;
+    const known = new Map<Block, boolean>();
+    const long = (tile: Block) => { let v = known.get(tile); if (v === undefined) known.set(tile, v = connectedRoad(tile, at) >= MIN_NETWORK); return v; };
     for (const from of this.streets) {
       if (!this.visible(from, camera) || at(from.x, from.y + 1, from.z)) continue;
       for (const [dx, dz] of dirs) {
@@ -268,7 +416,8 @@ export class StreetLife {
         const fourth = third && nextLane(third, at);
         if (!third || !fourth || fourth.tile === start.tile) continue;
         if (start.width > 1 && (third.dx !== dx || third.dz !== dz || fourth.dx !== dx || fourth.dz !== dz)) continue;
-        if (Math.random() * ++seen < 1) route = { start, next, entering: !!behind };
+        if (!long(from) || Math.random() * ++seen >= 1) continue;
+        route = { start, next, entering: !!behind };
       }
     }
     if (!route) return;
@@ -295,14 +444,17 @@ export class StreetLife {
         continue;
       }
       car.age += dt;
-      const step = dt * 1.45 / Math.max(0.6, Math.hypot(to.x - from.x, to.z - from.z));
+      // a bending tile is driven along its arc (routeOf); elsewhere the car goes straight from lane to lane
+      const route = routeOf(car, at);
+      const step = dt * 1.45 / Math.max(0.6, route ? route.length : Math.hypot(to.x - from.x, to.z - from.z));
       const progress = car.progress + step;
-      const x = from.x + (to.x - from.x) * progress;
-      const z = from.z + (to.z - from.z) * progress;
+      const [x, z] = route ? onRoute(route, progress * route.length) : [from.x + (to.x - from.x) * progress, from.z + (to.z - from.z) * progress];
       const blocked = this.cars.some((other, otherIndex) => {
         if (other === car || level(other.from.tile) !== level(from.tile)) return false;
-        const ox = other.from.x + (other.to.x - other.from.x) * other.progress - x;
-        const oz = other.from.z + (other.to.z - other.from.z) * other.progress - z;
+        const way = routeOf(other, at);
+        const [px, pz] = way ? onRoute(way, other.progress * way.length) : [other.from.x + (other.to.x - other.from.x) * other.progress, other.from.z + (other.to.z - other.from.z) * other.progress];
+        const ox = px - x;
+        const oz = pz - z;
         const ahead = ox * to.dx + oz * to.dz;
         if (ahead < 0 || ahead > 0.88 || Math.abs(ox * to.dz - oz * to.dx) > 0.39) return false;
         // Earlier arrivals have priority at crossings. Followers always yield.
@@ -341,15 +493,18 @@ export class StreetLife {
         continue;
       }
       const turn = THREE.MathUtils.smoothstep(car.progress, 0, 0.55);
-      const dx = THREE.MathUtils.lerp(car.from.dx, car.to.dx, turn);
-      const dz = THREE.MathUtils.lerp(car.from.dz, car.to.dz, turn);
+      // the route may have changed with this frame's progress (a car that has moved on): take it again for the final pose
+      const now = routeOf(car, at);
+      const at2 = now ? onRoute(now, car.progress * now.length) : undefined;
+      const dx = at2 ? Math.cos(at2[2]) : THREE.MathUtils.lerp(car.from.dx, car.to.dx, turn);
+      const dz = at2 ? Math.sin(at2[2]) : THREE.MathUtils.lerp(car.from.dz, car.to.dz, turn);
       const size = Math.min(1, car.age * 4, (1.34 - car.progress) / 0.34);
       this.root.makeRotationY(Math.atan2(-dz, dx));
       this.root.scale(this.point.setScalar(size));
       const honk = car.honk && car.honk > 0 ? (car.honk = Math.max(0, car.honk - dt)) : 0;
       const hop = honk ? Math.abs(Math.sin((HONK_S - honk) * Math.PI * 2 / HONK_S * 1.5)) * 0.08 : 0;
-      this.root.setPosition(THREE.MathUtils.lerp(car.from.x, car.to.x, car.progress), level(car.from.tile) + FLOOR_HEIGHT + hop,
-        THREE.MathUtils.lerp(car.from.z, car.to.z, car.progress));
+      this.root.setPosition(at2 ? at2[0] : THREE.MathUtils.lerp(car.from.x, car.to.x, car.progress), level(car.from.tile) + FLOOR_HEIGHT + hop,
+        at2 ? at2[1] : THREE.MathUtils.lerp(car.from.z, car.to.z, car.progress));
       (car.at ??= new THREE.Vector3()).setFromMatrixPosition(this.root).y += 0.2;
       this.box(0, 0.124, 0, 0.69, 0.15, 0.34, car.colour);
       this.box(-0.035, 0.247, 0, 0.42, 0.11, 0.3, 0x2b435c);
@@ -365,7 +520,7 @@ export class StreetLife {
         this.box(-0.05, 0.352, 0, 0.14, 0.05, 0.2, 0xffcf3f);
         if (van.stop > 0 && van.mailbox && van.letter < LETTER_FLIGHT) {
           const k = van.letter / LETTER_FLIGHT;
-          const fromX = THREE.MathUtils.lerp(car.from.x, car.to.x, car.progress), fromZ = THREE.MathUtils.lerp(car.from.z, car.to.z, car.progress);
+          const fromX = at2 ? at2[0] : THREE.MathUtils.lerp(car.from.x, car.to.x, car.progress), fromZ = at2 ? at2[1] : THREE.MathUtils.lerp(car.from.z, car.to.z, car.progress);
           const y0 = level(car.from.tile) + FLOOR_HEIGHT + 0.35;
           this.root.identity().setPosition(THREE.MathUtils.lerp(fromX, van.mailbox.x, k), THREE.MathUtils.lerp(y0, van.mailbox.y + 0.75, k) + Math.sin(Math.PI * k) * 0.6,
             THREE.MathUtils.lerp(fromZ, van.mailbox.z, k));

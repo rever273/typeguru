@@ -13,7 +13,7 @@ const small = new Map<string, string>();
 
 const LOAD_BATCH = 3;
 
-export function WorldIdeas({ featured, goal, engine, initialTab = 'home', recipe, onRecipe, onTry, onClose, homeCard, cancelChoice, projects }: { featured?: string; goal: GoalControl; projects?: ReactNode; cancelChoice?: ReactNode; homeCard?: ReactNode; engine: WorldEngine; initialTab?: IdeaTab; recipe: HomeRecipe; onRecipe: (r: HomeRecipe) => void; onTry: (target: { kind: 'home' } | { kind: 'idea'; id: string }) => void; onClose: () => void }) {
+export function WorldIdeas({ featured, goal, engine, initialTab = 'home', recipe, onRecipe, onTry, onClose, homeCard, cancelChoice, projects, communityCard }: { communityCard?: (tab: IdeaTab) => ReactNode; featured?: string; goal: GoalControl; projects?: ReactNode; cancelChoice?: ReactNode; homeCard?: ReactNode; engine: WorldEngine; initialTab?: IdeaTab; recipe: HomeRecipe; onRecipe: (r: HomeRecipe) => void; onTry: (target: { kind: 'home' } | { kind: 'idea'; id: string }) => void; onClose: () => void }) {
     const { t } = useTranslation();
     const [, setDrawn] = useState(0);
 
@@ -97,6 +97,7 @@ export function WorldIdeas({ featured, goal, engine, initialTab = 'home', recipe
                     </div>
                     <div ref={box} id="world-ideas-panel" role="tabpanel" aria-labelledby={`world-ideas-tab-${tab}`} className="world-ideas-panel">
                     {goal.failed && <p role="status">{t('world.goal.error')}</p>}
+                    {communityCard?.(tab)}
                     {tab === 'home' ? (
                         homeCard ?? <WorldHome goal={goal} cancelChoice={cancelChoice} engine={engine} recipe={recipe} onChange={onRecipe} onTry={() => onTry({ kind: 'home' })} />
                     ) : (

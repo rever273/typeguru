@@ -18,8 +18,10 @@ const magicLetter = BLOCK_TYPES.find(t => t.id === "letter_t")!;
 const directions = [[0, 1], [1, 0], [0, -1], [-1, 0]] as const;
 const LETTER_DURATION = 1.8;
 
-type Tile = { x: number; y: number; z: number };
+type Tile = { x: number; y: number; z: number; axis?: "x" | "z" };
 type Path = Tile & { neighbours: Path[]; bypass: boolean };
+/** 2026-12-21: a footbridge deck is walked at the level of a pavement (one cell above its block) and only along its length, never through its rails */
+const footbridges = new Set(["footbridge_wood", "footbridge_stone"]);
 type WalkArea = { x: number; z: number; radius: number };
 const BYPASS_OFFSET = 0.36;
 
@@ -28,10 +30,10 @@ const MIN_WALKWAY = 8;
 
 export function walkways(tiles: Iterable<Tile>, occupied: (x: number, y: number, z: number) => unknown, doorways: Iterable<Tile & { rot: number }> = []) {
   const nodes = new Map<string, Path>();
-  for (const { x, y, z } of tiles) {
+  for (const { x, y, z, axis } of tiles) {
     const fixture = occupied(x, y + 1, z);
     const bypass = Boolean(fixture && typeof fixture === "object" && "type" in fixture && narrowFixtures.has(String(fixture.type)));
-    if (!fixture || bypass) nodes.set(cellKey(x, y, z), { x, y, z, neighbours: [], bypass });
+    if (!fixture || bypass) nodes.set(cellKey(x, y, z), { x, y, z, axis, neighbours: [], bypass });
   }
   const join = (node: Path, other: Path | undefined) => {
     if (!other) return;
@@ -40,7 +42,11 @@ export function walkways(tiles: Iterable<Tile>, occupied: (x: number, y: number,
   };
   for (const node of nodes.values()) {
     const { x, y, z } = node;
-    for (const key of [cellKey(x + 1, y, z), cellKey(x, y, z + 1)]) join(node, nodes.get(key));
+    for (const [axis, key] of [["x", cellKey(x + 1, y, z)], ["z", cellKey(x, y, z + 1)]] as const) {
+      const other = nodes.get(key);
+      if ((node.axis && node.axis !== axis) || (other?.axis && other.axis !== axis)) continue;
+      join(node, other);
+    }
   }
   // a door is a way through its wall (D202): it joins the floor in front of it to the floor behind it, and nothing at its sides
   for (const { x, y, z, rot } of doorways) {
@@ -314,8 +320,22 @@ export class Walkers {
   private readonly colour = new THREE.Color();
   private readonly size = new THREE.Vector3();
 
-  edit(block: Tile & { type: string }, added: boolean, at: (x: number, y: number, z: number) => { type: string } | undefined) {
-    if (walkable.has(block.type)) {
+  /** the walking tile of each footbridge block (one cell above it, so a pavement beside its end joins it) */
+  private readonly decks = new Map<object, Tile>();
+
+  edit(block: Tile & { type: string; rot?: number }, added: boolean, at: (x: number, y: number, z: number) => { type: string } | undefined) {
+    if (footbridges.has(block.type)) {
+      const deck = this.decks.get(block);
+      if (deck) {
+        this.tiles.delete(deck);
+        this.decks.delete(block);
+      }
+      if (added) {
+        const tile = { x: block.x, y: block.y + 1, z: block.z, axis: (block.rot ?? 0) % 2 === 0 ? "z" as const : "x" as const };
+        this.decks.set(block, tile);
+        this.tiles.add(tile);
+      }
+    } else if (walkable.has(block.type)) {
       if (added) this.tiles.add(block);
       else this.tiles.delete(block);
     } else if (doors.has(block.type)) {

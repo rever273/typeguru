@@ -2,7 +2,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import i18n, { LANGUAGES, resources } from "../src/i18n";
+import i18n, { LANGUAGES, loadLanguage } from "../src/i18n";
+import { resources } from "../src/i18n/allResources";
 
 const src = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src");
 const PLURAL = /_(zero|one|two|few|many|other)$/;
@@ -69,6 +70,7 @@ describe("interface languages", () => {
   });
 
   it("picks the Russian plural form by the number", async () => {
+    await loadLanguage("ru");
     await i18n.changeLanguage("ru");
     expect([1, 3, 5, 21].map((count) => i18n.t("chat.reportCount", { count }))).toEqual(["1 жалоба", "3 жалобы", "5 жалоб", "21 жалоба"]);
   });

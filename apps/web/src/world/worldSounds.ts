@@ -25,8 +25,10 @@ function sample(ctx: AudioContext, name: Sample): Promise<AudioBuffer | null> {
 // ---------- the sounds of places ----------
 
 export type Ambient = "fountain" | "construction" | "traffic";
-/** the loudest each place gets, right in front of it */
-const LOUDEST: Record<Ambient, number> = { fountain: 0.11, construction: 0.22, traffic: 0.1 };
+/** the loudest each place gets, right in front of it (2026-12-21: about half of what it was, and the page lets it grow only as the camera comes close, engine.soundLevels) */
+const LOUDEST: Record<Ambient, number> = { fountain: 0.06, construction: 0.12, traffic: 0.055 };
+/** 2026-12-21: how loud the sounds of life (birds, the cat, the sea, fireworks) are overall, whatever the recipe; the page's level only lowers it from there */
+const LIFE_GAIN = 0.55;
 
 export class WorldAmbience {
   private readonly loops = new Map<Ambient, { gain: GainNode; source?: AudioBufferSourceNode; stop?: ReturnType<typeof setTimeout> }>();
@@ -291,7 +293,9 @@ export function playWordSound(length: number): void {
 // ---------- the sounds of life: birds, the cat, the sea, fireworks ----------
 
 /** what the animals, visitors and celebrations of the world sound like (each module says where it happens with soundAt) */
-export type WorldSound = "chirp" | "coo" | "squawk" | "meow" | "splash" | "whale" | "firework" | "croak" | "squeak" | "cricket" | "shipBell" | "ufo";
+export type WorldSound = "chirp" | "coo" | "squawk" | "meow" | "splash" | "whale" | "firework" | "croak" | "squeak" | "cricket" | "shipBell" | "ufo"
+  // 2026-12-21: the answers to a click on a flock, the balloon's burner, the airship, the ship's horn and the saucer
+  | "flutter" | "burner" | "engine" | "shipHorn" | "zip";
 
 let sink: ((kind: WorldSound, x: number, z: number) => void) | null = null;
 /** the page decides whether a sound at a place is heard and how loud (the world's sound, the camera's distance and zoom) */
@@ -349,6 +353,19 @@ function theremin({ ctx, t, out }: Out, level: number): void {
   }
 }
 
+/**
+ * 2026-12-21: a splash of water that is soft and round (the recorded one was shrill, and pitched up it squealed): a low slap that
+ * falls away, a body of water that settles, a veil of spray and a few small bubbles. `size`: 1 for a dolphin, more for a whale.
+ */
+function waterSplash(o: Out, size = 1): void {
+  const j = 0.9 + Math.random() * 0.2;
+  noise(o, "bandpass", 900 * j / size, 0.3, 0.55, { sweep: 260, q: 0.6, attack: 0.01 });
+  noise(o, "lowpass", 1000 * j / Math.sqrt(size), 0.35 + 0.35 * size, 0.4, { sweep: 220, attack: 0.03 });
+  noise(o, "bandpass", 2600 * j, 0.55, 0.07, { sweep: 1500, q: 0.8, attack: 0.04, delay: 0.02 });
+  for (let i = 0; i < 3 + Math.floor(Math.random() * 3); i++)
+    tone(o, 320 + Math.random() * 200, 0.08, 0.035, { to: 560 + Math.random() * 300, delay: 0.1 + i * 0.075 + Math.random() * 0.05 });
+}
+
 const LIFE: Record<WorldSound, (o: Out) => void> = {
   chirp: (o) => {
     const n = 2 + Math.floor(Math.random() * 4);
@@ -360,14 +377,34 @@ const LIFE: Record<WorldSound, (o: Out) => void> = {
   coo: (o) => { tone(o, 330, 0.2, 0.12, { to: 290 }); tone(o, 310, 0.38, 0.12, { to: 250, delay: 0.24 }); },
   squawk: (o) => { noise(o, "bandpass", 1900, 0.2, 0.5, { q: 5, sweep: 1200 }); tone(o, 900, 0.16, 0.05, { type: "square", to: 650 }); },
   meow: (o) => meow(o, 0.12),
-  splash: (o) => play(o, "splash", 0.5, { rate: 1 + Math.random() * 0.35 }),
-  whale: (o) => { tone(o, 170, 1.6, 0.16, { to: 120 }); tone(o, 255, 1.4, 0.05, { to: 180, delay: 0.1 }); play(o, "splash", 0.7, { rate: 0.6, delay: 1.2 }); },
+  splash: (o) => waterSplash(o),
+  whale: (o) => { tone(o, 170, 1.6, 0.16, { to: 120 }); tone(o, 255, 1.4, 0.05, { to: 180, delay: 0.1 }); const big = { ...o, t: o.t + 1.2 }; waterSplash(big, 2.4); },
   firework: (o) => { noise(o, "lowpass", 220, 0.9, 0.6, { sweep: 80 }); crackle(o, 16, 1.1, 0.12); },
   croak: (o) => { for (let i = 0; i < 4; i++) tone(o, 120, 0.05, 0.09, { type: "square", to: 95, delay: i * 0.065 }); },
   squeak: (o) => { tone(o, 3600, 0.06, 0.04, { to: 4300 }); tone(o, 3800, 0.05, 0.035, { to: 4500, delay: 0.1 }); },
   cricket: (o) => { for (let r = 0; r < 3; r++) for (let i = 0; i < 4; i++) tone(o, 4700, 0.018, 0.025, { type: "square", delay: r * 0.3 + i * 0.03 }); },
   shipBell: (o) => { bell(o, 880, 1.4, 0.07); bell(o, 880, 1.4, 0.07, 0.35); },
   ufo: (o) => theremin(o, 0.07),
+  // wings beating in a hurry and a few startled calls
+  flutter: (o) => {
+    for (let i = 0; i < 9; i++) noise(o, "bandpass", 1300 + Math.random() * 500, 0.05, 0.22, { delay: i * 0.055 + Math.random() * 0.02, q: 1.5 });
+    for (let i = 0; i < 3; i++) { const f = 3000 + Math.random() * 1200; tone(o, f, 0.07, 0.05, { to: f * 1.3, delay: 0.1 + i * 0.13 }); }
+  },
+  // the burner of a hot-air balloon: a roaring whoosh
+  burner: (o) => { noise(o, "bandpass", 500, 1.1, 0.4, { sweep: 1100, attack: 0.15, q: 0.6 }); noise(o, "lowpass", 300, 1.1, 0.25, { attack: 0.1 }); },
+  // a small airship's engine revving up
+  engine: (o) => { tone(o, 85, 1.1, 0.12, { type: "sawtooth", to: 170 }); tone(o, 130, 1.1, 0.05, { type: "square", to: 260 }); noise(o, "lowpass", 700, 1.1, 0.12, { attack: 0.3 }); },
+  // a ship's horn: two low notes through a soft filter, one long blast
+  shipHorn: (o) => {
+    const f = o.ctx.createBiquadFilter();
+    f.type = "lowpass";
+    f.frequency.value = 520;
+    f.connect(o.out);
+    const through = { ...o, out: f };
+    for (const pitch of [98, 123]) tone(through, pitch, 1.1, 0.22, { type: "sawtooth" });
+  },
+  // the saucer darting off: a quick rising whistle and a sparkle
+  zip: (o) => { tone(o, 400, 0.35, 0.08, { to: 2800 }); tone(o, 600, 0.3, 0.05, { to: 3600, delay: 0.05 }); sparkle(o, 0.04, 0.3); },
 };
 const lastLife = new Map<WorldSound, number>();
 
@@ -380,7 +417,7 @@ export function playLifeSound(kind: WorldSound, level: number): void {
   if (!ctx || ctx.state !== "running") return;
   lastLife.set(kind, now);
   const out = ctx.createGain();
-  out.gain.value = Math.min(1, level);
+  out.gain.value = Math.min(1, level) * LIFE_GAIN;
   out.connect(ctx.destination);
   LIFE[kind]({ ctx, t: ctx.currentTime + 0.01, out });
   setTimeout(() => out.disconnect(), 4000);

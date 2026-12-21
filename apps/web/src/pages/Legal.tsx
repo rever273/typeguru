@@ -69,9 +69,8 @@ export function Privacy() {
       <p>
         We load Google Tag Manager with Google Analytics, and Yandex Metrica, to count visits and see how pages are used. They are on unless you
         turn them off. Google and Yandex set cookies and receive technical data such as the pages visited, your browser and device, your IP address or an
-        approximate location and the site you came from. Yandex Metrica also records clicks, scrolling, mouse movements and what the screen
-        shows (Session Replay and click maps); we mark the account, settings, log-in, chat and leaderboard parts, and their fields, to be left
-        out of those recordings. We do not send either service your name or email address, and Google's advertising features are switched off.
+        approximate location and the site you came from. Yandex Metrica also records where on a page people click (click maps); it does not
+        record visits as replays or what you type. We do not send either service your name or email address, and Google's advertising features are switched off.
         You can turn them off at any time with "Analytics choice" at the bottom of the page: neither is then loaded, and the cookies they set on
         this site are removed. A browser that sends Global Privacy Control has them off.
       </p>

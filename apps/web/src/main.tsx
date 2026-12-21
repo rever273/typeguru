@@ -1,8 +1,8 @@
 import "./configureValidation";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import "./i18n";
-import { App } from "./App";
+import { languageReady } from "./i18n";
+import { App, pageWorthWaiting, preloadPage } from "./App";
 import { canonicalAddress } from "./seo/site";
 import { applyTheme } from "./components/theme";
 import "primeicons/primeicons.css";
@@ -34,8 +34,14 @@ window.addEventListener("vite:preloadError", (event) => {
 
 applyTheme();
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
+// the prerendered page stays on screen until the language's texts and the page's own file are here, so React replaces it once, without
+// a flash of English or of "Loading". The world is not waited for: its file (Three.js) is large, so the header and the menu come first
+// and the world shows its loading state while it arrives. A file that cannot be fetched is not waited for either.
+const pageFile = preloadPage(window.location.pathname).catch(() => undefined);
+void Promise.all([languageReady, pageWorthWaiting(window.location.pathname) ? pageFile : undefined]).then(() =>
+  createRoot(document.getElementById("root")!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  ),
 );

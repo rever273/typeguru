@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import type { TypingKeysStartResponse } from "@typeguru/contracts";
-import { latestCompletedSql, latestFinishedSql, dailyWindowSql, REBUILD_FINISH_SQL, REBUILD_PAGE_SQL, stateSql } from "../src/store.js";
+import { latestCompletedSql, latestFinishedSql, dailyWindowSql, LEDGER_XP_SQL, REBUILD_FINISH_SQL, REBUILD_PAGE_SQL, stateSql } from "../src/store.js";
 import { call, makeApp, resetDb, typed, type Clock, type Reply } from "./helpers.js";
 import { DAY0, seedLessons } from "./seed.js";
 
@@ -96,6 +96,21 @@ describe("statistics of a long history spread over many days", () => {
   }, 60_000);
 });
 
+describe("XP while the state is rebuilt", () => {
+  it("is the ledger's total from the first request, not the lessons folded so far", async () => {
+    await resetDb();
+    const clock: Clock = { ms: DAY0 + 30 * 300_000 + 3_600_000 };
+    const cookie = await seedLessons(30);
+    const ledger = (await env.DB.prepare("SELECT SUM(amount) AS xp FROM xp_events").first<{ xp: number }>())!.xp;
+    // a page of 4 lessons a request: the rebuild takes 8 requests
+    const app = makeApp(clock, { rebuild: { pageSize: 4, pagesPerRequest: 1 } });
+    const seen: number[] = [];
+    for (let i = 0; i < 10; i++) seen.push((await call(app, "GET", "/api/v1/me", { cookie })).body.xp.total);
+    expect((await env.DB.prepare("SELECT rebuild_cursor FROM owner_state").first<{ rebuild_cursor: string | null }>())!.rebuild_cursor).toBeNull();
+    expect(seen).toEqual(seen.map(() => ledger));
+  });
+});
+
 describe("query plans of the hot queries", () => {
   const plan = async (sql: string, ...params: unknown[]): Promise<string[]> => {
     const r = await env.DB.prepare(`EXPLAIN QUERY PLAN ${sql}`).bind(...params).all<{ detail: string }>();
@@ -115,6 +130,7 @@ describe("query plans of the hot queries", () => {
       ["one lesson", "SELECT id FROM key_lessons WHERE id = ?1 AND owner_id = ?2", ["x", "o"]],
       ["the active lesson of an owner", "SELECT id FROM key_lessons WHERE owner_id = ?1 AND status = 'active'", ["o"]],
       ["xp of a lesson", "SELECT amount FROM xp_events WHERE lesson_id = ?1", ["x"]],
+      ["xp of a language from the ledger (while a rebuild runs)", LEDGER_XP_SQL, ["o", "en"]],
     ];
     const seen: string[] = [];
     for (const [name, sql, params] of queries) {

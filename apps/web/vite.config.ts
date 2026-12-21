@@ -13,6 +13,7 @@ import { HOME_PATHS, homePage, PLAIN_PAGES, plainPage, type SiteLanguage } from 
 import { SearchPageInfo } from "./src/components/SearchPageInfo.tsx";
 import { PracticeLoading } from "./src/components/PracticeLoading.tsx";
 import devConfig, { spaRoutes } from "./vite.dev.config.ts";
+import { blogIndex } from "./blogIndex.ts";
 
 const web = path.dirname(fileURLToPath(import.meta.url));
 const privateDir = path.join(web, "..", "..", "private");
@@ -52,12 +53,32 @@ syncPrivateFiles();
 const searchPages = (): Plugin => ({
   name: "typeguru-search-pages",
   apply: "build",
-  async writeBundle(options) {
+  async writeBundle(options, bundle) {
     if (this.environment.name !== "client") return;
+    // the files a page fetches right after the app (its language, its own page file): named in its head, so they download in parallel
+    const preload = (...sources: string[]): string => {
+      const files = new Set<string>();
+      const visit = (name: string) => {
+        const chunk = bundle[name];
+        if (chunk?.type !== "chunk" || chunk.isEntry || files.has(name)) return;
+        files.add(name);
+        chunk.imports.forEach(visit);
+      };
+      // what the app's own head already names (its shared runtime) is not named twice
+      const named = (name: string) => !template.includes(`/${name}"`);
+      for (const source of sources) {
+        // a file imported by several parts (a language also used by the blog) has no facade: it is found by the modules it holds
+        const chunk = Object.values(bundle).find((c) => c.type === "chunk" && c.moduleIds.some((id) => id.replaceAll("\\", "/").endsWith(source)));
+        if (chunk) visit(chunk.fileName);
+      }
+      return [...files].filter(named).map((name) => `<link rel="modulepreload" crossorigin href="/${name}" />`).join("");
+    };
+    const localeFile = (lang: SiteLanguage) => (lang === "en" ? [] : [`src/i18n/locales/${lang}.ts`]);
+    const pageFile: Record<string, string> = { "/privacy": "src/pages/Legal.tsx", "/terms": "src/pages/Legal.tsx", "/test": "src/pages/TypingTest.tsx", "/world": "src/world/WorldPage.tsx", "/licenses": "src/pages/Licenses.tsx" };
     // the blog page and its private articles go through Vite's own module runner: the articles are found with import.meta.glob
-    const { module: blogPage } = await runnerImport<typeof import("./src/pages/Blog.tsx")>("./src/pages/Blog.tsx", { configFile: false, root: web, logLevel: "error" });
+    const { module: blogPage } = await runnerImport<typeof import("./src/pages/Blog.tsx")>("./src/pages/Blog.tsx", { configFile: false, root: web, logLevel: "error", plugins: [blogIndex()] });
     const { Blog, blogPath, hasBlog, parseBlogPath } = blogPage;
-    const { module: blogData } = await runnerImport<typeof import("./src/blog/content.ts")>("./src/blog/content.ts", { configFile: false, root: web, logLevel: "error" });
+    const { module: blogData } = await runnerImport<typeof import("./src/blog/allContent.ts")>("./src/blog/allContent.ts", { configFile: false, root: web, logLevel: "error" });
     const blog = blogData.blogContent ?? {};
     const out = options.dir!;
     const template = readFileSync(path.join(out, "index.html"), "utf8");
@@ -68,11 +89,11 @@ const searchPages = (): Plugin => ({
       const layout = lang === "ru" ? "ru" : "en";
       // a visitor from a search starts at the first lesson, which has no bar
       const practice = renderToStaticMarkup(createElement(PracticeLoading, { labels: texts[lang], keyCount: layout === "ru" ? 32 : 26, bar: false }));
-      writeFileSync(path.join(dir, "index.html"), homePage(template, lang, texts[lang], practice, hasBlog));
+      writeFileSync(path.join(dir, "index.html"), homePage(template, lang, texts[lang], practice, hasBlog).replace("</head>", `${preload(...localeFile(lang))}</head>`));
     }
     // privacy.html is served at /privacy
     for (const page of PLAIN_PAGES) {
-      let html = plainPage(template, page.path, page.title, page.description);
+      let html = plainPage(template, page.path, page.title, page.description).replace("</head>", `${preload(...(pageFile[page.path] ? [pageFile[page.path]!] : []))}</head>`);
       if (page.path === "/test" || page.path === "/world") {
         const info = renderToStaticMarkup(createElement(SearchPageInfo, { title: page.path === "/test" ? en.test.title : en.nav.world, description: page.path === "/test" ? en.test.about : en.about.a6, linkText: en.nav.practice }));
         // the test page has its text in the footer, as App.tsx places it; TypeWorld keeps it under the game
@@ -102,7 +123,7 @@ const searchPages = (): Plugin => ({
         const body = renderToStaticMarkup(createElement(Blog, { lang, slug, content: blog }));
         let page = plainPage(template, address, title, description);
         if (image) page = page.replace(/<meta property="og:image" content="[^"]*" \/>/, `<meta property="og:image" content="${image}" />`).replace(/<meta name="twitter:image" content="[^"]*" \/>/, `<meta name="twitter:image" content="${image}" />`);
-        const html = page.replace(/<html lang="[^"]*">/, `<html lang="${lang === "zh" ? "zh-CN" : lang}">`).replace("</head>", `${alternates}${schema}</head>`).replace('<div id="root"></div>', `<div id="root"><main class="shell">${body}</main></div>`);
+        const html = page.replace(/<html lang="[^"]*">/, `<html lang="${lang === "zh" ? "zh-CN" : lang}">`).replace("</head>", `${alternates}${schema}${preload("src/pages/Blog.tsx", `virtual:typeguru-blog/${lang}`, ...localeFile(lang))}</head>`).replace('<div id="root"></div>', `<div id="root"><main class="shell">${body}</main></div>`);
         const dir = path.join(out, address);
         mkdirSync(dir, { recursive: true });
         writeFileSync(path.join(dir, "index.html"), html);

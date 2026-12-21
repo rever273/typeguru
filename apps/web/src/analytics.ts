@@ -1,7 +1,7 @@
 /**
  * Visit statistics (Google Tag Manager with a GA4 tag, and Yandex Metrica), on unless the visitor turns them off, and only on the site's
- * own domain, so development, tests and other people's copies send nothing. Metrica also replays visits (Session Replay), so everything with
- * names, addresses or other people's messages carries `ym-hide-content` and its inputs `ym-disable-keys`.
+ * own domain, so development, tests and other people's copies send nothing. Metrica keeps click maps but no Session Replay (off since 2026-12-21);
+ * the `ym-hide-content` / `ym-disable-keys` marks stay so that switching it on by mistake still leaves personal parts out.
  */
 const GTM_ID = "GTM-WCVWLVNF";
 const METRIKA_ID = 114759146;
@@ -38,11 +38,20 @@ let loaded = false;
 /** the address Metrica was last told about */
 let lastPage = "";
 
+/**
+ * The counters' scripts are fetched once the page has loaded and the browser is idle, so they never hold up the first screen or the first
+ * keystrokes. Their queues (dataLayer, ym) exist at once: what is recorded meanwhile is sent when they arrive.
+ */
 function addScript(src: string): void {
-  const script = document.createElement("script");
-  script.async = true;
-  script.src = src;
-  document.head.appendChild(script);
+  const append = () => {
+    const script = document.createElement("script");
+    script.async = true;
+    script.src = src;
+    document.head.appendChild(script);
+  };
+  const idle = () => (typeof window.requestIdleCallback === "function" ? window.requestIdleCallback(append, { timeout: 4000 }) : window.setTimeout(append, 1000));
+  if (document.readyState === "complete") idle();
+  else window.addEventListener("load", idle, { once: true });
 }
 
 function loadMetrika(): void {
@@ -54,7 +63,7 @@ function loadMetrika(): void {
   ym.l = Date.now();
   addScript(`https://mc.yandex.ru/metrika/tag.js?id=${METRIKA_ID}`);
   lastPage = window.location.href;
-  ym(METRIKA_ID, "init", { ssr: true, webvisor: true, clickmap: true, ecommerce: "dataLayer", referrer: document.referrer, url: lastPage, accurateTrackBounce: true, trackLinks: true });
+  ym(METRIKA_ID, "init", { ssr: true, clickmap: true, referrer: document.referrer, url: lastPage, accurateTrackBounce: true, trackLinks: true });
 }
 
 /** moving between pages of the app does not load a document, so Metrica is told (GA4 notices by itself) */

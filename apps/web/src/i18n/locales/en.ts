@@ -102,7 +102,7 @@ const en = {
         title: "Community build",
     },
     consent: {
-        text: 'We use Google Analytics and Yandex Metrica to count visits and see how pages are used, including replays of clicks and scrolling. They set cookies. Practice works the same without them. If you came from an ad, we also note which one and tell the advertiser when you finish your first lesson.',
+        text: 'We use Google Analytics and Yandex Metrica to count visits and see how pages are used, including where people click. They set cookies. Practice works the same without them. If you came from an ad, we also note which one and tell the advertiser when you finish your first lesson.',
         accept: 'Keep on',
         decline: 'Turn off',
         on: 'Now: on.',
@@ -240,6 +240,7 @@ const en = {
         noReportTitle: 'No report yet: finish a lesson first',
         lastReport: 'Last report',
         helpTitle: 'How this lesson works',
+        moveText: 'Drag to move the text up or down; double-click to put it back',
         pause: 'Pause',
         resume: 'Resume',
         textLabel: 'Text to type',
@@ -251,6 +252,7 @@ const en = {
         help_en:
             'Type the line; Space between words. A wrong key is not accepted — just type the right one. <real>Real words</real> are common English words; <pseudo>pseudo-words</pseudo> are invented and train letter sequences.',
         helpSettings: 'In <b>Settings → Lesson text</b> you can always add words, capital letters, punctuation and numbers. Pick the mode that suits you and start practising.',
+        hotkeys: 'Shortcuts: <k>Ctrl+←</k> start the text again · <k>Ctrl+→</k> a new text · <k>Ctrl+↑</k> typing mode on and off · <k>Esc</k> pause',
         previousReport: 'Report of the previous lesson',
         progress: 'Lesson progress',
     },
@@ -586,6 +588,9 @@ const en = {
         words: 'words',
         wordsTip: 'Words in the text of this test',
         tipOverall: 'Your speed in this test: {{value}}',
+        tipWpm: 'Words per minute: correct characters ÷ 5 per minute, from your first key to your last, pauses included.',
+        tipCpm: 'Characters per minute (WPM × 5), from your first key to your last, pauses included.',
+        tipTime: 'From your first key to your last, pauses included.',
     },
     top: {
         allLayouts: 'All layouts',
@@ -813,6 +818,7 @@ const en = {
         keyboardSize: 'Keyboard size, %',
         keyboardHands: 'Show hands',
         keyboardHighlight: 'Highlight the next key',
+        hotkeys: 'Keyboard shortcuts',
         main: 'Main settings',
         typingLanguage: 'Typing language',
         theme: 'Theme',

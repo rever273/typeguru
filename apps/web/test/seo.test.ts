@@ -2,9 +2,9 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { resources } from "../src/i18n";
+import { resources } from "../src/i18n/allResources";
 import { canonicalAddress, HOME_PATHS, homePage, isHomePath, pathLanguage, PLAIN_PAGES, plainPage, type SiteLanguage } from "../src/seo/site";
-import { blogContent } from "../src/blog/content";
+import { blogContent } from "../src/blog/allContent";
 import { blogPath, grossWpm, hasBlog, parseBlogPath } from "../src/pages/Blog";
 
 const web = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");

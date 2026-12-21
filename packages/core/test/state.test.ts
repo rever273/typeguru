@@ -33,7 +33,8 @@ const lessonRows = (records: readonly LessonRecord[]): KeyLessonRow[] => {
 
 /**
  * The algorithm written out naively and recomputed from the whole history: errors as the source app wrote them (every lesson weighed by
- * min(1, open / most open ever)), speed by keys-guided-v7 (a slower lesson weighs by its clean presses and is limited).
+ * min(1, open / most open ever)), speed by keys-guided-v9: every clean press of the key in a list, newest first; the newest 100 count in
+ * full, the 100 before them 0.9 per lesson older than the lesson of the first of them.
  */
 function reference(letter: string, rows: readonly KeyLessonRow[]) {
   const mostOpen = Math.max(0, ...rows.map((r) => r.openKeys ?? 0));
@@ -42,7 +43,7 @@ function reference(letter: string, rows: readonly KeyLessonRow[]) {
   let m = 0;
   let p = 0;
   let n = 0;
-  let weight = 0;
+  const presses: Array<{ lesson: number; ms: number }> = [];
   for (const r of rows.filter((x) => x.letter === letter).sort((a, b) => a.lessonIndex - b.lessonIndex)) {
     if (r.hits + r.misses > 0) {
       const w = r.openKeys && mostOpen > 0 ? Math.min(1, r.openKeys / mostOpen) : 1;
@@ -51,11 +52,15 @@ function reference(letter: string, rows: readonly KeyLessonRow[]) {
     }
     if (!(r.meanMs >= MIN_KEY_MS && r.meanMs <= MAX_KEY_MS)) continue;
     n++;
-    const w: number = filtered != null && r.meanMs <= filtered ? 1 : Math.min(5, Math.max(1, r.hits - r.misses)) / 5;
-    weight += w;
-    const ms: number = filtered != null && n > 3 ? Math.min(r.meanMs, 1.5 * filtered) : r.meanMs;
-    const a = Math.max(SMOOTHING_ALPHA * w, w / weight);
-    filtered = filtered == null ? ms : a * ms + (1 - a) * filtered;
+    for (let k = 0; k < Math.max(1, r.hits - r.misses); k++) presses.unshift({ lesson: r.lessonIndex, ms: r.meanMs });
+    let sum = 0;
+    let weight = 0;
+    presses.slice(0, 200).forEach((x, i) => {
+      const w = i < 100 ? 1 : 0.9 ** (presses[100]!.lesson - x.lesson + 1);
+      sum += w * x.ms;
+      weight += w;
+    });
+    filtered = sum / weight;
     if (n >= 3) best = Math.min(best ?? Infinity, filtered);
   }
   return { n, filtered, best: best ?? filtered, errorMisses: m, errorPresses: p, errorRate: p > 0 ? m / p : null };
@@ -71,7 +76,7 @@ describe("owner state: the reducer", () => {
       const state = folded(records);
       for (const letter of data.lettersByFrequency) {
         const ref = reference(letter, rows);
-        const st = keyStatsOf(letter, state.keys[letter] ?? { n: 0, weight: 0, filtered: null, best: null, um: 0, up: 0, hits: 0, misses: 0, samples: [], recent: [] }, state.mostOpen);
+        const st = keyStatsOf(letter, state.keys[letter] ?? { n: 0, presses: [], filtered: null, best: null, um: 0, up: 0, hits: 0, misses: 0, samples: [], recent: [] }, state.mostOpen);
         expect(st.sampleCount).toBe(ref.n);
         expectClose(st, { timeToType: ref.filtered, bestTimeToType: ref.best, errorMisses: ref.errorMisses, errorPresses: ref.errorPresses, errorRate: ref.errorRate });
         // and the function over rows (the same reducer) says the same

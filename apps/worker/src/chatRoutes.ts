@@ -72,7 +72,8 @@ export function chatRoutes(app: Hono<AppEnv>, deps: Deps): void {
     let identity: ChatIdentity = { seed: null, name: "Guest", level: 0, role: null, canSend: false, exp: null, iat: now };
     if (account) {
       const s = c.get("store");
-      const row = (await s.batch([s.prepare("SELECT (SELECT SUM(xp_total) FROM owner_state WHERE owner_id = ?1) AS xp, (SELECT MAX(chars_correct_total * 12000.0 / active_ms_total) FROM owner_state WHERE owner_id = ?1 AND active_ms_total > 0) AS wpm, (SELECT role FROM user_roles WHERE user_id = ?1) AS role, (SELECT deleting_at FROM owners WHERE id = ?1) AS deleting", account.id)]))[0]!.results[0];
+      // a language whose state is being rebuilt holds only the lessons folded so far: its XP is the ledger's and its speed waits
+      const row = (await s.batch([s.prepare("SELECT (SELECT COALESCE(SUM(xp_total), 0) FROM owner_state WHERE owner_id = ?1 AND rebuild_cursor IS NULL) + (SELECT COALESCE(SUM(x.amount), 0) FROM owner_state o JOIN key_lessons l ON l.owner_id = o.owner_id AND l.lang = o.lang AND l.status = 'completed' JOIN xp_events x ON x.lesson_id = l.id WHERE o.owner_id = ?1 AND o.rebuild_cursor IS NOT NULL) AS xp, (SELECT MAX(chars_correct_total * 12000.0 / active_ms_total) FROM owner_state WHERE owner_id = ?1 AND active_ms_total > 0 AND rebuild_cursor IS NULL) AS wpm, (SELECT role FROM user_roles WHERE user_id = ?1) AS role, (SELECT deleting_at FROM owners WHERE id = ?1) AS deleting", account.id)]))[0]!.results[0];
       const role = ChatRoleSchema.safeParse(row?.role);
       const wpm = Math.round(Number(row?.wpm ?? 0));
       identity = {

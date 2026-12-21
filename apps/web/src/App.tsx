@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from './components/LanguageSwitcher';
 import './i18n';
@@ -14,21 +14,25 @@ import { analyticsAvailable, ASK_EVENT, trackPage } from './analytics';
 import { HOME_PATHS, isHomePath, PLAIN_PAGES, type SiteLanguage } from './seo/site';
 import { SITE_NAME, SITE_VERSION, SOURCE_URL } from './config';
 import './queue/queueRuntime';
-import { Chat } from './pages/Chat';
-import { Licenses } from './pages/Licenses';
-import { Privacy, Terms } from './pages/Legal';
-import { Login } from './pages/Login';
 import { SharedSettingsNotice } from './components/SharedSettingsNotice';
 import { Practice } from './pages/Practice';
-import { TypingTest } from './pages/TypingTest';
-import { Settings } from './pages/Settings';
-import { Statistics } from './pages/Statistics';
-import { Top } from './pages/Top';
-import { Blog, blogPath, hasBlog, parseBlogPath } from './pages/Blog';
-import { blogContent } from './blog/content';
+import { blogIndex, blogPath, hasBlog, parseBlogPath } from './blog/blogIndex';
+import { loadBlogLanguage } from './blog/content';
+import { lazyPage } from './lazyPage';
 
-// TypeWorld (D126) brings Three.js: its own bundle, loaded only when the page is opened
-const WorldPage = lazy(() => import('./world/WorldPage').then((m) => ({ default: m.WorldPage })));
+// Practice is the first page of most visits and comes with the app; every other page is its own file, fetched when it is opened
+// (main.tsx fetches the one at the arrival address before the first render). TypeWorld (D126) brings Three.js.
+const WorldPage = lazyPage(() => import('./world/WorldPage').then((m) => m.WorldPage));
+const TypingTest = lazyPage(() => import('./pages/TypingTest').then((m) => m.TypingTest));
+const Statistics = lazyPage(() => import('./pages/Statistics').then((m) => m.Statistics));
+const Top = lazyPage(() => import('./pages/Top').then((m) => m.Top));
+const Chat = lazyPage(() => import('./pages/Chat').then((m) => m.Chat));
+const Settings = lazyPage(() => import('./pages/Settings').then((m) => m.Settings));
+const Login = lazyPage(() => import('./pages/Login').then((m) => m.Login));
+const Licenses = lazyPage(() => import('./pages/Licenses').then((m) => m.Licenses));
+const Privacy = lazyPage(() => import('./pages/Legal').then((m) => m.Privacy));
+const Terms = lazyPage(() => import('./pages/Legal').then((m) => m.Terms));
+const Blog = lazyPage(() => import('./pages/Blog').then((m) => m.Blog));
 
 type Page =
     | 'practice'
@@ -71,6 +75,30 @@ const pageAtPath = (pathname: string): Page =>
           ? 'blog'
           : (PAGE_PATHS.find((p) => p.path === pathname.replace(/(.)\/+$/, '$1'))?.id ?? 'notfound');
 
+const PAGE_FILES: Partial<Record<Page, { preload: () => Promise<void> }>> = {
+    test: TypingTest,
+    world: WorldPage,
+    stats: Statistics,
+    top: Top,
+    chat: Chat,
+    settings: Settings,
+    login: Login,
+    licenses: Licenses,
+    privacy: Privacy,
+    terms: Terms,
+    blog: Blog,
+};
+/** whether the first render waits for the page's file: every page but the world, whose file is large */
+export const pageWorthWaiting = (pathname: string): boolean => pageAtPath(pathname.split(/[?#]/)[0]!) !== 'world';
+/** fetches the file of the page at this address (nothing for Practice and unknown addresses) */
+export const preloadPage = (pathname: string): Promise<void> => {
+    const path = pathname.split(/[?#]/)[0]!;
+    const page = pageAtPath(path);
+    // a blog page also needs its language's articles
+    const blog = page === 'blog' ? parseBlogPath(path) : null;
+    return Promise.all([PAGE_FILES[page]?.preload(), blog && loadBlogLanguage(blog.lang)]).then(() => undefined);
+};
+
 export function App() {
     const { t, i18n } = useTranslation();
     const [theme] = useTheme();
@@ -105,7 +133,7 @@ export function App() {
     // the legal pages keep their own titles (the ones written into their built files)
     useEffect(() => {
         const selected = parseBlogPath(pathname);
-        const text = selected ? blogContent?.[selected.lang] : undefined;
+        const text = selected ? blogIndex?.[selected.lang] : undefined;
         const article = selected && text?.articles.find((item) => item.slug === selected.slug);
         document.title = selected
             ? `${article?.title ?? text?.title} | TypeGuru`
@@ -144,6 +172,8 @@ export function App() {
                                     className={`tab${page === p.id ? ' tab-on' : ''}`}
                                     aria-current={page === p.id ? 'page' : undefined}
                                     onClick={link(p.path)}
+                                    onPointerEnter={() => void preloadPage(p.path).catch(() => undefined)}
+                                    onFocus={() => void preloadPage(p.path).catch(() => undefined)}
                                     title={t(p.label)}
                                 >
                                     <i className={`pi ${p.icon}`} aria-hidden="true" />
@@ -160,6 +190,7 @@ export function App() {
                 </div>
             </header>
             <main className={`shell${page === 'world' ? ' shell-wide' : ''}`}>
+                <Suspense fallback={<p className="muted page-loading">{t('common.loading')}</p>}>
                 {(page === 'practice' || page === 'test') && <SharedSettingsNotice />}
                 {page === 'practice' ? (
                     <Practice onNavigate={go} />
@@ -167,7 +198,8 @@ export function App() {
                     <TypingTest onNavigate={go} />
                 ) : page === 'world' ? (
                     <>
-                        <Suspense fallback={<p className="muted">{t('common.loading')}</p>}>
+                        {/* the place of the world is kept while its file arrives, so nothing below it jumps */}
+                        <Suspense fallback={<div className="world-pending" role="status">{t('common.loading')}</div>}>
                             <WorldPage onNavigate={go} />
                         </Suspense>
                         <WorldAbout onNavigate={go} />
@@ -206,6 +238,7 @@ export function App() {
                         </p>
                     </section>
                 )}
+                </Suspense>
             </main>
             <footer className="site-footer">
                 {/* what the page is, for a person who arrives from a search: closed at the left of the footer, so the lesson fits the screen */}
@@ -219,7 +252,7 @@ export function App() {
                         © {new Date().getFullYear()} {SITE_NAME} <small>{SITE_VERSION}</small>
                     </span>
                     {hasBlog && (
-                        <a href={blogPath((blogContent?.[i18n.language as SiteLanguage] ? i18n.language : 'en') as SiteLanguage)}>{t('footer.blog')}</a>
+                        <a href={blogPath((blogIndex?.[i18n.language as SiteLanguage] ? i18n.language : 'en') as SiteLanguage)}>{t('footer.blog')}</a>
                     )}
                     <a href="/licenses" onClick={link('/licenses')}>
                         {t('footer.licences')}

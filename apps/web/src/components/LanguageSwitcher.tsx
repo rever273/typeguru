@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { LANGUAGES, setLanguage } from '../i18n';
 import { Flag } from './Flag';
 import { HOME_PATHS, isHomePath } from '../seo/site';
-import { blogPath, parseBlogPath } from '../pages/Blog';
+import { blogPath, parseBlogPath } from '../blog/blogIndex';
 import { usePopover } from './usePopover';
 
 /** on the home page the address follows the language, so what is bookmarked or shared opens the same one */

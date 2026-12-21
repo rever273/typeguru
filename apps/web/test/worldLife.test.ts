@@ -213,15 +213,15 @@ describe("D173 world life", () => {
   it("routes traffic around a bend and clears cars at road ends and obstructions", () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
     const street = new StreetLife();
-    const row = tiles.slice(0, 4).map((tile, id) => ({ ...tile, id, rot: 0, type: id === 1 ? "crosswalk" : "asphalt" }));
+    const row = tiles.slice(0, 8).map((tile, id) => ({ ...tile, id, rot: 0, type: id === 1 ? "crosswalk" : "asphalt" }));
     const at = (x: number, y: number, z: number) => row.find(b => b.x === x && b.y === y && b.z === z);
     for (const b of row) street.edit(b, true);
     expect(roadExits(row[1]!, row[0], at)).toEqual([row[2]]);
     const view = camera();
     street.update(0.1, view, at);
     expect(street.mesh.count).toBe(10);
-    street["spawnIn"] = 3;
-    for (let i = 0; i < 29; i++) street.update(0.1, view, at);
+    street["spawnIn"] = 1000;
+    for (let i = 0; i < 120; i++) street.update(0.1, view, at);
     expect(street.mesh.visible).toBe(false);
     row.push({ ...row[2]!, y: 2, type: "van" });
     street.update(0.4, view, at);

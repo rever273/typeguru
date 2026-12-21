@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { abortCounters, buildStats, completeLesson, goalForecast, keyLessonText, keyStats, keysOverview, learningRate, lessonKeys, lessonText, lessonXpV1, levelFromTotalV1, planLesson, polynomialRegression, r2, type ActiveLesson, type LessonRecord } from "../src/index.js";
+import { abortCounters, buildStats, completeLesson, goalForecast, keyLessonText, keyStats, keysOverview, learningRate, lessonKeysOf, lessonText, lessonXpV1, levelFromTotalV1, planLesson, polynomialRegression, r2, type ActiveLesson, type LessonRecord } from "../src/index.js";
 import { expectClose, fixture, hash, honestWordErrors, loadData, seeded, withoutId } from "./helpers.js";
 
 /**
@@ -41,13 +41,14 @@ describe("golden: math", () => {
     for (const c of m.forecasts) expect(goalForecast(c.lessons, c.goal)).toEqual(c.forecast);
   });
   it("key stats, learning rate and the keys a history opens", () => {
-    const st = keyStats("e", m.keyStatsRows);
+    // the source app smoothed per lesson: the rule recorded v4 lessons replay with (plainSpeed)
+    const st = keyStats("e", m.keyStatsRows, true);
     // the fixture was recorded before the running state: it has no per-sample hits/misses and no totals; the error sums differ by float rounding only
     expectClose(st, { ...m.keyStats, samples: m.keyStats.samples.map(({ hits: _h, misses: _m, ...x }: any) => x) });
     expect(st.sampleCount).toBe(m.keyStats.samples.length);
     expect(learningRate(st.samples, 225)).toEqual(m.learningRate);
     for (const c of m.guided) {
-      const keys = lessonKeys(data.lettersByFrequency, c.rows, { targetCpm: c.target }).map((k) => ({ letter: k.letter, included: k.included, focused: k.focused, readiness: k.readiness, confidence: k.confidence, samples: k.stats.sampleCount }));
+      const keys = lessonKeysOf(data.lettersByFrequency, (letter) => keyStats(letter, c.rows, true), { targetCpm: c.target }).map((k) => ({ letter: k.letter, included: k.included, focused: k.focused, readiness: k.readiness, confidence: k.confidence, samples: k.stats.sampleCount }));
       expect(keys).toEqual(c.keys);
     }
   });

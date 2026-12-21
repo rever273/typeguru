@@ -53,8 +53,10 @@ describe("the starting island (migration 0021)", () => {
   it("a fresh database starts with one connected island of about 25×25 land cells and nothing else", async () => {
     await resetDb();
     const m = (await meta())!;
-    const rows = (await db.prepare("SELECT x, y, z, type, creator_id, id FROM world_blocks").all<Record<string, any>>()).results;
-    expect(rows.length).toBe(m.land);
+    // the land of the community ideas' islands (ids from -20001 down, D211) is another story: it stands far away and has its own test
+    const all = (await db.prepare("SELECT x, y, z, type, creator_id, id FROM world_blocks").all<Record<string, any>>()).results;
+    const rows = all.filter((r) => r.id > -20001);
+    expect(all.length).toBe(m.land);
     expect(m.blocks).toBe(m.land);
     expect(rows.length).toBeGreaterThan(400);
     expect(rows.every((r) => r.y === 0 && r.creator_id === null && r.id < 0 && ["grass", "sand"].includes(r.type))).toBe(true);

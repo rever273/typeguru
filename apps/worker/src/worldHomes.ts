@@ -1,6 +1,7 @@
 import type { Context, Hono } from "hono";
 import type { ZodType } from "zod";
 import { WorldHomeCancelSchema, WorldHomePlantSchema, WorldHomeSettingsSchema, WorldHomeStartSchema, WorldPresenceSchema, type HomeRecipeDto, type WorldHomeVisitResult, type WorldHomePlaque, type WorldHomePlots, type WorldHomeState, type WorldHomeTree } from "@typeguru/contracts";
+import { overlapsIdea } from "./worldCommunityIdeas.js";
 import { LETTER_SPOTS, LETTER_TTL_MS, isLetterLang, PLAQUE_STYLES, levelFromTotal, mailboxOptions, plaqueOptions, BLOCK_TYPES, HOME_RECIPE_VERSION, HOME_TUNING, WORLD, acceptedTypes, chunkOf, planHome, plaqueSupport, plotOf, recipeProblem, satisfies, treeStage, TREE_CLEAR_HEIGHT, type HomePlan, type HomeRecipe } from "@typeguru/core";
 import { ApiError } from "./errors.js";
 import { accountOf, readOwner } from "./owner.js";
@@ -288,7 +289,7 @@ export function homeRoutes(app: Hono<AppEnv>, deps: Deps, h: HomeHelpers): void 
       const [px0, pz0, px1, pz1] = plot;
       const cr = { cx0: chunkOf(px0), cx1: chunkOf(px1), cz0: chunkOf(pz0), cz1: chunkOf(pz1) };
       // every check in one round trip
-      const [meta, blocked, deleting, existing, overlap, reserved, rectangle, structures, offTerrain, shore, towerRow] = await s.batch([
+      const [meta, blocked, deleting, existing, overlap, reserved, rectangle, structures, offTerrain, shore, towerRow, ideaRows] = await s.batch([
         s.prepare("SELECT mode FROM world_meta WHERE id = 1"),
         s.prepare("SELECT 1 AS b FROM world_blocked WHERE owner_id = ?1", owner),
         s.prepare("SELECT deleting_at FROM owners WHERE id = ?1", owner),
@@ -321,6 +322,7 @@ export function homeRoutes(app: Hono<AppEnv>, deps: Deps, h: HomeHelpers): void 
         ),
         // the statistics tower's footprint and its one-cell ring are kept clear
         s.prepare("SELECT 1 AS t FROM world_tower WHERE id = 1 AND status = 'active' AND x0 - 1 <= ?2 AND x1 + 1 >= ?1 AND z0 - 1 <= ?4 AND z1 + 1 >= ?3", px0, px1, pz0, pz1),
+        s.prepare("SELECT id, x, z FROM community_ideas WHERE status = 'active'"),
       ]);
       if (deleting!.results[0]?.deleting_at) throw new ApiError(409, "ACCOUNT_DELETING", "This account is being deleted");
       if (meta!.results[0]?.mode === "read_only") throw h.ruleError("WORLD_READ_ONLY");
@@ -335,6 +337,8 @@ export function homeRoutes(app: Hono<AppEnv>, deps: Deps, h: HomeHelpers): void 
       const other = overlap!.results[0];
       if (other) throw conflict("plot", "Another home is protected here", { plot: [n(other.min_x), n(other.min_z), n(other.max_x), n(other.max_z)] });
       if (reserved!.results[0] || rectangle!.results[0] || towerRow!.results[0]) throw conflict("monument", "This place is kept for a shared monument");
+      // D211: the area of a community build is kept for it (a home here would lock the idea: nobody could build in the plot)
+      if (ideaRows!.results.some((r) => overlapsIdea(String(r.id), n(r.x), n(r.z), px0, pz0, px1, pz1))) throw conflict("monument", "This place is kept for a shared monument");
       const structure = structures!.results[0];
       if (structure) throw conflict("structure", "Somebody else's building stands in this plot", { x: n(structure.x), y: n(structure.y), z: n(structure.z), type: String(structure.type) });
       const piece = offTerrain!.results[0];

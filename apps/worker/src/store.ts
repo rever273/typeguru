@@ -213,6 +213,9 @@ export const stateStatement = (s: Store, owner: string, ref: LangRef, parts: Sta
 
 /** the XP totals and the version heads only (what `me` needs): one row per language, the account's XP is their sum */
 export const xpStatement = (s: Store, owner: string): D1PreparedStatement => s.prepare("SELECT lang, xp_total, state_version, rules_version, rebuild_cursor FROM owner_state WHERE owner_id = ?1", owner);
+/** the XP the ledger paid for one language's lessons: what the state's total is once complete, so it is shown while a rebuild is under way */
+export const LEDGER_XP_SQL = "SELECT COALESCE(SUM(x.amount), 0) AS xp FROM key_lessons l JOIN xp_events x ON x.lesson_id = l.id WHERE l.owner_id = ?1 AND l.lang = ?2 AND l.status = 'completed'";
+export const ledgerXpStatement = (s: Store, owner: string, lang: TypingLanguage): D1PreparedStatement => s.prepare(LEDGER_XP_SQL, owner, lang);
 
 export interface StateRow {
   /** the state is of the current format and rules */

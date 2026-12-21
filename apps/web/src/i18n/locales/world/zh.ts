@@ -349,6 +349,26 @@ const world = {
     "adminMode": "管理员模式",
     "adminEnable": "开启管理员模式，建造和拆除方块不消耗积分。",
     "adminModeHint": "管理员模式：建造和拆除不花积分，可在任意位置开拓土地；你的方块署名为“admin”。点击以本人身份游戏。",
+    "community": {
+      "label": "共建项目",
+      "title": "共建项目",
+      "shared": "大家一起建造：进度共享，方块类型和朝向都是固定的。",
+      "progress": "已建成",
+      "exact": "每个格子只接受指定的方块，区域内不能建造其他任何东西。",
+      "leave": "不适合我",
+      "leaveYes": "是，隐藏",
+      "leaveNo": "保留",
+      "leaveHint": "不再看到这个共建项目（虚影方块和提示）",
+      "leaveAsk": "为你隐藏这个共建项目吗？虚影方块和提示会消失。你可以在“复杂创意”中重新找回。",
+      "back": "与大家一起建造",
+      "backHint": "重新显示这个共建项目",
+      "items": {
+        "lighthouse": {
+          "name": "亚历山大灯塔",
+          "desc": "古代港口的伟大灯塔：方形石灰岩底座、八角形中段、圆形大理石顶部和玻璃灯室。大家一起在它自己的小岛上建造。"
+        }
+      }
+    },
     "admin": {
       "open": "封禁",
       "title": "封禁建造者",
@@ -360,6 +380,11 @@ const world = {
       "since": "自 {{date}} 起封禁",
       "ban": "封禁",
       "unban": "解除封禁",
+      "clear": "删除其所有方块",
+      "clearAsk": "删除 {{name}} 建造的 {{n}} 个方块？被他人方块依托的方块会保留。",
+      "clearYes": "是，删除",
+      "clearNo": "取消",
+      "clearDone": "已删除：{{n}}。因他人在其上建造而保留：{{kept}}。",
       "showBanned": "显示已封禁",
       "hideBanned": "隐藏已封禁",
       "banned": "已封禁的建造者",
@@ -428,7 +453,7 @@ const world = {
       "started": "已选定地块。在金色边框内放下第一个方块即可受到保护。",
       "errors": {
         "plot": "那里已有受保护的住宅。",
-        "monument": "那里为共享纪念碑保留。",
+        "monument": "那里为共享纪念碑或共建项目保留。",
         "structure": "该地块内有别人的建筑。",
         "ocean": "附近没有陆地：请先从海岸线向外扩展。",
         "HOME_ACTIVE": "你已经在建造一座家园。",
@@ -456,7 +481,7 @@ const world = {
       "nextLand": "在 {{x}}, {{z}} 扩展土地（紧邻陆地）。",
       "nextReach": "缺少的土地尚未接触陆地：请从海岸或自己的土地向外扩展。",
       "nextBlock": "<material>{{name}}</material> — 放在 {{x}}、{{y}}、{{z}}。",
-      "copyMaterial": "复制材料名称",
+      "findMaterial": "在方块面板中查找此方块",
       "nextBlocked": "暂时无法在 {{x}}, {{y}}, {{z}} 放置<material>{{name}}</material>。",
       "nextTree": "在下方选择树种，点选院子里高亮的格子，再点击种植。",
       "nextDone": "这里的一切都已就位。",
@@ -714,7 +739,7 @@ const world = {
       "in": {
         "occupied": "{{x}}, {{y}}, {{z}} 处的“{{name}}”挡住了。",
         "foreign": "{{x}}, {{y}}, {{z}} 处别人的“{{name}}”挡住了。",
-        "monument": "{{x}}, {{z}} 处是纪念碑用地。",
+        "monument": "{{x}}, {{z}} 处是纪念碑或共建项目用地。",
         "yard": "院子里 {{x}}, {{y}}, {{z}} 处有“{{name}}”。",
         "support": "{{x}}, {{y}}, {{z}} 处没有支撑：建筑会悬在空中。"
       },
@@ -842,6 +867,11 @@ const world = {
       "NO_ADJACENT_LAND": "新陆地必须与已有陆地共享一条边，不能只接触一个角。",
       "NO_FOUNDATION": "这个格子下方没有陆地。",
       "NO_SUPPORT": "方块必须接触另一个方块。",
+      "COMMUNITY_BLUEPRINT": "这里留给共建项目：请放置 {{name}}。",
+      "COMMUNITY_EMPTY": "这里留给共建项目：此格不放任何方块。",
+      "COMMUNITY_OPTED": "这里留给共建项目。",
+      "COMMUNITY_TAKEN": "刚刚有人建好了这个格子。",
+      "COMMUNITY_LAND": "共建项目建造期间，其下的岛屿保持不变。",
       "STALE_TARGET": "这个方块刚刚发生了变化。",
       "FOUNDATION_IN_USE": "请先移除这块陆地上的东西。",
       "DESTROY_LIMIT": "你今天拆除别人方块的次数已达上限。",
@@ -1107,6 +1137,8 @@ const world = {
     "fence_iron": "铁栅栏",
     "bridge_wood": "木桥",
     "bridge_stone": "石桥",
+    "footbridge_wood": "木制人行桥",
+    "footbridge_stone": "石制人行桥",
     "oak_tree": "橡树",
     "cherry_tree": "樱花树",
     "pine_tree": "松树",

@@ -7,6 +7,7 @@ import { useDailyTask, previewDaily } from './goals/useDailyTask';
 import { placementSound, playBlockSound } from './blockSounds';
 import { currentLocale } from '../i18n';
 import { WorldEngine, type Block, type Hover } from './engine';
+import { communityHint, communityOptedOut, communityTurn, inActiveCommunity, restrictionOf } from './communityView';
 import { isPendingId, PENDING_BASE, WorldSync, type SyncBlock } from './sync';
 import { centreOf, liftOf, type TryPlan } from './homeFit';
 import type { GuideProject } from './guide';
@@ -91,6 +92,9 @@ export function useWorldChanges(deps: WorldChangesDeps) {
         const cell = (x: number, y: number, z: number, facing: number | null): Target => {
             // D143: wall decor faces away from the wall it was pointed at, or turns to a wall next to the cell
             const engine = engineRef.current;
+            // D211: the right block of the community idea's cell takes the blueprint's turn by itself
+            const turn = id ? communityTurn(x, y, z, id) : null;
+            if (turn !== null) return { kind: 'build', x, y, z, rot: turn };
             if (!isWallDecor(id ?? undefined) || !engine) return { kind: 'build', x, y, z, rot: r };
             const map = { has: engine.has, typeAt: (a: number, b: number, c: number) => engine.blockAt(a, b, c)?.type };
             return { kind: 'build', x, y, z, rot: facing ?? wallRotAt(map, x, y, z, r, id ?? undefined) };
@@ -113,8 +117,6 @@ export function useWorldChanges(deps: WorldChangesDeps) {
         if (!engine || !s) return 'LOADING';
         if (target.kind === 'build' && !id) return 'LOADING';
         const cell = target.kind === 'build' ? target : target.block;
-        // The outline is a hint. The server checks whether the reservation still exists when the player acts.
-        if (preview && engine.isReserved(cell.x, cell.z)) return 'ZONE_RESERVED';
         if (target.kind === 'build' || cell.y === 0) {
             const atTree = (tree: { x: number; z: number }) => tree.x === cell.x && tree.z === cell.z;
             if ((home?.tree && atTree(home.tree)) || plotTrees.some(atTree)) return 'HOME_FIXTURE';
@@ -126,6 +128,9 @@ export function useWorldChanges(deps: WorldChangesDeps) {
             rotAt: (x: number, y: number, z: number) => engine.blockAt(x, y, z)?.rot,
             decorRots: engine.decorRots,
         };
+        // D211: the shared rule of core, the Worker's too: a monument's land or zone, a finished community building, the island of the idea being built
+        const shared = restrictionOf((x, z) => engine.isReserved(x, z), live.current.adminOn, { kind: target.kind, x: cell.x, y: cell.y, z: cell.z, type: id ?? undefined });
+        if (shared) return shared.code;
         if (target.kind === 'build') return placementError(map, id!, target.x, target.y, target.z, blockType(id!)?.rotatable ? target.rot : 0, live.current.adminOn);
         return removalError(map, target.block.x, target.block.y, target.block.z);
     };
@@ -163,7 +168,8 @@ export function useWorldChanges(deps: WorldChangesDeps) {
         }
         const bt = live.current.typeId ? blockType(live.current.typeId) : undefined;
         if (!bt) return { price: 0, factor: null };
-        const factor = buildFactor(bt.id, target.x, target.y, target.z, bt.rotatable ? target.rot : 0, neighbours);
+        // D211: a cell of the community idea costs the plain price (everybody builds it together)
+        const factor = inActiveCommunity(target.x, target.z) ? 1 : buildFactor(bt.id, target.x, target.y, target.z, bt.rotatable ? target.rot : 0, neighbours);
         return { price: buildPrice(bt) * factor, factor };
     };
     const priceOf = (target: Target): number => quoteOf(target).price;
@@ -207,7 +213,9 @@ export function useWorldChanges(deps: WorldChangesDeps) {
             });
             setHoverLine(
                 why
-                    ? { key: `world.errors.${why}`, bad: true, at: [target.x, target.y, target.z] }
+                    ? why === 'COMMUNITY_BLUEPRINT'
+                        ? communityHint(target.x, target.y, target.z, t)
+                        : { key: `world.errors.${why}`, bad: true, at: [target.x, target.y, target.z] }
                     : rare
                       ? {
                             key: 'world.hover.buildLetters',
@@ -283,6 +291,10 @@ export function useWorldChanges(deps: WorldChangesDeps) {
         const why = refusal(target);
         if (why) {
             if (target.kind === 'destroy') flashBlockers(target.block, why);
+            if (why === 'COMMUNITY_BLUEPRINT' && target.kind === 'build') {
+                const hint = communityHint(target.x, target.y, target.z, t);
+                return show({ key: hint.key, values: hint.values, tone: 'bad' });
+            }
             return show({ key: `world.errors.${why}`, tone: 'bad' });
         }
         // Tile snapshots already supply owned IDs. The ordered server request validates the
@@ -547,6 +559,13 @@ export function useWorldChanges(deps: WorldChangesDeps) {
                         },
                         tone: 'bad',
                     });
+                else if (code === 'COMMUNITY_BLUEPRINT') {
+                    const wanted = e instanceof ApiRequestError ? (e.details as { type?: string } | null)?.type : '';
+                    if (communityOptedOut()) show({ key: 'world.errors.COMMUNITY_OPTED', tone: 'bad' });
+                    else show({ key: wanted ? 'world.errors.COMMUNITY_BLUEPRINT' : 'world.errors.COMMUNITY_EMPTY', values: { name: wanted ? t(`worldBlocks.${wanted}`) : '' }, tone: 'bad' });
+                }
+                // D211 round 4: two people placed the same blueprint cell; the other one was first (this page's block was rolled back above)
+                else if (code === 'CELL_OCCUPIED' && target.kind === 'build' && inActiveCommunity(target.x, target.z)) show({ key: 'world.errors.COMMUNITY_TAKEN', tone: 'bad' });
                 else if (code === 'GUEST_BUILD_LIMIT') show({ key: 'world.guestLimit', tone: 'info', login: true });
                 else if (code === 'GUEST_FOREIGN_DESTROY') show({ key: 'world.guestOwnOnly', tone: 'info' });
                 else if (code === 'SIGN_IN_REQUIRED' && !live.current.state?.signedIn)

@@ -61,6 +61,7 @@ import {
   testBoardFromTestStatement,
   upsertGuestLevelStatement,
   xpStatement,
+  ledgerXpStatement,
 } from "./store.js";
 
 export type { Deps } from "./types.js";
@@ -252,11 +253,13 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
       for (const lang of rows.length ? rows.map((r) => r.lang as TypingLanguage) : (["en"] as const)) {
         const row = rows.find((r) => r.lang === lang);
         if (row && Number(row.state_version) === STATE_FORMAT_VERSION && row.rules_version === TYPING_KEYS_STATE_RULES_VERSION && row.rebuild_cursor == null) total += Number(row.xp_total);
-        // an old state or a rebuild under way: fold the next lessons first (an owner without any lesson stays at 0)
-        else if (rebuilt) total += Number(row?.xp_total ?? 0);
         else {
+          // an old state or a rebuild under way: fold the next lessons first (an owner without any lesson stays at 0). Until the rebuild
+          // ends the state holds only the lessons folded so far, so the XP is the ledger's, not a total that drops and climbs back
+          const step = rebuilt ? null : await loadState(s, owner, lang, { rings: false, pairs: false }, deps.now().toISOString(), deps.rebuild);
           rebuilt = true;
-          total += (await loadState(s, owner, lang, { rings: false, pairs: false }, deps.now().toISOString(), deps.rebuild)).state.xpTotal;
+          if (step && !step.rebuilding) total += step.state.xpTotal;
+          else total += Number((await s.batch([ledgerXpStatement(s, owner, lang)]))[0]!.results[0]?.xp ?? 0);
         }
       }
     }

@@ -34,7 +34,7 @@ import { useProjectGoal, useWorldViewer } from './goals/projectGoal';
 import { HomeSuggestions, useHomeProgress, suggestionKey } from './goals/HomeSuggestionsPanel';
 import type { Suggestion } from './goals/homeThemes';
 import { WorldDailyTask } from './goals/WorldDailyTask';
-import { matchesGroup, type BlockGroup } from './goals/blockGroups';
+import { groupTypes, matchesGroup, type BlockGroup } from './goals/blockGroups';
 import { useDailyTask, previewDaily } from './goals/useDailyTask';
 import { playBlockSound, playDailyApplause } from './blockSounds';
 import { currentLocale } from '../i18n';
@@ -52,6 +52,8 @@ import { IDEAS, type IdeaTab } from './ideas';
 import { centreOf, evaluateFit, homeTry, ideaTry, liftOf, standLevel, type FitReport, type FitWorld, type PlanAnchor, type TryPlan } from './homeFit';
 import { WorldTryPanel } from './WorldTryPanel';
 import { WorldGuidePanel } from './WorldGuidePanel';
+import { CommunityCard, WorldCommunityPanel, useCommunityIdea } from './WorldCommunity';
+import { inClosedZone, inCommunityNoGo, setClosedZones } from './communityView';
 import { OFFER_HOME } from '../components/worldInvites';
 import { useIdeasNotice, previewIdeas } from './worldNotices';
 import { WorldRecap } from './WorldRecap';
@@ -1219,6 +1221,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 if (off) return;
                 outlined = active;
                 reservedRuns.current = land.runs;
+                setClosedZones(land.zones ?? []);
                 engineRef.current?.setReserved(land.runs);
                 engineRef.current?.constructionFromNewest();
             } catch { /* retry on the next refresh */ }
@@ -1389,6 +1392,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         return () => clearTimeout(timer);
     }, [tipId, infos]);
 
+    // D211: no home, building or sketch goes on a monument's land or zone, the island of a community idea being built, or a finished one's columns
+    const noGo = (x: number, z: number) => Boolean(engineRef.current?.isReserved(x, z)) || inCommunityNoGo(x, z) || inClosedZone(x, z);
     const fitAt = (anchor: PlanAnchor) => {
         const engine = engineRef.current;
         if (!engine || !tryPlan) return null;
@@ -1400,7 +1405,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             decorRots: engine.decorRots,
             ground: (x, z) => Boolean(blockType(engine.blockAt(x, 0, z)?.type ?? '')?.terrain),
             protectedPlot: (x, z) => protectedPlots.current.some(([l, t, r, b]) => x >= l && x <= r && z >= t && z <= b),
-            reserved: (x, z) => engine.isReserved(x, z),
+            reserved: (x, z) => noGo(x, z),
             known: (x, z) => syncRef.current?.isLoaded(chunkOf(x), chunkOf(z)) ?? false,
         };
         return evaluateFit(tryPlan, anchor, world, balanceNow);
@@ -1438,7 +1443,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         },
         decorRots: engine.decorRots,
         ground: (x, z) => Boolean(blockType(engine.blockAt(x, 0, z)?.type ?? '')?.terrain),
-        reserved: (x, z) => engine.isReserved(x, z),
+        reserved: (x, z) => engine.isReserved(x, z) || inCommunityNoGo(x, z) || inClosedZone(x, z),
         known: (x, z) => syncRef.current?.isLoaded(chunkOf(x), chunkOf(z)) ?? false,
     });
     useEffect(() => {
@@ -1624,6 +1629,18 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             if (typeId !== nx.type || mode !== 'build') choose(nx.type);
             if (blockType(nx.type)?.rotatable && !lockOf(nx.type)) setRot(nx.rot);
         }
+    };
+    // D211: the community idea, on the map for everybody until it is finished or the person leaves it
+    const community = useCommunityIdea(engineRef, (x, z) => syncRef.current?.isLoaded(chunkOf(x), chunkOf(z)) ?? false, Boolean(state && !loading && !failed));
+    const pickCommunity = (type: string, rotation: number) => {
+        if (typeId !== type || mode !== 'build') choose(type);
+        if (blockType(type)?.rotatable && !lockOf(type)) setRot(rotation);
+    };
+    const showCommunity = () => {
+        if (!community.idea) return;
+        setIdeasOpen(false);
+        community.setSettings({ collapsed: false });
+        engineRef.current?.setView({ x: community.idea.x, z: community.idea.z });
     };
     useEffect(() => {
         if (!state?.signedIn) return;
@@ -1906,10 +1923,22 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         setTaskGroup(next);
         setYardGroup(yard);
     };
+    // D211: a material's name in a task or a guide goes into the palette's search
+    const searchFor = (label: string) => {
+        release();
+        setPaletteOpen(true);
+        setCategory('all');
+        setTaskGroup(null);
+        setYardGroup(null);
+        setSearch(label);
+    };
     const findHomeBlock = (id: Suggestion) => {
         if (home?.plot && !PreviewHome) goToPlot(home.plot);
         setHomePanel(false);
-        filterBlocks(null, id);
+        // one block: its name goes into the search; a group of blocks filters as before
+        const ids = groupTypes(id);
+        if (ids.length === 1) searchFor(t(`worldBlocks.${ids[0]}`));
+        else filterBlocks(null, id);
     };
     releaseRef.current = release;
     // a click on the chosen block lets go of it (back to looking around)
@@ -2300,6 +2329,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     {adminOpen && state?.admin && <WorldAdmin onClose={() => setAdminOpen(false)} />}
                     {reportOpen && <WorldReport collect={collectReport} onClose={() => setReportOpen(false)} />}
                     {ideasOpen && engineRef.current && <WorldIdeas goal={projectGoal} featured={featured}
+                        communityCard={(tab) => (community.known && tab !== 'home' && (!community.known.optedOut || tab === 'complex') ? <CommunityCard community={community} onShow={showCommunity} /> : null)}
                         projects={(projects.items.length > 0 || unfinishedHome) && (
                             <div className="world-projects">
                                 <strong>{t('world.guide.projects')} {projects.items.length + Number(unfinishedHome)}/2</strong>
@@ -2426,6 +2456,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     )}
                     {signId !== null && <WorldSignPanel id={signId} onSaved={(id, text) => signLoader.current?.set(id, text)} onClose={() => setSignId(null)} />}
                     {plaqueKey && <WorldPlaquePanel homeKey={plaqueKey} onGo={(p) => goToPlot(p.plot)} onCopy={copyHomeLink} onClose={() => setPlaqueKey(null)} />}
+                    {!ideasOpen && !tryTarget && <WorldCommunityPanel community={community} engine={engineRef.current} onPick={pickCommunity} onMaterial={searchFor} />}
                     {guideActive && guidePlan && guideSeen && (
                         <WorldGuidePanel
                             plan={guidePlan}
@@ -2456,6 +2487,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             } : undefined}
                             onPractise={practiseFromGuide}
                             onDismissMilestone={() => setMilestone(false)}
+                            onMaterial={searchFor}
                             extra={
                                 plantOpen ? (
                                     <WorldPlantPicker

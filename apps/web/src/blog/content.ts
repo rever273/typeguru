@@ -80,8 +80,36 @@ export type BlogLanguage = {
 
 export type BlogContent = Partial<Record<SiteLanguage, BlogLanguage>>;
 
-// a glob, not an import: a checkout without the private folder simply finds nothing
-const found = import.meta.glob<{ blogContent: BlogContent }>("../../../../private/blog/index.ts", { eager: true });
+/**
+ * Each language of the blog is its own file (`virtual:typeguru-blog/<lang>`, built from private/blog by ../../blogIndex.ts), fetched when a
+ * page of that language's blog opens: main.tsx fetches it before the first render, so a prerendered article is replaced without a flash.
+ * Tests and the prerender read every language at once from ./allContent.ts.
+ */
+const LOADERS: Record<SiteLanguage, () => Promise<{ default: BlogLanguage | null }>> = {
+  en: () => import("virtual:typeguru-blog/en"),
+  ru: () => import("virtual:typeguru-blog/ru"),
+  es: () => import("virtual:typeguru-blog/es"),
+  zh: () => import("virtual:typeguru-blog/zh"),
+  hi: () => import("virtual:typeguru-blog/hi"),
+};
+const loaded: Partial<Record<SiteLanguage, BlogLanguage | null>> = {};
+const pending = new Map<SiteLanguage, Promise<BlogLanguage | null>>();
 
-/** the blog, or null when this build has none */
-export const blogContent: BlogContent | null = Object.values(found)[0]?.blogContent ?? null;
+/** fetches one language of the blog once (null: this build has no blog in that language) */
+export function loadBlogLanguage(lang: SiteLanguage): Promise<BlogLanguage | null> {
+  let promise = pending.get(lang);
+  if (!promise) {
+    promise = LOADERS[lang]().then(
+      (m) => (loaded[lang] = m.default),
+      (error: unknown) => {
+        pending.delete(lang);
+        throw error;
+      },
+    );
+    pending.set(lang, promise);
+  }
+  return promise;
+}
+
+/** the language if it has arrived (undefined: not yet) */
+export const loadedBlogLanguage = (lang: SiteLanguage): BlogLanguage | null | undefined => (lang in loaded ? loaded[lang] : undefined);

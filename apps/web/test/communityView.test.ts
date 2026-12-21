@@ -1,0 +1,109 @@
+import { describe, expect, it } from "vitest";
+import { communityBlocks, communityBlueprint } from "@typeguru/core";
+import { communityHint, communityTurn, communityView, inActiveCommunity, inClosedZone, pickNext, restrictionOf, setActiveCommunity, setClosedZones } from "../src/world/communityView";
+
+describe("communityView", () => {
+  const idea = { id: "lighthouse", x: -98, z: 96, total: 0, placed: 0 };
+  const bp = communityBlueprint("lighthouse")!;
+  const all = communityBlocks(bp, idea);
+
+  it("shows every block of an empty tower and points at the lowest one", () => {
+    const v = communityView(idea, () => undefined, () => true, "missing", null)!;
+    expect(v.total).toBe(all.length);
+    expect(v.have).toBe(0);
+    expect(v.ghost).toHaveLength(all.length);
+    expect(v.next!.y).toBe(Math.min(...all.map((b) => b.y)));
+  });
+
+  it("counts exact blocks only and leaves a wrong turn or type as missing", () => {
+    const first = all[0]!;
+    const right = communityView(idea, (x, y, z) => (x === first.x && y === first.y && z === first.z ? { type: first.type, rot: first.rot } : undefined), () => true, "missing", null)!;
+    expect(right.have).toBe(1);
+    const wrong = communityView(idea, (x, y, z) => (x === first.x && y === first.y && z === first.z ? { type: first.type, rot: (first.rot + 1) % 4 } : undefined), () => true, "missing", null)!;
+    expect(wrong.have).toBe(0);
+  });
+
+  it("draws nothing for unloaded chunks and for the hidden mode, one layer in layer mode", () => {
+    expect(communityView(idea, () => undefined, () => false, "missing", null)!.loading).toBe(true);
+    expect(communityView(idea, () => undefined, () => true, "hidden", null)!.ghost).toHaveLength(0);
+    const layer = communityView(idea, () => undefined, () => true, "layer", 3)!;
+    expect(layer.ghost.length).toBeGreaterThan(0);
+    expect(new Set(layer.ghost.map((b) => b.y))).toEqual(new Set([3]));
+  });
+
+  it("knows no other blueprint", () => {
+    expect(communityView({ ...idea, id: "nope" }, () => undefined, () => true, "missing", null)).toBeNull();
+  });
+
+  it("sets the blueprint's turn for the right block and names the wanted block for a wrong one", () => {
+    setActiveCommunity(idea);
+    try {
+      const b = all.find((c) => c.rot !== 0) ?? all[0]!;
+      expect(inActiveCommunity(b.x, b.z)).toBe(true);
+      expect(communityTurn(b.x, b.y, b.z, b.type)).toBe(b.rot);
+      expect(communityTurn(b.x, b.y, b.z, b.type === "marble" ? "limestone" : "marble")).toBeNull();
+      expect(communityHint(b.x, b.y, b.z, (k) => k)).toMatchObject({ key: "world.errors.COMMUNITY_BLUEPRINT", values: { name: `worldBlocks.${b.type}` } });
+      // the sea round the island is nobody's business
+      expect(inActiveCommunity(idea.x + bp.area.x1 + 3, idea.z)).toBe(false);
+    } finally {
+      setActiveCommunity(null);
+    }
+  });
+});
+
+describe("next block of the person and the server's cells", () => {
+  const idea = { id: "lighthouse", x: -98, z: 96, total: 0, placed: 0 };
+  const all = communityBlocks(communityBlueprint("lighthouse")!, idea);
+
+  it("picks in the lowest layer, steadily, and differently for different people", () => {
+    const low = Math.min(...all.map((b) => b.y));
+    const a = pickNext(all, 1)!;
+    expect(a.y).toBe(low);
+    expect(pickNext(all, 1)).toBe(a);
+    const picks = new Set(Array.from({ length: 20 }, (_, seed) => { const b = pickNext(all, seed)!; return `${b.x},${b.y},${b.z}`; }));
+    expect(picks.size).toBeGreaterThan(10);
+  });
+
+  it("never points at a filled cell and moves up when a layer is full", () => {
+    const low = Math.min(...all.map((b) => b.y));
+    const first = pickNext(all, 7)!;
+    const rest = all.filter((b) => b !== first);
+    expect(pickNext(rest, 7)).not.toBe(first);
+    expect(pickNext(all.filter((b) => b.y !== low), 7)!.y).toBeGreaterThan(low);
+    expect(pickNext([], 7)).toBeNull();
+  });
+
+  it("uses the server's cells for chunks that are not loaded: numbers and next at once", () => {
+    const snapshot = new Set([0, 1, 2]);
+    const v = communityView(idea, () => undefined, () => false, "missing", null, snapshot, 3)!;
+    expect(v.loading).toBe(false);
+    expect(v.have).toBe(all.length - 3);
+    expect(v.ghost).toHaveLength(3);
+    expect(v.next).not.toBeNull();
+  });
+});
+
+describe("a person who left the idea", () => {
+  it("keeps the rules and the plain price, and gets the refusal without the name of the block", () => {
+    const idea = { id: "lighthouse", x: -98, z: 96, total: 0, placed: 0, optedOut: true };
+    setActiveCommunity(idea);
+    try {
+      expect(inActiveCommunity(idea.x, idea.z)).toBe(true);
+      expect(restrictionOf(() => false, false, { kind: "destroy", x: idea.x, y: 0, z: idea.z })).toEqual({ code: "COMMUNITY_LAND" });
+      expect(communityHint(idea.x, 1, idea.z, (k) => k).key).toBe("world.errors.COMMUNITY_OPTED");
+    } finally {
+      setActiveCommunity(null);
+    }
+  });
+
+  it("closes only the rectangles of monuments not reserved yet", () => {
+    setClosedZones([{ x0: 10, z0: 10, x1: 20, z1: 20 }]);
+    try {
+      expect(restrictionOf(() => false, false, { kind: "build", x: 15, y: 1, z: 15, type: "red_brick" })).toEqual({ code: "ZONE_RESERVED" });
+      expect(restrictionOf(() => false, false, { kind: "build", x: 25, y: 1, z: 15, type: "red_brick" })).toBeNull();
+      expect(inClosedZone(15, 15)).toBe(true);
+    } finally {
+      setClosedZones([]);
+    }
+  });
+});

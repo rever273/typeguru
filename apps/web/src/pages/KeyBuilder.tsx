@@ -43,6 +43,16 @@ function useToast(ms = 3000): [boolean, () => void] {
  */
 let focusModeOn = false;
 const FOCUS_CLASS = 'typing-focus';
+/** focus mode: how far the person moved the text and keyboard up or down, a share of the window height, kept in this browser */
+const FOCUS_SHIFT_KEY = 'tg_focus_shift';
+const readFocusShift = (): number => {
+    try {
+        const value = Number(localStorage.getItem(FOCUS_SHIFT_KEY));
+        return Number.isFinite(value) && Math.abs(value) < 1 ? value : 0;
+    } catch {
+        return 0;
+    }
+};
 /** a started lesson pauses when no key is pressed for this long */
 const IDLE_PAUSE_MS = 30_000;
 
@@ -77,6 +87,8 @@ interface Engine {
     charsTyped: number;
     errors: number;
     activeMs: number;
+    /** a test (D213): the time of its first key; its time runs without a break from there to the last key */
+    testFrom: number | null;
     lastKeyTime: TypingInputTime | null;
     missedHere: boolean;
     facts: Map<string, Fact>;
@@ -135,6 +147,8 @@ export function KeysGame({
     onReportOpened,
     onTestResult,
     testReport,
+    onRestart,
+    onNewText,
 }: {
     plan: TypingKeysStartResponse;
     previousKeys?: TypingKeyState[];
@@ -153,6 +167,10 @@ export function KeysGame({
     onTestResult?: (run: TestRun) => void;
     /** the Test mode's last report, drawn over the test (which waits paused); absent before the first test */
     testReport?: (onClose: () => void) => ReactNode;
+    /** Ctrl+Left: the same text again from its start */
+    onRestart?: () => void;
+    /** Ctrl+Right: a new text in place of this one */
+    onNewText?: () => void;
 }) {
     const test = onTestResult != null;
     const { t } = useTranslation();
@@ -227,6 +245,7 @@ export function KeysGame({
         charsTyped: 0,
         errors: 0,
         activeMs: 0,
+        testFrom: null,
         lastKeyTime: null,
         missedHere: false,
         facts: new Map(),
@@ -326,7 +345,11 @@ export function KeysGame({
             const previous = e.lastKeyTime;
             const elapsed = previous?.fromEvent === time.fromEvent ? time.at - previous.at : null;
             const delta = elapsed != null && elapsed > 0 && elapsed <= PAUSE_MS ? elapsed : null;
-            if (delta != null) e.activeMs += delta;
+            if (test) {
+                // a test counts every moment from its first key to its last, pauses included, as typing tests do; a lesson leaves pauses out
+                e.testFrom ??= time.at;
+                e.activeMs = Math.max(e.activeMs, time.at - e.testFrom);
+            } else if (delta != null) e.activeMs += delta;
             // The timeline measures from one accepted character to the next, including correction time.
             e.positionMs = delta == null || e.positionMs == null ? null : e.positionMs + delta;
             if (elapsed == null || elapsed >= 0) e.lastKeyTime = time;
@@ -385,7 +408,7 @@ export function KeysGame({
             setTick((t) => t + 1);
             if (e.pos >= text.length) finish();
         },
-        [text, tokenAt, finish, lang],
+        [text, tokenAt, finish, lang, test],
     );
 
     const togglePause = useCallback(
@@ -420,8 +443,24 @@ export function KeysGame({
     }, []);
 
     useEffect(() => { clearDeadKeyInput(); }, [plan.lessonId]);
+    // the shortcut callbacks change on every render of the parent: read through refs, so the key listener is not set up again each time
+    const restartRef = useRef(onRestart);
+    const newTextRef = useRef(onNewText);
+    restartRef.current = onRestart;
+    newTextRef.current = onNewText;
     useEffect(() => {
         const onKey = (ev: KeyboardEvent) => {
+            // Ctrl+Left starts the text again, Ctrl+Right gives a new one, Ctrl+Up opens or closes the typing mode (the text alone)
+            if (ev.ctrlKey && !ev.altKey && !ev.shiftKey && !ev.metaKey && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight' || ev.key === 'ArrowUp')) {
+                const field = (ev.target as Element | null)?.closest?.('input, textarea, select, [contenteditable="true"]');
+                if (reportOpenRef.current || finishing.current || (field && !field.classList.contains('keys-touch-input'))) return;
+                ev.preventDefault();
+                if (ev.repeat) return;
+                if (ev.key === 'ArrowLeft') restartRef.current?.();
+                else if (ev.key === 'ArrowRight') newTextRef.current?.();
+                else if (!isTouchDevice()) setFocusMode((on) => !on);
+                return;
+            }
             const altGraph = ev.getModifierState('AltGraph');
             if (ev.metaKey || ev.isComposing || (altGraph ? !typedWithAltGraph(ev.key, lang) : ev.ctrlKey || ev.altKey)) return;
             if (reportOpenRef.current) {
@@ -436,7 +475,7 @@ export function KeysGame({
                 if (ev.repeat) return;
                 // the text opened to the whole screen: Esc leaves that mode (a pause would only hide it); in the normal page it pauses
                 if (document.body.classList.contains(FOCUS_CLASS) && !pausedRef.current) setFocusMode(false);
-                else togglePause();
+                else if (!test) togglePause(); // a test has no pause: its time runs from the first key to the last
                 return;
             }
             if (ev.key === 'Enter' && pausedRef.current) {
@@ -479,6 +518,7 @@ export function KeysGame({
         // before the first key of the lesson no time runs, so leaving the window does not need a pause
         const pauseNow = () => {
             engine.current.lastKeyTime = null;
+            if (test) return; // a test does not pause: its time runs on anyway
             if (engine.current.charsTyped === 0 || pausedRef.current) return;
             pausedRef.current = true;
             setPaused(true);
@@ -513,10 +553,53 @@ export function KeysGame({
             window.removeEventListener('blur', onBlur);
             document.removeEventListener('visibilitychange', onHide);
         };
-    }, [press, togglePause, resume, showLayoutNotice, closeReport, lang]);
+    }, [press, togglePause, resume, showLayoutNotice, closeReport, lang, test]);
 
     const [touch] = useState(isTouchDevice);
     const [focusMode, setFocusMode] = useState(() => focusModeOn && !isTouchDevice());
+    const gameRef = useRef<HTMLDivElement>(null);
+    const [focusShift, setFocusShift] = useState(readFocusShift);
+    // a shift saved in a taller window must not push the lesson out of a smaller one: on entering focus mode it is pulled back in
+    useLayoutEffect(() => {
+        const game = gameRef.current;
+        if (!focusMode || !focusShift || !game) return;
+        const over = game.getBoundingClientRect().bottom - (window.innerHeight - 8);
+        if (over > 0) setFocusShift(Math.max(0, focusShift * window.innerHeight - over) / window.innerHeight);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [focusMode]);
+    // the handle above the text moves the whole lesson up or down; it never leaves the window
+    const dragFocus = (down: React.PointerEvent<HTMLButtonElement>) => {
+        const game = gameRef.current;
+        if (!game || down.button !== 0) return;
+        down.preventDefault();
+        const handle = down.currentTarget;
+        handle.setPointerCapture(down.pointerId);
+        const rect = game.getBoundingClientRect();
+        const startY = down.clientY;
+        const startPx = focusShift * window.innerHeight;
+        const margin = 8;
+        const min = startPx - (rect.top - margin);
+        const max = startPx + (window.innerHeight - rect.bottom - margin);
+        let shift = focusShift;
+        const move = (ev: PointerEvent) => {
+            const px = Math.min(Math.max(startPx + ev.clientY - startY, Math.min(min, 0)), Math.max(max, 0));
+            shift = px / window.innerHeight;
+            setFocusShift(shift);
+        };
+        const up = () => {
+            handle.removeEventListener('pointermove', move);
+            handle.removeEventListener('pointerup', up);
+            handle.removeEventListener('pointercancel', up);
+            try {
+                localStorage.setItem(FOCUS_SHIFT_KEY, shift.toFixed(4));
+            } catch {
+                /* unavailable: for this visit only */
+            }
+        };
+        handle.addEventListener('pointermove', move);
+        handle.addEventListener('pointerup', up);
+        handle.addEventListener('pointercancel', up);
+    };
     // before the browser paints, so nothing that reacts to the class (the community strip) shows for a frame in the old layout
     useLayoutEffect(() => {
         document.body.classList.toggle(FOCUS_CLASS, focusMode);
@@ -572,7 +655,33 @@ export function KeysGame({
     let offset = 0;
 
     return (
-        <div className={`typing-game keys-game${test ? '' : ' practice-layout'}`} data-no-word style={{ userSelect: 'none' }}>
+        <div
+            ref={gameRef}
+            className={`typing-game keys-game${test ? '' : ' practice-layout'}`}
+            data-no-word
+            style={{ userSelect: 'none', top: focusMode && focusShift ? `${(focusShift * 100).toFixed(2)}vh` : undefined }}
+        >
+            {focusMode && (
+                <button
+                    type="button"
+                    className="focus-move"
+                    onPointerDown={dragFocus}
+                    onDoubleClick={() => {
+                        setFocusShift(0);
+                        try {
+                            localStorage.removeItem(FOCUS_SHIFT_KEY);
+                        } catch {
+                            /* unavailable */
+                        }
+                    }}
+                    aria-label={t('game.moveText')}
+                    title={t('game.moveText')}
+                    tabIndex={-1}
+                    data-testid="focus-move"
+                >
+                    <i className="pi pi-drag" aria-hidden="true" />
+                </button>
+            )}
             <div className="typing-game-bar">
                 <div className="kbar-head">
                     <span className="kbar-lesson">
@@ -612,23 +721,28 @@ export function KeysGame({
                         >
                             <i className="pi pi-question" aria-hidden="true" />
                         </button>
-                        <button
-                            type="button"
-                            className={`kbar-tool${paused ? ' on' : ''}`}
-                            onClick={(ev) => {
-                                togglePause();
-                                ev.currentTarget.blur(); // Enter or Space typed next must not press it again
-                            }}
-                            aria-label={paused ? t('game.resume') : t('game.pause')}
-                            title={`${paused ? t('game.resume') : t('game.pause')} (Esc)`}
-                            data-testid="keys-pause"
-                        >
-                            <i className={`pi ${paused ? 'pi-play' : 'pi-pause'}`} aria-hidden="true" />
-                        </button>
+                        {!test && (
+                            <button
+                                type="button"
+                                className={`kbar-tool${paused ? ' on' : ''}`}
+                                onClick={(ev) => {
+                                    togglePause();
+                                    ev.currentTarget.blur(); // Enter or Space typed next must not press it again
+                                }}
+                                aria-label={paused ? t('game.resume') : t('game.pause')}
+                                title={`${paused ? t('game.resume') : t('game.pause')} (Esc)`}
+                                data-testid="keys-pause"
+                            >
+                                <i className={`pi ${paused ? 'pi-play' : 'pi-pause'}`} aria-hidden="true" />
+                            </button>
+                        )}
                         {helpOpen && (
                             <span className="kbar-help" role="note" style={wordStyleVars(wordStyle) as CSSProperties} data-testid="keys-help-text">
                                 {test ? (
-                                    t('test.help')
+                                    <>
+                                        {t('test.help')}
+                                        <span className="kbar-help-more"><Trans i18nKey="game.hotkeys" components={{ k: <kbd className="hotkey" /> }} /></span>
+                                    </>
                                 ) : (
                                     <>
                                         <Trans
@@ -638,6 +752,7 @@ export function KeysGame({
                                         <span className="kbar-help-more">
                                             <Trans i18nKey="game.helpSettings" components={{ b: <b /> }} />
                                         </span>
+                                        <span className="kbar-help-more"><Trans i18nKey="game.hotkeys" components={{ k: <kbd className="hotkey" /> }} /></span>
                                     </>
                                 )}
                             </span>
