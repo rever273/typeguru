@@ -22,6 +22,7 @@ interface MapSink {
   remove(id: number): void;
   blocksInChunk(cx: number, cz: number): SyncBlock[];
   setChunkKnown?(cx: number, cz: number, known: boolean): void;
+  readonly blockCount?: number;
   /** gives a shown block another id in place (nothing is redrawn); false when it cannot */
   rekey?(from: number, to: number): boolean;
 }
@@ -34,7 +35,11 @@ interface SyncApi {
    */
   tileIndex?(tiles: ReadonlyArray<readonly [number, number]>): Promise<WorldTileIndex>;
   tile?(tx: number, tz: number, key: string): Promise<WorldTile>;
+  /** the same tile only when this browser still keeps it (no request leaves the device), else null */
+  keptTile?(tx: number, tz: number, key: string): Promise<WorldTile | null>;
 }
+/** a tile and the key it was last read under */
+export type TileKey = [tx: number, tz: number, key: string];
 
 /** chunks per request (the server's maximum) */
 const BATCH = 64;
@@ -63,6 +68,11 @@ async function runParallel(jobs: ReadonlyArray<() => Promise<void>>, n: number):
 }
 /** known chunks at most (about the area of a 50×50-chunk world); beyond it the farthest from the view are forgotten */
 const MAX_CHUNKS = 2500;
+/**
+ * 2026-12-22: loaded blocks at most, so the page's memory follows the view and not the size of the world; a device that reports little memory
+ * keeps fewer. Chunks of the view asked for are never forgotten for this (they would only be read again).
+ */
+const MAX_BLOCKS = typeof navigator !== "undefined" && (navigator as { deviceMemory?: number }).deviceMemory! <= 4 ? 250_000 : 600_000;
 const POLL_FAST_MS = 8_000;
 const POLL_SLOW_MS = 30_000;
 /** D152: ids of own builds shown before the server answered start here (far above any real block id, still a safe integer) */
@@ -88,10 +98,16 @@ export class WorldSync {
    * this build fail); a snapshot keeps them.
    */
   private readonly pending = new Map<number, SyncBlock>();
+  /** the key each tile was last read under (what `warm` is given on the next visit) */
+  private readonly tileKeys = new Map<string, string>();
+  /** chunks drawn from the browser's own copy of a tile (its key), not known to be current yet: the next `ensure` settles them */
+  private readonly warmed = new Map<string, string>();
   /** the poll cursor: every known chunk is complete up to at least this revision */
   since = 0;
   /** chunk requests made (for the measurements) */
   requests = 0;
+  /** the number of the latest `ensure`: only it may trim, an earlier view's late answer would forget what is on screen now */
+  private ensures = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private interval = POLL_FAST_MS;
   private lastChange = Date.now();
@@ -102,6 +118,7 @@ export class WorldSync {
     private readonly sink: MapSink,
     private readonly api: SyncApi,
     private readonly onChanges: (c: WorldChanges) => void = () => {},
+    private readonly maxBlocks = MAX_BLOCKS,
   ) {}
 
   get loadedChunks(): number {
@@ -113,8 +130,15 @@ export class WorldSync {
     const key = chunkKey(c.cx, c.cz);
     const have = this.chunks.get(key);
     if (have !== undefined && have >= c.revision) return;
-    for (const b of this.sink.blocksInChunk(c.cx, c.cz)) this.sink.remove(b.id);
-    for (const b of unpackChunk(c.cx, c.cz, c.types, c.data)) if (!this.removed.has(b.id) && !this.hidden.has(b.id)) this.sink.add(b);
+    const now = unpackChunk(c.cx, c.cz, c.types, c.data);
+    // what stands there unchanged stays (nothing to draw again), the rest goes
+    const same = new Map(now.map((b) => [b.id, b]));
+    for (const b of this.sink.blocksInChunk(c.cx, c.cz)) {
+      const n = same.get(b.id);
+      if (!n || n.x !== b.x || n.y !== b.y || n.z !== b.z || n.type !== b.type || n.rot !== b.rot) this.sink.remove(b.id);
+    }
+    this.warmed.delete(key);
+    for (const b of now) if (!this.removed.has(b.id) && !this.hidden.has(b.id)) this.sink.add(b);
     for (const b of this.own.values()) if (b.id > c.revision && chunkOf(b.x) === c.cx && chunkOf(b.z) === c.cz && !this.removed.has(b.id) && !this.hidden.has(b.id)) this.sink.add(b);
     for (const b of this.pending.values()) if (chunkOf(b.x) === c.cx && chunkOf(b.z) === c.cz && !this.sink.blocksInChunk(c.cx, c.cz).some((o) => o.x === b.x && o.y === b.y && o.z === b.z && slotsClash(o, b))) this.sink.add(b);
     this.chunks.set(key, c.revision);
@@ -193,8 +217,51 @@ export class WorldSync {
     this.bump();
   }
 
+  /**
+   * Draws a view at once from the tiles this browser kept, before the server has said a word (a reload, 2026-12-22). They may be out of
+   * date, so their chunks do not count as known: the next `ensure` asks for the current keys, a tile still under the same key is taken as it
+   * is and a changed one is read again.
+   */
+  async warm(tiles: ReadonlyArray<TileKey>): Promise<number> {
+    if (!this.api.keptTile) return 0;
+    let drawn = 0;
+    const jobs = tiles.map(([tx, tz, key]) => async () => {
+      const tile = await this.api.keptTile!(tx, tz, key).catch(() => null);
+      if (tile?.key !== key) return;
+      for (const c of tile.chunks) {
+        const k = chunkKey(c.cx, c.cz);
+        if (this.chunks.has(k)) continue;
+        for (const b of unpackChunk(c.cx, c.cz, c.types, c.data)) if (!this.removed.has(b.id) && !this.hidden.has(b.id)) this.sink.add(b);
+        this.sink.setChunkKnown?.(c.cx, c.cz, true);
+        this.warmed.set(k, key);
+        drawn++;
+      }
+    });
+    await runParallel(jobs, 16);
+    return drawn;
+  }
+  /** the tiles of a view and the keys they were read under, for the next visit */
+  keysOf(keys: ReadonlyArray<readonly [number, number]>): TileKey[] {
+    const T = WORLD_TILE_CHUNKS;
+    const out = new Map<string, TileKey>();
+    for (const [cx, cz] of keys) {
+      const [tx, tz] = [Math.floor(cx / T), Math.floor(cz / T)];
+      const key = this.tileKeys.get(`${tx}:${tz}`);
+      if (key) out.set(`${tx}:${tz}`, [tx, tz, key]);
+    }
+    return [...out.values()];
+  }
+  /** the poll cursor when the world's revision becomes known; ground read before that may be older */
+  begin(revision: number): void {
+    this.since = Math.min(revision, ...this.chunks.values());
+  }
+
   /** loads the chunks of `keys` that are not known yet (nearest first, as given); forgets the farthest when too many are known */
-  async ensure(keys: ReadonlyArray<readonly [number, number]>, centre: readonly [number, number] = keys[0] ?? [0, 0]): Promise<void> {
+  async ensure(view: ReadonlyArray<readonly [number, number]>, centre: readonly [number, number] = view[0] ?? [0, 0]): Promise<void> {
+    // ground drawn from this browser's copy is settled with the first view, wherever the person has moved meanwhile
+    const asked = new Set(view.map(([cx, cz]) => chunkKey(cx, cz)));
+    const keys = this.warmed.size ? [...view, ...[...this.warmed.keys()].filter((k) => !asked.has(k)).map((k) => k.split(":").map(Number) as [number, number])] : view;
+    const call = ++this.ensures;
     const now = Date.now();
     const waiting = new Set<Promise<void>>();
     const missing = keys.filter(([cx, cz]) => {
@@ -211,7 +278,7 @@ export class WorldSync {
       waiting.add(pending);
     }
     await Promise.all(waiting);
-    this.trim(centre);
+    if (call === this.ensures) this.trim(centre, keys);
   }
 
   private async loadMissing(missing: ReadonlyArray<readonly [number, number]>): Promise<void> {
@@ -276,10 +343,17 @@ export class WorldSync {
         continue;
       }
       const keys = new Map(index.tiles.map(([tx, tz, key]) => [`${tx}:${tz}`, key]));
+      for (const t of part) {
+        const key = keys.get(`${t.tx}:${t.tz}`);
+        if (key) this.tileKeys.set(`${t.tx}:${t.tz}`, key);
+        else this.tileKeys.delete(`${t.tx}:${t.tz}`);
+        // drawn already from this browser's copy under the same key: it is current
+        if (key) t.chunks = t.chunks.filter(([cx, cz]) => !this.settle(cx, cz, key, index.revision));
+      }
       // sea: nothing there up to the index's revision
       for (const t of part) if (!keys.has(`${t.tx}:${t.tz}`)) for (const [cx, cz] of t.chunks) this.applySnapshot({ cx, cz, revision: index.revision, types: [], data: [] });
       const jobs = part
-        .filter((t) => keys.has(`${t.tx}:${t.tz}`))
+        .filter((t) => t.chunks.length && keys.has(`${t.tx}:${t.tz}`))
         .map((t) => async () => {
           const key = keys.get(`${t.tx}:${t.tz}`)!;
           try {
@@ -299,17 +373,33 @@ export class WorldSync {
     return failure;
   }
 
-  /** forgets the farthest known chunks beyond MAX_CHUNKS */
-  private trim([ox, oz]: readonly [number, number]): void {
-    if (this.chunks.size <= MAX_CHUNKS) return;
+  /** a chunk drawn by `warm` from a tile that turned out to be current: it counts as known from now on */
+  private settle(cx: number, cz: number, key: string, revision: number): boolean {
+    const k = chunkKey(cx, cz);
+    if (this.warmed.get(k) !== key) return false;
+    this.warmed.delete(k);
+    this.chunks.set(k, revision);
+    this.failedAt.delete(k);
+    this.since = Math.min(this.since, revision);
+    return true;
+  }
+
+  /** forgets the farthest known chunks beyond MAX_CHUNKS, then, beyond MAX_BLOCKS, the farthest ones outside the view */
+  private trim([ox, oz]: readonly [number, number], view: ReadonlyArray<readonly [number, number]>): void {
+    const heavy = () => (this.sink.blockCount ?? 0) > this.maxBlocks;
+    if (this.chunks.size <= MAX_CHUNKS && !heavy()) return;
+    const wanted = new Set(view.map(([cx, cz]) => chunkKey(cx, cz)));
     const far = [...this.chunks.keys()]
       .map((key) => {
         const [cx, cz] = key.split(":").map(Number) as [number, number];
         return { key, cx, cz, d: (cx - ox) ** 2 + (cz - oz) ** 2 };
       })
-      .sort((a, b) => b.d - a.d)
-      .slice(0, this.chunks.size - MAX_CHUNKS);
+      .sort((a, b) => b.d - a.d);
     for (const { key, cx, cz } of far) {
+      if (this.chunks.size <= MAX_CHUNKS) {
+        if (!heavy()) break;
+        if (wanted.has(key)) continue;
+      }
       for (const b of this.sink.blocksInChunk(cx, cz)) this.sink.remove(b.id);
       this.chunks.delete(key);
       this.sink.setChunkKnown?.(cx, cz, false);

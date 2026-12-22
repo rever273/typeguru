@@ -9,7 +9,9 @@ import { colosseum } from "./colosseum.js";
 import { colossus } from "./colossus.js";
 import { greatWall } from "./great-wall.js";
 import { petra } from "./petra.js";
+import { sagrada } from "./sagrada.js";
 export { LAND_RUNS, MONUMENT_RUNS } from "./land.data.js";
+export { KEPT_BUILDS } from "./kept.js";
 
 export interface MonumentCell {
   x: number;
@@ -51,15 +53,18 @@ export interface Monument {
  * Owner, 2026-12-18: 20% slower again (0.3 -> 0.24) and a new order and factors (migration 0050): Babel (being built) 1, Petra 1 (the same speed),
  * Colossus 1.3, the Great Wall 1.6 and the Colosseum 2, all against Babel's new pace.
  * Owner, 2026-12-21: half as fast (0.24 -> 0.12), every other coefficient unchanged (D212); the monument being built takes the new price from its next run.
+ * Owner, 2026-12-22 (D214): Petra keeps its pace (about 3.5 weeks); factors Colossus 1.6, the Great Wall 1.8, the Colosseum 2.
  */
 export const COMMUNITY = { dailyChars: 120_000, baseDays: 7, slower: 0.12 } as const;
 
 export const MONUMENTS: readonly Monument[] = [
   { slug: "babel", ord: 1, zone: { x0: -173, z0: -35, x1: -92, z1: 49 }, shift: { x: 42, z: 160 }, factor: 1, ready: true, priceCells: 67_602 },
   { slug: "petra", ord: 2, zone: { x0: 73, z0: 112, x1: 127, z1: 178 }, shift: { x: 198, z: 40 }, factor: 1, ready: true },
-  { slug: "colossus", ord: 3, zone: { x0: 78, z0: -24, x1: 174, z1: 61 }, shift: { x: 72, z: -177 }, factor: 1.3, ready: true },
-  { slug: "great_wall", ord: 4, zone: { x0: -98, z0: -144, x1: 166, z1: -69 }, shift: { x: 69, z: 208 }, factor: 1.6, ready: true },
+  { slug: "colossus", ord: 3, zone: { x0: 78, z0: -24, x1: 174, z1: 61 }, shift: { x: 72, z: -177 }, factor: 1.6, ready: true },
+  { slug: "great_wall", ord: 4, zone: { x0: -98, z0: -144, x1: 166, z1: -69 }, shift: { x: 69, z: 208 }, factor: 1.8, ready: true },
   { slug: "colosseum", ord: 5, zone: { x0: -77, z0: 89, x1: 12, z1: 164 }, shift: { x: -28, z: 312 }, factor: 2, ready: true },
+  // D215, D220: approved by the owner on 2026-12-22
+  { slug: "sagrada_familia", ord: 6, zone: { x0: -40, z0: 232, x1: 20, z1: 304 }, shift: { x: -10, z: 264 }, factor: 1.6, ready: true },
 ];
 export const monument = (slug: string): Monument | undefined => MONUMENTS.find((m) => m.slug === slug);
 export const inZone = (m: Monument, x: number, z: number): boolean => x >= m.zone.x0 && x <= m.zone.x1 && z >= m.zone.z0 && z <= m.zone.z1;
@@ -75,6 +80,7 @@ const DESIGNS: Record<string, { draw: () => MonumentCell[]; bounds: Monument["zo
   petra: { draw: petra, bounds: { x0: -132, z0: 66, x1: -61, z1: 142 } },
   colossus: { draw: colossus, bounds: { x0: -2, z0: 150, x1: 118, z1: 240 } },
   great_wall: { draw: greatWall, bounds: { x0: -170, z0: -360, x1: 100, z1: -270 } },
+  sagrada_familia: { draw: sagrada, bounds: { x0: -30, z0: -32, x1: 30, z1: 40 } },
 };
 
 /** a design's cells where it was drawn (for placing it; the world uses monumentCells) */

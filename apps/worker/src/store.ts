@@ -1,4 +1,4 @@
-import { KEY_FACTS_VERSION, TEST_TOP_MIN_ACCURACY, TYPING_KEYS_RULES_VERSION, TYPING_KEYS_STATE_RULES_VERSION, TypingSettingsSchema, type TopBoard, type TypingLanguage, type TypingSettings } from "@typeguru/contracts";
+import { KEY_FACTS_VERSION, TEST_TOP_MIN_ACCURACY, TYPING_KEYS_RULES_VERSION, TYPING_LANGUAGES, TYPING_KEYS_STATE_RULES_VERSION, TypingSettingsSchema, type TopBoard, type TypingLanguage, type TypingSettings } from "@typeguru/contracts";
 import { deserializeState, emptyState, scalarsOf, serializeState, STATE_FORMAT_VERSION, type ActiveLesson, type DailyRow, type LessonRecord, type LetterFact, type OwnerState, type PairFact } from "@typeguru/core";
 import type { Env } from "./env.js";
 import { decodeKeys, decodeLetters, decodePairs, encodeKeys, encodeLetters, encodePairs } from "./factsCodec.js";
@@ -104,6 +104,10 @@ export const dailyWindowStatement = (s: Store, owner: string, ref: LangRef, from
   const l = langSql(ref, 4);
   return s.prepare(dailyWindowSql(l.sql), owner, fromDay ?? "", STATS_LESSONS, ...l.params);
 };
+
+/** one day's active time over all layouts: a primary-key read per layout */
+export const dayActiveStatement = (s: Store, owner: string, day: string): D1PreparedStatement =>
+  s.prepare(`SELECT COALESCE(SUM(active_ms), 0) AS ms FROM owner_daily WHERE owner_id = ?1 AND lang IN (${TYPING_LANGUAGES.map((_, i) => `?${i + 3}`).join(", ")}) AND day = ?2`, owner, day, ...TYPING_LANGUAGES);
 
 export function dailyOf(row: Record<string, unknown>): DailyRow {
   return {
@@ -599,10 +603,13 @@ const PROFILE_JOIN = `JOIN "user" u ON u.id = t.user_id LEFT JOIN user_profile p
 // Seed accounts use reserved internal IDs. The public schema can run without the optional user.status column.
 const PUBLIC_COLUMNS = "t.seed AS seed, t.xp AS xp, t.at AS at, t.wpm AS wpm, t.acc AS acc, t.open AS open, t.langs AS langs, u.name AS name, u.image IS NOT NULL AS has_avatar, p.country AS country, p.show_country AS show_country, COALESCE(u.id GLOB 'typeguru-temp-*', 0) AS is_demo";
 
+/** the completed lessons of a Speed / Accuracy row's layout: one primary-key read of the stored state per row */
+const LAYOUT_LESSONS = ", (SELECT s.lessons_done FROM owner_state s WHERE s.owner_id = t.user_id AND s.lang = t.langs) AS lessons";
+
 /** the rows of `inner` (a board in its order, limited) with the names */
 const joined = (inner: string, board: TopBoard): string => board === "level"
   ? `SELECT ${PUBLIC_COLUMNS}, substr(t.seed, 1, 1) = 'g' AS is_guest FROM (${inner}) t LEFT JOIN "user" u ON u.id = t.user_id LEFT JOIN user_profile p ON p.user_id = t.user_id WHERE u.id IS NOT NULL OR substr(t.seed, 1, 1) = 'g'`
-  : `SELECT ${PUBLIC_COLUMNS}, 0 AS is_guest FROM (${inner}) t ${PROFILE_JOIN}`;
+  : `SELECT ${PUBLIC_COLUMNS}, 0 AS is_guest${board === "test" ? "" : LAYOUT_LESSONS} FROM (${inner}) t ${PROFILE_JOIN}`;
 
 /** the best `limit` rows of a board in the board's order (an index walk with a LIMIT; the name and country of those rows are joined afterwards) */
 export function topSql(board: TopBoard, hideGuests = false, byLayout = false): string {

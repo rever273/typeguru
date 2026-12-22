@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { blockType, COMMUNITY_HOME, communityBlocks, communityBlueprint, defaultRecipe } from "@typeguru/core";
 import { guestOwnerId } from "../src/guest.js";
+import { overlapsIdea } from "../src/worldCommunityIdeas.js";
 import { Jar, raw, signInByEmail } from "./authHelpers.js";
 import { makeApp, resetDb, typed, type App, type Clock } from "./helpers.js";
 
@@ -174,6 +175,76 @@ describe("what a bulk removal leaves alone (D209)", () => {
     await db.prepare("DELETE FROM community_reserved WHERE slug = 'test'").run();
     expect((await raw(app, "POST", "/api/v1/world/admin/clear-blocks", { jar: boss.jar, body: { userId: g.id } })).body).toMatchObject({ removed: 2, kept: 0 });
   });
+
+  it("removes blocks put on top of somebody else's building, even beside its walls", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const boss = await player(app, clock, "boss@example.test");
+    await makeAdmin(boss.id);
+    const g = await guest(app, clock, 5000);
+    const other = await player(app, clock, "other@example.test", 5000);
+    // somebody's building two wide and three high; the guest puts a block on each top, and one more on top of that
+    for (const x of [5, 6]) for (const y of [1, 2, 3, 4]) if (x === 6 || y < 4) expect((await build(app, clock, other, x, y, 5, "red_brick")).status).toBe(201);
+    // building on somebody else's block costs twice the price
+    const twice = { price: 2 * (blockType("grass")?.cost ?? 10) };
+    expect((await build(app, clock, g, 5, 4, 5, "grass", twice)).status).toBe(201);
+    expect((await build(app, clock, g, 5, 5, 5, "grass")).status).toBe(201);
+    // the block under it and the wall beside it (which stands on its own) never keep it
+    expect((await raw(app, "POST", "/api/v1/world/admin/clear-blocks", { jar: boss.jar, body: { userId: g.id } })).body).toMatchObject({ removed: 2, kept: 0 });
+    expect((await db.prepare("SELECT COUNT(*) AS c FROM world_blocks WHERE x IN (5, 6) AND z = 5 AND y > 0").first<{ c: number }>())!.c).toBe(7);
+  });
+
+  it("an overhang that a step of 500 cuts in two goes whole, and stays whole when something of somebody else stands on its far half", { timeout: 30_000 }, async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const boss = await player(app, clock, "boss@example.test");
+    await makeAdmin(boss.id);
+    const g = await guest(app, clock, 0);
+    const other = await player(app, clock, "other@example.test");
+    // a pillar at x = 1000 and a floor at level 3 from it, 20 deep and 30 long: 600 blocks with nothing under them, more than one step
+    const put = async (rows: Array<[number, number, number]>, by: string, from: number) => {
+      const values = rows.map(([x, y, z], i) => `(${from + i}, ${x}, ${y}, ${z}, ${Math.floor(x / 16)}, ${Math.floor(z / 16)}, 'red_brick', 0, '${by}', 'x')`);
+      for (let i = 0; i < values.length; i += 200) await db.prepare(`INSERT INTO world_blocks(id, x, y, z, cx, cz, type, rot, creator_id, created_at) VALUES ${values.slice(i, i + 200).join(",")}`).run();
+    };
+    const floor = Array.from({ length: 600 }, (_, i): [number, number, number] => [1000 + (i % 30), 3, 1000 + Math.floor(i / 30)]);
+    const structure: Array<[number, number, number]> = [[1000, 1, 1000], [1000, 2, 1000], ...floor];
+    const clearAll = async () => {
+      let after: { y: number; id: number } | null = null;
+      let removed = 0;
+      for (let k = 0; k < 5; k++) {
+        const r: any = (await raw(app, "POST", "/api/v1/world/admin/clear-blocks", { jar: boss.jar, body: { userId: g.id, ...(after ? { after } : {}) } })).body;
+        removed += r.removed;
+        if (!(after = r.next)) break;
+      }
+      return removed;
+    };
+    await put(structure, g.id, 500_000);
+    expect(await clearAll()).toBe(602);
+    // somebody else's block on the far corner: the floor it needs and the pillar under that stay, nothing is left in the air
+    await put(structure, g.id, 510_000);
+    await put([[1029, 4, 1019]], other.id, 520_000);
+    expect(await clearAll()).toBe(0);
+    expect((await db.prepare("SELECT COUNT(*) AS c FROM world_blocks WHERE x BETWEEN 1000 AND 1029 AND z BETWEEN 1000 AND 1019").first<{ c: number }>())!.c).toBe(603);
+  });
+
+  it("keeps the whole beam and pillar a block of somebody else stands on at the far end, so nothing is left floating", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const boss = await player(app, clock, "boss@example.test");
+    await makeAdmin(boss.id);
+    const g = await guest(app, clock, 5000);
+    const other = await player(app, clock, "other@example.test", 5000);
+    // the guest's pillar at x = 0 and a beam out from its top to x = 2; somebody else's block on the beam's far end
+    for (const y of [1, 2, 3]) expect((await build(app, clock, g, 0, y, 2, "red_brick")).status).toBe(201);
+    for (const x of [1, 2]) expect((await build(app, clock, g, x, 3, 2, "red_brick")).status).toBe(201);
+    expect((await build(app, clock, other, 2, 4, 2, "red_brick", { price: 2 * blockType("red_brick")!.cost })).status).toBe(201);
+    // one pass from the top would keep (2,3) only and drop the rest of the beam and the pillar: (2,3) and the block on it would float
+    expect((await raw(app, "POST", "/api/v1/world/admin/clear-blocks", { jar: boss.jar, body: { userId: g.id } })).body).toMatchObject({ removed: 0, kept: 5 });
+    expect((await db.prepare("SELECT COUNT(*) AS c FROM world_blocks WHERE z = 2 AND x IN (0, 1, 2) AND y BETWEEN 1 AND 4").first<{ c: number }>())!.c).toBe(6);
+    // once that block goes, the whole structure goes
+    await db.prepare("DELETE FROM world_blocks WHERE x = 2 AND y = 4 AND z = 2").run();
+    expect((await raw(app, "POST", "/api/v1/world/admin/clear-blocks", { jar: boss.jar, body: { userId: g.id } })).body).toMatchObject({ removed: 5, kept: 0 });
+  });
 });
 
 describe("more rules around the community build (D209, D211)", () => {
@@ -205,6 +276,18 @@ describe("more rules around the community build (D209, D211)", () => {
     expect(res.status).toBe(409);
     expect(await db.prepare("SELECT COUNT(*) AS c FROM world_homes").first<{ c: number }>()).toEqual({ c: 0 });
   });
+
+  it("keeps the island's columns from a home plot, not the sea in the corners of its rectangle (the page's rule)", () => {
+    const bp = communityBlueprint("lighthouse")!;
+    const island = new Set(bp.island.map((l) => `${l.x},${l.z}`));
+    const corner = [[bp.area.x0, bp.area.z0], [bp.area.x1, bp.area.z0], [bp.area.x0, bp.area.z1], [bp.area.x1, bp.area.z1]].find(([x, z]) => !island.has(`${x},${z}`))!;
+    expect(corner).toBeDefined();
+    const [cx, cz] = [corner[0]! + O.x, corner[1]! + O.z];
+    expect(overlapsIdea("lighthouse", O.x, O.z, cx, cz, cx, cz)).toBe(false);
+    const land = bp.island[0]!;
+    expect(overlapsIdea("lighthouse", O.x, O.z, land.x + O.x, land.z + O.z, land.x + O.x, land.z + O.z)).toBe(true);
+    expect(overlapsIdea("lighthouse", O.x, O.z, bp.area.x1 + O.x + 1, O.z, bp.area.x1 + O.x + 5, O.z)).toBe(false);
+  });
 });
 
 describe("community ideas (D211)", () => {
@@ -213,7 +296,7 @@ describe("community ideas (D211)", () => {
     const app = makeApp(clock);
     const row = await db.prepare("SELECT * FROM community_ideas WHERE id = 'lighthouse'").first<Record<string, any>>();
     expect(row).toMatchObject({ status: "active", x: O.x, z: O.z, placed: 0 });
-    expect((await db.prepare("SELECT COUNT(*) AS c FROM world_blocks WHERE id <= -20001").first<{ c: number }>())!.c).toBe(LIGHTHOUSE.island.length);
+    expect((await db.prepare("SELECT COUNT(*) AS c FROM world_blocks WHERE id <= -20001 AND id > -21000").first<{ c: number }>())!.c).toBe(LIGHTHOUSE.island.length);
     const land = (await db.prepare("SELECT land FROM world_meta WHERE id = 1").first<{ land: number }>())!.land;
     expect((await db.prepare("SELECT COUNT(*) AS c FROM world_blocks WHERE y = 0").first<{ c: number }>())!.c).toBe(land);
     // everybody gets it: a visitor, a guest and an account
@@ -325,7 +408,8 @@ describe("community ideas (D211)", () => {
     expect(retry.status).toBe(200);
     // the idea left everybody's list, the finished building stays, and the area is open land like any other
     const listed = (await raw(app, "GET", "/api/v1/world/community-ideas", { jar: a.jar })).body;
-    expect(listed.ideas).toEqual([]);
+    // D215: the next building of the queue takes its place (the tower is passed by: a test database has no land under it)
+    expect(listed.ideas.map((i: any) => i.id)).toEqual(["galleon"]);
     // the page learns of the locked building (it keeps sketches and plans off it)
     expect(listed.finished).toEqual([{ id: "lighthouse", x: O.x, z: O.z }]);
     expect(await blockAt(last.x, last.y, last.z)).not.toBeNull();
@@ -353,7 +437,8 @@ describe("community ideas (D211)", () => {
     meter.reset();
     expect((await raw(app, "GET", "/api/v1/world/community-ideas", { jar: a.jar, vars })).status).toBe(200);
     const list = meter.reset();
-    expect(list.read).toBeLessThanOrEqual(8);
+    // D215: the queue is a table of eight rows, read whole
+    expect(list.read).toBeLessThanOrEqual(16);
     expect(list.written).toBe(0);
     // the missing cells: made once per version of the idea, then served from the cache for a handful of rows; a build makes a new version
     const cellsAsk = async () => (await raw(app, "GET", "/api/v1/world/community-ideas/cells", { jar: a.jar, vars, headers: { "CF-Connecting-IP": "203.0.113.7" } })).status;
@@ -361,7 +446,7 @@ describe("community ideas (D211)", () => {
     const cellsFirst = meter.reset();
     expect(await cellsAsk()).toBe(200);
     const cellsAgain = meter.reset();
-    expect(cellsAgain.read).toBeLessThanOrEqual(8);
+    expect(cellsAgain.read).toBeLessThanOrEqual(16);
     expect(cellsAgain.written).toBeLessThanOrEqual(4);
     expect((await raw(app, "POST", "/api/v1/world/community-ideas/optout", { jar: a.jar, vars, body: { id: "lighthouse" } })).status).toBe(200);
     const left = meter.reset();
@@ -377,7 +462,7 @@ describe("community ideas (D211)", () => {
     expect(await cellsAsk()).toBe(200);
     meter.reset();
     expect(await cellsAsk()).toBe(200);
-    expect(meter.reset().read).toBeLessThanOrEqual(8);
+    expect(meter.reset().read).toBeLessThanOrEqual(16);
   });
 });
 

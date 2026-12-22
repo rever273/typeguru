@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { WorldActionResult, WorldBlockInfo, WorldFigures, WorldHomeState, WorldState, WorldWallet } from '@typeguru/contracts';
-import { WORLD_GUEST_BUILD_LIMIT, blockType, buildFactor, floatingAfter, buildPrice, chunkOf, destroyPrice, isWallDecor, letterPayment, placementError, removalError, removalKind, removalPrice, REMOVAL_FACTOR, wallBehind, wallRot, wallRotAt, WORLD, type LetterPrice, type NeighbourAt, type UnlockProgress, type TreeSpecies } from '@typeguru/core';
+import { WORLD_GUEST_BUILD_LIMIT, blockType, buildFactor, floatingAfter, buildPrice, chunkOf, destroyPrice, isProtectedType, isWallDecor, letterPayment, mayTakeOffBuilding, placementError, removalError, removalKind, removalPrice, REMOVAL_FACTOR, wallBehind, wallRot, wallRotAt, WORLD, type LetterPrice, type NeighbourAt, type UnlockProgress, type TreeSpecies } from '@typeguru/core';
 import { ApiRequestError, fetchWorldHome, fetchWorldState, worldBuild, worldDestroy, worldUndo } from '../api';
 import { useDailyTask, previewDaily } from './goals/useDailyTask';
 import { placementSound, playBlockSound } from './blockSounds';
@@ -11,7 +11,7 @@ import { communityHint, communityOptedOut, communityTurn, inActiveCommunity, res
 import { isPendingId, PENDING_BASE, WorldSync, type SyncBlock } from './sync';
 import { centreOf, liftOf, type TryPlan } from './homeFit';
 import type { GuideProject } from './guide';
-import { PreviewHome, type HoverLine, type LiveView, type Target, type Notice, RECENT_KEY, DESTROY_KEY, FIRST_KEY, type TryTarget, UNDO_SECONDS, UNDO_BUILDS, BUILD_UNDO_SECONDS, store, requestId, NO_PROGRESS } from './worldPageConfig';
+import { PreviewHome, type HoverLine, type LiveView, type Target, type Notice, RECENT_BLOCKS, RECENT_KEY, DESTROY_KEY, FIRST_KEY, type TryTarget, UNDO_SECONDS, UNDO_BUILDS, BUILD_UNDO_SECONDS, store, requestId, NO_PROGRESS } from './worldPageConfig';
 
 type Setter<T> = Dispatch<SetStateAction<T>>;
 
@@ -131,6 +131,12 @@ export function useWorldChanges(deps: WorldChangesDeps) {
         // D211: the shared rule of core, the Worker's too: a monument's land or zone, a finished community building, the island of the idea being built
         const shared = restrictionOf((x, z) => engine.isReserved(x, z), live.current.adminOn, { kind: target.kind, x: cell.x, y: cell.y, z: cell.z, type: id ?? undefined });
         if (shared) return shared.code;
+        // D215, D219: a protected piece goes only by its builder, the owner of the building it stands on, or admin mode (the Worker's rule)
+        if (target.kind === 'destroy' && !live.current.adminOn && isProtectedType(target.block.type) && !isMine(target.block.id) && !isPendingId(target.block.id)) {
+            const under = engine.blockAt(cell.x, cell.y - 1, cell.z);
+            const below = neighbours(cell.x, cell.y - 1, cell.z);
+            if (!mayTakeOffBuilding(target.block, below && under && { ...below, type: under.type })) return 'PROTECTED_BLOCK';
+        }
         if (target.kind === 'build') return placementError(map, id!, target.x, target.y, target.z, blockType(id!)?.rotatable ? target.rot : 0, live.current.adminOn);
         return removalError(map, target.block.x, target.block.y, target.block.z);
     };
@@ -523,7 +529,7 @@ export function useWorldChanges(deps: WorldChangesDeps) {
                         }).catch(() => {});
                     }
                     setRecent((list) => {
-                        const next = [tid!, ...list.filter((x) => x !== tid)].slice(0, 8);
+                        const next = [tid!, ...list.filter((x) => x !== tid)].slice(0, RECENT_BLOCKS);
                         store.set(RECENT_KEY, next);
                         return next;
                     });

@@ -40,7 +40,7 @@ type Car = {
 };
 /** where a single-lane car drives, to the right of the middle of its tile (laneAt) */
 const LANE = 0.216;
-/** the lane on a 45 degree road, which is 0.7 wide across (one cell wide along each axis): a car's width fits to its side of the middle */
+/** the lane on a 45 degree road: a little nearer to the middle, so the short curve between it and a straight road's lane turns no further than 45 degrees */
 const DIAG_LANE = 0.16;
 type Piece = { len: number; at: (f: number) => readonly [number, number, number] };
 type Route = { pieces: Piece[]; length: number };

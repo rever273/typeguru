@@ -25,6 +25,8 @@ export const MIN_COMMON_POOL = 50;
 /** pseudo-words take this share of the text while only a few real words fit, down to MIN_PSEUDO_SHARE once many do */
 export const MAX_PSEUDO_SHARE = 0.5;
 export const MIN_PSEUDO_SHARE = 0.2;
+/** with pseudo-words switched off (0 %), this many different real words are enough on their own; with fewer, pseudo-words fill in */
+export const MIN_POOL_WITHOUT_PSEUDO = 8;
 /** real words that fit the open letters at which the pseudo share reaches its minimum */
 export const RICH_POOL = 1500;
 export const MIN_WORD_LEN = 3;
@@ -168,7 +170,8 @@ export function keyLessonText(words: readonly string[], wordSet: ReadonlySet<str
       pool: historical ? fitting : lesson.words,
       pick: (): string => (historical ? randomSample(random() < COMMON_SHARE ? common : fitting, random) : pickWord(lesson, random)),
       // Use mostly pseudo-words when the pool has fewer than 15 real words.
-      share: requestedPercent == null ? (size < 15 ? Math.max(pseudoShare(size), 1 - size / 15) : pseudoShare(size)) : requestedPercent / 100,
+      share: requestedPercent == null ? (size < 15 ? Math.max(pseudoShare(size), 1 - size / 15) : pseudoShare(size))
+        : requestedPercent === 0 && !historical ? Math.max(0, 1 - lesson.words.length / MIN_POOL_WITHOUT_PSEUDO) : requestedPercent / 100,
     };
   };
   const focused = source(filter);

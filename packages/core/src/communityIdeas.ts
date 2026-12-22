@@ -1,3 +1,12 @@
+import { COMMUNITY_ISLAND_RUNS, COMMUNITY_TOTALS } from "./communityDesigns/islands.data.js";
+import { castleKeep } from "./communityDesigns/castleKeep.js";
+import type { CommunityDesign } from "./communityDesigns/draw.js";
+import { galleon } from "./communityDesigns/galleon.js";
+import { heavenHall } from "./communityDesigns/heavenHall.js";
+import { opera } from "./communityDesigns/opera.js";
+import { sailTower } from "./communityDesigns/sailTower.js";
+import { station } from "./communityDesigns/station.js";
+import { towerBridge } from "./communityDesigns/towerBridge.js";
 /**
  * D211: community ideas. One shared blueprint that everybody sees as an extra idea in TypeWorld and builds together, layer by layer, until it
  * is complete. A blueprint is data: an id, its blocks (relative to the centre column of its place, y = 1 is the first level above the
@@ -6,6 +15,10 @@
  *
  * The server decides what may be built inside the area of an active blueprint (`communityVerdict`): a cell of the blueprint takes exactly
  * its type and turn, any other cell of the area takes nothing. Progress is counted by the server from the blocks that really stand.
+ *
+ * D215: the blueprints form a queue (the order of this registry, stored as community_ideas.ord): the one being built is 'active', the next
+ * ones are 'waiting' with their islands locked, and the finish of one activates the next. The lighthouse is drawn here; the others are in
+ * communityDesigns/.
  */
 
 export interface CommunityBlock {
@@ -20,12 +33,16 @@ export interface CommunityLand {
   x: number;
   z: number;
   type: string;
+  /** D221: land that is in the world already (the shore a bridge comes to): the migration does not put it there, it only checks it */
+  there?: boolean;
 }
 
 export interface CommunityBlueprint {
   id: string;
   /** the blocks of the idea, relative to the centre column */
   blocks: readonly CommunityBlock[];
+  /** how many blocks that is, from the generated data: asking for it draws nothing */
+  total: number;
   /** the land under the idea (y = 0), relative to the centre column; put there by the migration, never built by hand */
   island: readonly CommunityLand[];
   /** the area where only the blueprint may be built: the island's rectangle and a margin of sea around it, relative to the centre column */
@@ -33,7 +50,18 @@ export interface CommunityBlueprint {
 }
 
 /** the places of the blueprints are in the database; this is where each one is first put (the migration that creates its island) */
-export const COMMUNITY_HOME: Readonly<Record<string, { x: number; z: number }>> = { lighthouse: { x: -98, z: 96 } };
+export const COMMUNITY_HOME: Readonly<Record<string, { x: number; z: number }>> = {
+  lighthouse: { x: -98, z: 96 },
+  // D215: the unfinished tower stands where somebody began it; D221: the islands of the others lie where the owner chose them in production's
+  // free water, and the bridge joins the ring road at (61, 76) to the end of the city's street at (53, 32)
+  sail_tower: { x: -13, z: -36 },
+  galleon: { x: -156, z: 82 },
+  heaven_hall: { x: 30, z: -146 },
+  castle_keep: { x: 126, z: 80 },
+  railway_station: { x: -134, z: -72 },
+  tower_bridge: { x: 61, z: 55 },
+  opera_house: { x: 137, z: -210 },
+};
 
 type Put = (x: number, y: number, z: number, type: string, rot?: number) => void;
 
@@ -96,7 +124,7 @@ function spiral(d: Drawing, ring: Array<[number, number]>, y0: number, y1: numbe
  * a gate, a path, palms and a well. Walls are one block thick; every floor is a block that the next level stands on. Everything uses ordinary
  * blocks that nobody has to unlock.
  */
-function lighthouse(): CommunityBlueprint {
+function lighthouse(): CommunityDesign {
   const d = new Drawing();
   // the island first: the details below stand on it (about 29 x 19, sand and gravel at the shore, rocky ground under the tower, grass and meadow)
   const island: CommunityLand[] = [];
@@ -255,25 +283,69 @@ function lighthouse(): CommunityBlueprint {
   for (const [x, z] of [[-10, 5], [10, 4], [-4, -8], [5, -8]] as Array<[number, number]>) ground(x, 1, z, "flower_bed");
   ground(0, 1, -8, "anchor");
 
-  return { id: "lighthouse", blocks: d.blocks(), island: land, area: islandArea(land) };
+  return { blocks: d.blocks(), island: land };
 }
+
+/** the island's land of a blueprint at a place, as runs along x (z, x0, x1) from the generated data: no drawing */
+export const communityIslandRuns = (id: string, o: CommunityOrigin): Array<[number, number, number]> =>
+  (COMMUNITY_ISLAND_RUNS[id] ?? []).map(([z, x0, x1]) => [z + o.z, x0 + o.x, x1 + o.x]);
 
 /** the rectangle round the island's land (the blueprint's area for reading the world; what is kept is the land's columns) */
-function islandArea(land: readonly CommunityLand[]): { x0: number; z0: number; x1: number; z1: number } {
-  const xs = land.map((l) => l.x);
-  const zs = land.map((l) => l.z);
-  return { x0: Math.min(...xs), z0: Math.min(...zs), x1: Math.max(...xs), z1: Math.max(...zs) };
+function islandArea(id: string): CommunityBlueprint["area"] {
+  const runs = COMMUNITY_ISLAND_RUNS[id] ?? [];
+  return { x0: Math.min(...runs.map((r) => r[1])), z0: Math.min(...runs.map((r) => r[0])), x1: Math.max(...runs.map((r) => r[2])), z1: Math.max(...runs.map((r) => r[0])) };
 }
 
-export const COMMUNITY_BLUEPRINTS: readonly CommunityBlueprint[] = [lighthouse()];
+/**
+ * A blueprint is drawn the first time its blocks are asked for (a page or a Worker needs one or two of them, not all). Where it stands and
+ * how big it is come from the generated island runs, so the Worker's check of a cell outside an island draws nothing.
+ */
+function drawn(id: string, design: () => CommunityDesign): CommunityBlueprint {
+  let made: CommunityDesign | null = null;
+  const get = () => (made ??= design());
+  return {
+    id,
+    get blocks() {
+      return get().blocks;
+    },
+    get island() {
+      return get().island;
+    },
+    total: COMMUNITY_TOTALS[id] ?? 0,
+    area: islandArea(id),
+  };
+}
+
+/** in queue order */
+export const COMMUNITY_BLUEPRINTS: readonly CommunityBlueprint[] = [
+  drawn("lighthouse", lighthouse),
+  drawn("sail_tower", sailTower),
+  drawn("galleon", galleon),
+  drawn("heaven_hall", heavenHall),
+  drawn("castle_keep", castleKeep),
+  drawn("railway_station", station),
+  drawn("tower_bridge", towerBridge),
+  // the largest by far, so it comes last (owner, 2026-12-22)
+  drawn("opera_house", opera),
+];
 
 const byId = new Map(COMMUNITY_BLUEPRINTS.map((b) => [b.id, b]));
 export const communityBlueprint = (id: string): CommunityBlueprint | undefined => byId.get(id);
 
 const cellKey = (x: number, y: number, z: number): string => `${x},${y},${z}`;
-const cells = new Map<string, Map<string, CommunityBlock>>(COMMUNITY_BLUEPRINTS.map((b) => [b.id, new Map(b.blocks.map((c) => [cellKey(c.x, c.y, c.z), c]))]));
-/** the columns of each blueprint's island: what the blueprint keeps for itself (the sea round it stays free to build on) */
-const columns = new Map<string, Set<string>>(COMMUNITY_BLUEPRINTS.map((b) => [b.id, new Set(b.island.map((l) => `${l.x},${l.z}`))]));
+/** indexes made on first use: each blueprint's cells (draws it) and the columns of its island (what it keeps for itself; the sea round it stays free) */
+const cellIndexes = new Map<string, Map<string, CommunityBlock>>();
+function cellsOf(bp: CommunityBlueprint): Map<string, CommunityBlock> {
+  let i = cellIndexes.get(bp.id);
+  if (!i) cellIndexes.set(bp.id, (i = new Map(bp.blocks.map((c) => [cellKey(c.x, c.y, c.z), c]))));
+  return i;
+}
+const columnIndexes = new Map<string, Set<string>>();
+function columnsOf(bp: CommunityBlueprint): Set<string> {
+  let i = columnIndexes.get(bp.id);
+  if (!i) columnIndexes.set(bp.id, (i = new Set((COMMUNITY_ISLAND_RUNS[bp.id] ?? []).flatMap(([z, x0, x1]) => Array.from({ length: x1 - x0 + 1 }, (_, k) => `${x0 + k},${z}`)))));
+  return i;
+}
 
 /** the place of a blueprint in the world: the world cell its centre column stands on */
 export interface CommunityOrigin {
@@ -293,11 +365,12 @@ export const communityArea = (bp: CommunityBlueprint, o: CommunityOrigin): { x0:
 });
 
 /** is the world column one of the blueprint's island (the land the blueprint keeps for itself while it is being built) */
-export const inCommunityArea = (bp: CommunityBlueprint, o: CommunityOrigin, x: number, z: number): boolean => columns.get(bp.id)?.has(`${x - o.x},${z - o.z}`) ?? false;
+export const inCommunityArea = (bp: CommunityBlueprint, o: CommunityOrigin, x: number, z: number): boolean => columnsOf(bp).has(`${x - o.x},${z - o.z}`);
 
 /** the block the blueprint wants in a world cell (type and turn), if it has one there */
 export const communityWant = (bp: CommunityBlueprint, o: CommunityOrigin, x: number, y: number, z: number): CommunityBlock | undefined => {
-  const b = cells.get(bp.id)?.get(cellKey(x - o.x, y, z - o.z));
+  if (!inCommunityArea(bp, o, x, z)) return undefined;
+  const b = cellsOf(bp).get(cellKey(x - o.x, y, z - o.z));
   return b && { ...b, x, z };
 };
 
@@ -322,7 +395,7 @@ export const communityColumns = (bp: CommunityBlueprint, o: CommunityOrigin): Ar
  */
 export function communityVerdict(bp: CommunityBlueprint, o: CommunityOrigin, x: number, y: number, z: number, type: string, _rot?: number): "outside" | "ok" | "wrong" {
   if (!inCommunityArea(bp, o, x, z)) return "outside";
-  const want = cells.get(bp.id)?.get(cellKey(x - o.x, y, z - o.z));
+  const want = cellsOf(bp).get(cellKey(x - o.x, y, z - o.z));
   return want && want.type === type ? "ok" : "wrong";
 }
 

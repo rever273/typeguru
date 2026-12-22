@@ -25,9 +25,16 @@ export interface Notice {
 }
 
 export const CAMERA_KEY = 'tg_world_camera';
+/** the tiles of the remembered view and their keys: a reload draws them at once from the browser's cache (sync.ts warm) */
+export const TILES_KEY = 'tg_world_tiles';
+/** where the account's own home was last (the world opens there at once when asked to; checked with the server right after) */
+export const HOME_AT_KEY = 'tg_world_home_at';
+export const HOME_TILES_KEY = 'tg_world_home_tiles';
 /** the loading line of the first opening goes away after this long at the latest */
 export const OPENING_MS = 30_000;
 export const RECENT_KEY = 'tg_world_recent';
+/** how many of the blocks used last the palette keeps */
+export const RECENT_BLOCKS = 15;
 export const DESTROY_KEY = 'tg_world_destroy_ok';
 const SEED_KEY = 'tg_world_seed';
 export const DRAG_KEY = 'tg_world_drag_rotate';

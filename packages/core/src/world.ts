@@ -1081,6 +1081,19 @@ export const restsOnFloor = (typeId: string | undefined, floorId: string | undef
 
 /** D196: a name board, the piece that carries a short text (world_sign_texts) */
 export const isNameBoard = (typeId: string | undefined): boolean => byId.get(typeId ?? "")?.shape === "nameBoard";
+/**
+ * D215: blocks only their builder (or an administrator in admin mode) may remove, and the owner of the building they stand on
+ * (`mayTakeOffBuilding`): the Worker refuses anybody else's removal and the page says so at once. A new kind of block that must not be taken
+ * down by others is added to this list.
+ */
+export const PROTECTED_TYPES: ReadonlySet<string> = new Set(["name_board"]);
+export const isProtectedType = (typeId: string | undefined): boolean => PROTECTED_TYPES.has(typeId ?? "");
+/**
+ * D219: somebody else's protected piece put on top of one's own building (a board on one's roof) may be taken off by the owner of the block
+ * right under it, if that block was there first. The ground is common land, and so is a paving tile lying on it: neither counts as a building.
+ */
+export const mayTakeOffBuilding = (target: { id: number; y: number }, below: (Neighbour & { type: string }) | undefined): boolean =>
+  !!below && below.mine && below.id < target.id && target.y >= 2 && !(target.y === 2 && byId.get(below.type)?.shape === "floor");
 /** D196: the longest text of a name board, in characters (code points) */
 export const SIGN_TEXT_MAX = 32;
 

@@ -28,6 +28,12 @@ export function countryOf(request: Request): string | null {
   return typeof code === "string" && /^[A-Z]{2}$/.test(code) && code !== "XX" && code !== "T1" ? code : null;
 }
 
+/** how long the speeds of a layout are kept at the edge, and the most of them read */
+const STANDING_CACHE_SECONDS = 3600;
+const STANDING_ROWS = 5000;
+/** an average over fewer lessons than this says nothing */
+const STANDING_MIN_LESSONS = 10;
+
 /** the latest lessons the card's chart draws */
 const CARD_LESSONS = 30;
 
@@ -45,7 +51,7 @@ const compare = (board: TopBoard) => (a: Record<string, unknown>, b: Record<stri
 function rowOf(r: Record<string, unknown>, rank: number): TopRow {
   const country = typeof r.country === "string" && r.show_country !== 0 ? r.country : null;
   const xp = Number(r.xp);
-  return { rank, seed: String(r.seed), hasAvatar: r.has_avatar === 1, name: r.is_guest === 1 ? guestDisplayName(String(r.seed)) : String(r.name), guest: r.is_guest === 1, demo: r.is_demo === 1, country, level: levelFromTotal(xp).level, xp, wpm: round1(r.wpm == null ? null : Number(r.wpm)), accuracy: round1(r.acc == null ? null : Number(r.acc)), open: r.open == null ? null : Number(r.open), at: String(r.at), langs: String(r.langs ?? "en").split(",") as TypingLanguage[] };
+  return { rank, seed: String(r.seed), hasAvatar: r.has_avatar === 1, name: r.is_guest === 1 ? guestDisplayName(String(r.seed)) : String(r.name), guest: r.is_guest === 1, demo: r.is_demo === 1, country, level: levelFromTotal(xp).level, xp, wpm: round1(r.wpm == null ? null : Number(r.wpm)), accuracy: round1(r.acc == null ? null : Number(r.acc)), open: r.open == null ? null : Number(r.open), ...(r.lessons == null ? {} : { lessons: Number(r.lessons) }), at: String(r.at), langs: String(r.langs ?? "en").split(",") as TypingLanguage[] };
 }
 
 function builderOf(r: Record<string, unknown>, rank: number): BuilderRow {
@@ -84,7 +90,7 @@ export function topRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const version = first[0]!.results[0];
     if (!version) throw new ApiError(503, "TOP_UNAVAILABLE", "The leaderboard is temporarily unavailable.");
     const cache = deps.topCache ?? cloudflareTopCache;
-    const cacheKey = `https://top.typeguru.invalid/v7/${version.epoch}/${board}/${hideGuests ? "accounts" : "all"}${lang ? "/" + lang : ""}`;
+    const cacheKey = `https://top.typeguru.invalid/v8/${version.epoch}/${board}/${hideGuests ? "accounts" : "all"}${lang ? "/" + lang : ""}`;
     const cached = await cache.get(cacheKey);
     let rows: TopRow[];
     let own: Record<string, unknown> | undefined;
@@ -107,6 +113,39 @@ export function topRoutes(app: Hono<AppEnv>, deps: Deps): void {
     }
     const body: TopResponse = { board, rows, me, mySeed };
     return c.json(body, 200, { "Cache-Control": "no-store" });
+  });
+
+  // "You are faster than N typists": the caller's own speed against the Speed board of one layout. The board's speeds are read once an
+  // hour per data centre; the page asks rarely, never with a lesson's result.
+  app.get("/api/v1/top/standing", async (c: C) => {
+    const lang = TypingLanguageSchema.safeParse(c.req.query("lang"));
+    if (!lang.success) throw new ApiError(400, "VALIDATION_ERROR", "Query is invalid");
+    const s = c.get("store");
+    const account = await accountOf(c);
+    const owner = account?.id ?? (await guestOwner(c));
+    const none = () => c.json(null, 200, { "Cache-Control": "no-store" });
+    if (!owner) return none();
+    // the account's own row of the board when it has one, else the average of all its lessons on the layout (a guest is never on the board)
+    const [mine, average] = await s.batch([
+      s.prepare("SELECT speed_wpm AS wpm FROM leaderboard_lang WHERE user_id = ?1 AND lang = ?2 AND hidden = 0", owner, lang.data),
+      s.prepare("SELECT 12000.0 * chars_correct_total / active_ms_total AS wpm FROM owner_state WHERE owner_id = ?1 AND lang = ?2 AND lessons_done >= ?3 AND active_ms_total > 0", owner, lang.data, STANDING_MIN_LESSONS),
+    ]);
+    const onBoard = mine!.results[0]?.wpm;
+    const wpm = Number(onBoard ?? average!.results[0]?.wpm ?? NaN);
+    if (!Number.isFinite(wpm)) return none();
+    const cache = deps.topCache ?? cloudflareTopCache;
+    const cacheKey = `https://top.typeguru.invalid/speeds-v2/${lang.data}`;
+    // with whose they are: the caller's own row, up to an hour old, is no other typist
+    let speeds: Array<[number, string]>;
+    const cached = await cache.get(cacheKey);
+    if (cached) speeds = JSON.parse(cached) as Array<[number, string]>;
+    else {
+      const found = await s.batch([s.prepare("SELECT speed_wpm AS wpm, user_id AS id FROM leaderboard_lang WHERE lang = ?1 AND hidden = 0 AND speed_wpm IS NOT NULL ORDER BY speed_wpm DESC LIMIT ?2", lang.data, STANDING_ROWS)]);
+      speeds = found[0]!.results.map((r) => [Math.round(Number(r.wpm) * 10) / 10, String(r.id)]);
+      await cache.put(cacheKey, JSON.stringify(speeds), STANDING_CACHE_SECONDS);
+    }
+    const mineRounded = Math.round(wpm * 10) / 10;
+    return c.json({ faster: speeds.filter(([v, id]) => v < mineRounded && id !== owner).length }, 200, { "Cache-Control": "no-store" });
   });
 
   // The second table of Top: the TypeWorld builders. Cached per D1 epoch (a hidden or deleted account) for a minute; the caller's own row rides outside the cache.

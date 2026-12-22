@@ -1,4 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { nextHandSkin, useHandSkin, type HandSkin } from './handSkin';
+import { pressVoxel, VoxelHand } from './handSkins';
 import { readKeyboardHands, readKeyboardHighlight, readKeyboardSize } from './keyboardSize';
 import { type TypingLanguage } from '@typeguru/contracts';
 import {
@@ -112,7 +114,18 @@ const NAILS = [
 const HAND_OUTLINE = outline(-1);
 const pressedOutlines = DIGITS.map((_, i) => outline(i));
 
-function Hand({ side, active, position = 0 }: { position?: number; side: 'l' | 'r'; active: Finger[] }) {
+interface HandProps {
+    position?: number;
+    side: 'l' | 'r';
+    active: Finger[];
+}
+/** each look is a drawing of its own: a click puts in a new one with new ids, so nothing of the old one's colours or motion is left over */
+function Hand(props: HandProps) {
+    const skin = useHandSkin();
+    return <DrawnHand key={skin} skin={skin} {...props} />;
+}
+
+function DrawnHand({ side, active, position = 0, skin }: HandProps & { skin: HandSkin }) {
     const mirror = side === 'l' ? undefined : `translate(${HAND_W} 0) scale(-1 1)`;
     const uid = useId();
     const clipId = `${uid}-hand-clip`;
@@ -135,6 +148,10 @@ function Hand({ side, active, position = 0 }: { position?: number; side: 'l' | '
         const i = zones.findIndex((zone) => last.active.includes(zone.finger));
         if (i < 0) return;
         const timing = { duration: 175, easing: 'ease-in-out' };
+        if (skin === 'voxel') {
+            animations.current = pressVoxel(hand.current, i, timing);
+            return;
+        }
         const rest = 'path("' + HAND_OUTLINE + '")';
         const down = 'path("' + pressedOutlines[i] + '")';
         hand.current.querySelectorAll('[data-outline]').forEach((path) => {
@@ -151,8 +168,16 @@ function Hand({ side, active, position = 0 }: { position?: number; side: 'l' | '
             ),
         );
     });
+    // a click changes the look of the hands; it takes no focus from the typing field
+    const click = { onMouseDown: (e: { preventDefault: () => void }) => e.preventDefault(), onClick: nextHandSkin, style: { cursor: 'pointer' } };
+    if (skin === 'voxel')
+        return (
+            <g ref={hand} transform={mirror} data-skin={skin} {...click}>
+                <VoxelHand colors={[...fingers, 'th' as Finger].map((finger) => (active.includes(finger) ? COLORS[finger] : undefined))} />
+            </g>
+        );
     return (
-        <g ref={hand} transform={mirror}>
+        <g ref={hand} transform={mirror} data-skin={skin} {...click}>
             <defs>
                 <clipPath id={clipId}>
                     <path data-outline="" d={HAND_OUTLINE} />

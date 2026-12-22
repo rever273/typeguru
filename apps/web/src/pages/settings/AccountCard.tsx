@@ -197,7 +197,7 @@ export function AccountCard({ onNavigate }: { onNavigate: (path: string) => void
                         </label>
                         {me.user.hasAvatar && (
                             <button type="button" className="btn" disabled={busy} onClick={() => void updateAvatar(null)}>
-                                {t('settings.avatarRemove')}
+                                <i className="pi pi-times" aria-hidden="true" /> {t('settings.avatarRemove')}
                             </button>
                         )}
                     </div>

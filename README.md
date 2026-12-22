@@ -10,7 +10,7 @@
 
 Key Builder starts with six common letters. Lessons focus on the keys you are working on and add a letter once your current keys meet the speed and accuracy requirements. The on-screen keyboard shows the next key and which finger to use. If you make a mistake, press the correct key to continue.
 
-Practise in English, Russian or Spanish (Spain), with separate progress for each layout and shared XP and levels. The interface language is independent of the typing layout. An optional account keeps your progress across devices and lets you build in TypeWorld.
+Practise in English, Russian or Spanish (Spain), with separate progress for each layout and shared XP and levels. The interface language is independent of the typing layout. An optional account keeps your progress across devices.
 
 ## Site menu
 
@@ -18,7 +18,7 @@ Practise in English, Russian or Spanish (Spain), with separate progress for each
 | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | [Practice](https://typeguru.org/)         | Learn one key at a time with adaptive lessons, finger hints and feedback on what to work on next.                                       |
 | [Test](https://typeguru.org/test)         | Measure speed and accuracy using common words and the full alphabet of the chosen layout. Tests have their own results and leaderboard. |
-| [World](https://typeguru.org/world)       | Explore a shared 3D world and spend points earned in lessons to build in it.                                                            |
+| [World](https://typeguru.org/world)       | Explore a shared 3D world, spend points earned in lessons to build in it, and help raise its monuments.                                 |
 | [Statistics](https://typeguru.org/stats)  | See lesson history, speed, accuracy, per-key progress and letter pairs that need work.                                                  |
 | [Top](https://typeguru.org/top)           | Compare results on the Level, Speed, Accuracy and Test leaderboards.                                                                    |
 | [Chat](https://typeguru.org/chat)         | Talk with other learners. Sign in to post.                                                                                              |
@@ -28,11 +28,17 @@ The footer links to the Blog, source code, licences, privacy, terms and analytic
 
 ## Build in TypeWorld
 
-Each correctly typed character in a completed Practice lesson earns **one building point**. Points earned as a guest carry over when you sign in. Anyone can explore the world. Sign in to place blocks.
-
-Everyone builds in the same world. Start with land and a road, or build a town, castle, pyramid, volcano or space station. Pick a block from the palette, rotate it if needed and place it on the map. New land connects to existing land, and elevated blocks need support. Building and removing blocks spend points.
+Each correctly typed character in a completed Practice lesson earns **one building point**, and everyone spends those points in the same 3D world. Anyone can look around. A guest can place up to 15 blocks; an account removes that limit and keeps your points across devices.
 
 ![TypeWorld showing a shared 3D town and the blocks available for building](docs/screenshots/world.png)
+
+- **Build anything.** Choose from more than 350 blocks: land, walls, roofs, furniture, plants, vehicles and street pieces. Roads and pavements join by themselves, curve at corners and run at 45 degrees when you lay them in steps.
+- **Follow a plan.** The Ideas window has ready designs, from a bench to a castle. Try one on the map, then build it with a guide that shows the next block. You can also design a home of your own and plant a tree beside it.
+- **Raise the wonders together.** Everybody's lessons build the shared monuments block by block. After the Tower of Babel come Petra, the Colossus of Rhodes, the Great Wall and the Colosseum.
+- **Join a community build.** One shared building at a time has a blueprint anyone can add to. When it is finished, the next one opens.
+- **Look closer.** Birds, ships, cars and residents move around the map, many blocks react to a click, and the explorer's notebook and letter album collect what you find.
+
+New land connects to existing land, and raised blocks need support. Removing blocks costs points too, more for someone else's work than for your own. Weaker computers can switch to simple graphics.
 
 ## More screenshots
 
@@ -48,7 +54,7 @@ _Screenshots use synthetic local practice and world data._
 
 ## Run it locally
 
-Requires Node.js 22.12 or newer and npm 10 or newer. TypeGuru runs on Cloudflare Workers Free with D1, Durable Objects and Workers Static Assets. Local development uses Miniflare with a local database.
+Requires Node.js 22.12 or newer and npm 10 or newer. TypeGuru runs on Cloudflare Workers with D1, Durable Objects and Workers Static Assets. Local development uses Miniflare with a local database.
 
 ```sh
 npm ci

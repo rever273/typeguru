@@ -176,7 +176,9 @@ const world = {
     "rotate": "Girar bloque",
     "rotateHint": "Girar el bloque (R)",
     "centre": "Centro del mundo",
-    "coast": "Explorar la costa",
+    "lastBuild": "Última construcción",
+    "lastBuildHint": "Ir a la construcción más reciente del mundo",
+    "lastBuildNone": "Todavía no se ha construido nada",
     "cut": {
       "button": "Capas",
       "hint": "Mira dentro de los edificios: oculta todo lo que está por encima de la capa elegida. Solo lo ves tú; puedes construir en las capas visibles.",
@@ -339,7 +341,7 @@ const world = {
       "drag": "Arrastrar: mover la vista (girarla con Girar activado)",
       "pan": "Arrastrar con botón derecho: lo contrario",
       "zoom": "Rueda: zoom",
-      "keys": "R girar · B construir · X destruir · Esc cancelar · Ctrl+Z deshacer",
+      "keys": "R girar · B construir y X destruir donde está el puntero (desde la otra herramienta, la primera pulsación cambia) · Esc cancelar · Ctrl+Z deshacer",
       "touch": "Móvil: 1 dedo mueve, 2 hacen zoom y giran; toca una celda y confirma",
       "rules": "La tierra crece desde la tierra; los demás bloques necesitan tierra debajo"
     },
@@ -366,6 +368,34 @@ const world = {
         "lighthouse": {
           "name": "Faro de Alejandría",
           "desc": "El gran faro del puerto antiguo: base cuadrada de piedra caliza, cuerpo octogonal, parte superior redonda de mármol y linterna de cristal. Lo construyen todos juntos en su propia isla."
+        },
+        "sail_tower": {
+          "name": "La torre retorcida",
+          "desc": "Un edificio que alguien empezó y dejó a medias: sobre su antigua sala suben plantas ovaladas, cada una más girada que la de abajo, con balcones, habitaciones y una corona de cobre."
+        },
+        "galleon": {
+          "name": "El galeón",
+          "desc": "Un gran velero en dique seco: casco a franjas, cubiertas y camarotes, tres mástiles y velas blancas con una cruz roja."
+        },
+        "heaven_hall": {
+          "name": "Salón del Cielo",
+          "desc": "Un templo redondo de Oriente sobre tres terrazas de mármol, con tres tejados azules uno encima de otro."
+        },
+        "castle_keep": {
+          "name": "El castillo",
+          "desc": "Una torre del homenaje dentro de una muralla con torres redondas, tejados en punta, puerta fortificada y patio."
+        },
+        "opera_house": {
+          "name": "Ópera de Sídney",
+          "desc": "Dos filas de conchas blancas como velas sobre un podio de granito, un restaurante bajo sus propias conchas y una ancha escalinata hacia la ciudad."
+        },
+        "railway_station": {
+          "name": "La vieja estación",
+          "desc": "Una estación de ladrillo con torre del reloj, una bóveda de cristal sobre los andenes y un tren que espera."
+        },
+        "tower_bridge": {
+          "name": "Puente de la Torre",
+          "desc": "Dos torres de piedra con tejados en punta y pasarelas altas. La calzada es de verdad: los coches la cruzan de orilla a orilla."
         }
       }
     },
@@ -872,6 +902,7 @@ const world = {
       "COMMUNITY_OPTED": "Este lugar está reservado a la construcción comunitaria.",
       "COMMUNITY_TAKEN": "Alguien acaba de construir esta celda.",
       "COMMUNITY_LAND": "La isla bajo la construcción comunitaria se queda mientras se construye.",
+      "PROTECTED_BLOCK": "Solo pueden quitar esta pieza quien la puso, el dueño de la construcción en la que está o un administrador.",
       "STALE_TARGET": "Este bloque ha cambiado mientras tanto.",
       "FOUNDATION_IN_USE": "Quita primero lo que hay sobre esta tierra.",
       "DESTROY_LIMIT": "Has alcanzado el límite diario para destruir bloques de otras personas.",

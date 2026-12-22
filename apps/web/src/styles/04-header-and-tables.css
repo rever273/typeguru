@@ -513,6 +513,25 @@ details summary {
         font-size: 0.7rem;
     }
 }
+/* a phone: Speed and Accuracy give up Level and Open keys, so that the number of lessons fits without scrolling */
+@media (max-width: 560px) {
+    .top-table-wide :is(th, td):is(:nth-child(4), :nth-child(8)),
+    .top-table-wide .top-sort .pi,
+    .top-table-wide .top-person .flag {
+        display: none;
+    }
+    .top-table-wide td,
+    .top-table-wide th {
+        padding-inline: 0.25rem;
+    }
+    .top-table-wide .top-person-button span:not([class]) {
+        display: inline-block;
+        max-width: 6.5rem;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        vertical-align: middle;
+    }
+}
 .top-page .tab-group {
     margin-bottom: 0.5rem;
 }

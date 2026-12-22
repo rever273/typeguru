@@ -1,13 +1,13 @@
 import { useTranslation } from 'react-i18next';
 
-/** the view and settings buttons of TypeWorld: drag mode, centre, coast, cut-away, small map; the look, sound, lag report and help */
+/** the view and settings buttons of TypeWorld: drag mode, centre, the latest build, cut-away, small map; the look, sound, lag report and help */
 export function WorldViewTools(p: {
-    dragRotate: boolean; onDragRotate: () => void; onCentre: () => void; onCoast: () => void;
+    dragRotate: boolean; onDragRotate: () => void; onCentre: () => void; onLastBuild: () => void;
     cut: boolean; onCut: () => void; mapOpen: boolean; onMap: () => void;
     quality: 'beautiful' | 'simple'; onQuality: () => void; soundOn: boolean; onSound: () => void;
     reportOpen: boolean; onReport: () => void; help: boolean; onHelp: () => void;
 }) {
-    const { dragRotate, onDragRotate, onCentre, onCoast, cut, onCut, mapOpen, onMap, quality, onQuality, soundOn, onSound, reportOpen, onReport, help, onHelp } = p;
+    const { dragRotate, onDragRotate, onCentre, onLastBuild, cut, onCut, mapOpen, onMap, quality, onQuality, soundOn, onSound, reportOpen, onReport, help, onHelp } = p;
     const { t } = useTranslation();
     return (
         <>
@@ -25,8 +25,8 @@ export function WorldViewTools(p: {
                 <button type="button" className="btn" onClick={onCentre} title={t('world.centre')}>
                     <i className="pi pi-compass" aria-hidden="true" /> <span className="world-tool-label">{t('world.centre')}</span>
                 </button>
-                <button type="button" className="btn" onClick={onCoast} title={t('world.coast')}>
-                    <i className="pi pi-ocean" aria-hidden="true" /> <span className="world-tool-label">{t('world.coast')}</span>
+                <button type="button" className="btn" onClick={onLastBuild} title={t('world.lastBuildHint')}>
+                    <i className="pi pi-building" aria-hidden="true" /> <span className="world-tool-label">{t('world.lastBuild')}</span>
                 </button>
                 <button type="button" className={`btn world-toggle${cut ? ' on' : ''}`} onClick={onCut} aria-pressed={cut} title={t('world.cut.hint')}>
                     <i className="pi pi-layers" aria-hidden="true" /> <span className="world-tool-label">{t('world.cut.button')}</span>
@@ -52,7 +52,7 @@ export function WorldViewTools(p: {
                 <button type="button" className="btn" onClick={onReport} aria-expanded={reportOpen} title={t('world.report.hint')} aria-label={t('world.report.open')}>
                     <i className="pi pi-exclamation-triangle" aria-hidden="true" />
                 </button>
-                <button type="button" className="btn" onClick={onHelp} aria-expanded={help} title={t('world.help')}>
+                <button type="button" className="btn" onClick={onHelp} data-world-help="" aria-expanded={help} title={t('world.help')}>
                     <i className="pi pi-question-circle" aria-hidden="true" /> <span className="world-tool-label">{t('world.help')}</span>
                 </button>
             </div>

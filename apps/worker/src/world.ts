@@ -1,6 +1,6 @@
 import type { Context, Hono } from "hono";
-import { WorldBanRequestSchema, WorldClearBlocksRequestSchema, WorldBuildCelebrationSchema, type WorldBuildCelebration, WorldPresenceSchema, WorldPerfReportSchema, type WorldPerfReport, type WorldPerfReportRow, WorldBuildRequestSchema, WorldDestroyRequestSchema, WorldUndoRequestSchema, type WorldActionResult, type WorldAdminUser, type WorldBlockInfo, type WorldChangeTuple, type WorldChanges, type WorldChunks, type WorldFigures, type WorldMode, type WorldState, type WorldTile, type WorldTileIndex, type WorldWallet, WORLD_TILE_CHUNKS } from "@typeguru/contracts";
-import { ACHIEVEMENTS, blockType, letterPayment, buildFactor, isSpecial, isUnlocked, unlockNeed, type UnlockProgress, buildPrice, buildShapeError, CATALOG_VERSION, cellKey, chunkOf, flatError, holdsDecor, isWallDecor, packChunk, removalKind, removalPrice, restrictionAt, slotOf, wallBehind, wallError, floatingTypeIds, isFloating, SEA_PIECE_REACH, wouldFloat, WORLD, type Neighbour, type NeighbourAt, type PlacedBlock } from "@typeguru/core";
+import { WorldBanRequestSchema, WorldClearBlocksRequestSchema, WorldBuildCelebrationSchema, type WorldBuildCelebration, type WorldLastBuild, WorldPresenceSchema, WorldPerfReportSchema, type WorldPerfReport, type WorldPerfReportRow, WorldBuildRequestSchema, WorldDestroyRequestSchema, WorldUndoRequestSchema, type WorldActionResult, type WorldAdminUser, type WorldBlockInfo, type WorldChangeTuple, type WorldChanges, type WorldChunks, type WorldFigures, type WorldMode, type WorldState, type WorldTile, type WorldTileIndex, type WorldWallet, WORLD_TILE_CHUNKS } from "@typeguru/contracts";
+import { ACHIEVEMENTS, blockType, letterPayment, buildFactor, isSpecial, isUnlocked, unlockNeed, type UnlockProgress, buildPrice, buildShapeError, CATALOG_VERSION, cellKey, chunkOf, flatError, isProtectedType, mayTakeOffBuilding, holdsDecor, isWallDecor, packChunk, removalKind, removalPrice, restrictionAt, slotOf, wallBehind, wallError, floatingTypeIds, isFloating, SEA_PIECE_REACH, wouldFloat, WORLD, type Neighbour, type NeighbourAt, type PlacedBlock } from "@typeguru/core";
 import type { ZodType } from "zod";
 import { isAdmin } from "./admin.js";
 import { communityForgetStatements, communityMergeStatements } from "./community.js";
@@ -52,6 +52,21 @@ const cloudflareTileCache: TileCache = {
   },
 };
 
+/**
+ * "Last build": the newest hand-built blocks looked at, the half width of the square round one, and how many hand-built blocks that square
+ * must hold (the block itself included), so one block stuck in the ground never counts
+ */
+const LAST_BUILD = { candidates: 30, reach: 3, together: 5, maxAge: 60 } as const;
+const around = (column: string): string => Array.from({ length: 2 * LAST_BUILD.reach + 1 }, (_, i) => `${column} + ${i - LAST_BUILD.reach}`).join(", ");
+/**
+ * one statement, bounded: the newest hand builds by their partial index (0044), the block of each by its id, the square round it by the cell
+ * index (7 columns of 7), stopped at the fifth block
+ */
+const LAST_BUILD_SQL = `SELECT b.x, b.z FROM (SELECT id FROM world_actions WHERE kind = 'build' AND community = 0 ORDER BY id DESC LIMIT ${LAST_BUILD.candidates}) c
+  CROSS JOIN world_blocks b ON b.id = c.id
+  WHERE (SELECT COUNT(*) FROM (SELECT 1 FROM world_blocks o JOIN world_actions h ON h.id = o.id AND h.kind = 'build' AND h.community = 0
+    WHERE o.x IN (${around("b.x")}) AND o.z BETWEEN b.z - ${LAST_BUILD.reach} AND b.z + ${LAST_BUILD.reach} LIMIT ${LAST_BUILD.together})) >= ${LAST_BUILD.together}
+  ORDER BY c.id DESC LIMIT 1`;
 const MAX_BODY_BYTES = 2048;
 /** a page counts as online for 150 s after its heartbeat; its row is kept 10 minutes; at most this many fresh rows are accepted */
 const PRESENCE_ONLINE_MS = 150_000;
@@ -168,6 +183,7 @@ const RULE_STATUS: Record<string, 403 | 409 | 422 | 429> = {
   PLOT_TAKEN: 409,
   COMMUNITY_BLUEPRINT: 403,
   COMMUNITY_LAND: 403,
+  PROTECTED_BLOCK: 403,
 };
 const RULE_TEXT: Record<string, string> = {
   WORLD_READ_ONLY: "The world is read-only for now",
@@ -196,6 +212,7 @@ const RULE_TEXT: Record<string, string> = {
   PLOT_TAKEN: "Another home was protected here first",
   COMMUNITY_BLUEPRINT: "This place is kept for the community build: only its own block goes here",
   COMMUNITY_LAND: "The island under the community build stays while it is being built",
+  PROTECTED_BLOCK: "Only the person who put this piece here, or the owner of the building it stands on, can remove it",
 };
 /** the trigger's code inside a D1 error message, or null for any other failure */
 const ruleCodeOf = (e: unknown): string | null => {
@@ -565,6 +582,24 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     return res;
   });
 
+  // where people built last (the page's "Last build" button): a place only, the same for everybody, kept about a minute
+  app.get("/api/v1/world/last-build", async (c) => {
+    const cache = deps.tileCache ?? cloudflareTileCache;
+    const cacheKey = "https://world-last.typeguru.invalid/last-build";
+    const cached = await cache.match(cacheKey);
+    if (cached) return cached;
+    const row = await c.get("store").prepare(LAST_BUILD_SQL).first<Record<string, unknown>>();
+    const out: WorldLastBuild = row ? { x: n(row.x), z: n(row.z) } : null;
+    const res = new Response(JSON.stringify(out), { headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${LAST_BUILD.maxAge}` } });
+    const put = cache.put(cacheKey, res.clone());
+    try {
+      c.executionCtx.waitUntil(put);
+    } catch {
+      await put;
+    }
+    return res;
+  });
+
   // who built a block and when: the public display name (as in the leaderboard) and the time; nothing else about the account
   app.get("/api/v1/world/block/:id", async (c) => {
     const id = Number(c.req.param("id"));
@@ -894,7 +929,7 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const [targetRows, aroundRows, roleRows] = await s.batch([
       s.prepare("SELECT id, x, y, z, type, rot, creator_id, created_at FROM world_blocks WHERE id = ?1", body.blockId),
       s.prepare(
-        "SELECT x, y, z, id, creator_id FROM world_blocks WHERE (x = ?1 AND z = ?3 AND y = ?2 - 1) OR (y = ?2 AND ((x = ?1 + 1 AND z = ?3) OR (x = ?1 - 1 AND z = ?3) OR (x = ?1 AND z = ?3 + 1) OR (x = ?1 AND z = ?3 - 1)))",
+        "SELECT x, y, z, id, type, creator_id FROM world_blocks WHERE (x = ?1 AND z = ?3 AND y = ?2 - 1) OR (y = ?2 AND ((x = ?1 + 1 AND z = ?3) OR (x = ?1 - 1 AND z = ?3) OR (x = ?1 AND z = ?3 + 1) OR (x = ?1 AND z = ?3 - 1)))",
         body.x,
         body.y,
         body.z,
@@ -914,6 +949,16 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     // a stored block of a type this catalog does not know is never priced by the client
     if (target && !type) throw ruleError("STALE_TARGET");
     const creator = target?.creator_id == null ? null : String(target.creator_id);
+    const around = aroundRows!.results;
+    const at: NeighbourAt = (a, b, cz) => neighbourOf(around.find((r) => n(r.x) === a && n(r.y) === b && n(r.z) === cz), owner);
+    // D215: a protected piece (a name board) goes only by its builder's hand, or an administrator's in admin mode; the builder is the stored
+    // creator against the session's owner (a guest's pieces move to the account in the merge). Its type never changes under its id.
+    // D219: also by the owner of the building it was put on
+    if (target && !admin && creator !== owner && isProtectedType(String(target.type))) {
+      const under = around.find((r) => n(r.y) === body.y - 1);
+      const below = neighbourOf(under, owner);
+      if (!mayTakeOffBuilding({ id: n(target.id), y: body.y }, below && { ...below, type: String(under!.type) })) throw ruleError("PROTECTED_BLOCK");
+    }
     if (target && creator !== owner && !(await accountOf(c))) throw ruleError("GUEST_FOREIGN_DESTROY");
     const now = deps.now();
     // D148: one's own block of the last minute goes as an undo: free, its build price returned (a mistake costs nothing)
@@ -928,8 +973,6 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     }
     // one's own block is cheap to take down (D140); somebody else's addition to one's building costs its build price (D151); any other
     // block of somebody else (or of nobody) costs the full rate and counts against the daily limit; an admin pays nothing (D151)
-    const around = aroundRows!.results;
-    const at: NeighbourAt = (a, b, cz) => neighbourOf(around.find((r) => n(r.x) === a && n(r.y) === b && n(r.z) === cz), owner);
     const kind = target && type ? removalKind({ id: n(target.id), x: body.x, y: body.y, z: body.z, type: type.id, rot: n(target.rot) }, creator === owner, at) : "foreign";
     const price = admin ? (type ? buildPrice(type) : body.price) : type ? removalPrice(type, kind) : body.price;
     const rule = admin ? "admin" : kind === "restore" ? "restore" : null;

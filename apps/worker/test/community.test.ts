@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { blockType, isFlat, isTopless, lessonText, restrictionAt, restsOnFloor, WORLD } from "@typeguru/core";
-import { COMMUNITY, landRuns, MONUMENTS, monumentCells, monumentFootprint, monumentOpening, monumentPrice, monumentStructure } from "@typeguru/core/community";
+import { COMMUNITY, KEPT_BUILDS, landRuns, MONUMENTS, monumentCells, monumentFootprint, monumentOpening, monumentPrice, monumentStructure } from "@typeguru/core/community";
 import { guestOwnerId } from "../src/guest.js";
 import { communityForgetStatements, communityLand, runCommunity } from "../src/community.js";
 import { Store } from "../src/store.js";
@@ -12,6 +12,7 @@ const start = (): Clock => ({ ms: Date.parse("2026-12-02T12:00:00Z") });
 const orderSql = (env as unknown as { TEST_MIGRATIONS: Array<{ name: string; queries: string[] }> }).TEST_MIGRATIONS.find((m) => m.name === "0050_community_order.sql")!.queries.join("\n");
 const db = env.DB;
 const store = () => new Store(env.DB, env);
+const queueSql = (env as unknown as { TEST_MIGRATIONS: Array<{ name: string; queries: string[] }> }).TEST_MIGRATIONS.find((m) => m.name === "0062_community_queue.sql")!.queries.join("\n");
 const migrationSql = (env as unknown as { TEST_MIGRATIONS: Array<{ name: string; queries: string[] }> }).TEST_MIGRATIONS.find((m) => m.name === "0034_community_builds.sql")!.queries.join("\n");
 const babelOnly = (slug: string) => slug === "babel";
 const builds = (slug: string) => db.prepare("SELECT * FROM community_builds WHERE slug = ?1").bind(slug).first<Record<string, any>>();
@@ -30,13 +31,17 @@ beforeEach(async () => {
 });
 
 describe("shared monuments (D168)", () => {
-  it("the zones of the migration are the zones of the core, and every monument's cells lie in its zone, bottom-up, once each", () => {
+  it("the zones of the migration are the zones of the core, and every monument's cells lie in its zone, bottom-up, once each", async () => {
     const sql = migrationSql;
-    for (const m of MONUMENTS) expect(sql).toMatch(new RegExp(`\\('${m.slug}', \\d+, ${m.zone.x0}, ${m.zone.z0}, ${m.zone.x1}, ${m.zone.z1}\\)`));
+    for (const m of MONUMENTS.filter((m) => m.ord < 6)) expect(sql).toMatch(new RegExp(`\\('${m.slug}', \\d+, ${m.zone.x0}, ${m.zone.z0}, ${m.zone.x1}, ${m.zone.z1}\\)`));
+    // D215: the sixth goes in only over untouched sea, so its row is a SELECT under conditions
+    const sixth = MONUMENTS.find((m) => m.ord === 6)!;
+    expect(queueSql).toContain(`SELECT '${sixth.slug}', 6, ${sixth.zone.x0}, ${sixth.zone.z0}, ${sixth.zone.x1}, ${sixth.zone.z1} WHERE NOT EXISTS`);
     // the order is the one of the later migration 0050 (community_builds.ord decides what is built next)
     const order = orderSql;
-    for (const m of MONUMENTS) expect(order).toContain(`WHEN '${m.slug}' THEN ${m.ord}`);
-    expect(MONUMENTS.map((m) => m.ord)).toEqual([1, 2, 3, 4, 5]);
+    // D215: the sixth joined with its place in the campaign
+    for (const m of MONUMENTS.filter((m) => m.ord < 6)) expect(order).toContain(`WHEN '${m.slug}' THEN ${m.ord}`);
+    expect(MONUMENTS.map((m) => m.ord)).toEqual([1, 2, 3, 4, 5, 6]);
     for (const m of MONUMENTS.filter((m) => monumentCells(m.slug).length > 0)) {
     const cells = monumentCells(m.slug);
     expect(cells.length, m.slug).toBeGreaterThan(5_000);
@@ -77,10 +82,19 @@ describe("shared monuments (D168)", () => {
     expect(cells.filter((c) => !joined.has(`${c.x},${c.y},${c.z}`)).slice(0, 3), m.slug).toEqual([]);
     }
     // the outline served to the world covers every approved monument's columns exactly once, and the generated copy is current
+    const kept = Object.values(KEPT_BUILDS).flat();
     const runs = communityLand();
-    expect(runs, "run npm run community:land").toEqual(landRuns());
+    expect(runs, "run npm run community:land").toEqual([...landRuns(), ...kept].sort((a, b) => a[0] - b[0] || a[1] - b[1]));
     const covered = runs.reduce((sum, [, x0, x1]) => sum + x1 - x0 + 1, 0);
-    expect(covered).toBe(MONUMENTS.filter((m) => m.ready).reduce((sum, m) => sum + monumentFootprint(m.slug).length, 0));
+    const keptCells = kept.reduce((sum, [, x0, x1]) => sum + x1 - x0 + 1, 0);
+    expect(covered).toBe(MONUMENTS.filter((m) => m.ready).reduce((sum, m) => sum + monumentFootprint(m.slug).length, 0) + keptCells);
+    // migration 0061 reserved exactly the kept buildings' columns, and they meet no monument
+    for (const [slug, list] of Object.entries(KEPT_BUILDS)) {
+      const rows = (await db.prepare("SELECT x, z FROM community_reserved WHERE slug = ?1").bind(slug).all<{ x: number; z: number }>()).results;
+      expect(new Set(rows.map((r) => `${r.x},${r.z}`)), slug).toEqual(new Set(list.flatMap(([z, x0, x1]) => Array.from({ length: x1 - x0 + 1 }, (_, i) => `${x0 + i},${z}`))));
+    }
+    const monumentCols = new Set(MONUMENTS.filter((m) => m.ready).flatMap((m) => monumentFootprint(m.slug).map(([x, z]) => `${x},${z}`)));
+    expect(kept.filter(([z, x0, x1]) => Array.from({ length: x1 - x0 + 1 }, (_, i) => x0 + i).some((x) => monumentCols.has(`${x},${z}`)))).toEqual([]);
     // generating every design takes a few seconds under a full parallel run
   }, 60_000);
 
@@ -181,8 +195,15 @@ describe("shared monuments (D168)", () => {
     expect(await reserved()).toBe(monumentFootprint("babel").length);
     const build = (n: number, [x, z]: [number, number]) => raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: `req-open-${n}`, x, y: 0, z, type: "grass", rot: 0, price: 10, admin: true } });
     expect((await build(1, opening[0]!)).body.error?.code).toBe("ZONE_RESERVED");
+    // D215: the waiting community islands are outlined too; they have their own tests
+    await db.prepare("UPDATE community_ideas SET status = 'done' WHERE status = 'waiting'").run();
     const outline = (await raw(app, "GET", "/api/v1/community/land")).body.runs;
     expect(outline).toEqual(communityLand());
+    // a monument the migration left out (somebody had built there) keeps no land
+    const last = await db.prepare("SELECT * FROM community_builds WHERE slug = 'sagrada_familia'").first<Record<string, unknown>>();
+    await db.prepare("DELETE FROM community_builds WHERE slug = 'sagrada_familia'").run();
+    expect((await raw(app, "GET", "/api/v1/community/land")).body.runs.length).toBeLessThan(outline.length);
+    await db.prepare(`INSERT INTO community_builds(${Object.keys(last!).join(", ")}) VALUES (${Object.keys(last!).map(() => "?").join(", ")})`).bind(...Object.values(last!)).run();
 
     // the last block is placed: the columns of the structure stay, the others open
     const total = monumentCells("babel").length;

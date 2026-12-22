@@ -1,5 +1,5 @@
 import { WorldWelcome, previewWelcome } from './WorldWelcome';
-import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isTouchDevice } from '../components/touchTyping';
 import type { CommunityLand, CommunityStatus, WorldBlockInfo, WorldChanges, WorldFigures, WorldHomeState, WorldLetters, WorldState, WorldWallet } from '@typeguru/contracts';
@@ -28,7 +28,7 @@ import {
     type LetterPrice,
     type UnlockProgress,
 } from '@typeguru/core';
-import { cancelWorldHome, reportHomeVisit, fetchWorldLetters, collectWorldLetter, ApiRequestError, plantWorldTree, fetchHomePlaque, saveWorldHomeSettings, fetchWorldHome, fetchWorldHomes, startWorldHome, fetchCommunity, fetchCommunityLand, fetchSettings, fetchWorldBlock, fetchWorldSignTexts, fetchWorldChanges, fetchWorldChunks, fetchWorldTile, fetchWorldTileIndex, fetchWorldState, worldBuildCelebration, worldPresence } from '../api';
+import { cancelWorldHome, reportHomeVisit, fetchWorldLastBuild, fetchWorldLetters, collectWorldLetter, ApiRequestError, plantWorldTree, fetchHomePlaque, saveWorldHomeSettings, fetchWorldHome, fetchWorldHomes, startWorldHome, fetchCommunity, fetchCommunityLand, fetchSettings, fetchWorldBlock, fetchWorldSignTexts, fetchWorldChanges, fetchWorldChunks, fetchWorldTile, keptWorldTile, fetchWorldTileIndex, fetchWorldState, worldBuildCelebration, worldPresence } from '../api';
 import { playGreeting } from '../practiceSounds';
 import { useProjectGoal, useWorldViewer } from './goals/projectGoal';
 import { HomeSuggestions, useHomeProgress, suggestionKey } from './goals/HomeSuggestionsPanel';
@@ -45,7 +45,7 @@ import { guardWorldWheel } from './wheelGuard';
 import { mailboxFacts, mailboxFactFor } from './mailboxFacts';
 import { WorldEngine, type CameraView, type Hover } from './engine';
 import { lockShort, lockText } from './locks';
-import { isPendingId, WorldSync } from './sync';
+import { isPendingId, WorldSync, type TileKey } from './sync';
 import { WorldAdmin } from './WorldAdmin';
 import { WorldIdeas } from './WorldIdeas';
 import { IDEAS, type IdeaTab } from './ideas';
@@ -74,12 +74,15 @@ import { WorldMiniMap } from './WorldMiniMap';
 import { buildReport, RequestLog } from './perfReport';
 import { WorldReport } from './WorldReport';
 import { visitDay } from './walkers';
-import { PreviewHome, type HoverLine, type LiveView, type Mode, type Target, type Notice, CAMERA_KEY, OPENING_MS, RECENT_KEY, DESTROY_KEY, DRAG_KEY, SOUND_KEY, QUALITY_KEY, DEBUG_PANEL, sameValue, ADMIN_KEY, ALBUM_HINT_PREFIX, ALBUM_HINT_MS, INVITE_KEY, DRAFT_KEY, TRY_KEY, GUIDE_KEY, GUIDE_HOME_KEY, GUIDE_BACK_KEY, ENTRY_KEY, type TryTarget, MAP_KEY, store, requestId, seedOf, SUB_ORDER, HELP_MOUSE, HELP_TOUCH, EMPTY_WALLET, NO_PROGRESS } from './worldPageConfig';
-import { goCoast, goHome } from './worldCamera';
+import { PreviewHome, type HoverLine, type LiveView, type Mode, type Target, type Notice, CAMERA_KEY, TILES_KEY, HOME_AT_KEY, HOME_TILES_KEY, OPENING_MS, RECENT_KEY, DESTROY_KEY, DRAG_KEY, SOUND_KEY, QUALITY_KEY, DEBUG_PANEL, sameValue, ADMIN_KEY, ALBUM_HINT_PREFIX, ALBUM_HINT_MS, INVITE_KEY, DRAFT_KEY, TRY_KEY, GUIDE_KEY, GUIDE_HOME_KEY, GUIDE_BACK_KEY, ENTRY_KEY, type TryTarget, MAP_KEY, store, requestId, seedOf, SUB_ORDER, HELP_MOUSE, HELP_TOUCH, EMPTY_WALLET, NO_PROGRESS } from './worldPageConfig';
+import { centreOfPlot, earlyOpening, goCoast, goHome, homeAnswer, openingView, savedTurn } from './worldCamera';
+import { toolOf, toolPress, worldKey } from './worldKeys';
 import { WorldBar } from './WorldBar';
 import { WorldStatus } from './WorldStatus';
 import { WorldCategories } from './WorldCategories';
+import { WorldRecent } from './WorldRecent';
 import { WorldViewTools } from './WorldViewTools';
+import { useStageLayout } from './useStageLayout';
 import { useWorldChanges } from './useWorldChanges';
 import '../styles/08-world.css';
 
@@ -192,6 +195,17 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const [notice, setNotice] = useState<Notice | null>(null);
     const [details, setDetails] = useState(false);
     const [help, setHelp] = useState(false);
+    const helpBox = useRef<HTMLDivElement>(null);
+    // the controls list goes away with a press of any other button of the page (its own button closes it by itself)
+    useEffect(() => {
+        if (!help) return;
+        const away = (e: MouseEvent) => {
+            const button = e.target instanceof Element ? e.target.closest('button, a, [role="button"]') : null;
+            if (button && !button.hasAttribute('data-world-help') && !helpBox.current?.contains(button)) setHelp(false);
+        };
+        document.addEventListener('click', away, true);
+        return () => document.removeEventListener('click', away, true);
+    }, [help]);
     const [touch] = useState(isTouchDevice);
     const [warnDestroy, setWarnDestroy] = useState(false);
     const [paletteOpen, setPaletteOpen] = useState(true);
@@ -856,6 +870,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         return r;
                     }),
                 tile: fetchWorldTile,
+                keptTile: keptWorldTile,
                 changes: (since) => {
                     const stamp = ++seq.current.sent;
                     return fetchWorldChanges(since).then((c) => (((c as WorldChanges & { stamp?: number }).stamp = stamp), c));
@@ -900,6 +915,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 clearInterval(openingTimer);
                 setLoading(null);
                 engine.constructionFromNewest();
+                keepTiles(atHome ? HOME_TILES_KEY : TILES_KEY);
                 return;
             }
             show('draw', 0.7 + 0.3 * (mostLeft ? 1 - left / mostLeft : 1));
@@ -932,14 +948,36 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             placeActivity.current();
             mapDraw.current?.();
             if (saveTimer) clearTimeout(saveTimer);
-            saveTimer = setTimeout(() => store.set(CAMERA_KEY, engine.view), 800);
+            // only a view somebody has seen is remembered, never the engine's own before the first one is placed
+            saveTimer = setTimeout(() => {
+                if (!placed) return;
+                store.set(CAMERA_KEY, engine.view);
+                keepTiles();
+            }, 800);
+        };
+        // the tiles of the view on the screen, for a quick start of the next visit (their keys are known once they are loaded)
+        const keepTiles = (key = TILES_KEY) => {
+            const tiles = sync.keysOf(engine.visibleChunks());
+            if (tiles.length) store.set(key, tiles.slice(0, 64));
         };
         const saved = store.get<CameraView | null>(CAMERA_KEY, null);
+        const hasSaved = !!saved && Number.isFinite(saved.x);
+        const homeWanted = store.get<boolean>(ENTRY_KEY, false);
+        // A reload: the remembered place at once, from the tiles this browser keeps, while the server is still being asked. A link to a
+        // place, or a home whose place is not known yet, waits for the server as before.
+        let atHome = false;
+        const homeAt = homeWanted ? store.get<[number, number] | null>(HOME_AT_KEY, null) : null;
+        const opening = earlyOpening({ search: window.location.search, offer: !!offer, homeWanted, homeAt, saved, height: host.current.clientHeight });
+        const early = opening?.at ?? null;
+        if (opening) {
+            engine.setView(opening.view);
+            void sync.warm(store.get<TileKey[]>(early === 'home' ? HOME_TILES_KEY : TILES_KEY, []));
+        }
         (async () => {
             try {
                 const s = await fetchWorldState(!saved);
                 if (closed) return;
-                sync.since = s.revision;
+                sync.begin(s.revision);
                 serverWallet.current = s.wallet;
                 setState(s);
                 phase = 'map';
@@ -958,23 +996,28 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 }
                 if (directLink.current) window.history.replaceState(window.history.state, '', window.location.pathname);
                 // TG_013 stage 7: a home link (its opaque key) or, with the preference on, the account's own home; a link that no longer leads anywhere says so
-                const centreOfPlot = (p: number[]): [number, number] => [Math.round((p[0]! + p[2]!) / 2), Math.round((p[1]! + p[3]!) / 2)];
                 let homeTarget: [number, number] | null = null;
                 if (linkKey !== null && !(asked.has('x') && asked.has('z'))) {
                     if (/^[0-9a-f]{24}$/.test(linkKey)) homeTarget = await fetchHomePlaque(linkKey).then((p) => centreOfPlot(p.plot)).catch(() => null);
                     if (!homeTarget) noticeRef.current({ key: 'world.myHome.gone', tone: 'info' });
-                } else if (!directLink.current && s.signedIn && store.get<boolean>(ENTRY_KEY, false)) {
-                    const own = await fetchWorldHome().catch(() => null);
-                    if (own && own.status !== 'none' && own.plot && !own.expired) homeTarget = centreOfPlot(own.plot);
-                }
+                } else if (!directLink.current && s.signedIn && homeWanted) {
+                    const answer = homeAnswer(await fetchWorldHome().catch(() => null), early, homeAt);
+                    homeTarget = answer.target;
+                    if (answer.remember !== undefined) store.set(HOME_AT_KEY, answer.remember);
+                    atHome = !!homeTarget;
+                } else if (!s.signedIn) store.set(HOME_AT_KEY, null);
                 if (closed) return;
                 if (asked.has('x') && asked.has('z') && inWorld(ax) && inWorld(az)) {
                     await goHome(engine, sync, [ax, az]);
                     // the person's own block: framed in gold until the page closes
                     if (asked.has('y') && Number.isSafeInteger(ay) && ay >= 0 && ay <= WORLD.maxY) engine.mark({ x: ax, y: ay, z: az });
                 }
-                else if (homeTarget) await goHome(engine, sync, homeTarget);
-                else if (saved && Number.isFinite(saved.x)) engine.setView(saved);
+                else if (homeTarget) {
+                    // there already, and the person may have moved on meanwhile
+                    if (early !== 'home' || homeAt![0] !== homeTarget[0] || homeAt![1] !== homeTarget[1]) await goHome(engine, sync, homeTarget, savedTurn(saved));
+                }
+                else if (early === 'saved') { /* placed before the server answered */ }
+                else if (hasSaved) engine.setView(openingView(saved!, host.current?.clientHeight ?? 0));
                 // D151: a builder's first view opens at their newest block, wherever the world has grown since
                 else if (s.home) await goHome(engine, sync, s.home);
                 else await goCoast(engine, sync, s, seedOf());
@@ -1073,7 +1116,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             if (debugTimer) clearInterval(debugTimer);
             log.stop();
             requestLog.current = null;
-            store.set(CAMERA_KEY, engine.view);
+            if (placed) store.set(CAMERA_KEY, engine.view);
             engine.dispose();
             engineRef.current = null;
             syncRef.current = null;
@@ -1115,7 +1158,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     });
 
     const tryKeys = useRef({ rotate: () => {}, cancel: () => {}, nudge: (_dx: number, _dz: number) => {} });
-    const toDestroyRef = useRef<() => void>(() => {});
+    /** where the last press on the map was (a tap's details are shown there) */
+    const tapAt = useRef({ x: 0, y: 0 });
+    const keyActRef = useRef<(kind: 'build' | 'destroy') => void>(() => {});
     const releaseRef = useRef<() => void>(() => {});
     const [treeTip, setTreeTip] = useState<Notice | null>(null);
     const hoverTree = useRef<{x: number; z: number} | undefined>(undefined);
@@ -1313,6 +1358,13 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const wide = (stage.current?.clientWidth ?? 0) - x < 260;
         el.style.transform = `translate(${wide ? x - 250 : x + 16}px, ${y + 18}px)`;
     };
+    /** a tap with nothing chosen: the block's details beside the finger, kept until the next tap or a move of the view (a finger has no hover) */
+    const tapTip = (h: Hover) => {
+        lastHover.current = h;
+        const rect = stage.current?.getBoundingClientRect();
+        cursor.current = tipPos.current = { x: tapAt.current.x - (rect?.left ?? 0), y: tapAt.current.y - (rect?.top ?? 0) };
+        setTipId(h?.kind === 'block' ? h.block.id : null);
+    };
     onClick.current = (h, touch, cell) => {
         const info = treeInfo(cell);
         if (info) { show(info); return; }
@@ -1341,7 +1393,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 const fact = mailboxFactFor(h.block.id, mailboxFacts(towerSnapshot(), state?.figures));
                 if (fact) show({ key: 'world.mailbox.fact', values: { label: t(`world.mailbox.${fact.key}`), value: fact.value.toLocaleString() }, tone: 'info' });
             }
-            if (touch) setTipId(h.block.id);
+            if (touch) tapTip(h);
             return;
         }
         if (plantOpenRef.current) {
@@ -1363,7 +1415,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         }
         // a tap with nothing chosen looks at the block (touch has no pointer to hover with)
         if (touch && live.current.mode === 'build' && !live.current.typeId) {
-            setTipId(h?.kind === 'block' ? h.block.id : null);
+            tapTip(h);
             return;
         }
         const target = targetOf(h);
@@ -1668,7 +1720,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     // the preview follows a change of tool, block or rotation
     useEffect(() => {
         if (pending) preview(pending);
-        else onHover.current(lastHover.current);
+        // a block taken in hand after a tap draws no preview at the tapped cell
+        else onHover.current(touch && typeId ? null : lastHover.current);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [mode, typeId, rot, state?.wallet.balance, infos, adminOn]);
 
@@ -1725,7 +1778,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         return true;
     };
 
-    // keys: R turns the block, B and X switch the tool, Escape drops a chosen cell, Ctrl+Z undoes
+    // keys: R turns the block, B builds and X destroys where the pointer is (from the other tool the first press switches), Escape drops a
+    // chosen cell, Ctrl+Z undoes
     useEffect(() => {
         // Shift changes the build target to the cell under the block: the preview follows it at once
         const onShift = (e: KeyboardEvent) => {
@@ -1748,7 +1802,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 return;
             }
             if (e.ctrlKey || e.metaKey || e.altKey) return;
-            const k = e.key.toLowerCase();
+            const k = worldKey(e);
             // the Easter egg: typing a word spelled with letter blocks in view makes them light up (by the key's place: any layout)
             if (!tryingRef.current && !live.current.typeId && live.current.mode === 'build' && /^Key[A-Z]$/.test(e.code) && !e.repeat && typeLetter(e.code.slice(3).toLowerCase())) {
                 e.preventDefault();
@@ -1764,8 +1818,10 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 return;
             }
             if (k === 'r' && live.current.typeId && blockType(live.current.typeId)?.rotatable) setRot((v) => (v + 1) % 4);
-            else if (k === 'b') setMode('build');
-            else if (k === 'x') toDestroyRef.current();
+            else if (k === 'b' || k === 'x') {
+                const tool = toolOf(k, e.repeat);
+                if (tool) keyActRef.current(tool);
+            }
             else if (k === 'escape') {
                 // Esc lets go of everything: back to the looking cursor
                 setPending(null);
@@ -1907,7 +1963,17 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         setMode('destroy');
         if (!store.get<boolean>(DESTROY_KEY, false)) setWarnDestroy(true);
     };
-    toDestroyRef.current = toDestroy;
+    /** the B and X keys: the tool is switched first; with the tool already in hand the change is made where the pointer is */
+    keyActRef.current = (kind) => {
+        // picked afresh, as a click does: the last change may have put a block under the pointer or taken one away
+        const target = pending ?? targetOf(engineRef.current?.pointed() ?? null);
+        const press = toolPress(kind, { mode, asking: warnDestroy, target: target?.kind });
+        if (press === 'none') return;
+        setPending(null);
+        if (press === 'act') void act(target!);
+        else if (kind === 'build') setMode('build');
+        else toDestroy();
+    };
     /** back to looking around; the card keeps no focus ring (a key press would otherwise show it as if still chosen) */
     const release = () => {
         setTypeId(null);
@@ -1970,17 +2036,27 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     };
 
     const centre = () => engineRef.current?.setView({ x: 0, z: 0 });
-    const coastCount = useRef(0);
-    const coast = async () => {
+    /** D218: to the newest building of the world (the server leaves out a lone block) */
+    const lastBuild = async () => {
         const engine = engineRef.current;
         const sync = syncRef.current;
         if (!engine || !sync) return;
         try {
-            const s = await fetchWorldState(true);
-            await goCoast(engine, sync, s, seedOf() + ++coastCount.current);
+            const at = await fetchWorldLastBuild();
+            if (at) await goHome(engine, sync, [at.x, at.z]);
+            else show({ key: 'world.lastBuildNone', tone: 'info' });
         } catch {
             show({ key: 'world.errors.NETWORK', tone: 'bad' });
         }
+    };
+
+    useStageLayout(stage, failed !== 'webgl');
+    /** a mouse press on a tool or a block takes no focus: the next key would otherwise frame it as if it were chosen twice (Tab still does) */
+    const keepFocusOff = (e: ReactMouseEvent) => {
+        const button = e.target instanceof Element ? e.target.closest('button') : null;
+        if (!button?.closest('.world-palette, .world-tools, .world-admin-tools')) return;
+        e.preventDefault();
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     };
 
     if (failed === 'webgl') {
@@ -1998,7 +2074,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     }
 
     return (
-        <section className="world" data-testid="world">
+        <section className="world" data-testid="world" onMouseDown={keepFocusOff}>
             <WorldBar figures={figures} online={online} wallet={wallet} fmt={fmt} details={details} onToggleDetails={() => setDetails((v) => !v)} onPractice={() => onNavigate('/')} />
 
             <div className={`world-main${paletteOpen ? '' : ' world-main-wide'}`}>
@@ -2052,19 +2128,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             />
                             {!group && <WorldCategories category={category} searching={!!search} onPick={(c) => { setTaskGroup(null); setCategory(c); setSearch(''); }} />}
                             {!group && recent.length > 0 && !search && (
-                                <div className="world-recent" aria-label={t('world.recent')}>
-                                    {recent.map((id) => (
-                                        <button
-                                            key={id}
-                                            type="button"
-                                            className={`world-chip${id === typeId && mode === 'build' ? ' on' : ''}`}
-                                            onClick={() => choose(id)}
-                                            title={name(id)}
-                                        >
-                                            {icons[id] ? <img src={icons[id]} alt="" /> : <span className="world-icon-empty" />}
-                                        </button>
-                                    ))}
-                                </div>
+                                <WorldRecent ids={recent} chosen={mode === 'build' ? typeId : null} icons={icons} name={name} onPick={choose} />
                             )}
                             {grid}
                         </>
@@ -2084,6 +2148,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     )}
                     <div
                         ref={host}
+                        onPointerDownCapture={(e) => { tapAt.current = { x: e.clientX, y: e.clientY }; }}
                         className={`world-view${mode === 'destroy' ? ' destroying' : mode === 'build' && !typeId ? ' looking' : ''}`}
                         role="application"
                         aria-label={t('world.viewLabel')}
@@ -2111,7 +2176,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         </div>
                     )}
                     {mapOpen && state && engineRef.current && <WorldMiniMap engine={engineRef.current} subscribe={subscribeMap} onClose={() => setMapOpen(false)} homeAt={home && hasHome && home.plot ? plotCentre(home.plot) : null} />}
-                    {(treeTip || tipId !== null) && (
+                    {/* the block's details come a moment later: nothing is shown until then (a "Loading" here blinked at every stop of the view) */}
+                    {(treeTip || (tipId !== null && infos[tipId])) && (
                         <div
                             className="world-tip"
                             role="status"
@@ -2125,7 +2191,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                                 if (tipId === null) return null;
                                 const info = infos[tipId];
                                 if (info === 'gone') return <span className="muted">{t('world.info.gone')}</span>;
-                                if (!info) return <span className="muted">{t('common.loading')}</span>;
+                                if (!info) return null;
                                 return (
                                     <>
                                         <strong>{t(`worldBlocks.${info.type}`)}</strong>
@@ -2281,13 +2347,13 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             </button>
                         )}
                     </div>
-                    <WorldViewTools dragRotate={dragRotate} onDragRotate={() => setDragRotate((v) => !v)} onCentre={centre} onCoast={() => void coast()}
+                    <WorldViewTools dragRotate={dragRotate} onDragRotate={() => setDragRotate((v) => !v)} onCentre={centre} onLastBuild={() => void lastBuild()}
                         cut={!!cut} onCut={toggleCut} mapOpen={mapOpen} onMap={() => setMapOpen(!mapOpen)}
                         quality={quality} onQuality={() => setQuality(quality === 'beautiful' ? 'simple' : 'beautiful')} soundOn={soundOn} onSound={toggleSound}
                         reportOpen={reportOpen} onReport={() => setReportOpen((v) => !v)} help={help} onHelp={() => setHelp((v) => !v)} />
                     </div>
                     {help && (
-                        <div className="world-help" role="note">
+                        <div className="world-help" role="note" ref={helpBox}>
                             <ul>
                                 {(touch ? HELP_TOUCH : HELP_MOUSE).map(([k, icon]) => (
                                     <li key={k}>

@@ -3,7 +3,7 @@ import { planWalk, Walkers, walkways } from "../src/world/walkers";
 import { portalRects } from "../src/world/portals";
 import { Fog, Vector3 } from "three";
 import { BLOCK_CATEGORIES, BLOCK_TYPES, packChunk, unpackChunk } from "@typeguru/core";
-import type { WorldChangeTuple, WorldChanges } from "@typeguru/contracts";
+import { WORLD_TILE_CHUNKS, type WorldChangeTuple, type WorldChanges } from "@typeguru/contracts";
 import { LANGUAGES } from "../src/i18n";
 import { resources } from "../src/i18n/allResources";
 import { isPendingId, PENDING_BASE, WorldSync, type SyncBlock } from "../src/world/sync";
@@ -450,6 +450,34 @@ describe("TypeWorld sync", () => {
     expect(sync.requests).toBe(mode === "tiles" ? 2 : 1);
   });
 
+  it("2026-12-22: draws a kept tile at once; the same key makes it known without reading it, a changed key reads it again", async () => {
+    const sink = sinkOf();
+    const grass = (id: number, x: number, z: number) => ({ id, x, y: 0, z, type: "grass", rot: 0 });
+    const tileOf = (tx: number, key: string, revision: number, ids: number[]) => ({ tx, tz: 0, key, revision, chunks: [{ cx: tx * WORLD_TILE_CHUNKS, cz: 0, revision, ...packChunk(tx * WORLD_TILE_CHUNKS, 0, ids.map((id, i) => grass(id, tx * WORLD_TILE_CHUNKS * 16 + i, 0))) }] });
+    const read: string[] = [];
+    let since = -1;
+    const sync = new WorldSync(sink, {
+      chunks: async () => ({ revision: 0, chunks: [] }),
+      changes: async (s) => ((since = s), { revision: 9, changes: [], more: false, figures: empty, wallet }),
+      tileIndex: async () => ({ revision: 9, tiles: [[0, 0, "1.3.2"], [1, 0, "1.8.2"]] as Array<[number, number, string]> }),
+      tile: async (tx, _tz, key) => (read.push(key), tileOf(tx, key, 9, [11, 14])),
+      keptTile: async (tx, _tz, key) => (tx === 2 ? null : tileOf(tx, key, 5, tx === 0 ? [1, 2] : [11, 12])),
+    });
+    expect(await sync.warm([[0, 0, "1.3.2"], [1, 0, "1.7.2"], [2, 0, "1.1.1"]])).toBe(2);
+    expect([...sink.blocks.keys()].sort((a, b) => a - b)).toEqual([1, 2, 11, 12]);
+    expect(sync.isLoaded(0, 0)).toBe(false);
+    // only the first tile is in view: the other one drawn from the browser's copy is settled with it
+    await sync.ensure([[0, 0]]);
+    expect(read).toEqual(["1.8.2"]);
+    expect([...sink.blocks.keys()].sort((a, b) => a - b)).toEqual([1, 2, 11, 14]);
+    expect(sync.isLoaded(0, 0) && sync.isLoaded(WORLD_TILE_CHUNKS, 0)).toBe(true);
+    sync.begin(12);
+    expect(sync.since).toBe(9);
+    await sync.poll();
+    expect(since).toBe(9);
+    expect(sync.keysOf([[0, 0], [WORLD_TILE_CHUNKS, 0]])).toEqual([[0, 0, "1.3.2"], [1, 0, "1.8.2"]]);
+  });
+
   it("applies the actions after a snapshot once, in order; a late snapshot never brings back a removed block", async () => {
     const sink = sinkOf();
     const changes: WorldChanges = { revision: 12, changes: [build(10, 1, 0, 0), destroy(11, 3, 0, 0, 0), build(12, -1, 0, -1)], more: false, figures: empty, wallet };
@@ -472,6 +500,37 @@ describe("TypeWorld sync", () => {
     await sync.ensure([[0, 0], [-1, -1]]);
     expect(sync.requests).toBe(1);
     expect(sink.blocks.has(3)).toBe(false);
+  });
+
+  it("forgets the farthest blocks outside the view when too many are loaded, never those of the view", async () => {
+    const base = sinkOf();
+    const sink = { ...base, get blockCount() { return base.blocks.size; } };
+    const chunks = async (keys: ReadonlyArray<readonly [number, number]>) => ({ revision: 1, chunks: keys.map(([cx, cz]) => ({ cx, cz, revision: 1, ...packChunk(cx, cz, [{ id: cx + 1, x: cx * 16, y: 0, z: 0, type: "grass", rot: 0 }]) })) });
+    const sync = new WorldSync(sink, { chunks, changes: async () => ({ revision: 1, changes: [], more: false, figures: empty, wallet }) }, () => {}, 2);
+    await sync.ensure([[0, 0], [1, 0]]);
+    await sync.ensure([[5, 0], [6, 0]]);
+    expect([...sink.blocks.keys()].sort((a, b) => a - b)).toEqual([6, 7]);
+    // a view larger than the limit stays whole
+    await sync.ensure([[5, 0], [6, 0], [7, 0]]);
+    expect(sink.blocks.size).toBe(3);
+  });
+
+  it("only the latest view trims: an earlier view's late answer keeps what is on screen", async () => {
+    const base = sinkOf();
+    const sink = { ...base, get blockCount() { return base.blocks.size; } };
+    const snapshot = (cx: number, cz: number) => ({ cx, cz, revision: 1, ...packChunk(cx, cz, [{ id: cx + 1, x: cx * 16, y: 0, z: 0, type: "grass", rot: 0 }]) });
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    const chunks = async (keys: ReadonlyArray<readonly [number, number]>) => {
+      if (keys[0]![0] === 0) await held;
+      return { revision: 1, chunks: keys.map(([cx, cz]) => snapshot(cx, cz)) };
+    };
+    const sync = new WorldSync(sink, { chunks, changes: async () => ({ revision: 1, changes: [], more: false, figures: empty, wallet }) }, () => {}, 2);
+    const old = sync.ensure([[0, 0]]);
+    await sync.ensure([[5, 0], [6, 0]]);
+    release();
+    await old;
+    expect([...sink.blocks.keys()]).toEqual(expect.arrayContaining([6, 7]));
   });
 
   it("an own change shows at once and the chunk still takes the earlier actions of others", async () => {

@@ -88,7 +88,7 @@ const searchPages = (): Plugin => ({
       mkdirSync(dir, { recursive: true });
       const layout = lang === "ru" ? "ru" : "en";
       // a visitor from a search starts at the first lesson, which has no bar
-      const practice = renderToStaticMarkup(createElement(PracticeLoading, { labels: texts[lang], keyCount: layout === "ru" ? 32 : 26, bar: false }));
+      const practice = renderToStaticMarkup(createElement(PracticeLoading, { labels: texts[lang], keyCount: layout === "ru" ? 32 : 26, bar: false, intro: true }));
       writeFileSync(path.join(dir, "index.html"), homePage(template, lang, texts[lang], practice, hasBlog).replace("</head>", `${preload(...localeFile(lang))}</head>`));
     }
     // privacy.html is served at /privacy

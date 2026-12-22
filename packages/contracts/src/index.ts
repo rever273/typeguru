@@ -290,7 +290,16 @@ export const TypingKeysResultSchema = z
     forecast: z.object({ letter: z.string(), cpmPerLesson: z.number(), remainingLessons: z.number().int().nullable(), certainty: z.number() }).strict().nullable(),
     lessonsToday: z.number().int(),
     /** what this lesson changed in the totals of its layout, for the encouragement after it; absent on older reports and during a rebuild */
-    highlights: z.object({ speedRecord: z.boolean(), accuracyRecord: z.boolean(), charsBefore: z.number().int(), charsTotal: z.number().int() }).strict().optional(),
+    highlights: z
+      .object({
+        speedRecord: z.boolean(), accuracyRecord: z.boolean(), charsBefore: z.number().int(), charsTotal: z.number().int(),
+        /** the layout's average speed (WPM) and accuracy (%) over all its lessons, this one included */
+        averageWpm: z.number().optional(), averageAccuracy: z.number().optional(),
+        /** active typing on the learner's calendar day of this lesson, all layouts, this lesson included */
+        todayActiveMs: z.number().int().optional(),
+      })
+      .strict()
+      .optional(),
     /** a guest after the 5th or 10th completed lesson: show the sign-in notice once (never set for accounts or on a repeated request) */
     remind: z.union([z.literal(5), z.literal(10)]).optional(),
     recommendation: z.object({ lang: TypingLanguageSchema, lessonId: z.string(), policy: z.number(), wpm: z.number(), accuracy: z.number(), unlockWpm: z.number().optional(),
@@ -496,6 +505,8 @@ export const TopRowSchema = z
     wpm: z.number().nullable(),
     accuracy: z.number().nullable(),
     open: z.number().int().nullable(),
+    /** completed lessons on this row's layout (Speed and Accuracy boards) */
+    lessons: z.number().int().nullable().optional(),
     /** ISO time of the result: the end of the window's last lesson (Level board: when the XP total was reached) */
     at: z.string(),
     /** the typing layout of a Speed / Accuracy row; on the Level board every layout the account has practised */
@@ -1086,6 +1097,12 @@ export interface WorldChanges {
    */
   who?: Array<[number, string | null]>;
 }
+/**
+ * The newest block a person placed that still stands among others placed by people (`GET /world/last-build`): where the page's "Last build"
+ * button goes. null: there is none yet.
+ */
+export type WorldLastBuild = { x: number; z: number } | null;
+
 /** who put a block there and when (shown when pointing at it; the display name is public like the leaderboard's) */
 export interface WorldBlockInfo {
   id: number;

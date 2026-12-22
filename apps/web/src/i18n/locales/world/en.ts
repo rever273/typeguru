@@ -176,7 +176,9 @@ const world = {
     "rotate": "Turn block",
     "rotateHint": "Turn the block (R)",
     "centre": "World centre",
-    "coast": "Explore coast",
+    "lastBuild": "Latest build",
+    "lastBuildHint": "Go to the newest building of the world",
+    "lastBuildNone": "Nothing has been built yet",
     "cut": {
       "button": "Layers",
       "hint": "Look inside buildings: hide everything above the chosen layer. Only you see it; building goes on in the layers shown.",
@@ -339,7 +341,7 @@ const world = {
       "drag": "Drag — move the view (turn it with Rotate on)",
       "pan": "Right-drag — the other of the two",
       "zoom": "Wheel — zoom",
-      "keys": "R turn · B build · X destroy · Esc cancel · Ctrl+Z undo",
+      "keys": "R turn · B build and X destroy at the pointer (from the other tool, the first press switches) · Esc cancel · Ctrl+Z undo",
       "touch": "Phone: 1 finger moves, 2 zoom and turn; tap a cell, then confirm",
       "rules": "Land grows from land; other blocks need land below"
     },
@@ -366,6 +368,34 @@ const world = {
         "lighthouse": {
           "name": "Lighthouse of Alexandria",
           "desc": "The great lighthouse of the ancient harbour: a square limestone base, an octagonal middle, a round marble top and a glass lantern. Built by everybody together on its own island."
+        },
+        "sail_tower": {
+          "name": "The Twisting Tower",
+          "desc": "A building somebody began and left unfinished: over its old hall rise oval storeys, each turned further than the one below, with balconies, rooms and a copper crown."
+        },
+        "galleon": {
+          "name": "The Galleon",
+          "desc": "A great sailing ship in dry dock: a striped hull, decks and cabins, three masts and white sails with a red cross."
+        },
+        "heaven_hall": {
+          "name": "Hall of Heaven",
+          "desc": "A round temple of the East on three marble terraces, under three blue roofs one above another."
+        },
+        "castle_keep": {
+          "name": "The Castle",
+          "desc": "A keep inside a ring of walls with round towers, pointed roofs, a gatehouse and a courtyard."
+        },
+        "opera_house": {
+          "name": "Sydney Opera House",
+          "desc": "Two rows of white shells like sails on a granite podium, a restaurant under shells of its own and wide steps down to the city."
+        },
+        "railway_station": {
+          "name": "The Old Railway Station",
+          "desc": "A brick station with a clock tower, a glazed arch over the platforms and a train waiting at them."
+        },
+        "tower_bridge": {
+          "name": "Tower Bridge",
+          "desc": "Two stone towers with pointed roofs and high walkways. The road between them is real: cars drive over it from shore to shore."
         }
       }
     },
@@ -872,6 +902,7 @@ const world = {
       "COMMUNITY_OPTED": "This place is kept for the community build.",
       "COMMUNITY_TAKEN": "Someone just built this cell.",
       "COMMUNITY_LAND": "The island under the community build stays while it is being built.",
+      "PROTECTED_BLOCK": "Only the person who put this piece here, the owner of the building it stands on or an administrator can remove it.",
       "STALE_TARGET": "This block has changed meanwhile.",
       "FOUNDATION_IN_USE": "Remove what stands on this land first.",
       "DESTROY_LIMIT": "You have reached today's limit of destroying other people's blocks.",

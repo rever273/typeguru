@@ -8,7 +8,8 @@ export function WorldDailyTask({ daily, find, filtered }: { daily: ReturnType<ty
     const { t } = useTranslation();
     const s = daily.task;
     const n = useMemo(() => s ? dailyCount(s) : 0, [s]);
-    if (!s) return null;
+    // a finished task leaves the palette until tomorrow (only its filter stays while it is on)
+    if (!s || (s.done && !filtered && !previewDaily)) return null;
     return <section className="world-daily" data-testid="world-daily-task">
         <button type="button" className="world-daily-toggle" aria-expanded={!s.folded} onClick={daily.toggle}>
             <i className={s.done ? 'pi pi-check-circle' : 'pi pi-calendar'} aria-hidden="true" />

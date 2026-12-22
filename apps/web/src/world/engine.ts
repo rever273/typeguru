@@ -15,7 +15,8 @@ import { buildTower, type TowerHandle, type TowerScreen } from "./tower";
 import { buildPlaque, buildTree, disposeTreeShapes, type PlaqueStyleId, type TreeSpecies } from "./trees";
 import { cornerOf, turnsCorners, type Corner } from "./corners";
 import { portalRects, type Portal } from "./portals";
-import { cubeMaterial, disposeTextures, worldFade, faceMaterial, layeredSurface, setSurfaceDetail, surfaceLayer, waterTexture } from "./textures";
+import { cubeMaterial, disposeTextures, worldFade, faceMaterial, layeredSurface, setSurfaceDetail, surfaceLayer, setLayerLimit, waterTexture } from "./textures";
+import { layeredParts } from "./layeredParts";
 import { Airship, Birds, cornerLight, RING, disposeAmbient, groundHaze, hasTufts, landShade, plantPose, tuftAt, tuftGeometry, tuftMaterial, variesBySite, warmCorners, type FlightPath } from "./ambient";
 import { CoastMask, isCoastLand } from "./coast";
 import { coastalWater } from "./water";
@@ -153,6 +154,10 @@ interface Look {
   field: number;
   /** nothing on top (a grass tuft may grow there) */
   open: boolean;
+}
+/** the chunks a rectangle of cells touches */
+function* chunkRange(x0: number, x1: number, z0: number, z1: number): Generator<[number, number]> {
+  for (let cx = chunkOf(x0); cx <= chunkOf(x1); cx++) for (let cz = chunkOf(z0); cz <= chunkOf(z1); cz++) yield [cx, cz];
 }
 const HIDDEN: Look = { hidden: true, form: "", drop: 0, tint: 1, sky: 0, field: 0, open: false };
 /** a full opaque cube hides what it touches */
@@ -483,7 +488,12 @@ export class WorldEngine {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "low-power" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     this.gpu = gpuName(this.renderer.getContext());
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    setLayerLimit(gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) as number);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    // asking the driver whether a shader compiled stalls the frame until it has (a freeze when a new surface first comes into view):
+    // only while developing
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
     this.renderer.domElement.className = "world-canvas";
     host.appendChild(this.renderer.domElement);
 
@@ -648,15 +658,35 @@ export class WorldEngine {
         this.looks.delete(n);
       }
     // 2026-12-21: a flat piece reads its neighbours' neighbours too (a road inside a staircase of bends needs the bends beside it to be
-    // bends, and those read the cell between their roads, flatForms.ts): the flat pieces up to two cells away lose their look as well
-    if (blockType(b.type)?.shape === "floor")
-      for (let dx = -FLAT_REACH; dx <= FLAT_REACH; dx++)
-        for (let dz = -FLAT_REACH; dz <= FLAT_REACH; dz++)
-          for (const n of this.occupants(cellKey(b.x + dx, b.y, b.z + dz)))
-            if (blockType(n.type)?.shape === "floor") {
-              this.dirty.add(this.groupOf(n));
-              this.looks.delete(n);
-            }
+    // bends, and those read the cell between their roads, and a pavement reads the road beside it, flatForms.ts): the flat pieces up to
+    // FLAT_REACH cells away lose their look as well; anything else closes a cut corner of the floors around it, diagonal ones too
+    // (those wait for the next rebuild: a loaded street would otherwise look round each of its tiles, over the same cells again and again)
+    if (blockType(b.type)?.shape === "floor") this.flatEdits.push([b.x, b.y, b.z]);
+    else this.dropFloors(b.x - 1, b.x + 1, b.y, b.z - 1, b.z + 1);
+  }
+
+  /** flat pieces that came or went since the last rebuild (see touch) */
+  private flatEdits: Array<readonly [number, number, number]> = [];
+  private dropFloors(x0: number, x1: number, y: number, z0: number, z1: number): void {
+    for (let x = x0; x <= x1; x++)
+      for (let z = z0; z <= z1; z++)
+        for (const n of this.occupants(cellKey(x, y, z)))
+          if (blockType(n.type)?.shape === "floor") {
+            this.dirty.add(this.groupOf(n));
+            this.looks.delete(n);
+          }
+  }
+  /** a few edits look round each piece; a loaded area goes by squares of 8 cells, each with its surroundings once */
+  private dropFlatEdits(): void {
+    if (!this.flatEdits.length) return;
+    const squares = new Map<string, readonly [number, number, number]>();
+    const size = this.flatEdits.length > 16 ? 8 : 1;
+    for (const [x, y, z] of this.flatEdits) {
+      const square = [Math.floor(x / size) * size, y, Math.floor(z / size) * size] as const;
+      squares.set(square.join(), square);
+    }
+    this.flatEdits = [];
+    for (const [x, y, z] of squares.values()) this.dropFloors(x - FLAT_REACH, x + size - 1 + FLAT_REACH, y, z - FLAT_REACH, z + size - 1 + FLAT_REACH);
   }
 
   /**
@@ -886,7 +916,9 @@ export class WorldEngine {
       if (!mesh) {
         const [kind, side] = form.split(":") as [Corner["kind"], string];
         const geometry = form === "buried" ? shapeGeometry(t!) : isFlatForm(form) ? flatFormGeometry(t!, form) : cornerGeometry(t!, kind, Number(side) as 1 | -1);
-        mesh = new THREE.InstancedMesh(geometry, this.materialsOf(t!, form === "buried", form === "buried" || t!.shape === "floor"), Math.max(8, 2 ** Math.ceil(Math.log2(blocks.length * 1.25))));
+        // buried turf is one surface of earth all round: it keeps its own materials
+        const [shape, materials] = form === "buried" ? [geometry, this.materialsOf(t!, true, true)] : layeredParts(t!, geometry, this.materialsOf(t!, false, t!.shape === "floor"), t!.shape === "floor");
+        mesh = new THREE.InstancedMesh(shape, materials, Math.max(8, 2 ** Math.ceil(Math.log2(blocks.length * 1.25))));
         this.parts.set(key, mesh);
         this.scene.add(mesh);
       }
@@ -909,7 +941,11 @@ export class WorldEngine {
         entry.mesh.dispose();
       }
       const capacity = Math.max(8, 2 ** Math.ceil(Math.log2(instances.length * 1.25)));
-      const mesh = new THREE.InstancedMesh(shapeGeometry(t), this.materialsOf(t, false, solid(t.id) || t.shape === "floor"), capacity);
+      const corners = solid(t.id) || t.shape === "floor";
+      // a solid cube left here has a surface with a shader of its own: its materials are used as they are
+      const own = this.materialsOf(t, false, corners);
+      const [shape, materials] = solid(t.id) ? [shapeGeometry(t), own] : layeredParts(t, shapeGeometry(t), own, corners);
+      const mesh = new THREE.InstancedMesh(shape, materials, capacity);
       entry = { mesh, ids: [], tall: false };
       this.meshes.set(group, entry);
       this.scene.add(mesh);
@@ -1182,7 +1218,7 @@ export class WorldEngine {
     if (pts.length === 0) return;
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
-    this.reservedLine = new THREE.LineSegments(geometry, new THREE.LineDashedMaterial({ color: 0xff7a3d, dashSize: 0.45, gapSize: 0.3 }));
+    this.reservedLine = new THREE.LineSegments(geometry, new THREE.LineDashedMaterial({ color: 0xb15cff, dashSize: 0.45, gapSize: 0.3 }));
     this.reservedLine.computeLineDistances();
     this.scene.add(this.reservedLine);
     this.requestRender();
@@ -1220,6 +1256,14 @@ export class WorldEngine {
 
   /** the bounds of the monument being built now (null: none); the machines work there only */
   private machineZone: { x0: number; z0: number; x1: number; z1: number } | null = null;
+  /**
+   * 2026-12-22: the loaded blocks of some chunks. What is looked for again and again (in view, on the monument's land) goes through these,
+   * not through every loaded block: its cost follows the view, not the size of the world.
+   */
+  private *blocksOfChunks(keys: Iterable<readonly [number, number]>): Generator<Block> {
+    for (const [cx, cz] of keys) yield* this.byChunk.get(chunkKey(cx, cz)) ?? [];
+  }
+
   private inMachineZone(x: number, z: number): boolean {
     const m = this.machineZone;
     return !!m && x >= m.x0 && x <= m.x1 && z >= m.z0 && z <= m.z1 && this.reservedCells.has(`${x},${z}`);
@@ -1256,7 +1300,8 @@ export class WorldEngine {
   constructionFromNewest(): void {
     if (this.disposed || this.reservedCells.size === 0 || !this.machineZone) return;
     const newest: Block[] = [];
-    for (const b of this.byId.values()) {
+    const m = this.machineZone;
+    for (const b of this.blocksOfChunks(chunkRange(m.x0, m.x1, m.z0, m.z1))) {
       if (!this.inMachineZone(b.x, b.z)) continue;
       newest.push(b);
       if (newest.length > 64) {
@@ -1871,6 +1916,10 @@ export class WorldEngine {
     const half = Math.ceil(want / (2 * SHADOW_STEP)) * 2 * SHADOW_STEP + step;
     const area = `${sx},${sz},${half}`;
     if (area === this.shadowArea) return;
+    // while the view is dragged the shadow map stays where it is as long as it still reaches well past the view: drawing it again costs
+    // as much as a second frame, every few cells of the way. It catches up where the drag ends.
+    const [ax = 0, az = 0, was] = this.shadowArea.split(",").map(Number);
+    if (this.dragMoved && was === half && Math.abs(t.x - ax) < half / 4 && Math.abs(t.z - az) < half / 4) return;
     this.shadowArea = area;
     this.shadowDirty = true;
     this.sun.target.position.set(sx, 0, sz);
@@ -1984,6 +2033,11 @@ export class WorldEngine {
   private hoverAt(at: { x: number; y: number }) {
     const hit = this.pick(at.x, at.y);
     this.events.onHover(hit, { ...at }, this.pickHomeTree(hit));
+  }
+
+  /** what is under the mouse now, after a change of the map under a pointer that did not move (null: no mouse over the map) */
+  pointed(): Hover {
+    return this.lastPointer ? this.pick(this.lastPointer.x, this.lastPointer.y) : null;
   }
 
   pick(clientX: number, clientY: number): Hover {
@@ -2312,7 +2366,7 @@ export class WorldEngine {
     if (this.camera.zoom < 0.7 || this.shown.overview) return [];
     const found: THREE.Vector3[] = [];
     const p = new THREE.Vector3();
-    for (const b of this.cells.values()) {
+    for (const b of this.blocksOfChunks(this.visibleChunks())) {
       if (blockType(b.type)?.shape !== "flowers") continue;
       p.set(b.x, b.y + 0.5, b.z).project(this.camera);
       if (Math.abs(p.x) < 0.85 && Math.abs(p.y) < 0.85 && p.z < 1) found.push(new THREE.Vector3(b.x, b.y + this.drop(b), b.z));
@@ -2423,9 +2477,10 @@ export class WorldEngine {
     if (this.camera.zoom < 0.7 || this.shown.overview) return [];
     const found: Perch[] = [];
     const p = new THREE.Vector3();
-    for (const [key, b] of this.cells) {
+    for (const b of this.blocksOfChunks(this.visibleChunks())) {
       const t = blockType(b.type);
       if (t?.shape !== "letter" || this.cells.has(cellKey(b.x, b.y + 1, b.z))) continue;
+      const key = cellKey(b.x, b.y, b.z);
       p.set(b.x, b.y + 1, b.z).project(this.camera);
       if (Math.abs(p.x) > 0.8 || Math.abs(p.y) > 0.8 || p.z > 1) continue;
       const perch = perchOf(key, b, t, this.drop(b), Math.random() < 0.5);
@@ -2527,6 +2582,7 @@ export class WorldEngine {
     this.overviewOn = wantOverview;
     const overviewWork = wantOverview && this.overviewDirty.size > 0;
     if (overviewWork) this.rebuildOverview();
+    if (wantReal) this.dropFlatEdits();
     const realWork = wantReal && this.dirty.size > 0;
     const heavy = realWork || overviewWork;
     if (realWork) {
@@ -2614,6 +2670,8 @@ export class WorldEngine {
     this.dragging = false;
     if (!this.dragMoved) return;
     this.dragMoved = false;
+    if (this.quality === "beautiful") this.placeSun();
+    this.requestRender();
     // the preview comes back under the pointer where the view stopped
     if (this.lastPointer) this.hoverAt(this.lastPointer);
   };
@@ -2661,15 +2719,22 @@ export class WorldEngine {
   }
 
   private onPointerMove = (e: PointerEvent): void => {
+    // a finger has no hover: it leaves no pointer behind (a finger's pan would otherwise name the block under it where it lifted);
+    // a tap still goes through onClick
+    if (e.pointerType === "touch") {
+      this.lastPointer = null;
+      return;
+    }
     this.lastPointer = { x: e.clientX, y: e.clientY };
     if (this.hoverFrame) return;
     this.hoverFrame = requestAnimationFrame(() => {
       this.hoverFrame = 0;
-      if (!this.lastPointer || e.pointerType === "touch" || this.dragMoved) return;
+      if (!this.lastPointer || this.dragMoved) return;
       this.hoverAt(this.lastPointer);
     });
   };
   private onPointerDown = (e: PointerEvent): void => {
+    if (e.pointerType === "touch") this.lastPointer = null;
     // only the main button clicks; the others turn and move the view
     this.down = e.pointerType === "mouse" && e.button !== 0 ? null : { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId, touch: e.pointerType !== "mouse" };
   };
@@ -2709,9 +2774,10 @@ export class WorldEngine {
     }
     this.events.onClick(hit, d.touch);
   };
-  private onPointerLeave = (): void => {
+  private onPointerLeave = (e: PointerEvent): void => {
     this.lastPointer = null;
-    this.events.onHover(null);
+    // a finger "leaves" right after every tap: that must not take away what the tap has just shown
+    if (e.pointerType !== "touch") this.events.onHover(null);
   };
   private onContextMenu = (e: Event): void => e.preventDefault();
 

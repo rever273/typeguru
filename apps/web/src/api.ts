@@ -2,7 +2,7 @@ import { rememberKeys } from "./offline/lastKeys";
 import type { ChatSurveyQuestion, ChatSurveySummary } from "@typeguru/contracts";
 import { sendFirstArrival } from "./arrival";
 import type { RecommendationAction, SocialProvider } from "@typeguru/contracts";
-import type { BuildersResponse, CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldHomePlots, WorldHomePlant, WorldHomePlaque, WorldTower, WorldRecap, WorldHomeSettings, WorldHomeStart, WorldHomeState, WorldChunks, WorldDestroyRequest, WorldTile, WorldTileIndex, WorldState, WorldUndoRequest, WorldAdminUser, WorldClearBlocksResult, CommunityIdeaState, WorldPerfReport, WorldPerfReportRow, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, TopBoard, TopProfile, TopResponse, TypingLanguage, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
+import type { BuildersResponse, CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldHomePlots, WorldHomePlant, WorldHomePlaque, WorldTower, WorldRecap, WorldLastBuild, WorldHomeSettings, WorldHomeStart, WorldHomeState, WorldChunks, WorldDestroyRequest, WorldTile, WorldTileIndex, WorldState, WorldUndoRequest, WorldAdminUser, WorldClearBlocksResult, CommunityIdeaState, WorldPerfReport, WorldPerfReportRow, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, TopBoard, TopProfile, TopResponse, TypingLanguage, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
 
 /** The API client: same-origin JSON calls; the guest cookie is sent by the browser and never touched here. */
 
@@ -113,6 +113,8 @@ export const saveShowCountry = (showCountry: boolean) => send<{ showCountry: boo
 
 export const fetchChatHistory = (before?: number) => send<ChatHistory>("GET", `/api/v1/chat/history${before ? `?before=${before}` : ""}`);
 
+/** how many typists of the Speed board are slower than the caller on a layout; null = nothing to compare */
+export const fetchStanding = (lang: TypingLanguage) => send<{ faster: number } | null>("GET", `/api/v1/top/standing?lang=${lang}`);
 export const fetchStats = (days: StatsDays, lang?: TypingLanguage) => send<Stats>("GET", `/api/v1/stats?days=${days}&timezone=${encodeURIComponent(browserTimeZone())}${lang ? `&lang=${lang}` : ""}`);
 
 /** the header listens for this to reload the XP after a lesson */
@@ -136,6 +138,11 @@ export const fetchWorldChunks = (keys: ReadonlyArray<readonly [number, number]>)
 // the cacheable map (2026-12-07): the keys of tiles (never cached), then each tile under its key (kept by the browser and the edge)
 export const fetchWorldTileIndex = (tiles: ReadonlyArray<readonly [number, number]>) => send<WorldTileIndex>("GET", `/api/v1/world/tiles?tiles=${tiles.map(([tx, tz]) => `${tx}:${tz}`).join(",")}`);
 export const fetchWorldTile = (tx: number, tz: number, key: string) => send<WorldTile>("GET", `/api/v1/world/tile/${tx}/${tz}/${key}`);
+/** a tile only from this browser's own cache (a tile never changes under its key); null when it is not kept, or the browser cannot say */
+export const keptWorldTile = async (tx: number, tz: number, key: string): Promise<WorldTile | null> => {
+  const res = await fetch(`/api/v1/world/tile/${tx}/${tz}/${key}`, { cache: "only-if-cached", mode: "same-origin", headers: { Accept: "application/json" } });
+  return res.ok ? ((await res.json()) as WorldTile) : null;
+};
 export const fetchWorldChanges = (since: number) => send<WorldChanges>("GET", `/api/v1/world/changes?since=${since}`);
 export const fetchWorldBlock = (id: number) => send<WorldBlockInfo>("GET", `/api/v1/world/block/${id}`);
 // D196: name boards: the texts of boards in view, one board with what the session may do, and writing (an empty text erases)
@@ -171,6 +178,8 @@ export const fetchCommunityIdeas = () => send<{ ideas: CommunityIdeaState[]; fin
 export const fetchCommunityCells = () => send<{ id: string | null; missing: number[] }>("GET", "/api/v1/world/community-ideas/cells");
 export const communityOptOut = (id: string) => send<{ ok: true }>("POST", "/api/v1/world/community-ideas/optout", { id });
 export const communityOptIn = (id: string) => send<{ ok: true }>("POST", "/api/v1/world/community-ideas/optin", { id });
+/** D218: where the newest building of the world stands */
+export const fetchWorldLastBuild = () => send<WorldLastBuild>("GET", "/api/v1/world/last-build");
 /** D157: a lag report (sent only from the button) and the administrator's list of them */
 export const sendWorldReport = (report: WorldPerfReport) => send<{ id: string }>("POST", "/api/v1/world/report", report);
 export const worldAdminReports = () => send<{ reports: WorldPerfReportRow[] }>("GET", "/api/v1/world/admin/reports");

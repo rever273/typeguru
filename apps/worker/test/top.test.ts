@@ -120,6 +120,10 @@ describe("the projection of an account", () => {
     expect(level.wpm).toBeCloseTo(60, 1);
     expect(level.accuracy).toBe(100);
     expect((await raw(app, "GET", "/api/v1/top?board=speed", { jar })).body.rows).toHaveLength(0);
+    // a Speed row also says how many lessons its layout has, from the stored state
+    await env.DB.prepare("UPDATE leaderboard_lang SET speed_wpm = 60, speed_acc = 98, speed_at = '2026-03-02' WHERE user_id = ?1").bind(await userIdOf("early@example.test")).run();
+    const fresh = makeApp(clock, { topCache: memoryCache() });
+    expect((await raw(fresh, "GET", "/api/v1/top?board=speed&lang=en", { jar })).body.rows[0].lessons).toBe(1);
   });
 
   it("does not recreate Level when the owner is deleting or the rebuild sequence is stale", async () => {
@@ -376,6 +380,36 @@ describe("GET /api/v1/top", () => {
     expect(speed[0].open).toBe(20);
     const acc = (await raw(app, "GET", "/api/v1/top?board=accuracy")).body.rows;
     expect(acc.map((x: { wpm: number; accuracy: number }) => [x.wpm, x.accuracy])).toEqual([[45, 99], [60, 97], [60, 90], [80, 80]]);
+  });
+
+  it("tells a typist how many on the Speed board of a layout are slower, and nobody without a history", async () => {
+    const clock = start();
+    const app = makeApp(clock, { topCache: memoryCache() });
+    for (let i = 1; i <= 3; i++) await account(i, { speed_wpm: 10 * i, speed_acc: 95, speed_open: 15, speed_at: "2026-02-10T00:00:00.000Z" });
+    const at = "/api/v1/top/standing?lang=en";
+    expect((await raw(app, "GET", at)).body).toBeNull();
+    const jar = new Jar();
+    jar.set("tg_guest", "d".repeat(64));
+    await seedLessons(12, "d".repeat(64), { start: clock.ms - 10_000_000 });
+    // the seeded lessons have facts but no state yet: the statistics build it
+    await raw(app, "GET", "/api/v1/stats?days=7&timezone=UTC", { jar });
+    const mine = (await env.DB.prepare("SELECT 12000.0 * chars_correct_total / active_ms_total AS wpm FROM owner_state").first<{ wpm: number }>())!.wpm;
+    expect((await raw(app, "GET", at, { jar })).body).toEqual({ faster: [10, 20, 30].filter((v) => v < mine).length });
+    expect((await raw(app, "GET", "/api/v1/top/standing?lang=zz", { jar })).status).toBe(400);
+  });
+
+  it("does not count the caller's own older speed among the slower typists", async () => {
+    const clock = start();
+    const app = makeApp(clock, { topCache: memoryCache() });
+    for (let i = 1; i <= 2; i++) await account(i, { speed_wpm: 10 * i, speed_acc: 95, speed_open: 15, speed_at: "2026-02-10T00:00:00.000Z" });
+    const jar = await signInByEmail(app, clock, "ada@example.test");
+    const id = (await env.DB.prepare('SELECT id FROM "user" WHERE email = ?1').bind("ada@example.test").first<{ id: string }>())!.id;
+    await env.DB.prepare("INSERT OR REPLACE INTO leaderboard_lang(user_id, lang, seed, speed_wpm, speed_acc, speed_open, speed_at, hidden, updated_at) VALUES (?1, 'en', ?2, 15, 95, 15, 'x', 0, 'x')").bind(id, (await publicSeed(env as never, id))!).run();
+    const faster = async () => (await raw(app, "GET", "/api/v1/top/standing?lang=en", { jar })).body.faster;
+    expect(await faster()).toBe(1);
+    // faster than both now, while the kept speeds still hold the old 15
+    await env.DB.prepare("UPDATE leaderboard_lang SET speed_wpm = 40 WHERE user_id = ?1").bind(id).run();
+    expect(await faster()).toBe(2);
   });
 
   it("leaks no e-mail and no id, honours the country opt-out and shows no flag for an unknown country", async () => {

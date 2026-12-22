@@ -293,6 +293,7 @@
     overflow: hidden;
     display: -webkit-box;
     -webkit-line-clamp: 2;
+    line-clamp: 2;
     -webkit-box-orient: vertical;
     min-height: 1.6rem;
 }
@@ -820,7 +821,7 @@
     backdrop-filter: blur(4px);
     box-shadow: 0 4px 14px rgb(var(--shadow-rgb) / calc(35% * var(--shadow-k)));
 }
-.world-cut input[type="range"] {
+.world-cut input[type='range'] {
     writing-mode: vertical-lr;
     direction: rtl;
     height: min(32vh, 14rem);
@@ -1096,14 +1097,24 @@
     background: var(--surface);
     border: 1px solid var(--border);
     border-top: 3px solid var(--accent);
-    border-radius: .9rem;
-    padding: .95rem 1rem;
-    box-shadow: 0 6px 22px rgb(0 0 0 / .28);
+    border-radius: 0.9rem;
+    padding: 0.95rem 1rem;
+    box-shadow: 0 6px 22px rgb(0 0 0 / 0.28);
     z-index: 5;
 }
-.world-welcome p { margin: 0 0 .7rem; }
-.world-welcome-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; }
-.world-tools .world-welcome .btn { border-color: var(--border); color: var(--text); }
+.world-welcome p {
+    margin: 0 0 0.7rem;
+}
+.world-welcome-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem;
+}
+.world-tools .world-welcome .btn {
+    border-color: var(--border);
+    color: var(--text);
+}
 .world-tools .world-welcome .btn-primary {
     background: var(--accent);
     border-color: var(--accent);
@@ -1119,11 +1130,13 @@
     transform: none;
     width: min(21rem, 100%);
     text-align: left;
-    font-size: .85rem;
+    font-size: 0.85rem;
     border-top: 1px solid var(--border);
-    padding: .65rem;
+    padding: 0.65rem;
 }
-.world-welcome--idle .world-welcome-actions { justify-content: flex-start; }
+.world-welcome--idle .world-welcome-actions {
+    justify-content: flex-start;
+}
 
 /* TG_013 stages 2 and 3: the home designer and the design tried on the map */
 .world-home {
@@ -1558,7 +1571,7 @@
 .world-tools .btn:hover {
     background: rgb(var(--tint-rgb) / 0.13);
 }
-.world-admin-tools .btn[aria-pressed="true"] {
+.world-admin-tools .btn[aria-pressed='true'] {
     background: #116345;
     border-color: #68e5ae;
     color: white;
@@ -1968,7 +1981,9 @@
     background: rgb(var(--tint-rgb) / 0.025);
     border: 1px solid var(--border);
     border-radius: 0.8rem;
-    transition: border-color 0.15s, background 0.15s;
+    transition:
+        border-color 0.15s,
+        background 0.15s;
 }
 .world-designer .world-idea:hover,
 .world-designer .world-idea:focus-within {
@@ -1997,7 +2012,9 @@
 .world-designer .world-idea-text strong {
     font-size: 1.02rem;
 }
-.world-designer .world-idea { position: relative; }
+.world-designer .world-idea {
+    position: relative;
+}
 .world-idea-try {
     background: transparent;
     border: 0;
@@ -2009,7 +2026,11 @@
     color: var(--info-fg);
     font-size: 0.82rem;
 }
-.world-idea-try::after { content: ""; position: absolute; inset: 0; }
+.world-idea-try::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+}
 .world-idea-stats {
     display: grid;
     align-content: center;
@@ -2042,7 +2063,7 @@
         grid-column: 1 / -1;
         grid-template-columns: repeat(3, minmax(0, 1fr));
         overflow-wrap: anywhere;
-        gap: .55rem;
+        gap: 0.55rem;
         padding: 0.45rem 0 0;
         border-left: 0;
         border-top: 1px solid var(--border);
@@ -2130,8 +2151,13 @@ body:has(.shell-wide) .topbar {
     }
 }
 @keyframes world-album-hint {
-    0%, 100% { outline-color: transparent; }
-    50% { outline-color: var(--amber); }
+    0%,
+    100% {
+        outline-color: transparent;
+    }
+    50% {
+        outline-color: var(--amber);
+    }
 }
 .world-album {
     position: fixed;
@@ -2140,15 +2166,18 @@ body:has(.shell-wide) .topbar {
     display: grid;
     background:
         radial-gradient(ellipse at 50% 45%, rgba(255, 210, 140, 0.22), transparent 62%),
-        radial-gradient(ellipse at 50% 120%, rgba(110, 60, 140, 0.35), transparent 60%),
-        rgba(14, 10, 22, 0.78);
+        radial-gradient(ellipse at 50% 120%, rgba(110, 60, 140, 0.35), transparent 60%), rgba(14, 10, 22, 0.78);
     backdrop-filter: blur(6px);
     animation: world-album-in 0.35s ease-out;
     color: #fbefd6;
 }
 @keyframes world-album-in {
-    from { opacity: 0; }
-    to { opacity: 1; }
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
 }
 .world-album-canvas {
     position: absolute;
@@ -2172,7 +2201,9 @@ body:has(.shell-wide) .topbar {
     align-items: baseline;
     gap: 0.8rem;
     white-space: nowrap;
-    text-shadow: 0 2px 0 #5a2a12, 0 0 18px rgba(255, 190, 90, 0.35);
+    text-shadow:
+        0 2px 0 #5a2a12,
+        0 0 18px rgba(255, 190, 90, 0.35);
 }
 .world-album-title {
     font-size: 1.5rem;
@@ -2198,7 +2229,9 @@ body:has(.shell-wide) .topbar {
 }
 .world-album-dots span.on {
     background: #ffd36a;
-    box-shadow: inset 0 -2px 0 #c58f2c, 0 0 8px rgba(255, 210, 110, 0.7);
+    box-shadow:
+        inset 0 -2px 0 #c58f2c,
+        0 0 8px rgba(255, 210, 110, 0.7);
 }
 .world-album-close {
     position: absolute;
@@ -2299,9 +2332,7 @@ body:has(.shell-wide) .topbar {
     place-items: center;
     padding: 1rem;
     overflow-y: auto;
-    background:
-        radial-gradient(ellipse at 50% 35%, rgba(255, 210, 140, 0.18), transparent 60%),
-        rgba(14, 10, 22, 0.78);
+    background: radial-gradient(ellipse at 50% 35%, rgba(255, 210, 140, 0.18), transparent 60%), rgba(14, 10, 22, 0.78);
     backdrop-filter: blur(6px);
     animation: world-album-in 0.35s ease-out;
     color: #fbefd6;
@@ -2312,10 +2343,10 @@ body:has(.shell-wide) .topbar {
     padding: 1.1rem 1.25rem 0.9rem;
     border: 2px solid #c99a4a;
     border-radius: 0.5rem;
-    background:
-        repeating-linear-gradient(0deg, transparent 0 1.7rem, rgba(255, 216, 119, 0.05) 1.7rem calc(1.7rem + 1px)),
-        #2c1b10f2;
-    box-shadow: 0 6px 0 #140c06, 0 18px 40px rgba(0, 0, 0, 0.45);
+    background: repeating-linear-gradient(0deg, transparent 0 1.7rem, rgba(255, 216, 119, 0.05) 1.7rem calc(1.7rem + 1px)), #2c1b10f2;
+    box-shadow:
+        0 6px 0 #140c06,
+        0 18px 40px rgba(0, 0, 0, 0.45);
 }
 .world-explorer-head {
     display: flex;
@@ -2500,38 +2531,65 @@ body:has(.shell-wide) .topbar {
 .world-daily {
     background: color-mix(in srgb, var(--accent) 8%, var(--surface));
     border: 1px solid var(--border);
-    border-radius: .55rem;
-    font-size: .84rem;
-    padding: .45rem .6rem;
+    border-radius: 0.55rem;
+    font-size: 0.84rem;
+    padding: 0.45rem 0.6rem;
     display: grid;
-    gap: .35rem;
+    gap: 0.35rem;
 }
-.world-daily-toggle, .world-daily-actions {
+.world-daily-toggle,
+.world-daily-actions {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: .5rem;
+    gap: 0.5rem;
 }
 .world-daily-toggle {
     background: none;
     color: inherit;
     border: 0;
     cursor: pointer;
-    padding: .15rem 0;
+    padding: 0.15rem 0;
     font: inherit;
     font-weight: 600;
 }
-.world-daily-toggle span { margin-left: auto; color: var(--accent); }
-.world-daily-actions .btn { padding: .25rem .55rem; font-size: .8rem; }
-.world-daily-actions { flex-wrap: nowrap; gap: .25rem; }
-.world-daily-actions span { flex: 1; }
-.world-daily-actions .btn { padding: 0; width: 1.9rem; height: 1.9rem; }
-.world-daily-actions .pi { margin: 0; }
-.world-task-filter { white-space: normal; }
-.world-palette:has(.world-daily) { overflow-y: auto; scrollbar-width: thin; }
-.world-palette:has(.world-daily) .world-grid { min-height: 7rem; }
+.world-daily-toggle span {
+    margin-left: auto;
+    color: var(--accent);
+}
+.world-daily-actions .btn {
+    padding: 0.25rem 0.55rem;
+    font-size: 0.8rem;
+}
+.world-daily-actions {
+    flex-wrap: nowrap;
+    gap: 0.25rem;
+}
+.world-daily-actions span {
+    flex: 1;
+}
+.world-daily-actions .btn {
+    padding: 0;
+    width: 1.9rem;
+    height: 1.9rem;
+}
+.world-daily-actions .pi {
+    margin: 0;
+}
+.world-task-filter {
+    white-space: normal;
+}
+.world-palette:has(.world-daily) {
+    overflow-y: auto;
+    scrollbar-width: thin;
+}
+.world-palette:has(.world-daily) .world-grid {
+    min-height: 7rem;
+}
 @media (max-width: 760px) {
-    .world-palette:has(.world-daily) { max-height: max(40vh, 30rem); }
+    .world-palette:has(.world-daily) {
+        max-height: max(40vh, 30rem);
+    }
 }
 
 .world-ideas-list .world-goal-button {
@@ -2540,61 +2598,83 @@ body:has(.shell-wide) .topbar {
     grid-column: 1 / -1;
     justify-content: center;
     align-items: center;
-    gap: .25rem;
+    gap: 0.25rem;
     white-space: normal;
-    margin: .15rem 0 0;
-    font-size: .8rem;
-    padding: .32rem .65rem;
+    margin: 0.15rem 0 0;
+    font-size: 0.8rem;
+    padding: 0.32rem 0.65rem;
 }
-.world-goal-button[aria-pressed="true"] {
+.world-goal-button[aria-pressed='true'] {
     background: var(--ok-bg);
     color: var(--ok-fg);
     border-color: var(--ok);
 }
-.world-ideas-list li:has(.world-goal-button[aria-pressed="true"]) .world-idea { border-color: var(--accent); }
+.world-ideas-list li:has(.world-goal-button[aria-pressed='true']) .world-idea {
+    border-color: var(--accent);
+}
 
 .home-suggestions {
     border-block: 1px solid var(--border);
-    padding-block: .55rem;
-    font-size: .86rem;
+    padding-block: 0.55rem;
+    font-size: 0.86rem;
 }
 .home-suggestions summary {
     cursor: pointer;
     font-weight: 600;
 }
-.home-suggestions summary span { float: right; color: var(--accent); }
+.home-suggestions summary span {
+    float: right;
+    color: var(--accent);
+}
 .home-suggestions select {
     color: inherit;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: .45rem;
+    border-radius: 0.45rem;
     width: 100%;
-    padding: .36rem;
-    margin: .55rem 0 .3rem;
+    padding: 0.36rem;
+    margin: 0.55rem 0 0.3rem;
     font: inherit;
 }
 .yard-row {
     display: flex;
     align-items: center;
     min-height: 2rem;
-    gap: .25rem;
+    gap: 0.25rem;
 }
 .yard-row button {
     background: none;
     border: 0;
     cursor: pointer;
     font: inherit;
-    padding: .35rem;
-    border-radius: .35rem;
+    padding: 0.35rem;
+    border-radius: 0.35rem;
     color: inherit;
 }
-.yard-row button:hover { background: #8098b525; }
-.yard-row .yard-find { flex: 1; text-align: left; }
-.yard-row .yard-swap { min-width: 2rem; color: var(--muted); }
-.yard-row span { padding-inline: .35rem; color: var(--muted); }
-.yard-row .pi-check { color: var(--ok); }
-.yard-row .pi-search { color: var(--accent); }
-.yard-row i { font-size: .8rem; }
+.yard-row button:hover {
+    background: #8098b525;
+}
+.yard-row .yard-find {
+    flex: 1;
+    text-align: left;
+}
+.yard-row .yard-swap {
+    min-width: 2rem;
+    color: var(--muted);
+}
+.yard-row span {
+    padding-inline: 0.35rem;
+    color: var(--muted);
+}
+.yard-row .pi-check {
+    color: var(--ok);
+}
+.yard-row .pi-search {
+    color: var(--accent);
+}
+.yard-row i {
+    font-size: 0.8rem;
+}
 
 .world-ideas-list .world-featured .world-idea {
     border-color: var(--accent);
@@ -2723,7 +2803,7 @@ body:has(.shell-wide) .topbar {
         background: linear-gradient(to left, rgb(0 0 0 / 0.22), transparent);
     }
     .world-scroll-edge::after {
-        content: "";
+        content: '';
         position: absolute;
         top: 50%;
         left: 50%;
@@ -2761,4 +2841,260 @@ body:has(.shell-wide) .topbar {
 .world-guide::-webkit-scrollbar-thumb {
     background: #8496aa80;
     border-radius: 5px;
+}
+
+/* D218: the workspace on every screen. The panels over the map are placed by measured sizes (useStageLayout.ts sets --tools-h, --stack-w,
+   --corner-w and the two classes), so a bar that wraps into two rows is never covered. */
+.world-stage .world-left-stack,
+.world-stage .world-help,
+.world-stage .world-undo {
+    bottom: calc(var(--tools-h, 2.8rem) + 1.1rem);
+}
+.world-stage .world-left-stack {
+    max-height: calc(100% - var(--tools-h, 2.8rem) - 4.6rem);
+}
+.world-stage .world-tools .world-undo {
+    bottom: calc(100% + 0.5rem);
+}
+/* room for both in one row: the panels stand beside the tools, and the tools centre in what is left */
+.world-stage.world-stack-beside .world-left-stack {
+    bottom: 0.6rem;
+    max-height: calc(100% - 4.4rem);
+}
+.world-stage.world-stack-beside .world-tools {
+    left: calc(var(--stack-w) + 1.2rem);
+}
+/* the note at the top, where its middle place would cover the buttons of the corner */
+.world-stage.world-note-side .world-guest {
+    left: auto;
+    right: 0.4rem;
+    transform: none;
+    max-width: calc(100% - var(--corner-w) - 1.6rem);
+}
+.world-guide-head {
+    padding-block: 0.1rem;
+}
+
+/* smaller buttons: the corner, the points and the way to practice */
+.world-admin-tools {
+    gap: 0.1rem;
+    padding: 0.2rem;
+}
+.world-admin-tools .btn {
+    min-height: 0;
+    padding: 0.28rem 0.5rem;
+    font-size: 1rem;
+}
+.world-wallet .btn {
+    min-height: 0;
+    padding-block: 0.28rem;
+}
+.world-points strong {
+    line-height: 1.2;
+}
+
+/* the palette: more room for the blocks */
+.world-palette {
+    gap: 0.4rem;
+}
+.world-mode,
+.world-collapse {
+    min-height: 0;
+    padding-block: 0.28rem;
+}
+.world-search {
+    padding-block: 0.25rem;
+}
+.world-recent {
+    flex: none;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-bottom: 0.2rem;
+    scrollbar-width: thin;
+    scrollbar-color: #8496aa80 transparent;
+    overscroll-behavior-x: contain;
+}
+.world-chip {
+    flex: none;
+    width: 2rem;
+    height: 2rem;
+}
+.world-palette:has(.world-daily) .world-grid {
+    min-height: 12rem;
+}
+@media (min-width: 761px) {
+    .world-palette,
+    .world-stage {
+        height: calc(100dvh - var(--topbar-h, 4.25rem) - 7.9rem);
+        min-height: 24rem;
+    }
+}
+@media (max-height: 820px) and (min-width: 761px) {
+    .world-palette,
+    .world-stage {
+        height: calc(100dvh - var(--topbar-h, 4.25rem) - 4.4rem);
+        min-height: 24rem;
+    }
+    .world-card {
+        gap: 0;
+        padding: 0.2rem 0.15rem;
+    }
+    .world-card img,
+    .world-icon-empty {
+        width: 2.5rem;
+        height: 2.5rem;
+    }
+    .world-card-name {
+        min-height: 0;
+    }
+    /* the groups' names give their lines to the blocks; the tabs flow together */
+    .world-palette .world-cats {
+        flex-flow: row wrap;
+        max-height: 5.4rem;
+    }
+    .world-cat-group,
+    .world-cat-row {
+        display: contents;
+    }
+    .world-cat-group-name {
+        display: none;
+    }
+}
+/* a low window (a small laptop, a tablet on its side): the tabs in one row that scrolls sideways */
+@media (max-height: 700px) and (min-width: 761px) {
+    .world-palette {
+        gap: 0.3rem;
+        padding: 0.45rem;
+    }
+    .world-palette .world-cats {
+        flex-flow: row nowrap;
+        flex: none;
+        max-height: none;
+        overflow-x: auto;
+        overflow-y: hidden;
+        padding-bottom: 0.2rem;
+    }
+    .world-palette .world-cat {
+        flex: none;
+        white-space: nowrap;
+    }
+    .world-palette .world-chip {
+        width: 1.75rem;
+        height: 1.75rem;
+    }
+    .world-palette .world-daily {
+        padding: 0.2rem 0.5rem;
+        gap: 0.1rem;
+    }
+    .world-palette .world-daily-actions .btn {
+        width: 1.6rem;
+        height: 1.6rem;
+        min-height: 0;
+    }
+}
+/* a one-row list inside never widens the page's column */
+.world-main > * {
+    min-width: 0;
+}
+.world-mode,
+.world-search {
+    font-size: 0.92rem;
+    line-height: 1.35;
+}
+/* a narrow map (a phone, a tablet beside the palette): icons only in the corner, a small note */
+@container (max-width: 46rem) {
+    .world-admin-tools .world-tool-label {
+        display: none;
+    }
+    .world-admin-tools .btn {
+        padding: 0.35rem 0.5rem;
+    }
+    .world-guest {
+        gap: 0.5rem;
+        padding: 0.3rem 0.4rem 0.3rem 0.6rem;
+        font-size: 0.8rem;
+        line-height: 1.25;
+    }
+    .world-guest .btn {
+        min-height: 0;
+        padding: 0.25rem 0.6rem;
+        font-size: 0.8rem;
+    }
+}
+/* the bars over the map are one surface: their buttons stay flat (the shared button has a gradient and a shadow) */
+.world-tools .btn:not(.world-ideas-main, .btn-primary),
+.world-admin-tools .btn {
+    background-image: none;
+    box-shadow: none;
+}
+
+/* D221: every box of the World has the shape of its buttons (.btn: 0.8rem and 0.35rem by turns). A bar that hugs its buttons is rounder by its
+   padding, so its corners run parallel to theirs. */
+.world-tool-group,
+.world-admin-tools {
+    border-radius: 1rem 0.55rem;
+}
+.world-stage,
+.world-palette {
+    border-radius: 1.1rem 0.5rem;
+}
+.world-details,
+.world-empty,
+.world-guest,
+.world-help,
+.world-warn,
+.world-notice,
+.world-status,
+.world-tip,
+.world-admin,
+.world-cut,
+.world-minimap,
+.world-ideas,
+.world-welcome,
+.world-try,
+.world-guide,
+.world-home-card,
+.world-recap-tour,
+.world-daily,
+.world-community-card {
+    border-radius: 0.9rem 0.45rem;
+}
+.world-minimap canvas {
+    border-radius: 0.65rem 0.25rem;
+}
+.world-mode,
+.world-collapse,
+.world-search,
+.world-card,
+.world-chip,
+.world-idea {
+    border-radius: 0.7rem 0.3rem;
+}
+
+/* D221: a narrow map (a phone): the three groups of tools share one row, the buttons share its width */
+@container (max-width: 36rem) {
+    .world-tools {
+        flex-wrap: nowrap;
+        gap: 0.25rem;
+    }
+    .world-tools .world-ideas-main .world-tool-label {
+        display: none;
+    }
+    .world-tool-group {
+        flex: 0 1 auto;
+        min-width: 0;
+        padding: 0.15rem;
+        border-radius: 0.9rem 0.45rem;
+    }
+    .world-tools .world-tool-group .btn {
+        flex: 0 1 auto;
+        width: 2.1rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 0;
+        height: 2.1rem;
+        padding: 0;
+    }
 }

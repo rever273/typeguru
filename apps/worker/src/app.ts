@@ -4,7 +4,7 @@ import { layoutRecord, PracticeSettingsUpdateSchema, RecommendationActionSchema,
 import { currentKeysOf, issuedTrainingTargets, recommendTraining, trainingConfiguration, TRAINING_POLICY, type OwnerState } from "@typeguru/core";
 import { providerAvatar } from "./avatar.js";
 import { ArrivalSchema, checkDisplayName, DeleteAccountRequestSchema, ProfileUpdateSchema, StatsDaysSchema, TypingAbortRequestSchema, TypingKeysCompleteRequestSchema, TypingSettingsSchema, TYPING_KEYS_STATE_RULES_VERSION, TYPING_KEYS_XP_VERSION, type TypingKeysResult, type TypingKeyToken, type TypingLanguage, TypingLanguageSchema, type TypingTestResult, type TypingTestStartResponse } from "@typeguru/contracts";
-import { abortCounters, completeLessonFrom, completeTest, planTestTokens, lessonText, dailyDelta, emptyState, filterReportKeySpeeds, isValidTimeZone, keysOverviewFrom, LessonRuleError, levelFromTotal, planLessonFrom, STATE_FORMAT_VERSION, statsFrom, STATS_LESSONS, windowStart } from "@typeguru/core";
+import { abortCounters, completeLessonFrom, completeTest, planTestTokens, lessonText, dailyDelta, emptyState, filterReportKeySpeeds, isValidTimeZone, keysOverviewFrom, LessonRuleError, levelFromTotal, localDateIn, planLessonFrom, STATE_FORMAT_VERSION, statsFrom, STATS_LESSONS, windowStart } from "@typeguru/core";
 import type { ZodType } from "zod";
 import { ApiError } from "./errors.js";
 import { getAuth } from "./auth.js";
@@ -30,6 +30,7 @@ import { legacyOpenedLetters, packReport, unpackReport } from "./packReport.js";
 import { defaultRebuild, loadState, resolveState } from "./ownerState.js";
 import { answerRecommendation, claimRecommendation, mergeSettings, settingsRevision, trainingFreshAfter, updatePracticeSettings } from "./trainingSettings.js";
 import {
+  dayActiveStatement,
   abortLessonStatement,
   activeOf,
   addDailyStatement,
@@ -482,7 +483,9 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
     for (let attempt = 0; ; attempt++) {
       c.set("lessonSaveStage", "lookup");
       // one round trip: the lesson (of this owner only), the settings, the owner's state and the latest completed lesson (consistency check)
-      const { owner, results: [found, settingsRows, stateRows, latest] } = await readBatch(c, (o) => [lessonStatement(s, o, id), settingsStatement(s, o), stateStatement(s, o, { pick: "lesson", id }, parts), latestCompletedStatement(s, o, { pick: "lesson", id })]);
+      // today's active time over all layouts, for the daily goal and the minute marks after the lesson
+      const today = localDateIn(timeZone, deps.now());
+      const { owner, results: [found, settingsRows, stateRows, latest, todayRows] } = await readBatch(c, (o) => [lessonStatement(s, o, id), settingsStatement(s, o), stateStatement(s, o, { pick: "lesson", id }, parts), latestCompletedStatement(s, o, { pick: "lesson", id }), dayActiveStatement(s, o, today)]);
       if (!owner) throw notFound();
       const row = found!.results[0];
       if (!row) throw notFound();
@@ -510,6 +513,7 @@ export function createApp(overrides: Partial<Deps> = {}): Hono<AppEnv> {
       const statements = [completeLessonStatement(s, owner, done.record, done.localDay), insertXpStatement(s, owner, deps.newId(), id, done.xp, done.record.endedAt, TYPING_KEYS_XP_VERSION), ...worldAwardStatements(s, owner, lessonText(active.tokens).length, now), ...communityQueueStatements(s, owner, lessonText(active.tokens).length, now)];
       // totals of a state still being rebuilt are partial: no records or milestones from them
       if (resolved.rebuilding) delete done.result.highlights;
+      else if (done.result.highlights && done.localDay === today) done.result.highlights.todayActiveMs = Number(todayRows!.results[0]?.ms ?? 0) + done.record.activeMs;
       const report = await packReport(JSON.stringify(done.result));
       // while the state is being rebuilt it is not written (the rebuild folds this lesson later, it ended after the cursor and the rebuild
       // cannot finish while the lesson is active); only its report is kept, and a trigger refuses the batch if the rebuild finished first

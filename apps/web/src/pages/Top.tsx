@@ -129,7 +129,7 @@ const entryText = (board: TopBoard, v: number, unit: SpeedUnit): string =>
           ? i18n.t('top.entrySpeed', { value: topSpeed(v, unit) })
           : i18n.t('top.entryAccuracy', { value: v.toFixed(1) });
 
-type SortColumn = 'rank' | 'name' | 'langs' | 'level' | 'xp' | 'wpm' | 'accuracy' | 'open';
+type SortColumn = 'rank' | 'name' | 'langs' | 'level' | 'xp' | 'wpm' | 'accuracy' | 'lessons' | 'open';
 type Sort = { column: SortColumn; ascending: boolean };
 
 const rankSort: Sort = { column: 'rank', ascending: true };
@@ -286,6 +286,7 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
             {board === 'level' && <td>{r.xp}</td>}
             <td>{topSpeed(r.wpm, unit, false)}</td>
             <td>{r.accuracy === null ? '—' : `${r.accuracy.toFixed(1)}%`}</td>
+            {withOpen && <td data-testid="top-lessons">{r.lessons ?? '—'}</td>}
             {withOpen && <td>{r.open ?? '—'}</td>}
         </tr>
     );
@@ -366,7 +367,7 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
             )}
             {data && data.rows.length > 0 && (
                 <div className="card top-table-card">
-                    <table className="data-table top-table">
+                    <table className={withOpen ? 'data-table top-table top-table-wide' : 'data-table top-table'}>
                         <thead>
                             <tr>
                                 {header('rank', '#')}
@@ -376,6 +377,7 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
                                 {board === 'level' && header('xp', 'XP')}
                                 {header('wpm', unit.toUpperCase())}
                                 {header('accuracy', t('common.accuracy'))}
+                                {withOpen && header('lessons', t('top.lessons'))}
                                 {withOpen && header('open', t('top.openKeys'), t('top.openKeysTip'))}
                             </tr>
                         </thead>

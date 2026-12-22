@@ -1553,6 +1553,7 @@ body.typing-focus:has(.keys-game) .lesson-progress-spark {
 }
 /* the help and share buttons next to a block title: quiet icon buttons, not filled ones */
 .training-heading .btn {
+    box-shadow: none;
     display: inline-grid;
     place-items: center;
     width: 2.25rem;

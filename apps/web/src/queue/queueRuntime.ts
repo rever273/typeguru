@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import * as api from "../api";
 import type { Me } from "../api";
+import { adoptMarks } from "../components/cheers";
 import { indexedDbStorage } from "./indexedDbStorage";
 import { classifyFailure, localSummary, ResultQueue, type LocalSummary, type QueueItem } from "./resultQueue";
 
@@ -35,6 +36,7 @@ async function run(pageLoad: boolean, force = false): Promise<void> {
 
 /** called whenever `/me` has been read: binds the queue to the identity, tries what waits for the page load once, clears away old items */
 function setIdentity(me: Me): void {
+  adoptMarks(me.ownerTag, me.mergedTags);
   active = new Set([me.ownerTag, ...me.mergedTags].filter((t): t is string => Boolean(t)));
   const first = !pageLoadDone;
   pageLoadDone = true;

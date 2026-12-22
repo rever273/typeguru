@@ -2,7 +2,8 @@
  * The colour theme: dark (the default) or light, kept in this browser. The page gets `data-theme` on <html>; the palette of each
  * theme is a set of named colours in styles/01-base.css. public/theme.js sets the saved theme before the first paint.
  */
-export const THEMES = ["dark", "light"] as const;
+/** in the order Settings lists them; the default is dark */
+export const THEMES = ["light", "dark"] as const;
 export type Theme = (typeof THEMES)[number];
 
 const STORAGE_KEY = "tg_theme";

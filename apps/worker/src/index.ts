@@ -3,6 +3,7 @@ import { createApp } from "./app.js";
 import { getAuth } from "./auth.js";
 import { runCleanup } from "./cleanup.js";
 import { runCommunity } from "./community.js";
+import { advanceIdeas } from "./worldCommunityIdeas.js";
 import { runLetters } from "./worldLetters.js";
 import type { Env } from "./env.js";
 import { outsideFetch } from "./mail.js";
@@ -31,7 +32,18 @@ export default {
     // D168: every minute, the shared monument takes the queued lessons (the daily jobs below run only on their own schedule)
     if (controller.cron === COMMUNITY_CRON) {
       const now = new Date();
-      await runCommunity(new Store(e.DB, e), now);
+      // each job on its own: one that fails waits for its next run and holds up none of the others
+      try {
+        await runCommunity(new Store(e.DB, e), now);
+      } catch (error) {
+        console.error(JSON.stringify({ community: "run failed", error: String(error).slice(0, 200) }));
+      }
+      // D215: the queue of community buildings goes on if it stands still
+      try {
+        await advanceIdeas(new Store(e.DB, e), now.toISOString());
+      } catch (error) {
+        console.error(JSON.stringify({ communityIdeas: "run failed", error: String(error).slice(0, 200) }));
+      }
       // TG_014: every five minutes the new lessons of home owners become letters around their homes (a failure waits for the next run)
       if (now.getUTCMinutes() % 5 === 0) {
         try {

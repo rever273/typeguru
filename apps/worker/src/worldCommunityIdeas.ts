@@ -1,6 +1,6 @@
 import type { Context, Hono } from "hono";
 import { CommunityOptOutRequestSchema, type CommunityIdeaState } from "@typeguru/contracts";
-import { communityBuild, communityArea, communityBlueprint, communityColumns, communityPlaced, communityVerdict, communityWant, inCommunityArea, chunkOf, type CommunityBlueprint, type CommunityOrigin } from "@typeguru/core";
+import { communityBuild, communityArea, communityIslandRuns, communityBlueprint, communityColumns, communityPlaced, communityVerdict, communityWant, inCommunityArea, chunkOf, type CommunityBlueprint, type CommunityOrigin } from "@typeguru/core";
 import type { ZodType } from "zod";
 import { ApiError } from "./errors.js";
 import { hit, LIMITS } from "./limits.js";
@@ -14,9 +14,16 @@ import type { AppEnv, Deps } from "./types.js";
  * inside the area of an active one are checked here (the trigger of world_actions stays as it is: changing a trigger changes the schema
  * the deploy check pins). Progress is counted by the server from the blocks that stand, after every change inside the area; the page only
  * reads the stored number (one small row), never counts.
+ *
+ * D215: the blueprints are a queue (community_ideas.ord). One is 'active'; the 'waiting' ones keep their island's columns in
+ * community_reserved (the trigger refuses any change there). The batch that writes a finish activates the next one and frees its columns.
  */
 
 const n = (v: unknown): number => Number(v ?? 0);
+/** how close to the total the count is checked against the blocks that stand */
+const NEAR_END = 20;
+/** how often the cron counts a nearly finished blueprint again (a count reads its area) */
+const RECOUNT_MINUTES = 5;
 
 export interface ActiveIdea {
   blueprint: CommunityBlueprint;
@@ -35,6 +42,40 @@ export async function allIdeas(s: Store): Promise<Array<ActiveIdea & { active: b
     const blueprint = communityBlueprint(String(r.id));
     return blueprint ? [{ blueprint, origin: { x: n(r.x), z: n(r.z) }, active: r.status === "active" }] : [];
   });
+}
+
+/**
+ * D215: activates the first waiting blueprint when none is active, and frees its island. Both statements decide from the table itself, so
+ * running them twice (two builders finishing at once, the cron) activates exactly one. The delete scans community_reserved, so these run
+ * only when a building is finished or the queue stands still.
+ */
+const activationStatements = (s: Store): D1PreparedStatement[] => [
+  s.prepare(
+    `UPDATE community_ideas SET status = 'active' WHERE id = (SELECT id FROM community_ideas WHERE status = 'waiting' ORDER BY ord LIMIT 1)
+       AND NOT EXISTS (SELECT 1 FROM community_ideas WHERE status = 'active')`,
+  ),
+  s.prepare("DELETE FROM community_reserved WHERE slug IN (SELECT id FROM community_ideas WHERE status = 'active')"),
+];
+
+/**
+ * The cron's look at the queue (a few rows): starts the next blueprint when none is active (a migration or an older release finished the last
+ * one), and counts an active one that was never counted (a blueprint over blocks that already stand starts with them). Near the end it is
+ * counted again every few minutes: the count after the last block may have failed (or an older release had none), and with every cell full
+ * nobody could ask for another. Once an hour it is counted whatever the stored number says: steps lost one by one, or blocks built under an
+ * older release that did not know the building, could leave the number too low to ever come near the end.
+ */
+export async function advanceIdeas(s: Store, nowIso: string): Promise<void> {
+  const rows = (await s.prepare("SELECT id, status, placed, counted_rev FROM community_ideas WHERE status IN ('active', 'waiting')").all<Record<string, unknown>>()).results;
+  const active = rows.find((r) => r.status === "active");
+  if (!active && !rows.length) return;
+  if (active && n(active.counted_rev) > 0) {
+    const minute = new Date(nowIso).getUTCMinutes();
+    if (minute % RECOUNT_MINUTES !== 0) return;
+    const total = communityBlueprint(String(active.id))?.total;
+    if (total === undefined || (minute !== 0 && n(active.placed) < total - NEAR_END)) return;
+  }
+  if (!active) await s.batch(activationStatements(s));
+  for (const i of await activeIdeas(s)) await recountIdea(s, i, nowIso);
 }
 
 /** the blueprints whose area holds a column */
@@ -71,11 +112,11 @@ export async function recountIdea(s: Store, idea: ActiveIdea, nowIso: string): P
     const done = await recountOnce(s, idea, nowIso, a, chunks);
     if (done !== null) return done;
   }
-  // the world kept changing under the count: the idea stays active and the next change near its end counts again
+  // blocks of the area kept going under the count: the idea stays active, and those removals' own changes count again
   return { placed: idea.blueprint.blocks.length - 1, done: false };
 }
 
-/** one count; null when the world changed between the read and the write (the finish is then not written and the count is made again) */
+/** one count; null when a block of the area went between the read and the write (the finish is then not written and the count is made again) */
 async function recountOnce(s: Store, idea: ActiveIdea, nowIso: string, a: { x0: number; z0: number; x1: number; z1: number }, chunks: (lo: number, hi: number) => string): Promise<{ placed: number; done: boolean } | null> {
   const [meta, rows] = await s.batch([
     s.prepare("SELECT revision FROM world_meta WHERE id = 1"),
@@ -86,8 +127,10 @@ async function recountOnce(s: Store, idea: ActiveIdea, nowIso: string, a: { x0: 
   const total = idea.blueprint.blocks.length;
   // a finished building is locked like a finished monument: the columns of its blocks are reserved for good (the trigger refuses any change
   // there, an administrator's too); the land round it is ordinary again
-  // the finish is written only while the world is still at the revision the blocks were read at: a removal in between would lock a hole
-  const same = "(SELECT revision FROM world_meta WHERE id = 1) = ?3";
+  // the finish is written only while no block of the area went after the revision the blocks were read at: a removal in between would lock a
+  // hole. Only removals inside the area count (a build cannot empty a cell, and changes elsewhere in the world must not hold the finish off:
+  // a busy world would leave a complete idea active for good); the actions after the read are a short range of the primary key
+  const same = "NOT EXISTS (SELECT 1 FROM world_actions WHERE id > ?3 AND kind IN ('destroy', 'undo') AND x BETWEEN ?6 AND ?7 AND z BETWEEN ?8 AND ?9)";
   await s.batch([
     s.prepare(
       `UPDATE community_ideas SET placed = ?2, counted_rev = ?3, cells_ver = cells_ver + 1,
@@ -98,21 +141,27 @@ async function recountOnce(s: Store, idea: ActiveIdea, nowIso: string, a: { x0: 
       n(meta!.results[0]?.revision),
       total,
       nowIso,
+      a.x0,
+      a.x1,
+      a.z0,
+      a.z1,
     ),
     s.prepare(
       "INSERT OR IGNORE INTO community_reserved(x, z, slug) SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), ?1 FROM json_each(?2) WHERE EXISTS (SELECT 1 FROM community_ideas WHERE id = ?1 AND status = 'done')",
       idea.blueprint.id,
       JSON.stringify(communityColumns(idea.blueprint, idea.origin)),
     ),
+    ...(placed >= total ? activationStatements(s) : []),
   ]);
   if (placed < total) return { placed, done: false };
   const row = await s.prepare("SELECT status FROM community_ideas WHERE id = ?1", idea.blueprint.id).first<Record<string, unknown>>();
-  return row?.status === "done" ? { placed, done: true } : null;
+  if (row?.status !== "done") return null;
+  // the next one of the queue is counted at once
+  for (const next of await activeIdeas(s)) if (next.blueprint.id !== idea.blueprint.id) await recountIdea(s, next, nowIso);
+  return { placed, done: true };
 }
 
 /** a block that appeared (+1) or went (-1) */
-/** how close to the total the count is checked against the blocks that stand */
-const NEAR_END = 20;
 
 export interface IdeaChange {
   x: number;
@@ -175,7 +224,8 @@ export function communityIdeaRoutes(app: Hono<AppEnv>, deps: Deps, smallBody: <T
     const s = c.get("store");
     const owner = await readOwner(c);
     const [ideas, left] = await s.batch([
-      s.prepare("SELECT id, x, z, placed, status FROM community_ideas WHERE status IN ('active', 'done')"),
+      // the same order as the cells route (the oldest active idea first): the page shows the first one and asks for its cells
+      s.prepare("SELECT id, x, z, placed, status FROM community_ideas WHERE status IN ('active', 'done') ORDER BY created_at, id"),
       s.prepare("SELECT idea_id FROM community_idea_optout WHERE owner_id = ?1", owner ?? ""),
     ]);
     const out = new Set(left!.results.map((r) => String(r.idea_id)));
@@ -184,7 +234,7 @@ export function communityIdeaRoutes(app: Hono<AppEnv>, deps: Deps, smallBody: <T
     const finished = ideas!.results.flatMap((r) => (r.status === "done" ? [{ id: String(r.id), x: n(r.x), z: n(r.z) }] : []));
     const list: CommunityIdeaState[] = ideas!.results.filter((r) => r.status === "active").flatMap((r) => {
       const bp = communityBlueprint(String(r.id));
-      return bp ? [{ id: bp.id, x: n(r.x), z: n(r.z), total: bp.blocks.length, placed: Math.min(n(r.placed), bp.blocks.length), optedOut: out.has(bp.id) }] : [];
+      return bp ? [{ id: bp.id, x: n(r.x), z: n(r.z), total: bp.total, placed: Math.min(n(r.placed), bp.total), optedOut: out.has(bp.id) }] : [];
     });
     c.header("Cache-Control", "private, no-store");
     return c.json({ ideas: list, finished });
@@ -199,7 +249,7 @@ export function communityIdeaRoutes(app: Hono<AppEnv>, deps: Deps, smallBody: <T
     const ip = c.req.header("CF-Connecting-IP");
     if (ip && !(await hit(s, LIMITS.communityCellsPerIp, ip, deps.now().getTime(), c.env.BETTER_AUTH_SECRET))) throw new ApiError(429, "RATE_LIMITED", "Too many requests. Try again later.");
     c.header("Cache-Control", "public, max-age=60");
-    const row = await s.prepare("SELECT id, x, z, cells_ver FROM community_ideas WHERE status = 'active' ORDER BY created_at LIMIT 1").first<Record<string, unknown>>();
+    const row = await s.prepare("SELECT id, x, z, cells_ver FROM community_ideas WHERE status = 'active' ORDER BY created_at, id LIMIT 1").first<Record<string, unknown>>();
     const blueprint = row && communityBlueprint(String(row.id));
     if (!row || !blueprint) return c.json({ id: null, missing: [] });
     const key = `https://cache.typeguru.invalid/community-cells/${blueprint.id}/${n(row.x)}/${n(row.z)}/${n(row.cells_ver)}`;
@@ -249,10 +299,16 @@ export function communityIdeaRoutes(app: Hono<AppEnv>, deps: Deps, smallBody: <T
   });
 }
 
-/** does the area of an idea (at its place) meet a rectangle: a home's plot, a monument's zone, the tower's site */
+/**
+ * does a rectangle (a home's plot) take a column of an idea's island: the island is what the idea keeps, the same rule as the page's
+ * (inCommunityNoGo); the sea in the corners of the island's bounding rectangle stays free (owner's decision, 2026-12-22)
+ */
 export function overlapsIdea(id: string, ox: number, oz: number, x0: number, z0: number, x1: number, z1: number): boolean {
   const bp = communityBlueprint(id);
   if (!bp) return false;
-  const a = communityArea(bp, { x: ox, z: oz });
-  return a.x0 <= x1 && a.x1 >= x0 && a.z0 <= z1 && a.z1 >= z0;
+  const o = { x: ox, z: oz };
+  const a = communityArea(bp, o);
+  if (a.x0 > x1 || a.x1 < x0 || a.z0 > z1 || a.z1 < z0) return false;
+  // from the island runs: the blueprint is not drawn for this
+  return communityIslandRuns(id, o).some(([z, left, right]) => z >= z0 && z <= z1 && left <= x1 && right >= x0);
 }

@@ -70,6 +70,11 @@ describe("lesson model data", () => {
     expect(mixed.filter((token) => token.kind === 'pseudo').length).toBeLessThan(190);
     const sparse = { letters: new Set(data.lettersByFrequency.slice(0, 6)), focused: null };
     expect(keyLessonText([], new Set(), data.model, sparse, 20, seeded(32), 0)).toHaveLength(20);
+    // two fitting words would only repeat each other: at 0 % marked pseudo-words fill in
+    const two = keyLessonText(["ten", "net"], new Set(["ten", "net"]), data.model, { letters: new Set(["e", "n", "t", "a", "i", "s"]), focused: null }, 80, seeded(33), 0);
+    expect(two).toHaveLength(80);
+    expect(two.filter((t) => t.kind === "pseudo").length).toBeGreaterThan(40);
+    expect(two.every((t) => (t.kind === "word") === (t.text === "ten" || t.text === "net"))).toBe(true);
   });
 });
 

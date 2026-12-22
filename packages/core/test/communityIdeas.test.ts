@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockType, buildShapeError, COMMUNITY_BLUEPRINTS, COMMUNITY_HOME, communityBlueprint, communityBlocks, communityPlaced, communityVerdict, communityWant, placementError, type MapView } from "../src/index.js";
+import { blockType, buildShapeError, COMMUNITY_BLUEPRINTS, COMMUNITY_HOME, communityArea, communityBlueprint, communityIslandRuns, communityBlocks, communityPlaced, communityVerdict, communityWant, placementError, type MapView } from "../src/index.js";
 
 describe("community blueprints (D211)", () => {
   for (const bp of COMMUNITY_BLUEPRINTS) {
@@ -34,7 +34,8 @@ describe("community blueprints (D211)", () => {
       }
     });
 
-    it(`${bp.id}: nothing floats: every block has a block or land directly below it, with two explicit exceptions`, () => {
+    // D215: the lighthouse was drawn with this stricter rule; the later buildings have balconies and overhangs (the layer test holds them)
+    if (bp.id === "lighthouse") it(`${bp.id}: nothing floats: every block has a block or land directly below it, with two explicit exceptions`, () => {
       const at = new Map(bp.blocks.map((k) => [`${k.x},${k.y},${k.z}`, k]));
       const land = new Set(bp.island.map((l) => `${l.x},${l.z}`));
       const below = (k: { x: number; y: number; z: number }): boolean => (k.y === 1 ? land.has(`${k.x},${k.z}`) : at.has(`${k.x},${k.y - 1},${k.z}`));
@@ -66,22 +67,27 @@ describe("community blueprints (D211)", () => {
       for (const k of bp.blocks) if (!ATTACHED.has(k.type)) expect(below(k), `${k.type} ${k.x},${k.y},${k.z}`).toBe(true);
     });
 
-    it(`${bp.id}: can be built in some order under the placement rules of the world`, () => {
-      const placed = new Map<string, string>();
-      for (const l of bp.island) placed.set(`${l.x + o.x},0,${l.z + o.z}`, l.type);
-      const map: MapView = { land: placed.size, has: (x, y, z) => placed.has(`${x},${y},${z}`), typeAt: (x, y, z) => placed.get(`${x},${y},${z}`), rotAt: () => 0 };
-      let todo = communityBlocks(bp, o).sort((a, b) => a.y - b.y);
-      // a block that cannot go yet waits for the next round (the people building it choose the order)
-      for (let round = 0; round < 80 && todo.length; round++) {
-        const wait: typeof todo = [];
-        for (const b of todo) {
-          if (placementError(map, b.type, b.x, b.y, b.z, b.rot)) wait.push(b);
-          else placed.set(`${b.x},${b.y},${b.z}`, b.type);
+    it(`${bp.id}: can be built layer by layer under the placement rules of the world`, () => {
+      const placed = new Map<string, { type: string; rot: number }>();
+      for (const l of bp.island) placed.set(`${l.x + o.x},0,${l.z + o.z}`, { type: l.type, rot: 0 });
+      const map: MapView = { land: placed.size, has: (x, y, z) => placed.has(`${x},${y},${z}`), typeAt: (x, y, z) => placed.get(`${x},${y},${z}`)?.type, rotAt: (x, y, z) => placed.get(`${x},${y},${z}`)?.rot ?? 0 };
+      const all = communityBlocks(bp, o);
+      const unbuilt: string[] = [];
+      for (const level of [...new Set(all.map((b) => b.y))].sort((a, b) => a - b)) {
+        let todo = all.filter((b) => b.y === level);
+        // within a layer the people choose the order: a block that cannot go yet waits for its neighbour
+        while (todo.length) {
+          const wait: typeof todo = [];
+          for (const b of todo) {
+            if (placementError(map, b.type, b.x, b.y, b.z, b.rot)) wait.push(b);
+            else placed.set(`${b.x},${b.y},${b.z}`, { type: b.type, rot: b.rot });
+          }
+          if (wait.length === todo.length) break;
+          todo = wait;
         }
-        if (wait.length === todo.length) break;
-        todo = wait;
+        for (const b of todo) unbuilt.push(`${b.type} ${b.x},${b.y},${b.z}: ${placementError(map, b.type, b.x, b.y, b.z, b.rot)}`);
       }
-      expect(todo.map((b) => `${b.type} ${b.x},${b.y},${b.z}: ${placementError(map, b.type, b.x, b.y, b.z, b.rot)}`).slice(0, 5)).toEqual([]);
+      expect(unbuilt.slice(0, 5)).toEqual([]);
     });
 
     it(`${bp.id}: the verdict accepts exactly the blueprint's block in its cell and nothing else inside the area`, () => {
@@ -110,6 +116,16 @@ describe("community blueprints (D211)", () => {
       expect(communityPlaced(bp, o, at)).toBe(blocks.length - 2);
     });
   }
+
+  it("has the island runs the Worker serves equal to the islands (npm run community:land), and no two places overlap", () => {
+    const boxes = COMMUNITY_BLUEPRINTS.map((bp) => communityArea(bp, COMMUNITY_HOME[bp.id]!));
+    for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) expect(a.x0 > b.x1 || b.x0 > a.x1 || a.z0 > b.z1 || b.z0 > a.z1).toBe(true);
+    for (const bp of COMMUNITY_BLUEPRINTS) {
+      const cells = communityIslandRuns(bp.id, { x: 0, z: 0 }).flatMap(([z, x0, x1]) => Array.from({ length: x1 - x0 + 1 }, (_, i) => `${x0 + i},${z}`));
+      expect(bp.total).toBe(bp.blocks.length);
+      expect(cells.sort()).toEqual(bp.island.map((l) => `${l.x},${l.z}`).sort());
+    }
+  });
 
   it("is a registry: ids are unique and every blueprint has its first place", () => {
     expect(new Set(COMMUNITY_BLUEPRINTS.map((b) => b.id)).size).toBe(COMMUNITY_BLUEPRINTS.length);

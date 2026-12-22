@@ -116,7 +116,8 @@ export const inClosedZone = (x: number, z: number): boolean => zones.some((r) =>
 export const restrictionOf = (reserved: (x: number, z: number) => boolean, adminOn: boolean, op: { kind: "build" | "destroy"; x: number; y: number; z: number; type?: string }): Restriction | null => {
   const bp = active && communityBlueprint(active.id);
   return restrictionAt(
-    { reserved: (x, z) => reserved(x, z) || finished.has(`${x},${z}`), zones, ideas: bp && !adminOn ? [{ blueprint: bp, origin: active! }] : [] },
+    // D215: the land list is read once a page, so it may still hold the island that was waiting until now: the active idea's own rules apply there
+    { reserved: (x, z) => (reserved(x, z) && !inActiveCommunity(x, z)) || finished.has(`${x},${z}`), zones, ideas: bp && !adminOn ? [{ blueprint: bp, origin: active! }] : [] },
     op,
   );
 };

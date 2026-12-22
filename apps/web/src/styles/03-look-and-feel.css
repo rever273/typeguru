@@ -8,9 +8,13 @@
 }
 .btn:hover:not(:disabled) {
     border-color: var(--accent);
+    filter: brightness(1.08);
+}
+:root[data-theme='light'] .btn:hover:not(:disabled) {
+    filter: brightness(0.97);
 }
 .btn-primary:hover:not(:disabled) {
-    background: var(--accent-strong);
+    background-color: var(--accent-strong);
     border-color: var(--accent-strong);
     color: #fff;
 }

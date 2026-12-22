@@ -11,12 +11,11 @@ import type { LocalSummary } from '../queue/resultQueue';
 import { KeysGame, type LocalMode } from './KeyBuilder';
 import { KeysResultView, readShowStats, saveShowStats, type KeysReport } from './KeysResult';
 import { pathLanguage } from '../seo/site';
-import { cheerLesson } from '../components/cheers';
 import { TouchInput } from '../components/touchTyping';
 import { readLastReport, saveLastReport } from '../components/lastReport';
 import { RecommendationDialog } from '../components/TrainingDialog';
 import { TYPING_PROFILES, type TrainingRecommendation } from '@typeguru/contracts';
-import { PracticeLoading } from '../components/PracticeLoading';
+import { firstLessonDone, PracticeLoading } from '../components/PracticeLoading';
 import { readKeyboardView, TypingKeyboard } from '../components/TypingKeyboard';
 import { lastKeys } from '../offline/lastKeys';
 import { BookmarkHint, bookmarkHintDue, markBookmarkHintShown } from '../components/BookmarkHint';
@@ -148,8 +147,8 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
     }, [screen, error]);
     // the last start failed because the server could not be reached: "Practise offline" is offered
     const [down, setDown] = useState(false);
-    /** Ctrl+Left: the lesson starts again (the game is mounted anew with the same plan) */
-    const [restarts, setRestarts] = useState(0);
+    /** Ctrl+Left: the lesson starts again (the game is mounted anew with the same plan); counted per lesson, so the next one starts fresh */
+    const [restart, setRestart] = useState<{ lessonId: string; count: number }>({ lessonId: '', count: 0 });
     const start = useCallback((checkInitialLayout = true) => startLesson(setScreen, setError, setDown, checkInitialLayout), []);
     const practiseOffline = useCallback(() => {
         makeOfflinePlan()
@@ -365,11 +364,13 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                     <PracticeLoading
                         keyCount={TYPING_PROFILES[loadingLayout].alphabet.length}
                         bar={(lastKeys()?.lessonNumber ?? 1) > 1}
+                        intro={(lastKeys()?.lessonNumber ?? 1) <= 1 && !firstLessonDone() && lastReport === null}
                         keyboard={keyboardView !== 'none' ? <TypingKeyboard next={null} lang={loadingLayout} geometry={keyboardView} /> : null}
                         labels={{
                             practice: { preparing: t('practice.preparing') },
                             game: {
                                 focusLabel: t('game.focusLabel'),
+                                firstLessonHint: t('game.firstLessonHint'),
                                 avgSpeed: t('game.avgSpeed'),
                                 errorRate: t('game.errorRate'),
                                 nextLetter: t('game.nextLetter'),
@@ -392,7 +393,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                 {screen.kind === 'keys' && (
                     <div style={{ display: syncingLayout ? 'none' : 'contents' }}>
                         <KeysGame
-                            key={`${screen.plan.lessonId}-${restarts}`}
+                            key={`${screen.plan.lessonId}-${restart.lessonId === screen.plan.lessonId ? restart.count : 0}`}
                             plan={screen.plan}
                             previousKeys={previousRow && previousRow.lessonNumber + 1 === screen.plan.lessonNumber &&
                                 previousRow.lang === screen.plan.lang && previousRow.ownerTag === screen.plan.ownerTag ? previousRow.keys : undefined}
@@ -404,8 +405,11 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                             lastReport={lastReport}
                             highlightReport={highlightReport && !showStats}
                             onReportOpened={() => setHighlightReport(false)}
-                            autoReport={autoReport && restarts === 0}
-                            onRestart={() => setRestarts((n) => n + 1)}
+                            autoReport={autoReport && restart.lessonId !== screen.plan.lessonId}
+                            onRestart={() => {
+                                const lessonId = screen.plan.lessonId;
+                                setRestart((r) => ({ lessonId, count: (r.lessonId === lessonId ? r.count : 0) + 1 }));
+                            }}
                             onNewText={screen.offline ? undefined : () => void start(false)}
                             onExit={() => {
                                 setError(note('practice.saveFailed'));
@@ -418,7 +422,6 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                                 report = { ...report, result };
                                 setLastReport(report);
                                 saveLastReport(report);
-                                cheerLesson(result);
                                 void inviteAfterLesson(result.highlights?.charsTotal, worldGoal.refresh());
                                 if (result.lessonNumber === 1 && !showStatsRef.current) setHighlightReport(true);
                                 // the plain warning about losing a guest's progress takes the place of the softer 5th/10th-lesson reminder

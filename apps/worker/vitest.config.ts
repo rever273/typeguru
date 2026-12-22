@@ -40,6 +40,8 @@ export default defineConfig(async () => {
     test: {
       include: ["test/**/*.test.ts"],
       setupFiles: ["./test/setup.ts"],
+      // every test makes the database anew from all migrations and some play hundreds of requests: 5 s is not enough on a busy computer
+      testTimeout: 20_000,
     },
   };
 });

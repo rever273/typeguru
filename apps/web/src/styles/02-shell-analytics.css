@@ -84,18 +84,35 @@ textarea {
 .btn {
     font: inherit;
     padding: 0.5rem 0.9rem;
-    border-radius: 0.5rem;
+    /* the first and third corners rounder than the second and fourth */
+    border-radius: 0.8rem 0.35rem;
     border: 1px solid var(--border);
-    background: var(--surface-3);
+    background-color: var(--surface-3);
+    /* lit from above; a rule that sets the `background` shorthand is flat again */
+    background-image: linear-gradient(180deg, color-mix(in srgb, #fff 9%, transparent), transparent 55%, color-mix(in srgb, #000 12%, transparent));
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 12%, transparent), 0 2px 5px rgb(var(--shadow-rgb) / calc(35% * var(--shadow-k)));
     color: var(--text);
     cursor: pointer;
 }
-.btn:disabled {
+:root[data-theme='light'] .btn {
+    background-image: linear-gradient(180deg, color-mix(in srgb, #fff 55%, transparent), transparent 55%, color-mix(in srgb, #4b2d80 7%, transparent));
+}
+.btn:active:not(:disabled) {
+    translate: 0 1px;
+    box-shadow: inset 0 2px 5px rgb(var(--shadow-rgb) / calc(35% * var(--shadow-k)));
+}
+.btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+.btn:disabled,
+.btn[aria-disabled='true'] {
     opacity: 0.5;
     cursor: not-allowed;
+    box-shadow: none;
 }
 .btn-primary {
-    background: var(--accent);
+    background: var(--accent) linear-gradient(180deg, color-mix(in srgb, #fff 16%, transparent), transparent 55%, color-mix(in srgb, #000 8%, transparent));
     color: var(--on-accent);
     border-color: var(--accent);
     font-weight: 600;

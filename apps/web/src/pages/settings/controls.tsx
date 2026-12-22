@@ -75,28 +75,34 @@ export function Slider({
     );
 }
 
-/** one word kind in one short row: a sample in its own look, the colour, bold and italic */
+/** one word kind in one short row: a leading mark or switch, a sample in its own look, the colour, bold and italic */
 export function WordLookRow({
     label,
     look,
     themeColor,
     onChange,
     testId,
+    lead,
+    off = false,
     children,
 }: {
     label: string;
-    look: WordLook;
+    look: WordLook & { italic: boolean };
     themeColor: string;
-    onChange: (look: WordLook) => void;
+    onChange: (change: Partial<WordLook>) => void;
     testId: string;
+    lead: ReactNode;
+    /** these words are switched off: the row is grey and its look cannot be changed */
+    off?: boolean;
     children?: ReactNode;
 }) {
     const { t } = useTranslation();
     return (
-        <div className="word-style-row" data-testid={testId}>
+        <div className={off ? 'word-style-row word-style-off' : 'word-style-row'} data-testid={testId}>
+            <span className="word-style-lead">{lead}</span>
             <span
                 className="word-style-sample"
-                style={{ color: look.color ?? themeColor, fontWeight: look.bold ? 600 : 400, fontStyle: look.italic ? 'italic' : 'normal' }}
+                style={{ color: off ? undefined : look.color ?? themeColor, fontWeight: look.bold ? 600 : 400, fontStyle: look.italic ? 'italic' : 'normal' }}
             >
                 {label}
             </span>
@@ -105,7 +111,8 @@ export function WordLookRow({
                 value={look.color ?? themeColor}
                 aria-label={`${label}: ${t('settings.styleColor')}`}
                 title={t('settings.styleColor')}
-                onChange={(e) => onChange({ ...look, color: e.target.value })}
+                disabled={off}
+                onChange={(e) => onChange({ color: e.target.value })}
             />
             <button
                 type="button"
@@ -113,7 +120,8 @@ export function WordLookRow({
                 aria-pressed={look.bold}
                 aria-label={`${label}: ${t('settings.styleBold')}`}
                 title={t('settings.styleBold')}
-                onClick={() => onChange({ ...look, bold: !look.bold })}
+                disabled={off}
+                onClick={() => onChange({ bold: !look.bold })}
             >
                 <b>B</b>
             </button>
@@ -123,7 +131,8 @@ export function WordLookRow({
                 aria-pressed={look.italic}
                 aria-label={`${label}: ${t('settings.styleItalic')}`}
                 title={t('settings.styleItalic')}
-                onClick={() => onChange({ ...look, italic: !look.italic })}
+                disabled={off}
+                onClick={() => onChange({ italic: !look.italic })}
             >
                 <i>I</i>
             </button>

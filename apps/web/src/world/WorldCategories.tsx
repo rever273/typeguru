@@ -1,12 +1,15 @@
 import { useTranslation } from 'react-i18next';
 import { PALETTE_GROUPS, type PaletteTab } from '@typeguru/core';
+import { useDragScroll } from './useDragScroll';
 import { TAB_ICONS } from './worldPageConfig';
 
 /** the palette's tabs: All, then the tabs of each group (D199); none is marked while a search is typed */
 export function WorldCategories({ category, searching, onPick }: { category: PaletteTab | 'all'; searching: boolean; onPick: (c: PaletteTab | 'all') => void }) {
     const { t } = useTranslation();
+    // in a low window the tabs are one row that scrolls sideways (08-world.css)
+    const row = useDragScroll<HTMLDivElement>();
     return (
-        <div className="world-cats">
+        <div className="world-cats" ref={row}>
             <button
                 type="button"
                 className={`world-cat world-cat-all${category === 'all' && !searching ? ' on' : ''}`}

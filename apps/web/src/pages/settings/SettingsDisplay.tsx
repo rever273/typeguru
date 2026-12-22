@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import type { Theme } from '../../components/theme';
 import { readShowStats, saveShowStats, ShowStatsToggle } from '../KeysResult';
@@ -6,7 +6,7 @@ import { readTypingTextSize, saveTypingTextSize, MIN_TEXT_SIZE, MAX_TEXT_SIZE } 
 import { readShowToasts, saveShowToasts } from '../../components/cheers';
 import { defaultKeyboardLayout, KEY_ZONES, readAngleMod, saveAngleMod, readKeyZones, saveKeyZones, keyboardLayoutGroups, keyboardLayouts, keyboardViews, readKeyboardLayout, readKeyboardView, saveKeyboardLayout, saveKeyboardView, HandSample, STANDARD_LAYOUT, TypingKeyboard, type KeyboardGeometry, type KeyboardView } from '../../components/TypingKeyboard';
 import { KEYBOARD_SIZE_STEP, MAX_KEYBOARD_SIZE, MIN_KEYBOARD_SIZE, readKeyboardHands, readKeyboardHighlight, readKeyboardSize, saveKeyboardHands, saveKeyboardHighlight, saveKeyboardSize } from '../../components/keyboardSize';
-import { CURSOR_STYLES, DEFAULT_WORD_STYLE, readWordStyle, saveWordStyle, THEME_COLORS, type WordStyle } from '../../components/typingWordStyle';
+import { CURSOR_STYLES, DEFAULT_WORD_STYLE, italicOf, readPseudoPercent, readWordStyle, savePseudoPercent, saveWordStyle, THEME_COLORS, type WordStyle } from '../../components/typingWordStyle';
 import { keyboardViewIcons, Slider, Title, WordLookRow, type Draft } from './controls';
 
 /** full class names, so the icon build finds them */
@@ -32,11 +32,36 @@ export function SettingsDisplay({ draft, set, theme }: { draft: Draft; set: (cha
     const view = readKeyboardView(draft.typingLanguage);
     const staggered = view === 'ansi' || view === 'iso';
     const angleMod = readAngleMod(draft.typingLanguage);
-    const pseudoControl = <label className="pseudo-percent">
-        <span className="visually-hidden">{t('settings.pseudoPercent')}</span>
-        <input type="number" className="settings-keyboard-size" min={0} max={100} value={draft.typingKeysPseudoPercent ?? ''} placeholder={t('settings.pseudoAuto')} aria-label={t('settings.pseudoPercent')} title={t('settings.pseudoPercentHelp')} onChange={(e) => set({ typingKeysPseudoPercent: e.target.value === '' ? null : Math.min(100, Math.max(0, Math.round(Number(e.target.value)))) })} />
-        <span>%</span>
-    </label>;
+    // pseudo-words switched off is a share of 0 %; switching them on again brings the earlier choice back
+    const pseudoOff = draft.typingKeysPseudoPercent === 0;
+    const switchPseudoOff = (before: number | null) => {
+        if (before !== 0) savePseudoPercent(before);
+        set({ typingKeysPseudoPercent: 0 });
+    };
+    // what is being typed in the field: a 0 on the way to another number switches nothing off until the field is left
+    const [typed, setTyped] = useState<string | null>(null);
+    const beforeTyping = useRef<number | null>(null);
+    const share = (text: string) => text === '' ? null : Math.min(100, Math.max(0, Math.round(Number(text))));
+    // the explanation is a hint over the value: on hover, and on focus for the keyboard and touch
+    const pseudoControl = <span className="hotkeys-tip pseudo-tip">
+        <label className="pseudo-percent">
+            <span className="visually-hidden">{t('settings.pseudoPercent')}</span>
+            <input type="number" className="settings-keyboard-size" min={0} max={100} disabled={pseudoOff} value={typed ?? draft.typingKeysPseudoPercent ?? ''} placeholder={t('settings.pseudoAuto')} aria-label={t('settings.pseudoPercent')} aria-describedby="settings-pseudo-help"
+                onFocus={() => { beforeTyping.current = draft.typingKeysPseudoPercent; }}
+                onChange={(e) => {
+                    setTyped(e.target.value);
+                    const value = share(e.target.value);
+                    if (value !== 0) set({ typingKeysPseudoPercent: value });
+                }}
+                onBlur={() => {
+                    if (typed !== null && share(typed) === 0) switchPseudoOff(beforeTyping.current);
+                    setTyped(null);
+                }}
+                data-testid="set-pseudo-percent" />
+        </label>
+        <span className="pseudo-tip-mark" tabIndex={0} aria-describedby="settings-pseudo-help">%</span>
+        <span className="hotkeys-tip-text" role="tooltip" id="settings-pseudo-help">{t(pseudoOff ? 'settings.pseudoOffHelp' : 'settings.pseudoPercentHelp')}</span>
+    </span>;
     return (
         <div className="card settings-card">
             <div className="training-heading">
@@ -272,24 +297,33 @@ export function SettingsDisplay({ draft, set, theme }: { draft: Draft; set: (cha
                         </span>
                         <WordLookRow
                             label={t('settings.realWords')}
-                            look={wordStyle.real}
+                            look={{ ...wordStyle.real, italic: wordStyle.real.italic ?? false }}
                             themeColor={THEME_COLORS[theme].real}
-                            onChange={(real) => changeWordStyle({ ...wordStyle, real })}
+                            onChange={(change) => changeWordStyle({ ...wordStyle, real: { ...wordStyle.real, ...change } })}
                             testId="set-style-real"
+                            lead={<i className="pi pi-book" aria-hidden="true" />}
                         />
-                        {wordStyle.markPseudo && (
-                            <WordLookRow
-                                label={t('settings.pseudoWords')}
-                                look={wordStyle.pseudo}
-                                themeColor={THEME_COLORS[theme].pseudo}
-                                onChange={(pseudo) => changeWordStyle({ ...wordStyle, pseudo })}
-                                testId="set-style-pseudo"
-                            >
-                                {pseudoControl}
-                            </WordLookRow>
-                        )}
-                        {!wordStyle.markPseudo && <div className="word-style-row"><span>{t('settings.pseudoPercent')}</span>{pseudoControl}</div>}
-                        <p className="muted small">{t('settings.pseudoPercentHelp')}</p>
+                        <WordLookRow
+                            label={t('settings.pseudoWords')}
+                            // the old "not marked" choice shows the real words' look, until this row is changed
+                            look={wordStyle.markPseudo
+                                ? { ...wordStyle.pseudo, italic: italicOf(wordStyle.pseudo, draft.typingLanguage) }
+                                : { ...wordStyle.real, color: wordStyle.real.color ?? THEME_COLORS[theme].real, italic: wordStyle.real.italic ?? false }}
+                            themeColor={THEME_COLORS[theme].pseudo}
+                            onChange={(change) => changeWordStyle({ ...wordStyle, markPseudo: true, pseudo: { ...wordStyle.pseudo, ...change } })}
+                            testId="set-style-pseudo"
+                            off={pseudoOff}
+                            lead={<input
+                                type="checkbox"
+                                checked={!pseudoOff}
+                                aria-label={t('settings.pseudoUse')}
+                                title={t('settings.pseudoUse')}
+                                onChange={(e) => e.target.checked ? set({ typingKeysPseudoPercent: readPseudoPercent() }) : switchPseudoOff(draft.typingKeysPseudoPercent)}
+                                data-testid="set-use-pseudo"
+                            />}
+                        >
+                            {pseudoControl}
+                        </WordLookRow>
                         <div className="word-style-row">
                             <span>{t('settings.cursor')}</span>
                             <span className="segmented cursor-styles" role="radiogroup" aria-label={t('settings.cursor')}>
@@ -307,17 +341,6 @@ export function SettingsDisplay({ draft, set, theme }: { draft: Draft; set: (cha
                                     </label>
                                 ))}
                             </span>
-                        </div>
-                        <div className="word-style-row">
-                            <label className="check">
-                                <input
-                                    type="checkbox"
-                                    checked={wordStyle.markPseudo}
-                                    onChange={(e) => changeWordStyle({ ...wordStyle, markPseudo: e.target.checked })}
-                                    data-testid="set-mark-pseudo"
-                                />{' '}
-                                {t('settings.pseudoMark')}
-                            </label>
                         </div>
                         {JSON.stringify(wordStyle) !== JSON.stringify(DEFAULT_WORD_STYLE) && (
                             <div className="word-style-row">

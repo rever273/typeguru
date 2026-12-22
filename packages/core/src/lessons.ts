@@ -583,6 +583,8 @@ function foldAndReport(
         accuracyRecord: bestAccuracy != null && state.bestAccuracy! > bestAccuracy,
         charsBefore: charsCorrectTotal,
         charsTotal: state.charsCorrectTotal,
+        ...(state.activeMsTotal > 0 ? { averageWpm: Math.round((state.charsCorrectTotal * 12000 * 10) / state.activeMsTotal) / 10 } : {}),
+        ...(state.charsTotal > 0 ? { averageAccuracy: Math.floor((state.charsCorrectTotal / state.charsTotal) * 1000) / 10 } : {}),
     };
     const after = currentKeysOf(data, settings, state);
     if (record.practiceConfig) {

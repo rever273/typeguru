@@ -4,17 +4,24 @@ export function LoadingRing() {
   return <span className="practice-ring" aria-hidden="true" />;
 }
 
+/** The first lesson was finished in this browser (KeysGame sets it); the hint is then never shown again. */
+export function firstLessonDone(): boolean {
+  try { return localStorage.getItem("tg.firstLessonCompleted") === "1"; }
+  catch { return false; }
+}
+
 type Labels = {
   practice: { preparing: string };
-  game: { focusLabel: string; avgSpeed: string; errorRate: string; nextLetter: string; lastReport: string; tapToType: string };
+  game: { focusLabel: string; firstLessonHint: string; avgSpeed: string; errorRate: string; nextLetter: string; lastReport: string; tapToType: string };
   report: { autoOpen: string };
 };
 
 /**
  * Shared by the initial HTML and the client while waiting for the lesson; the same boxes as the bar of KeysGame, so nothing jumps.
  * `bar` false: the next lesson is the first of its layout, which has no figures and so no tiles.
+ * `intro`: the first lesson's hint, in the place KeysGame shows it; drawn early it is the page's largest text (LCP), and the game's own copy is no larger.
  */
-export function PracticeLoading({ labels, keyCount = 26, bar = true, keyboard = <div className="typing-keyboard practice-loading-keyboard" aria-hidden="true" /> }: { labels: Labels; keyCount?: number; bar?: boolean; keyboard?: ReactNode }) {
+export function PracticeLoading({ labels, keyCount = 26, bar = true, intro = false, keyboard = <div className="typing-keyboard practice-loading-keyboard" aria-hidden="true" /> }: { labels: Labels; keyCount?: number; bar?: boolean; intro?: boolean; keyboard?: ReactNode }) {
   const { game, practice } = labels;
   const tile = (className: string, label: string) => <div key={className} className={`kbar-tile ${className}`}>
     <span className="kbar-label">{label}{className === "kbar-speed" && <span className="kbar-units" aria-hidden="true"><button disabled>CPM</button><button disabled>WPM</button></span>}</span><LoadingRing />
@@ -52,6 +59,7 @@ export function PracticeLoading({ labels, keyCount = 26, bar = true, keyboard = 
       <div className="lesson-progress" />
       <button className="btn btn-primary keys-tap practice-loading-tap" disabled>{game.tapToType}</button>
     </div>
+    {intro && <p className="keys-intro practice-loading-intro" aria-hidden="true">{game.firstLessonHint}</p>}
     {keyboard}
   </div>;
 }

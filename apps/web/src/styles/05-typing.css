@@ -923,7 +923,7 @@ kbd {
     flex-wrap: wrap;
 }
 .word-style-sample {
-    min-width: 9rem;
+    min-width: 8.2rem;
     font-family: ui-monospace, Consolas, monospace;
 }
 .word-style-row input[type='color'] {
@@ -942,16 +942,67 @@ kbd {
 .word-style-btn[aria-pressed='true'] {
     outline: 2px solid var(--accent);
 }
+/* the first column of the two rows: an icon for real words, the switch for pseudo-words */
+.word-style-lead {
+    display: inline-flex;
+    justify-content: center;
+    width: 1.2rem;
+    color: var(--muted);
+}
+.word-style-off .word-style-sample {
+    color: var(--muted);
+}
+.word-style-off input[type='color'],
+.word-style-off .word-style-btn {
+    filter: grayscale(1);
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+/* the hint of the percentage is as wide as the row allows and never leaves it, so it stays on a phone's screen */
+.word-style-row {
+    position: relative;
+}
+.word-style .pseudo-tip {
+    position: static;
+    align-items: center;
+    gap: 0.25rem;
+}
+.pseudo-tip .hotkeys-tip-text {
+    top: auto;
+    bottom: 100%;
+    left: auto;
+    right: 0;
+    width: min(17rem, 100%);
+    line-height: 1.5;
+}
+.pseudo-tip-mark {
+    cursor: help;
+    padding: 0 0.2rem;
+    border-bottom: 1px dotted var(--muted);
+}
 .settings-card label.pseudo-percent {
     display: inline-flex;
     flex-direction: row;
     align-items: center;
     gap: 0.25rem;
 }
+/* short enough to stay on the pseudo-words row */
+.settings-card .word-style-row input[type='color'] {
+    width: 2.4rem;
+    min-width: 0;
+}
+.settings-card .pseudo-percent input.settings-keyboard-size {
+    width: 4.4rem;
+    min-width: 0;
+    padding-inline: 0.35rem;
+}
 .keys-intro {
     text-align: center;
     margin: 0.5rem 0;
     color: var(--muted);
+}
+[data-intro-done] .practice-loading-intro {
+    display: none;
 }
 @media (prefers-reduced-motion: no-preference) {
     .keys-text-intro {
@@ -1970,6 +2021,7 @@ body:has(.keys-report-backdrop) .toasts {
     margin-inline-end: auto;
 }
 .btn.btn-quiet {
+    box-shadow: none;
     background: transparent;
     border-color: transparent;
     color: var(--text);

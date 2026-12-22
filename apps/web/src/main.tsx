@@ -20,18 +20,6 @@ import "./icons/typeguru.css";
 const better = canonicalAddress(window.location);
 if (better) window.location.replace(better);
 
-// a deploy removes the previous version's files: a page opened before it cannot load a lazy part (the world) any more, so it reloads
-// itself once to get the new version; the stamp stops a reload loop when the file is missing for another reason
-window.addEventListener("vite:preloadError", (event) => {
-  const key = "tg.chunkReloadAt";
-  let last = 0;
-  try { last = Number(sessionStorage.getItem(key)) || 0; } catch { /* storage unavailable */ }
-  if (Date.now() - last < 60_000) return;
-  try { sessionStorage.setItem(key, String(Date.now())); } catch { return; }
-  event.preventDefault();
-  window.location.reload();
-});
-
 applyTheme();
 
 // the prerendered page stays on screen until the language's texts and the page's own file are here, so React replaces it once, without

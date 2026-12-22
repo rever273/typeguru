@@ -230,12 +230,12 @@ describe("2026-12-21 round 3: staircase roads as a 45 degree road", () => {
   it("finds the tiles inside a staircase of bends; the ends, steps of another length and branches stay single bends", () => {
     const w = world(stairs);
     const form = (x: number, z: number) => flatFormOf(w.tile(x, z), w.at).split(":")[0];
-    expect([[1, 0], [1, 1], [2, 1], [2, 2], [3, 2]].map(([x, z]) => form(x!, z!))).toEqual(["ramp", "diag", "diag", "diag", "ramp"]);
+    expect([[1, 0], [1, 1], [2, 1], [2, 2], [3, 2]].map(([x, z]) => form(x!, z!))).toEqual(["diag", "diag", "diag", "diag", "diag"]);
     expect(form(0, 0)).toBe("");
     expect(form(3, 3)).toBe("");
     // a long straight approach changes nothing; an S-bend (only two bends in a row) and a lone bend stay arcs
     const long = world([[0, 0, "asphalt"], [1, 0, "asphalt"], [2, 0, "asphalt"], [2, 1, "asphalt"], [3, 1, "asphalt"], [3, 2, "asphalt"], [4, 2, "asphalt"]]);
-    expect([[2, 0], [2, 1], [3, 1], [3, 2]].map(([x, z]) => flatFormOf(long.tile(x!, z!), long.at).split(":")[0])).toEqual(["ramp", "diag", "diag", "ramp"]);
+    expect([[2, 0], [2, 1], [3, 1], [3, 2]].map(([x, z]) => flatFormOf(long.tile(x!, z!), long.at).split(":")[0])).toEqual(["diag", "diag", "diag", "diag"]);
     const s = world([[0, 0, "asphalt"], [1, 0, "asphalt"], [1, 1, "asphalt"], [2, 1, "asphalt"]]);
     expect([[1, 0], [1, 1]].map(([x, z]) => flatFormOf(s.tile(x!, z!), s.at).split(":")[0])).toEqual(["curve", "curve"]);
     // a step of two tiles in the middle of a staircase (east, south, east, east, south...) breaks it there: the bends beside it are arcs
@@ -250,7 +250,7 @@ describe("2026-12-21 round 3: staircase roads as a 45 degree road", () => {
     expect(flatFormOf(wide.tile(2, 1), wide.at)).toBe("");
   });
 
-  it("draws a diagonal piece as the cell without the far corner, whole on the sides next to its neighbours, in one strip across the run", () => {
+  it("draws a diagonal piece as the cell without its far corner and with a bit past the corner its neighbours share: as wide across as a straight road", () => {
     const area = (id: string) => {
       const g = flatFormGeometry(blockType(id)!, "diag:1:1");
       const p = g.getAttribute("position");
@@ -262,14 +262,14 @@ describe("2026-12-21 round 3: staircase roads as a 45 degree road", () => {
       }
       return total;
     };
-    // half the cell, cut along its diagonal: the strip is one cell wide along each axis (0.7 across)
-    expect(area("asphalt")).toBeCloseTo(0.5, 5);
+    // the centre line is √2/2 long inside a tile, and the strip is 1 wide
+    expect(area("asphalt")).toBeCloseTo(Math.SQRT1_2, 5);
     // the marked road has the same outline, dashes included
     expect(area("asphalt_line")).toBeCloseTo(area("asphalt"), 5);
     const g = flatFormGeometry(blockType("asphalt")!, "diag:1:1");
     g.computeBoundingBox();
-    expect(g.boundingBox!.max.x).toBeCloseTo(0.5, 6);
-    expect(g.boundingBox!.max.z).toBeCloseTo(0.5, 6);
+    expect(g.boundingBox!.max.x).toBeCloseTo(Math.SQRT1_2, 6);
+    expect(g.boundingBox!.max.z).toBeCloseTo(Math.SQRT1_2, 6);
   });
 
   it("keeps every diagonal tile inside one 45 degree strip, 1 wide, of the whole staircase", () => {
@@ -284,10 +284,9 @@ describe("2026-12-21 round 3: staircase roads as a 45 degree road", () => {
         low = Math.min(low, d);
         high = Math.max(high, d);
       }
-      // the staircase's centre line is x - z = 0.5; the strip is 1 wide across it, and a tile reaches one edge of it with its cut
-      expect(low).toBeGreaterThanOrEqual(-1e-6);
-      expect(high).toBeLessThanOrEqual(1 + 1e-6);
-      expect(Math.min(low, 1 - high)).toBeCloseTo(0, 6);
+      // the staircase's centre line is x - z = 0.5; the strip is 1 wide across (√2 along an axis), and a tile reaches both edges of it
+      expect(low).toBeCloseTo(0.5 - Math.SQRT1_2, 6);
+      expect(high).toBeCloseTo(0.5 + Math.SQRT1_2, 6);
     }
   });
 
@@ -364,12 +363,11 @@ describe("2026-12-21 staircase built piece by piece (the engine's look cache)", 
   };
   it("shows diagonal pieces once the engine drops the looks FLAT_REACH cells around a change", () => {
     const forms = build(FLAT_REACH);
-    expect(forms.filter((f) => f.startsWith("diag:")).length).toBeGreaterThanOrEqual(8);
+    expect(forms.filter((f) => f.startsWith("diag:")).length).toBeGreaterThanOrEqual(10);
     expect(forms.filter((f) => f.startsWith("curve:")).length).toBe(0);
-    expect(forms.filter((f) => f.startsWith("ramp:")).length).toBe(2);
   });
   it("would leave arcs in the middle of the staircase if only the four sides were dropped (as before)", () => {
-    expect(build(1, true).filter((f) => f.startsWith("diag:")).length).toBeLessThan(8);
+    expect(build(1, true).filter((f) => f.startsWith("diag:")).length).toBeLessThan(10);
   });
 });
 
@@ -384,32 +382,21 @@ describe("2026-12-21 round 5: where a straight road meets a run of diagonal piec
     return world(cells);
   };
 
-  it("draws the end tile of a run as a ramp: 45 degrees, naming the side the diagonal lies on", () => {
+  it("draws the end tile of a run as the diagonal pieces are, its centre line meeting the straight road's in the middle of their side", () => {
     const w = layout();
     const form = (x: number, z: number) => flatFormOf(w.tile(x, z), w.at);
-    expect(form(5, 0)).toMatch(/^ramp:/); // the straight's last tile, turning south into the stairs
-    expect(form(5, 1)).toMatch(/^diag:/);
-    expect(form(8, 4)).toMatch(/^ramp:/);
+    for (const [x, z] of [[5, 0], [5, 1], [8, 4]] as const) expect(form(x, z)).toMatch(/^diag:/);
     expect(form(4, 0)).toBe("");
     expect(form(9, 4)).toBe("");
-    // a dead end after the last step is a ramp too
+    // a dead end after the last step is such an end too
     const dead = world([[0, 0, "asphalt"], [1, 0, "asphalt"], [1, 1, "asphalt"], [2, 1, "asphalt"], [2, 2, "asphalt"], [3, 2, "asphalt"]]);
-    expect(flatFormOf(dead.tile(1, 0), dead.at)).toMatch(/^ramp:/);
-    expect(flatFormOf(dead.tile(2, 1), dead.at)).toMatch(/^diag:/);
-    expect(flatFormOf(dead.tile(2, 2), dead.at)).toMatch(/^ramp:/);
-  });
-
-  it("builds every ramp, in all four corners and both sides, inside its cell with the centre line square to the straight side", () => {
-    for (const id of ["asphalt", "asphalt_line", "asphalt_yellow_line"]) for (const sx of [1, -1]) for (const sz of [1, -1]) for (const k of [0, 1]) {
-      const g = flatFormGeometry(blockType(id)!, `ramp:${sx}:${sz}:${k}`);
+    for (const [x, z] of [[1, 0], [2, 1], [2, 2]] as const) expect(flatFormOf(dead.tile(x, z), dead.at)).toMatch(/^diag:/);
+    // every dash of the centre line lies on one straight 45 degree line from the middle of one side to the middle of the other
+    for (const sx of [1, -1]) for (const sz of [1, -1]) {
+      const g = flatFormGeometry(blockType("asphalt_line")!, `diag:${sx}:${sz}`);
       const p = g.getAttribute("position");
-      expect(p.count).toBeGreaterThan(0);
-      for (let i = 0; i < p.count; i++) {
-        // the triangle of a diagonal piece: the corner (sx, sz)/2 and the ends of its two sides
-        expect(p.getX(i) * sx + p.getZ(i) * sz).toBeGreaterThanOrEqual(-1e-6);
-        expect(Math.abs(p.getX(i))).toBeLessThanOrEqual(0.5 + 1e-6);
-        expect(Math.abs(p.getZ(i))).toBeLessThanOrEqual(0.5 + 1e-6);
-      }
+      const paint = g.groups.find((group) => group.materialIndex === 0)!;
+      for (let i = paint.start; i < paint.start + paint.count; i++) expect(Math.abs(p.getX(i) * sx + p.getZ(i) * sz - 0.5)).toBeLessThanOrEqual((3 / 64) * Math.SQRT2 + 1e-6);
     }
   });
 
@@ -457,5 +444,147 @@ describe("2026-12-21 round 5: where a straight road meets a run of diagonal piec
     expect(rev.exit).toEqual([-1, 0]);
     expect(rev.first.at(0)[2]).toBeCloseTo(-Math.PI * 3 / 4, 5);
     expect(rev.out[2]).toBeCloseTo(Math.PI, 5);
+  });
+});
+
+describe("2026-12-22 pavement at 45 degrees", () => {
+  const steps = (x: number, z: number, n: number, type: string): Array<[number, number, string]> => {
+    const cells: Array<[number, number, string]> = [[x, z, type]];
+    for (let i = 0; i < n; i++) cells.push([i % 2 ? x : ++x, i % 2 ? ++z : z, type]);
+    return cells;
+  };
+  const formAt = (w: ReturnType<typeof world>, x: number, z: number) => flatFormOf(w.tile(x, z), w.at);
+
+  it("cuts a staircase of any pavement, of mixed kinds too", () => {
+    for (const id of ["sidewalk", "paving_grey", "paving_red", "garden_path", "cobble_pavers", "brick_path", "gravel_path", "marble_tiles", "terracotta_floor"]) {
+      const w = world(steps(0, 0, 6, id));
+      expect([1, 2, 3].map((i) => formAt(w, ...(steps(0, 0, 6, id)[i]!.slice(0, 2) as [number, number])))).toEqual([expect.stringMatching(/^diag:/), expect.stringMatching(/^diag:/), expect.stringMatching(/^diag:/)]);
+    }
+    const mixed = world(steps(0, 0, 6, "sidewalk").map(([x, z], i) => [x, z, i % 2 ? "cobble_pavers" : "sidewalk"]));
+    expect(formAt(mixed, 1, 1)).toMatch(/^diag:/);
+  });
+
+  it("keeps squares, wide pavements and a single corner square", () => {
+    const plaza = world(Array.from({ length: 25 }, (_, i) => [i % 5, Math.floor(i / 5), "paving_grey"] as [number, number, string]));
+    for (let x = 0; x < 5; x++) for (let z = 0; z < 5; z++) expect(formAt(plaza, x, z)).toBe("");
+    const corner = world([[0, 0, "sidewalk"], [1, 0, "sidewalk"], [1, 1, "sidewalk"]]);
+    expect(formAt(corner, 1, 0)).toBe("");
+    const wide = world([...steps(0, 0, 8, "sidewalk"), ...steps(0, 1, 8, "sidewalk"), ...steps(-1, 1, 8, "sidewalk")]);
+    expect(formAt(wide, 1, 1)).toBe("");
+  });
+
+  it("does not cut against a wall", () => {
+    const w = world([...steps(0, 0, 6, "sidewalk"), [2, 0, "stone_bricks"]]);
+    expect(formAt(w, 1, 0)).toBe("");
+  });
+
+  it("does not cut against anything standing in the open cells or on the cut corner, however thin", () => {
+    // the corner at (1,0) opens towards (2,0), (1,-1) and, between them, (2,-1)
+    expect(formAt(world(steps(0, 0, 6, "sidewalk")), 1, 0)).toMatch(/^diag:/);
+    for (const thing of ["glass_pane", "fence_wood", "door_wood"]) {
+      expect(blockType(thing), thing).toBeDefined();
+      for (const [x, z] of [[2, 0], [1, -1], [2, -1]] as const) expect(formAt(world([...steps(0, 0, 6, "sidewalk"), [x, z, thing]]), 1, 0)).toBe("");
+    }
+  });
+
+  it("never cuts the floor of a room", () => {
+    for (const id of ["oak_parquet", "walnut_parquet", "floorboards", "tatami", "slate_floor"]) {
+      const cells = steps(0, 0, 6, id);
+      const w = world(cells);
+      expect(cells.map(([x, z]) => formAt(w, x, z))).toEqual(cells.map(() => ""));
+    }
+  });
+
+  // a diagonal road on d = x - z in {0, 1}; d = 2 and 3 lie on one side of it, d = -1 on the other
+  const road = steps(0, 0, 10, "asphalt_line");
+
+  it("cuts nothing off a pavement laid with two tiles per step where the second one stands; that one shows only its corner", () => {
+    const w = world([...road, ...steps(2, 0, 8, "sidewalk")]);
+    expect(formAt(w, 4, 1)).toMatch(/^tip:-?1:-?1$/);
+    // the tile beside the road: a corner given to the road, a flap on both road sides, none over the second tile, its own outer corner cut
+    const inner = formAt(w, 3, 1);
+    expect(inner).toMatch(/^\+\d{16}$/);
+    const part = (k: number) => [...inner.slice(1 + 4 * k, 5 + 4 * k)].filter((c) => c !== "0").length;
+    expect([part(0), part(1), part(2), part(3)]).toEqual([1, 2, 0, 1]);
+    // the road itself is drawn as without the pavement
+    expect(formAt(w, 3, 3)).toMatch(/^diag:/);
+  });
+
+  /** how many top triangles of these tiles, drawn in their place and turn, lie over a point */
+  const over = (w: ReturnType<typeof world>) => {
+    const tris: Array<{ road: boolean; p: number[] }> = [];
+    for (const c of w.map.values()) {
+      const t = blockType(c.type)!;
+      const form = flatFormOf(c as never, w.at as never);
+      const p = (form ? flatFormGeometry(t, form) : shapeGeometry(t)).getAttribute("position");
+      const [cos, sin] = [[1, 0], [0, 1], [-1, 0], [0, -1]][c.rot & 3]! as [number, number];
+      for (let i = 0; i < p.count; i += 3) {
+        const k = [i, i + 1, i + 2];
+        if (k.some((j) => p.getY(j) < 0.05)) continue;
+        // a piece turned `rot` quarter turns about y: x' = x cos + z sin, z' = z cos - x sin
+        tris.push({ road: t.id.startsWith("asphalt"), p: k.flatMap((j) => [c.x + p.getX(j) * cos + p.getZ(j) * sin, c.z + p.getZ(j) * cos - p.getX(j) * sin]) });
+      }
+    }
+    return (x: number, z: number, road: boolean) => tris.filter((t) => {
+      if (t.road !== road) return false;
+      const [ax, az, bx, bz, cx, cz] = t.p as [number, number, number, number, number, number];
+      const s1 = (bx - ax) * (z - az) - (bz - az) * (x - ax), s2 = (cx - bx) * (z - bz) - (cz - bz) * (x - bx), s3 = (ax - cx) * (z - cz) - (az - cz) * (x - cx);
+      return (s1 > 0 && s2 > 0 && s3 > 0) || (s1 < 0 && s2 < 0 && s3 < 0);
+    }).length;
+  };
+
+  it("D221: a road and its pavements are exactly as wide at 45 degrees as straight, with no gap and nothing drawn twice, every way round", () => {
+    // a straight road into a diagonal one into a straight one, with a pavement on each side: one tile per step or two
+    const line: Array<[number, number]> = [[-4, 0], [-3, 0], [-2, 0], [-1, 0], [0, 0], [0, 1], [1, 1], [1, 2], [2, 2], [2, 3], [3, 3], [4, 3], [5, 3], [6, 3]];
+    const above = { one: [[-4, -1], [-3, -1], [-2, -1], [-1, -1], [0, -1], [1, 0], [2, 1], [3, 2], [4, 2], [5, 2], [6, 2]], two: [[1, -1], [2, 0], [3, 1]] };
+    const below = { one: [[-4, 1], [-3, 1], [-2, 1], [-1, 1], [0, 2], [1, 3], [2, 4], [3, 4], [4, 4], [5, 4], [6, 4]], two: [[-1, 2], [0, 3], [1, 4]] };
+    // its centre line: the two turns are in the middle of the sides between the straight and the diagonal tiles
+    const P = [-0.5, 0] as const, Q = [2.5, 3] as const;
+    const offset = (x: number, z: number): number => {
+      const k = Math.SQRT1_2;
+      const beforeP = (x - P[0]) * (1 + k) + (z - P[1]) * k < 0, afterQ = (x - Q[0]) * (1 + k) + (z - Q[1]) * k > 0;
+      return beforeP ? z : afterQ ? z - 3 : (z - P[1] - (x - P[0])) * k;
+    };
+    let random = 7;
+    const rnd = () => ((random = (random * 48271) % 2147483647) / 2147483647);
+    for (let turn = 0; turn < 4; turn++) for (const mirror of [false, true]) for (const two of [false, true]) {
+      const map = (x: number, z: number): [number, number] => {
+        let [a, b] = [x, mirror ? -z : z];
+        for (let i = 0; i < turn; i++) [a, b] = [-b, a];
+        return [a + 0, b + 0];
+      };
+      const pavement = [...above.one, ...below.one, ...(two ? [...above.two, ...below.two] : [])];
+      const w = world([
+        ...line.map(([x, z]) => [...map(x, z), "asphalt_line", Math.floor(rnd() * 4)] as [number, number, string, number]),
+        ...pavement.map(([x, z]) => [...map(x!, z!), "sidewalk", Math.floor(rnd() * 4)] as [number, number, string, number]),
+      ]);
+      const count = over(w);
+      for (let i = 0; i < 700; i++) {
+        const x = -4 + rnd() * 10, z = -2.5 + rnd() * 8;
+        const o = Math.abs(offset(x, z));
+        if (Math.abs(o - 0.5) < 0.004 || Math.abs(o - 1.5) < 0.004) continue;
+        const [a, b] = map(x, z);
+        const where = `turn ${turn} mirror ${mirror} two ${two} at ${x.toFixed(2)},${z.toFixed(2)}`;
+        expect(count(a, b, true), `road, ${where}`).toBe(o < 0.5 ? 1 : 0);
+        expect(count(a, b, false), `pavement, ${where}`).toBe(o > 0.5 && o < 1.5 ? 1 : 0);
+      }
+    }
+  });
+
+  it("reaches as far as FLAT_REACH: a road laid after the pavement still changes it", () => {
+    const map = new Map<string, Cell>();
+    const at = (x: number, y: number, z: number) => map.get(`${x},${y},${z}`);
+    const looks = new Map<Cell, string>();
+    const all = [...steps(2, 0, 8, "sidewalk"), ...road];
+    all.forEach(([x, z, type], id) => {
+      const c = { x, y: 1, z, type, rot: 0, id };
+      map.set(`${x},1,${z}`, c);
+      for (let dx = -FLAT_REACH; dx <= FLAT_REACH; dx++) for (let dz = -FLAT_REACH; dz <= FLAT_REACH; dz++) {
+        const n = at(x + dx, 1, z + dz);
+        if (n) looks.delete(n);
+      }
+      for (const n of map.values()) if (!looks.has(n)) looks.set(n, flatFormOf(n as never, at as never));
+    });
+    for (const c of map.values()) expect(looks.get(c)).toBe(flatFormOf(c as never, at as never));
   });
 });

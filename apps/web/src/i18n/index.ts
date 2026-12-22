@@ -67,14 +67,24 @@ export const languageReady: Promise<void> = loadLanguage(i18n.language)
   .catch(() => i18n.changeLanguage("en").then(() => undefined))
   .then(() => applyToDocument(i18n.language));
 
+/** the latest choice: a language whose file arrives after a newer choice is not switched to */
+let chosen = 0;
+
 export function setLanguage(code: Language): void {
+  const mine = ++chosen;
   try {
     localStorage.setItem(STORAGE_KEY, code);
   } catch {
     /* unavailable */
   }
-  void loadLanguage(code).then(() => i18n.changeLanguage(code));
-  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('tg:interface-language', { detail: code }));
+  // the change is announced once the language is in use (the lesson follows it with its keyboard); a file that cannot be fetched leaves
+  // the interface as it is, and the language is tried again at the next visit
+  void loadLanguage(code)
+    .then(() => (mine === chosen ? i18n.changeLanguage(code) : undefined))
+    .then(() => {
+      if (mine === chosen && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('tg:interface-language', { detail: code }));
+    })
+    .catch(() => undefined);
 }
 
 export const currentLocale = (): string => LANGUAGES.find((l) => l.code === i18n.language)?.locale ?? "en-AU";

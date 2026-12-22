@@ -46,7 +46,8 @@ export function TypingTest({ onNavigate }: { onNavigate: (path: string) => void 
   const [restarts, setRestarts] = useState(0);
   // the last test's report stays one click away while the next test is typed, and after a look at another page (this tab only)
   const [last, setLast] = useState<TestRun | null>(readLastTest);
-  const finished = (run: TestRun) => { saveLastTest(run); setLast(run); setScreen({ kind: "report", run }); };
+  // a finished test's report is not covered by a new text asked for just before the end (Ctrl+Right): that answer is dropped
+  const finished = (run: TestRun) => { latest.current++; saveLastTest(run); setLast(run); setScreen({ kind: "report", run }); };
 
   return (
     <section className="typing-page" aria-label={t("nav.test")}>

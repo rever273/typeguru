@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { LayerRoom } from "./layerRoom";
+import { BLOCK_TYPES } from "@typeguru/core";
 import type { Face } from "@typeguru/core";
 import { cloudShader, motionShader, WINDOW_LIGHT, WINDOW_LIT, worldMotion, worldTime, type Motion } from "./sky";
 
@@ -1061,10 +1063,11 @@ export function setSurfaceDetail(on: boolean): void {
     // the shadow switch recompiles every material
     m.needsUpdate = true;
   }
-  if (cubes) {
-    if (on) for (let i = 0; i < layerFaces.length; i++) writeBump(i);
-    cubes.bumpMap = on ? blank() : null;
-    cubes.needsUpdate = true;
+  const arrays = [cubes, ...shapeLayers].filter((m) => m !== null);
+  if (arrays.length && on) for (let i = 0; i < layerFaces.length; i++) writeBump(i);
+  for (const m of arrays) {
+    m.bumpMap = on ? blank() : null;
+    m.needsUpdate = true;
   }
 }
 
@@ -1080,6 +1083,24 @@ const LAYER = SIZE * 2;
 const BUMP = SIZE;
 const layers = new Map<string, number>();
 const layerFaces: Face[] = [];
+/** the surfaces a cube may ask for (its top and sides, and the earth of buried turf) */
+let cubeKeys: Set<string> | null = null;
+function cubeSurfaces(): ReadonlySet<string> {
+  if (!cubeKeys) {
+    cubeKeys = new Set();
+    for (const t of BLOCK_TYPES) {
+      if (t.shape !== "cube") continue;
+      const turf = t.faces[1]?.p === "grassSide" ? [{ p: "dirt" as const, c: t.faces[1].c }] : [];
+      for (const face of [t.faces[0], t.faces[1], ...turf]) if (face && layeredSurface(face)) cubeKeys.add(faceKey(face));
+    }
+  }
+  return cubeKeys;
+}
+const room = new LayerRoom(cubeSurfaces);
+/** the graphics card's MAX_ARRAY_TEXTURE_LAYERS */
+export function setLayerLimit(max: number): void {
+  room.max = max;
+}
 const surfaceMaps = { value: null as THREE.DataArrayTexture | null };
 const surfaceBumps = { value: null as THREE.DataArrayTexture | null };
 /** the layers holding a window picture (-1: none); a window beyond the first eight simply stays unlit */
@@ -1089,6 +1110,8 @@ const bumpDone = new Set<number>();
 /** arrays not yet sent to the graphics card: sent whole, not layer by layer */
 const fresh = new WeakSet<THREE.Texture>();
 let cubes: THREE.MeshLambertMaterial | null = null;
+/** 2026-12-22: the same for the plain surfaces of every other shape (layers per vertex); [1] with the darkened corners (floors) */
+const shapeLayers: [THREE.MeshLambertMaterial | null, THREE.MeshLambertMaterial | null] = [null, null];
 let blankTexture: THREE.DataTexture | null = null;
 
 /** a white pixel: switches the material's map and relief code on; the pictures come from the arrays */
@@ -1159,6 +1182,7 @@ export function surfaceLayer(face: Face): number {
   const key = faceKey(face);
   let layer = layers.get(key);
   if (layer !== undefined) return layer;
+  if (!room.take(key)) return -1;
   layer = layerFaces.length;
   layers.set(key, layer);
   layerFaces.push(face);
@@ -1169,7 +1193,7 @@ export function surfaceLayer(face: Face): number {
   }
   const depth = surfaceMaps.value?.image.depth ?? 0;
   if (layer >= depth) {
-    const grown = Math.max(32, depth * 2);
+    const grown = Math.min(room.max, Math.max(32, depth * 2));
     surfaceMaps.value = arrayTexture(LAYER, grown, true, surfaceMaps.value);
     surfaceBumps.value = arrayTexture(BUMP, grown, false, surfaceBumps.value);
   }
@@ -1180,12 +1204,24 @@ export function surfaceLayer(face: Face): number {
 
 /** the material of the region cube meshes; their geometry carries `surface` (top layer, side layer; +0.5: a turf side, held at its edges) */
 export function cubeMaterial(): THREE.MeshLambertMaterial {
-  if (cubes) return cubes;
+  return (cubes ??= layeredMaterial("cube", true));
+}
+
+/**
+ * 2026-12-22: one material for the plain surfaces of all other shapes: each vertex of their geometry names its layer (`surfaceLayer`, see
+ * engine.ts layeredParts). A mesh then draws those surfaces in one call, and the renderer changes material far less often: at a middle zoom
+ * several hundred meshes are in view. `corners`: floors, which darken their corners like solid cubes.
+ */
+export function shapeMaterial(corners: boolean): THREE.MeshLambertMaterial {
+  return (shapeLayers[corners ? 1 : 0] ??= layeredMaterial("shape", corners));
+}
+
+function layeredMaterial(kind: "cube" | "shape", corners: boolean): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial({ map: blank() });
   m.bumpMap = detail ? blank() : null;
   m.bumpScale = 2.2;
   m.shadowSide = THREE.FrontSide;
-  m.customProgramCacheKey = () => `surfaceLayers|${detail}|fade|clouds|windows`;
+  m.customProgramCacheKey = () => `surfaceLayers|${kind}|${corners}|${detail}|fade|clouds|windows`;
   m.onBeforeCompile = (shader) => {
     shader.uniforms.surfaceMaps = surfaceMaps;
     shader.uniforms.surfaceBumps = surfaceBumps;
@@ -1193,7 +1229,7 @@ export function cubeMaterial(): THREE.MeshLambertMaterial {
     shader.uniforms.worldMotion = worldMotion;
     shader.uniforms.windowLayers = windowLayers;
     shader.vertexShader =
-      "attribute vec2 surface;\nflat varying float vLayer;\nflat varying float vHeld;\nflat varying vec3 vWinSeed;\n" +
+      `attribute ${kind === "cube" ? "vec2 surface" : "float surfaceLayer"};\n` + "flat varying float vLayer;\nflat varying float vHeld;\nflat varying vec3 vWinSeed;\n" +
       shader.vertexShader.replace(
         "#include <uv_vertex>",
         `#include <uv_vertex>
@@ -1202,8 +1238,8 @@ export function cubeMaterial(): THREE.MeshLambertMaterial {
         #else
           vWinSeed = normal * 0.31;
         #endif
-        // tops (the shape's own up) take the first layer, every other face the second
-        float pick = normal.y > 0.5 ? surface.x : surface.y;
+        // a cube: tops (the shape's own up) take the first layer, every other face the second
+        float pick = ${kind === "cube" ? "normal.y > 0.5 ? surface.x : surface.y" : "surfaceLayer"};
         vLayer = floor(pick + 0.01);
         vHeld = pick - vLayer > 0.25 ? 1.0 : 0.0;`,
       );
@@ -1229,14 +1265,13 @@ export function cubeMaterial(): THREE.MeshLambertMaterial {
             .replace("uniform sampler2D bumpMap;", "")
             .replace(/texture2D\( bumpMap, ([^)]*?) \)/g, `texture(surfaceBumps, vec3(heldUv${BUMP}($1), vLayer))`),
         );
-    if (detail) skyCornersShader(shader);
+    if (detail && corners) skyCornersShader(shader);
   };
   const prepare = m.onBeforeCompile;
   m.onBeforeCompile = function (shader, renderer) {
     prepare.call(this, shader, renderer);
     fadeShader(shader);
   };
-  cubes = m;
   return m;
 }
 
@@ -1285,6 +1320,8 @@ export function disposeTextures(): void {
   textures.clear();
   cubes?.dispose();
   cubes = null;
+  for (const m of shapeLayers) m?.dispose();
+  shapeLayers.fill(null);
   surfaceMaps.value?.dispose();
   surfaceBumps.value?.dispose();
   surfaceMaps.value = surfaceBumps.value = null;
@@ -1292,6 +1329,7 @@ export function disposeTextures(): void {
   blankTexture = null;
   layers.clear();
   layerFaces.length = 0;
+  room.clear();
   // the layer numbers start again: an old window number would light whatever surface takes it next (grass, roofs)
   windowLayers.value.fill(-1);
   bumpDone.clear();

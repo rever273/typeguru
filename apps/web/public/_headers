@@ -1,3 +1,8 @@
+# built files carry a hash of their content in their name, so a reload shows the kept copy at once and asks about it behind the page's back.
+# Not `immutable`: these lines also apply to a 404 (a new page's file asked for in the middle of a deploy), which must not be kept for long
+/assets/*
+  Cache-Control: public, max-age=600, stale-while-revalidate=2592000
+
 /llms.txt
   Content-Type: text/markdown; charset=utf-8
 

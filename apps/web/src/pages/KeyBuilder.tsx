@@ -20,7 +20,7 @@ import { localSummary, type LocalSummary } from '../queue/resultQueue';
 import { trackPracticeFunnel } from '../analytics';
 import { isLayoutSwitching, markTypingStarted } from '../typingLanguageDefault';
 
-import { cheer, dailyGoalCheer } from '../components/cheers';
+import { cheerLesson } from '../components/cheers';
 import { clearDeadKeyInput, focusDeadKeyInput, focusTouchInput, isTouchDevice, keepCursorVisible, setTouchHandler, typingInputTime, type TypingInputTime } from '../components/touchTyping';
 import { KeyChips } from '../components/KeyChips';
 import { barStats, pct, KeysResultView, ShowStatsToggle, type KeyPress, type KeyPresses, type KeysReport } from './KeysResult';
@@ -55,6 +55,14 @@ const readFocusShift = (): number => {
 };
 /** a started lesson pauses when no key is pressed for this long */
 const IDLE_PAUSE_MS = 30_000;
+/** the practice milestones already counted per lesson: a lesson started again (Ctrl+Left) mounts the game anew but is the same lesson */
+const funnelSeen = new Set<string>();
+const funnelOnce = (lessonId: string, step: string): boolean => {
+    const key = `${lessonId}:${step}`;
+    if (funnelSeen.has(key)) return false;
+    funnelSeen.add(key);
+    return true;
+};
 
 /** a letter of another alphabet is not an error, only a reminder to switch the keyboard layout */
 const isForeignLetter = (key: string, lang: TypingLanguage): boolean => /\p{L}/u.test(key) && !TYPING_PROFILES[lang].script.test(key);
@@ -175,9 +183,7 @@ export function KeysGame({
     const test = onTestResult != null;
     const { t } = useTranslation();
     const funnelStarted = useRef(false);
-    const funnelHalfway = useRef(false);
-    const funnelShown = useRef(false);
-    useEffect(() => { if (active && !test && !offline && plan.lessonNumber === 1 && !funnelShown.current) { funnelShown.current = true; trackPracticeFunnel('practice_shown'); } }, [active, test, offline, plan.lessonId, plan.lessonNumber]);
+    useEffect(() => { if (active && !test && !offline && plan.lessonNumber === 1 && funnelOnce(plan.lessonId, 'shown')) trackPracticeFunnel('practice_shown'); }, [active, test, offline, plan.lessonId, plan.lessonNumber]);
     const [introCompleted] = useState(() => {
         try { return localStorage.getItem('tg.firstLessonCompleted') === '1' || lastReport !== null; }
         catch { return lastReport !== null; }
@@ -291,7 +297,8 @@ export function KeysGame({
         const e = engine.current;
         playSound('complete', soundsRef.current);
         const body = {
-            activeMs: Math.round(e.activeMs),
+            // a test's time includes its pauses: one left open for over an hour is sent at the API's limit rather than refused and lost
+            activeMs: Math.min(3_600_000, Math.round(e.activeMs)),
             charsTyped: e.charsTyped,
             errors: e.errors,
             wordErrors: plan.tokens.map((_, i) => e.wordErrors[i] ?? 0),
@@ -322,7 +329,7 @@ export function KeysGame({
             .then((result) => {
                 if (plan.lessonNumber === 1) trackPracticeFunnel('practice_completed');
                 api.announceXp();
-                cheer(dailyGoalCheer(dailySeconds, body.activeMs, dailyGoal));
+                void cheerLesson(result, { lang, owner: plan.ownerTag ?? '', dailyGoal });
                 onResult({ result, tokens: plan.tokens, presses: Object.fromEntries(e.presses), timeline: e.timeline });
             })
             .catch(async (err) => {
@@ -334,7 +341,7 @@ export function KeysGame({
                 const kept = await keepUnsaved(plan.lessonId, plan.ownerTag, body);
                 onLocal(kept.summary, 'unsaved', plan.tokens);
             });
-    }, [plan.lessonId, plan.ownerTag, plan.tokens, offline, onResult, onLocal, onExit, onTestResult, dailySeconds, dailyGoal, lang]);
+    }, [plan.lessonId, plan.ownerTag, plan.tokens, offline, onResult, onLocal, onExit, onTestResult, dailyGoal, lang]);
 
     const press = useCallback(
         (key: string, time: TypingInputTime) => {
@@ -401,10 +408,7 @@ export function KeysGame({
             e.positionErrors = 0;
             e.missedHere = false;
             e.pos++;
-            if (!test && !offline && plan.lessonNumber === 1 && !funnelHalfway.current && e.pos >= Math.ceil(text.length / 2)) {
-                funnelHalfway.current = true;
-                trackPracticeFunnel('practice_halfway');
-            }
+            if (!test && !offline && plan.lessonNumber === 1 && e.pos >= Math.ceil(text.length / 2) && funnelOnce(plan.lessonId, 'halfway')) trackPracticeFunnel('practice_halfway');
             setTick((t) => t + 1);
             if (e.pos >= text.length) finish();
         },
@@ -427,15 +431,22 @@ export function KeysGame({
         setPaused(false);
     }, []);
 
+    // a test's clock runs from its first key to its last, but not while the last test's report is open over it: the time it was open is
+    // moved out of the test (its start moves on by as much)
+    const reportOpenedAt = useRef<number | null>(null);
     const openReport = useCallback(() => {
         onReportOpened?.();
         pausedRef.current = true;
         engine.current.lastKeyTime = null;
+        if (engine.current.testFrom != null) reportOpenedAt.current = performance.now();
         setPaused(true);
         reportOpenRef.current = true;
         setReportOpen(true);
     }, [onReportOpened]);
     const closeReport = useCallback(() => {
+        const e = engine.current;
+        if (reportOpenedAt.current != null && e.testFrom != null) e.testFrom += performance.now() - reportOpenedAt.current;
+        reportOpenedAt.current = null;
         reportOpenRef.current = false;
         setReportOpen(false);
         pausedRef.current = false;
@@ -505,7 +516,7 @@ export function KeysGame({
             if (!test && !pausedRef.current && !funnelStarted.current) {
                 funnelStarted.current = true;
                 markTypingStarted();
-                if (!offline && plan.lessonNumber <= 2) trackPracticeFunnel(plan.lessonNumber === 2 ? 'practice_second_started' : 'practice_typing_started');
+                if (!offline && plan.lessonNumber <= 2 && funnelOnce(plan.lessonId, 'started')) trackPracticeFunnel(plan.lessonNumber === 2 ? 'practice_second_started' : 'practice_typing_started');
             }
             if (isForeignLetter(char, lang)) {
                 showLayoutNotice();
@@ -737,11 +748,11 @@ export function KeysGame({
                             </button>
                         )}
                         {helpOpen && (
-                            <span className="kbar-help" role="note" style={wordStyleVars(wordStyle) as CSSProperties} data-testid="keys-help-text">
+                            <span className="kbar-help" role="note" style={wordStyleVars(wordStyle, lang) as CSSProperties} data-testid="keys-help-text">
                                 {test ? (
                                     <>
                                         {t('test.help')}
-                                        <span className="kbar-help-more"><Trans i18nKey="game.hotkeys" components={{ k: <kbd className="hotkey" /> }} /></span>
+                                        <span className="kbar-help-more"><Trans i18nKey="game.hotkeysTest"components={{ k: <kbd className="hotkey" /> }} /></span>
                                     </>
                                 ) : (
                                     <>
@@ -890,7 +901,7 @@ export function KeysGame({
             <div className={`typing-stage${!test && finishing.current ? ' practice-finishing' : ''}`}>
                 <div
                     className={`keys-text${wrongFlash ? ' wrong' : ''}${!test && !introCompleted && plan.lessonNumber === 1 && e.pos === 0 && e.errors === 0 ? ' keys-text-intro' : ''}`}
-                    style={{ '--typing-font-scale': textSize / 100, ...wordStyleVars(wordStyle) } as CSSProperties}
+                    style={{ '--typing-font-scale': textSize / 100, ...wordStyleVars(wordStyle, lang) } as CSSProperties}
                     aria-label={t('game.textLabel')}
                     data-cursor={wordStyle.cursor}
                     onClick={() => {

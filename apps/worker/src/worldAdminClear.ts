@@ -5,6 +5,8 @@ import { bumpAround } from "./worldCommunityIdeas.js";
 
 /** blocks one step removes (one INSERT ... SELECT over a JSON list, so the page repeats the call until nothing is left) */
 const STEP = 500;
+/** how many more of the person's blocks at the level where a step ends are looked at (not removed): blocks of one level may hold each other */
+const LEVEL_REST = 5000;
 const n = (v: unknown): number => Number(v ?? 0);
 
 /**
@@ -20,9 +22,10 @@ const n = (v: unknown): number => Number(v ?? 0);
  * something of somebody else stands on (or hangs on, as wall decor does) is kept, and so is the block under a kept one, so nothing is
  * left floating. Two things the skipped trigger would also have refused are kept by hand: a block in a reserved or active monument zone (the
  * monument's machines could not rebuild the hole) and a home's fixtures (the tree's ground block and the plaque's wall). A foreign block
- * at level 2 or higher beside a block (not only above it) also keeps it: it may be held up sideways, and which blocks really would float
- * is the rule of a hand removal, too costly to run for each block of a bulk step, so the safe side is taken.
- * The blocks go from the highest down in steps; `after` is where the last step ended, so blocks that were kept are passed over, not read again.
+ * at level 2 or higher at the same level beside a block, with nothing under it, also keeps it: it may be held up sideways. The block under
+ * one never keeps it (a guest's block put on top of somebody's building goes).
+ * What is kept is decided for whole levels: a step that ends inside a level looks at the rest of it too, else the two halves of an overhang
+ * would keep each other. The blocks go from the highest down in steps; `after` is where the last step ended, so blocks that were kept are passed over, not read again.
  */
 export async function clearBlocksOf(s: Store, admin: string, person: string, now: Date, countOnly: boolean, after?: { y: number; id: number }): Promise<WorldClearBlocksResult> {
   const [total, listed] = await s.batch([
@@ -32,10 +35,16 @@ export async function clearBlocksOf(s: Store, admin: string, person: string, now
   const blocks = n(total!.results[0]?.c);
   const rows = listed!.results;
   if (!rows.length) return { blocks, removed: 0, kept: 0, next: null };
+  const end = rows[rows.length - 1]!;
+  const rest =
+    rows.length === STEP && n(end.y) >= 2
+      ? (await s.prepare("SELECT id, x, y, z, type, rot FROM world_blocks WHERE creator_id = ?1 AND y = ?2 AND id < ?3 ORDER BY id DESC LIMIT ?4", person, n(end.y), n(end.id), LEVEL_REST).all<Record<string, unknown>>()).results
+      : [];
+  const looked = [...rows, ...rest];
 
   // what stands round these blocks and is not the person's: in the columns of the blocks and the four columns beside them
   const columns = new Map<string, [number, number]>();
-  for (const r of rows)
+  for (const r of looked)
     for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) columns.set(`${n(r.x) + dx},${n(r.z) + dz}`, [n(r.x) + dx, n(r.z) + dz]);
   const others = (
     await s
@@ -45,11 +54,13 @@ export async function clearBlocksOf(s: Store, admin: string, person: string, now
       )
       .all<Record<string, unknown>>()
   ).results;
-  // what stands here and is not one of this step's own blocks: other people's, and the person's own kept in an earlier step
-  const page = new Set(rows.map((r) => `${n(r.x)},${n(r.y)},${n(r.z)}`));
+  // what stands here and is not one of the blocks looked at: other people's, and the person's own kept in an earlier step or lower down
+  const page = new Set(looked.map((r) => `${n(r.x)},${n(r.y)},${n(r.z)}`));
   const around = others.filter((o) => !page.has(`${n(o.x)},${n(o.y)},${n(o.z)}`));
   const standing = new Set(around.map((o) => `${n(o.x)},${n(o.y)},${n(o.z)}`));
-  const foreign = around.filter((o) => n(o.y) >= 2);
+  // of these, the ones at level 2 or higher with nothing under them: they may hang sideways on a block at their level
+  const hanging = new Set(around.filter((o) => n(o.y) >= 2 && !standing.has(`${n(o.x)},${n(o.y) - 1},${n(o.z)}`)).map((o) => `${n(o.x)},${n(o.y)},${n(o.z)}`));
+  const occupied = new Set(around.filter((o) => n(o.y) > 0).map((o) => `${n(o.x)},${n(o.z)}`));
   // blocks the trigger would have kept out of a removal
   const pinned = new Set(
     (
@@ -60,7 +71,7 @@ export async function clearBlocksOf(s: Store, admin: string, person: string, now
              OR EXISTS (SELECT 1 FROM community_builds cb WHERE cb.reserved_at IS NULL AND b.x BETWEEN cb.x0 AND cb.x1 AND b.z BETWEEN cb.z0 AND cb.z1)
              OR EXISTS (SELECT 1 FROM world_homes h WHERE h.status = 'completed' AND h.tree_x IS NOT NULL
                 AND ((b.x = h.tree_x AND b.z = h.tree_z AND b.y = 0) OR (b.y = h.plaque_y AND b.x = h.plaque_wx AND b.z = h.plaque_wz))))`,
-          JSON.stringify(rows.map((r) => n(r.id))),
+          JSON.stringify(looked.map((r) => n(r.id))),
         )
         .all<Record<string, unknown>>()
     ).results.map((r) => n(r.id)),
@@ -72,22 +83,52 @@ export async function clearBlocksOf(s: Store, admin: string, person: string, now
     const [bx, bz] = wallBehind(n(o.rot));
     hung.add(`${n(o.x) + bx},${n(o.y)},${n(o.z) + bz}`);
   }
+  // what keeps a block whatever else this step keeps: something of somebody else stands on it, hangs on it or leans on it, or it is pinned
+  const held = new Set(
+    looked
+      .filter((r) => {
+        const x = n(r.x);
+        const y = n(r.y);
+        const z = n(r.z);
+        const underOthers = y === 0 && occupied.has(`${x},${z}`);
+        // a block of somebody else at the same level beside this one may hang on it sideways, but only when nothing stands under it; the block
+        // under this one never depends on it (what stands on top is `above`)
+        const beside = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).some(([dx, dz]) => hanging.has(`${x + dx},${y},${z + dz}`));
+        return standing.has(`${x},${y + 1},${z}`) || hung.has(`${x},${y},${z}`) || underOthers || beside || pinned.has(n(r.id));
+      })
+      .map((r) => n(r.id)),
+  );
+  const keptIds = new Set<number>();
   const keptCells = new Set<string>();
   const columnKept = new Set<string>();
-  const doomed: Array<Record<string, unknown>> = [];
-  // the highest first: a block is kept when something of somebody else (or a block kept before) stands on it or hangs on it
-  for (const r of rows) {
-    const x = n(r.x);
-    const y = n(r.y);
-    const z = n(r.z);
-    const above = `${x},${y + 1},${z}`;
-    const underKept = y === 0 && (columnKept.has(`${x},${z}`) || around.some((o) => n(o.x) === x && n(o.z) === z && n(o.y) > 0));
-    const beside = foreign.some((o) => Math.abs(n(o.x) - x) + Math.abs(n(o.z) - z) + Math.abs(n(o.y) - y) === 1);
-    if (standing.has(above) || keptCells.has(above) || hung.has(`${x},${y},${z}`) || underKept || beside || pinned.has(n(r.id))) {
-      keptCells.add(`${x},${y},${z}`);
-      columnKept.add(`${x},${z}`);
-    } else doomed.push(r);
+  // a kept block of this step at level 2 or higher with nothing under it may hang sideways on a neighbour at its level, as somebody else's
+  // may: that neighbour stays too, or the kept block would be left floating
+  const keptBeside = (x: number, y: number, z: number): boolean =>
+    y >= 2 &&
+    ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).some(
+      ([dx, dz]) => keptCells.has(`${x + dx},${y},${z + dz}`) && !standing.has(`${x + dx},${y - 1},${z + dz}`) && !keptCells.has(`${x + dx},${y - 1},${z + dz}`),
+    );
+  // the highest first: a block is kept when something of somebody else (or a block kept before) stands on it, hangs on it or leans on it.
+  // Keeping one block can keep a neighbour already passed (a beam held at its far end), so the passes repeat until nothing more is kept
+  for (let more = true; more; ) {
+    more = false;
+    for (const r of looked) {
+      const id = n(r.id);
+      if (keptIds.has(id)) continue;
+      const x = n(r.x);
+      const y = n(r.y);
+      const z = n(r.z);
+      const underKept = y === 0 && columnKept.has(`${x},${z}`);
+      if (held.has(id) || keptCells.has(`${x},${y + 1},${z}`) || underKept || keptBeside(x, y, z)) {
+        keptIds.add(id);
+        keptCells.add(`${x},${y},${z}`);
+        columnKept.add(`${x},${z}`);
+        more = true;
+      }
+    }
   }
+  const doomed = rows.filter((r) => !keptIds.has(n(r.id)));
+  let removed = 0;
   if (doomed.length) {
     const list = doomed.map((r) => [n(r.id), n(r.x), n(r.y), n(r.z), chunkOf(n(r.x)), chunkOf(n(r.z)), String(r.type), n(r.rot), Math.max(1, blockType(String(r.type))?.cost ?? 1), r.created_at ?? null]);
     const tag = `clear-${now.getTime()}-${crypto.randomUUID().slice(0, 8)}`;
@@ -110,8 +151,10 @@ export async function clearBlocksOf(s: Store, admin: string, person: string, now
       .run();
     // a blueprint's progress follows the blocks that stand: only those the guarded insert really removed count (one it skipped still stands)
     const stillThere = new Set((await s.prepare("SELECT id FROM world_blocks WHERE id IN (SELECT value FROM json_each(?1))", JSON.stringify(doomed.map((r) => n(r.id)))).all<Record<string, unknown>>()).results.map((r) => n(r.id)));
-    await bumpAround(s, doomed.filter((r) => !stillThere.has(n(r.id))).map((r) => ({ x: n(r.x), y: n(r.y), z: n(r.z), type: String(r.type), rot: n(r.rot), delta: -1 as const })), now.toISOString());
+    const gone = doomed.filter((r) => !stillThere.has(n(r.id)));
+    removed = gone.length;
+    await bumpAround(s, gone.map((r) => ({ x: n(r.x), y: n(r.y), z: n(r.z), type: String(r.type), rot: n(r.rot), delta: -1 as const })), now.toISOString());
   }
-  const last = rows[rows.length - 1]!;
-  return { blocks: Math.max(0, blocks - doomed.length), removed: doomed.length, kept: rows.length - doomed.length, next: rows.length === STEP ? { y: n(last.y), id: n(last.id) } : null };
+  // the figures count what really went (a block the guarded insert skipped, its creator changed meanwhile, still stands)
+  return { blocks: Math.max(0, blocks - removed), removed, kept: rows.length - removed, next: rows.length === STEP ? { y: n(end.y), id: n(end.id) } : null };
 }
