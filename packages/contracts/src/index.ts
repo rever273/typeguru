@@ -196,8 +196,8 @@ export const TypingKeysStartResponseSchema = z
         /** all open keys together as the unlock rule judges them (`nextKey.accuracy.errorBound`); null without presses */
         errorRate: z.number().nullable(),
         accuracyReached: z.boolean(),
-        /** rough lessons until the next letter opens; null when all are open or there is no honest estimate */
-        lessonsToNext: z.number().int().nullable(),
+        /** lessons until the next letter opens at the learner's own pace (a forecast, one decimal); null when all are open and before the first lesson */
+        lessonsToNext: z.number().nullable(),
         /** rough lessons until the goal speed (0 = reached); null without a trend */
         lessonsToGoal: z.number().int().nullable(),
       })
@@ -249,6 +249,8 @@ export const TypingKeysResultSchema = z
         minAccuracy: z.number(),
         /** 0..1: how close every open key is to the target (mean of each key's weaker part, speed or accuracy); 1 opens the next letter */
         progress: z.number(),
+        /** lessons until it opens at the learner's own pace, as `outlook.lessonsToNext`; absent on older reports */
+        lessonsToNext: z.number().nullable().optional(),
         /** all open keys together: this is what is judged for accuracy (a single key is not) */
         accuracy: z.object({ errorRate: z.number().nullable(), errorBound: z.number().nullable(), reached: z.boolean(), progress: z.number() }).strict(),
         keys: z.array(
@@ -866,6 +868,49 @@ export interface WorldAdminUser {
   since?: string;
   /** a guest (named "Guest-" and the first ten characters of its public seed) rather than an account */
   guest?: boolean;
+  /** D226: authors put their buildings back after this person: it may not remove other people's blocks until an administrator allows it */
+  paused?: boolean;
+  /** an administrator: cannot be banned, nor have all blocks deleted */
+  admin?: boolean;
+}
+/** D226: somebody who removed other people's blocks near a place, as an administrator sees it (id null: the account is deleted) */
+export interface WorldAdminRemover {
+  id: string | null;
+  name: string;
+  built: number;
+  banned: boolean;
+  paused: boolean;
+  /** an administrator: cannot be banned */
+  admin?: boolean;
+  /** blocks of others removed near the place, and how many of them are still missing */
+  removed: number;
+  holes: number;
+  first: string;
+  last: string;
+}
+/** what one person removed of others' blocks is put back: everywhere, or near `at` ([x, z]); `before`: where the last step ended */
+export const WorldPlaceRestoreRequestSchema = z
+  .object({
+    userId: z.string().min(1).max(64).nullable(),
+    at: z.tuple([z.number().int().min(-1_000_000).max(1_000_000), z.number().int().min(-1_000_000).max(1_000_000)]).optional(),
+    before: z.number().int().positive().optional(),
+  })
+  .strict();
+export type WorldPlaceRestoreRequest = z.infer<typeof WorldPlaceRestoreRequestSchema>;
+export const WorldLostRestoreRequestSchema = z.object({ before: z.number().int().positive().optional() }).strict();
+export const WorldAllowRequestSchema = z.object({ userId: z.string().min(1).max(64) }).strict();
+/** `left`: blocks of this step that cannot stand now (the cell is taken, nothing holds them); `next`: there may be more, ask again with it */
+export interface WorldRestoreResult {
+  restored: number;
+  left: number;
+  next?: number;
+}
+/** D226: blocks of the signed-in person that others removed in the last 30 days and nothing replaced (at most 100 counted); the newest one's place */
+export interface WorldLost {
+  count: number;
+  last?: number;
+  x?: number;
+  z?: number;
 }
 /** D209: an administrator removes every block a person (an account or a guest) placed, only on an explicit confirmation */
 export const WorldClearBlocksRequestSchema = z.object({ userId: z.string().min(1).max(64), count: z.boolean().optional(), after: z.object({ y: z.number().int(), id: z.number().int() }).strict().optional() }).strict();
@@ -1043,6 +1088,8 @@ export interface WorldState {
   mode: WorldMode;
   catalogVersion: string;
   foreignDestroyLimit: number;
+  /** D226: the same for blocks that are part of somebody's building (counted apart) */
+  solidDestroyLimit: number;
   /** with ?coast=1: chunks that have land, as [cx, cz, land] (capped) */
   landChunks?: Array<[number, number, number]>;
 }
@@ -1117,6 +1164,8 @@ export interface WorldBlockInfo {
   admin?: boolean;
   /** the signed-in person built it: removing it costs half its price (D140) */
   mine: boolean;
+  /** D226: its author left it, so anybody may finish the building: the plain price to remove a block or to add one on top */
+  open?: boolean;
   /** D168: a block of a shared monument, paid by a lesson (by its author's, or by a guest's when there is no name) */
   community?: boolean;
 }

@@ -79,7 +79,8 @@ function replay(name: string) {
     const done = completeLesson(data, sc.settings, records, active, { ...step.request, wordErrors: honestWordErrors(active.tokens, step.request) }, Date.parse(step.at), "Etc/GMT-9");
     const v1 = lessonXpV1(lessonText(active.tokens).length);
     // `highlights` is ours (D118): what the lesson changed in the totals, for the encouragement after it
-    const golden = { ...done.result, xpAwarded: v1, xpWords: undefined, highlights: undefined };
+    // `nextKey.lessonsToNext` is ours: the forecast to the next letter
+    const golden = { ...done.result, xpAwarded: v1, xpWords: undefined, highlights: undefined, nextKey: { ...done.result.nextKey, lessonsToNext: undefined } };
     expect(hash(withoutId(golden))).toBe(step.resultHash);
     if (step.full) {
       expect(withoutId(golden)).toEqual(step.full.result);

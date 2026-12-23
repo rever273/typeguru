@@ -7,7 +7,6 @@ import { makeApp, resetDb, typed, type App, type Clock } from "./helpers.js";
 
 const db = env.DB;
 const start = (): Clock => ({ ms: Date.parse("2026-12-02T12:00:00Z") });
-const DAY = 86_400_000;
 const migration = (name: string) => (env as unknown as { TEST_MIGRATIONS: Array<{ name: string; queries: string[] }> }).TEST_MIGRATIONS.find((m) => m.name === name)!.queries.join("\n");
 
 async function lesson(app: App, clock: Clock, jar: Jar, finish = true): Promise<number> {

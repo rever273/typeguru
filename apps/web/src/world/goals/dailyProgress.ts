@@ -6,10 +6,14 @@ type Placement = Omit<SyncBlock, 'rot'>;
 const counts: Record<BlockGroup, number[]> = {
     path: [2,3,4,5,6], earth: [1,2,3,4,5], garden: [1,2,3,4,5], trees: [1,2,3], shrubs: [2,3,4],
     brick: [3,4,5,6], stone: [3,4,5,6], planks: [3,4,5,6], structure: [4,5,6], fence: [2,3,4,5],
-    lights: [1,2], beds: [1,2,3], windows: [1,2,3], roof: [3,4,5], steps: [2,3], shade: [1], seat: [1],
+    lights: [1,2], beds: [1,2,3], windows: [1,2,3], roof: [3,4,5], steps: [2,3], shade: [1], seat: [1], lamp: [1,2,3], rock: [1,2], boats: [1,2], community: [3],
 };
 export const rules = groupKeys.flatMap(group => counts[group].map(count => ({ id: group + '-' + count, group, count })));
 export type Rule = typeof rules[number];
+/** D226: who the task is for: a newcomer gets only tasks that cannot spoil the map; `community`: a shared building is being built and this person takes part */
+export interface DailyFor { newcomer: boolean; community: boolean }
+const NEWCOMER = new Set<BlockGroup>(['community', 'garden', 'trees', 'shrubs', 'seat', 'path', 'lamp', 'rock', 'boats']);
+export const allowedGroup = (group: BlockGroup, who: DailyFor): boolean => (group === 'community' ? who.community : !who.newcomer || NEWCOMER.has(group));
 export interface Daily {
     day: string;
     rule: Rule;
@@ -21,28 +25,31 @@ export interface Daily {
 export function localDay(d = new Date()) {
     return [d.getFullYear(), d.getMonth() + 1, d.getDate()].join('-');
 }
-export function chooseDaily(tag: string, day: string, balance: number, slots: number, previous?: Daily): Daily | undefined {
+export function chooseDaily(tag: string, day: string, balance: number, slots: number, previous?: Daily, who: DailyFor = { newcomer: false, community: false }): Daily | undefined {
     const swap = previous?.day === day;
     if (swap && previous.done) return;
-    const others = swap ? previous.others ?? [] : [];
-    const available = rules.filter(r => r.count <= slots && minimumCost.get(r.group)! * r.count <= balance);
+    const others = swap ? (previous.others ?? []).filter(o => allowedGroup(o.rule.group, who)) : [];
+    const available = rules.filter(r => allowedGroup(r.group, who) && r.count <= slots && minimumCost.get(r.group)! * r.count <= balance);
     const fresh = available.filter(r => r.group !== previous?.rule.group && !others.some(o => o.rule.group === r.group));
     if (swap && (others.length === 2 || !fresh.length)) {
         const [first, ...rest] = others;
         if (!first) return;
         return { ...previous, ...first, others: [...rest, {rule: previous.rule, blocks: previous.blocks}] };
     }
-    const pool = fresh.length || swap ? fresh : available;
+    // the shared building comes first for a newcomer, every day: its cells are marked, so no block goes astray
+    const shared = who.newcomer && !swap ? available.filter(r => r.group === 'community') : [];
+    const pool = shared.length ? shared : fresh.length || swap ? fresh : available;
     if (!pool.length) return;
     const seed = goalSeed(tag + ':' + day + ':' + swap);
     return { day, rule: pool[seed % pool.length]!, others: swap ? [...others, {rule: previous.rule, blocks: previous.blocks}] : [], blocks: [], done: false, folded: false };
 }
 
-const nearby = new Set<BlockGroup>(['garden','trees','shrubs','lights','beds','windows','seat','shade']);
+const nearby = new Set<BlockGroup>(['garden','trees','shrubs','lights','beds','windows','seat','shade','lamp','rock','boats']);
 const sameLevel = new Set<BlockGroup>(['path','fence','earth']);
 const position = (b: Placement) => [b.x,b.y,b.z].join(',');
 function bestGroup({rule, blocks}: Daily): Placement[] {
     let best: Placement[] = [];
+    if (rule.group === 'community') return blocks;
     if (nearby.has(rule.group)) {
         // A 5x5 window can have its left and bottom edges on two different plants.
         for (const a of blocks) {

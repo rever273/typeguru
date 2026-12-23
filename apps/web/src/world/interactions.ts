@@ -644,6 +644,11 @@ export class Interactions {
         for (let i = 0; i < 6; i++) this.part(e, 0xf8f8f4, 0.06, 0.04, 0.06, -0.25 + i * 0.1, 0.16, 0.1);
         this.part(e, 0xffd966, 1, 1, 1, 0.3, 0.4, -0.2, 0.5);
         break;
+      // these are drawn where they start: the swing by the block's own parts, a celebration and a word by their methods
+      case "swing":
+      case "buildCelebration":
+      case "word":
+        break;
     }
   }
 

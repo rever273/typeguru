@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { WorldActionResult, WorldBlockInfo, WorldFigures, WorldHomeState, WorldState, WorldWallet } from '@typeguru/contracts';
-import { WORLD_GUEST_BUILD_LIMIT, blockType, buildFactor, floatingAfter, buildPrice, chunkOf, destroyPrice, isProtectedType, isWallDecor, letterPayment, mayTakeOffBuilding, placementError, removalError, removalKind, removalPrice, REMOVAL_FACTOR, wallBehind, wallRot, wallRotAt, WORLD, type LetterPrice, type NeighbourAt, type UnlockProgress, type TreeSpecies } from '@typeguru/core';
+import { WORLD_GUEST_BUILD_LIMIT, blockType, buildFactor, floatingAfter, isLandBump, buildPrice, chunkOf, destroyPrice, isProtectedType, isWallDecor, letterPayment, mayTakeOffBuilding, placementError, removalError, removalKind, removalPrice, REMOVAL_FACTOR, wallBehind, wallRot, wallRotAt, WORLD, type LetterPrice, type NeighbourAt, type UnlockProgress, type TreeSpecies } from '@typeguru/core';
 import { ApiRequestError, fetchWorldHome, fetchWorldState, worldBuild, worldDestroy, worldUndo } from '../api';
 import { useDailyTask, previewDaily } from './goals/useDailyTask';
 import { placementSound, playBlockSound } from './blockSounds';
@@ -111,7 +111,7 @@ export function useWorldChanges(deps: WorldChangesDeps) {
     };
 
     /** why the target cannot be done (null: it can), from what this page knows; the server decides */
-    const refusal = (target: Target, preview = false): string | null => {
+    const refusal = (target: Target): string | null => {
         const engine = engineRef.current;
         const { typeId: id, state: s } = live.current;
         if (!engine || !s) return 'LOADING';
@@ -137,6 +137,8 @@ export function useWorldChanges(deps: WorldChangesDeps) {
             const below = neighbours(cell.x, cell.y - 1, cell.z);
             if (!mayTakeOffBuilding(target.block, below && under && { ...below, type: under.type })) return 'PROTECTED_BLOCK';
         }
+        // D226: a newcomer's land on top of land is nearly always a bump left by mistake (the Worker's rule)
+        if (target.kind === 'build' && !live.current.adminOn && !inActiveCommunity(target.x, target.z) && isLandBump(id!, target.y, s.wallet.built)) return 'LAND_ON_LAND';
         if (target.kind === 'build') return placementError(map, id!, target.x, target.y, target.z, blockType(id!)?.rotatable ? target.rot : 0, live.current.adminOn);
         return removalError(map, target.block.x, target.block.y, target.block.z);
     };
@@ -160,6 +162,18 @@ export function useWorldChanges(deps: WorldChangesDeps) {
         // a block still waiting for its answer (a pending id) is this person's own: the server will have it as theirs when the next one arrives
         return b ? { id: b.id, mine: isPendingId(b.id) || isMine(b.id) } : undefined;
     };
+    /** D226: a building its author left, as far as this page has looked at the block (the server charges the plain price whatever is shown) */
+    const isOpen = (block: { id: number } | undefined): boolean => {
+        const known = block && !takenUp.current.has(block.id) && infosRef.current[block.id];
+        return Boolean(known && known !== 'gone' && known.open);
+    };
+    /** the blocks whose author turned out to be back: the server refused the plain price of a build on them */
+    const takenUp = useRef(new Set<number>());
+    /** the block a build is priced by (core buildFactor): the wall a decoration hangs on, for anything else the block under it */
+    const supportOf = (typeId: string, x: number, y: number, z: number, rot: number): Block | undefined => {
+        const [dx, dz] = wallBehind(rot);
+        return isWallDecor(typeId) ? engineRef.current?.blockAt(x + dx, y, z + dz) : engineRef.current?.blockAt(x, y - 1, z);
+    };
     /** the price this page expects and its multiplier of the build price (null: free or admin, no multiplier shown) */
     const quoteOf = (target: Target): { price: number; factor: number | null } => {
         if (live.current.adminOn) return { price: 0, factor: null };
@@ -170,12 +184,14 @@ export function useWorldChanges(deps: WorldChangesDeps) {
             const revised = revisedRemovalPrices.current.get(target.block.id);
             if (revised !== undefined) return { price: revised, factor: null };
             const kind = removalKind(target.block, isMine(target.block.id), neighbours);
+            if (kind === 'foreign' && isOpen(target.block)) return { price: bt.cost, factor: 1 };
             return { price: removalPrice(bt, kind), factor: REMOVAL_FACTOR[kind] };
         }
         const bt = live.current.typeId ? blockType(live.current.typeId) : undefined;
         if (!bt) return { price: 0, factor: null };
         // D211: a cell of the community idea costs the plain price (everybody builds it together)
-        const factor = inActiveCommunity(target.x, target.z) ? 1 : buildFactor(bt.id, target.x, target.y, target.z, bt.rotatable ? target.rot : 0, neighbours);
+        const rot = bt.rotatable ? target.rot : 0;
+        const factor = inActiveCommunity(target.x, target.z) || isOpen(supportOf(bt.id, target.x, target.y, target.z, rot)) ? 1 : buildFactor(bt.id, target.x, target.y, target.z, rot, neighbours);
         return { price: buildPrice(bt) * factor, factor };
     };
     const priceOf = (target: Target): number => quoteOf(target).price;
@@ -195,7 +211,7 @@ export function useWorldChanges(deps: WorldChangesDeps) {
             setPriceTag(null);
             return;
         }
-        const why = refusal(target, true);
+        const why = refusal(target);
         const { price, factor } = quoteOf(target);
         // D191: a rare piece is paid with album letters (and 1 point)
         const rare = target.kind === 'build' && !live.current.adminOn ? blockType(live.current.typeId ?? '')?.letters : undefined;
@@ -541,11 +557,14 @@ export function useWorldChanges(deps: WorldChangesDeps) {
                 const sync = syncNow();
                 if (!sync) return false;
                 const code = e instanceof ApiRequestError ? e.code : 'NETWORK';
-                const d = (e instanceof ApiRequestError ? e.details : null) as { balance?: number; retryAt?: string; price?: number } | null;
+                const d = (e instanceof ApiRequestError ? e.details : null) as { balance?: number; retryAt?: string; price?: number; solid?: boolean; limit?: number } | null;
                 if (target.kind === 'destroy') {
                     if (code === 'PRICE_CHANGED' && typeof d?.price === 'number' && Number.isSafeInteger(d.price) && d.price > 0)
                         revisedRemovalPrices.current.set(target.block.id, d.price);
                     sync.unhide(target.block);
+                } else if (code === 'PRICE_CHANGED' && tid) {
+                    const support = supportOf(tid, target.x, target.y, target.z, rot);
+                    if (support) takenUp.current.add(support.id);
                 }
                 onHover.current(lastHover.current);
                 if (code === 'NOT_ENOUGH_POINTS')
@@ -557,8 +576,9 @@ export function useWorldChanges(deps: WorldChangesDeps) {
                     });
                 else if (code === 'DESTROY_LIMIT')
                     show({
-                        key: 'world.errors.DESTROY_LIMIT_AT',
+                        key: d?.solid ? 'world.errors.DESTROY_LIMIT_SOLID' : 'world.errors.DESTROY_LIMIT_AT',
                         values: {
+                            n: fmt(d?.limit ?? 0),
                             time: d?.retryAt
                                 ? new Date(d.retryAt).toLocaleString(currentLocale(), { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })
                                 : '—',

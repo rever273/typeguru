@@ -2,7 +2,7 @@
  * D215: a tall ship on a slipway: a dark wooden hull with a yellow gun deck, three masts with square sails, a stern castle with the captain's
  * cabin, a forecastle, and a hold with barrels and crates, on a sandy shipyard shore. Bow to +x.
  */
-import { coast, columns, Drawing, island, isEdge, plant, riseRot, type CommunityDesign } from "./draw.js";
+import { coast, columns, Drawing, island, plant, riseRot, type CommunityDesign } from "./draw.js";
 
 export function galleon(): CommunityDesign {
   const d = new Drawing();

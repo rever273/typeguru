@@ -113,6 +113,12 @@ function peakCpm(timeline: ReadonlyArray<{ ms: number | null }>): number | null 
 function TestReport({ run, onNext, onDone }: { run: TestRun; onNext: (() => void) | null; onDone: () => void }) {
   const { t } = useTranslation();
   useEnterContinue(onNext);
+  // the report is read from its top: its main button, at the foot, takes the focus without pulling the page down to it
+  const main = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    main.current?.focus({ preventScroll: true });
+    if (!main.current?.closest(".keys-report-backdrop")) window.scrollTo(0, 0);
+  }, []);
   const [unit] = useSpeedUnit();
   const r = run.result;
   const text = run.tokens.map((token) => token.text).join(" ");
@@ -198,11 +204,11 @@ function TestReport({ run, onNext, onDone }: { run: TestRun; onNext: (() => void
       <div className="actions">
         {onNext ? (
           <>
-            <button className="btn btn-primary" onClick={onNext} data-testid="test-next" autoFocus>{t("test.again")}</button>
+            <button className="btn btn-primary" onClick={onNext} data-testid="test-next" ref={main}>{t("test.again")}</button>
             <button className="btn" onClick={onDone}>{t("test.toPractice")}</button>
           </>
         ) : (
-          <button className="btn btn-primary" onClick={onDone} autoFocus>{t("report.close")}</button>
+          <button className="btn btn-primary" onClick={onDone} ref={main}>{t("report.close")}</button>
         )}
       </div>
     </div>

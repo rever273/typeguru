@@ -83,4 +83,21 @@ describe('daily tasks', () => {
         expect(s.blocks).toHaveLength(64);
         expect(addPlacement(s,tile(90,2)).done).toBe(true);
     });
+    it('gives a newcomer the shared building first, and only tasks that cannot spoil the map', () => {
+        const who = { newcomer: true, community: true };
+        const calm = ['garden','trees','shrubs','seat','path','lamp','rock','boats'];
+        for (const tag of ['a','b','c','d']) {
+            const a = chooseDaily(tag,'day',500,15,undefined,who)!;
+            expect(a.rule.group).toBe('community');
+            expect(chooseDaily(tag,'next day',500,15,{...a,done:true},who)!.rule.group).toBe('community');
+            const b = chooseDaily(tag,'day',500,15,a,who)!;
+            expect(calm).toContain(b.rule.group);
+            // every shared building is finished: the task is no longer offered to anybody
+            expect(calm).toContain(chooseDaily(tag,'day',500,15,undefined,{ newcomer: true, community: false })!.rule.group);
+            expect(chooseDaily(tag,'day',500,15)!.rule.group).not.toBe('community');
+        }
+        let s = chooseDaily('a','day',500,15,undefined,who)!;
+        for (const b of [tile(1,0,0,'stone_bricks'),tile(2,9,9,'white_brick',7),tile(3,-4,3,'stone_bricks')]) s = addPlacement(s,b);
+        expect(s.done).toBe(true);
+    });
 });

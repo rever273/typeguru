@@ -69,6 +69,7 @@ const PARTS: Readonly<Record<string, Readonly<Record<number, Motion>>>> = {
   owl: { 1: "glow" },
   fountain: { 1: "water" },
   chimney: { 2: "smoke" },
+  chimneySlope: { 2: "smoke" },
   acUnit: { 0: "fan" },
   awning: { 0: "awning" },
   lamp: { 1: "flicker" },
@@ -379,6 +380,49 @@ function body(motion: Motion | "tuft"): string {
       transformed = motionMove(transformed, position, 1.0, ph);`;
   }
 }
+
+/**
+ * 2026-12-23: the motions one shared mesh can carry (mergedParts.ts), by the number its vertices name: swaying plants, and the faces that
+ * only change their brightness or colour. Parts that turn or shift, water, smoke and molten rock keep materials of their own.
+ */
+export const MERGED_MOTIONS: readonly Motion[] = ["sway", "windows", "paint", "flame", "glow", "blink", "stop", "ready", "go", "flicker", "twinkle", "baubles", "neon"];
+/** the number that marks a window in `vLook.w`; 1 to 7 is a vehicle's paint there */
+const LOOK_WINDOW = 100;
+
+/**
+ * The shared mesh's motion, after begin_vertex: its vertices lie in the world's coordinates with the place and turn of their block beside
+ * them (`place`), so they are brought back to the shape's own coordinates, moved by the very lines of `body`, and returned.
+ * `vLook`: the block's shade, the glow, 1 for a surface that is not lit, a paint or a lit window.
+ */
+export const mergedVertex = (): string => `
+  int kind = int(look.y * 255.0 + 0.5);
+  vLook = vec4(look.x * ${MERGED_TINT.toFixed(1)}, 1.0, look.z, 0.0);
+  if (kind == ${MERGED_MOTIONS.indexOf("windows") + 1}) vLook.w = ${LOOK_WINDOW}.0;
+  else if (kind == ${MERGED_MOTIONS.indexOf("paint") + 1}) vLook.w = floor(fract(sin(dot(place.xz, vec2(12.9898, 78.233))) * 43758.5453) * 8.0);
+  else if (kind > 0 && worldMotion > 0.0) {
+    vec2 site = place.xz;
+    float turnC = cos(place.w), turnS = sin(place.w);
+    vec3 local = position - place.xyz;
+    local.xz = vec2(turnC * local.x - turnS * local.z, turnS * local.x + turnC * local.z);
+    transformed = local;
+    float glow = 1.0;
+${MERGED_MOTIONS.map((m, i) => (body(m) ? `    ${i ? "else " : ""}if (kind == ${i + 1}) {${body(m).replace(/\bposition\b/g, "local").replace(/\bvMotionGlow\b/g, "glow")}
+    }` : "")).filter(Boolean).join("\n")}
+    transformed.xz = vec2(turnC * transformed.x + turnS * transformed.z, turnC * transformed.z - turnS * transformed.x);
+    transformed += place.xyz;
+    vLook.y = glow;
+  }`;
+/** the share of a block's shade that one byte holds (`look.x`): shades go a little above 1 */
+export const MERGED_TINT = 1.5;
+/** its colours, after the picture (map_fragment) */
+export const mergedColour = (): string => `
+  int paint = int(vLook.w + 0.5);
+  ${PAINTS.map((c, i) => `if (paint == ${i + 1}) diffuseColor.rgb = ${c};`).join("\n  ")}
+  diffuseColor.rgb *= vLook.x * vLook.y;`;
+/** its light, in place of opaque_fragment's: a glowing surface is not lit, a window now and then from inside */
+export const mergedLight = (): string => `
+  if (vLook.z > 0.5) outgoingLight = diffuseColor.rgb;
+  if (worldMotion > 0.0 && vLook.w > ${LOOK_WINDOW / 2}.0) ${WINDOW_LIGHT}`;
 
 /**
  * Adds a motion to a material's shaders (after begin_vertex, in the shape's own coordinates: the cell's bottom at y = 0).

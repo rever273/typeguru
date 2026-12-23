@@ -2,7 +2,7 @@ import { rememberKeys } from "./offline/lastKeys";
 import type { ChatSurveyQuestion, ChatSurveySummary } from "@typeguru/contracts";
 import { sendFirstArrival } from "./arrival";
 import type { RecommendationAction, SocialProvider } from "@typeguru/contracts";
-import type { BuildersResponse, CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldHomePlots, WorldHomePlant, WorldHomePlaque, WorldTower, WorldRecap, WorldLastBuild, WorldHomeSettings, WorldHomeStart, WorldHomeState, WorldChunks, WorldDestroyRequest, WorldTile, WorldTileIndex, WorldState, WorldUndoRequest, WorldAdminUser, WorldClearBlocksResult, CommunityIdeaState, WorldPerfReport, WorldPerfReportRow, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, TopBoard, TopProfile, TopResponse, TypingLanguage, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
+import type { BuildersResponse, CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldHomePlots, WorldHomePlant, WorldHomePlaque, WorldTower, WorldRecap, WorldLastBuild, WorldHomeSettings, WorldHomeStart, WorldHomeState, WorldChunks, WorldDestroyRequest, WorldTile, WorldTileIndex, WorldState, WorldUndoRequest, WorldAdminRemover, WorldAdminUser, WorldLost, WorldPlaceRestoreRequest, WorldRestoreResult, WorldClearBlocksResult, CommunityIdeaState, WorldPerfReport, WorldPerfReportRow, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, TopBoard, TopProfile, TopResponse, TypingLanguage, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
 
 /** The API client: same-origin JSON calls; the guest cookie is sent by the browser and never touched here. */
 
@@ -174,6 +174,12 @@ export const worldAdminBans = () => send<{ users: WorldAdminUser[] }>("GET", "/a
 export const worldAdminBan = (userId: string, banned: boolean) => send<{ ok: true }>("POST", "/api/v1/world/admin/ban", { userId, banned });
 // D209: the bulk removal of one person's blocks (count only, or one step of up to 500 blocks) and the community idea
 export const worldAdminClearBlocks = (userId: string, count = false, after?: { y: number; id: number }) => send<WorldClearBlocksResult>("POST", "/api/v1/world/admin/clear-blocks", { userId, count, ...(after ? { after } : {}) });
+/** D226: a person's own blocks that others removed; the history of a place, putting blocks back and allowing removals again (administrators) */
+export const fetchWorldLost = () => send<WorldLost>("GET", "/api/v1/world/lost");
+export const restoreWorldLost = (before?: number) => send<WorldRestoreResult>("POST", "/api/v1/world/lost/restore", before ? { before } : {});
+export const worldAdminRemovals = (x: number, z: number) => send<{ people: WorldAdminRemover[] }>("GET", `/api/v1/world/admin/removals?x=${x}&z=${z}`);
+export const worldAdminRestore = (body: WorldPlaceRestoreRequest) => send<WorldRestoreResult>("POST", "/api/v1/world/admin/restore", body);
+export const worldAdminAllow = (userId: string) => send<{ ok: true }>("POST", "/api/v1/world/admin/allow", { userId });
 export const fetchCommunityIdeas = () => send<{ ideas: CommunityIdeaState[]; finished: Array<{ id: string; x: number; z: number }> }>("GET", "/api/v1/world/community-ideas");
 export const fetchCommunityCells = () => send<{ id: string | null; missing: number[] }>("GET", "/api/v1/world/community-ideas/cells");
 export const communityOptOut = (id: string) => send<{ ok: true }>("POST", "/api/v1/world/community-ideas/optout", { id });

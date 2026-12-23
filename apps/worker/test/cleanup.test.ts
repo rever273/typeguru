@@ -108,7 +108,7 @@ describe("guest clean-up", () => {
     const owner = await idOf(jar);
     const build = await raw(app, "POST", "/api/v1/world/build", {
       jar,
-      body: { requestId: "cleanup-build", x: 0, y: 1, z: 0, type: "red_brick", rot: 0, price: blockType("red_brick")!.cost },
+      body: { requestId: "cleanup-build", x: 0, y: 1, z: 0, type: "bench", rot: 0, price: blockType("bench")!.cost },
     });
     expect(build.status).toBe(201);
     const id = build.body.change[7];

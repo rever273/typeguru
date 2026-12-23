@@ -1,6 +1,8 @@
 // Prints the body of migration 0062 (D215): the queue of community buildings, their islands and their locks, and the zone of the sixth
 // monument. Only prints; never touches a database.
 //   npx tsx scripts/community-queue-sql.ts > migrations/0062_community_queue.sql
+// 0062 is on production since 2026-12-22: never write it again. A later change of a place or a design is a migration of its own (0063 moved the
+// galleon, so this script prints another file now).
 import { MONUMENTS } from "../packages/core/src/community/index.js";
 import { COMMUNITY_BLUEPRINTS, COMMUNITY_HOME, communityIslandRuns } from "../packages/core/src/communityIdeas.js";
 import { all, placeConditions, sagradaConditions } from "./community-guards.js";

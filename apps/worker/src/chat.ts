@@ -122,7 +122,7 @@ export class ChatRoom extends DurableObject<Env> {
     super(ctx, env);
     // answered by the runtime without waking the object: a heartbeat costs no duration and no storage
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
-    ctx.blockConcurrencyWhile(async () => this.upgrade());
+    void ctx.blockConcurrencyWhile(async () => this.upgrade());
   }
 
   /** one key read after a wake-up (reading sqlite_master would cost a row per table); the schema is created or upgraded once */

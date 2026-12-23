@@ -193,7 +193,8 @@ describe("shared monuments (D168)", () => {
     expect(monumentCells("babel").filter((c) => c.y >= 1 && c.type.startsWith("stone")).every((c) => keptSet.has(`${c.x},${c.z}`))).toBe(true);
     const reserved = () => db.prepare("SELECT COUNT(*) AS c FROM community_reserved WHERE slug = 'babel'").first<{ c: number }>().then((r) => r!.c);
     expect(await reserved()).toBe(monumentFootprint("babel").length);
-    const build = (n: number, [x, z]: [number, number]) => raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: `req-open-${n}`, x, y: 0, z, type: "grass", rot: 0, price: 10, admin: true } });
+    // (admin mode starts land anywhere, and since D228 it also passes the lock: the lock is asked without it)
+    const build = (n: number, [x, z]: [number, number], admin = false) => raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: `req-open-${n}`, x, y: 0, z, type: "grass", rot: 0, price: 10, ...(admin ? { admin } : {}) } });
     expect((await build(1, opening[0]!)).body.error?.code).toBe("ZONE_RESERVED");
     // D215: the waiting community islands are outlined too; they have their own tests
     await db.prepare("UPDATE community_ideas SET status = 'done' WHERE status = 'waiting'").run();
@@ -211,7 +212,7 @@ describe("shared monuments (D168)", () => {
     expect((await runCommunity(store(), new Date(clock.ms), babelOnly)).finished).toBe("babel");
     expect(await reserved()).toBe(kept.length);
     expect((await build(2, kept[0]!)).body.error?.code).toBe("ZONE_RESERVED");
-    expect((await build(3, opening[0]!)).status).toBe(201);
+    expect((await build(3, opening[0]!, true)).status).toBe(201);
     // the outline served to the world follows: only the structure's columns are drawn for it now
     const after = (await raw(app, "GET", "/api/v1/community/land")).body.runs;
     expect(after).toEqual(communityLand(new Set(["babel"])));
@@ -254,16 +255,18 @@ describe("shared monuments (D168)", () => {
     expect((await db.prepare("SELECT COUNT(*) AS c FROM world_blocks WHERE creator_id = ?1").bind(u).first<{ c: number }>())!.c).toBe(0);
   });
 
-  it("nobody builds or removes inside a zone, the administrator included", async () => {
+  it("nobody but an administrator in admin mode builds inside a zone (D228)", async () => {
     const clock = start();
     const app = makeApp(clock);
     const jar = await signInByEmail(app, clock, "boss@example.test");
     const id = (await db.prepare('SELECT id FROM "user" WHERE email = ?1').bind("boss@example.test").first<{ id: string }>())!.id;
     await db.prepare("INSERT INTO user_roles(user_id, role) VALUES (?1, 'admin')").bind(id).run();
     const m = MONUMENTS[0]!;
-    const r = await raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: "req-zone-1", x: m.zone.x0, y: 0, z: m.zone.z0, type: "grass", rot: 0, price: 10, admin: true } });
+    const r = await raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: "req-zone-1", x: m.zone.x0, y: 0, z: m.zone.z0, type: "grass", rot: 0, price: 10 } });
     expect(r.status).toBe(403);
     expect(r.body.error.code).toBe("ZONE_RESERVED");
+    const repair = await raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: "req-zone-1a", x: m.zone.x0 + 1, y: 0, z: m.zone.z0, type: "grass", rot: 0, price: 10, admin: true } });
+    expect(repair.status).toBe(201);
     // the page learns the closed rectangles from the land route: this one now, and it asks the same shared rule as the database
     const closed = (await raw(app, "GET", "/api/v1/community/land")).body.zones as Array<{ x0: number; z0: number; x1: number; z1: number }>;
     expect(closed).toContainEqual(m.zone);
@@ -285,9 +288,10 @@ describe("shared monuments (D168)", () => {
     expect(restrictionAt(page, { kind: "build", x: m.zone.x0, y: 0, z: m.zone.z0, type: "grass" })).toBeNull();
     const land = monumentCells("babel")[0]!;
     expect(restrictionAt(page, { kind: "build", x: land.x, y: 0, z: land.z, type: "grass" })).toEqual({ code: "ZONE_RESERVED" });
-    const onLand = await raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: "req-zone-4", x: land.x, y: 0, z: land.z, type: "grass", rot: 0, price: 10, admin: true } });
+    const onLand = await raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: "req-zone-4", x: land.x, y: 0, z: land.z, type: "grass", rot: 0, price: 10 } });
     expect(onLand.status).toBe(403);
     expect(onLand.body.error.code).toBe("ZONE_RESERVED");
+    expect((await raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: "req-zone-5", x: land.x, y: 0, z: land.z, type: "grass", rot: 0, price: 10, admin: true } })).status).toBe(201);
   });
 
   it("the monument's blocks do not count in the typist's rate limit, and an account deletion stops a run that read before it", async () => {

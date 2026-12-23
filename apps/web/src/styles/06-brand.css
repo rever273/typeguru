@@ -656,9 +656,6 @@ a.btn {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 0.4rem;
     }
-    .kbar-grid.kbar-grid-test {
-        grid-template-columns: repeat(2, minmax(0, 1fr)) 5.5rem;
-    }
     .kbar-tile {
         padding: 0.35rem 0.55rem;
     }
@@ -677,8 +674,17 @@ a.btn {
         display: block;
         flex-basis: 100%;
     }
-    .kbar-tile:not(.kbar-letter) .kbar-sub:not(.typing-live) {
+    .kbar-marks {
         display: none;
+    }
+    .kbar-foot .kbar-sub {
+        font-size: 0.78rem;
+        line-height: 1.4rem;
+        white-space: normal;
+    }
+    .kbar-now b {
+        font-size: 1.05rem;
+        white-space: nowrap;
     }
 }
 /* with a phone's own keyboard the drawn one only takes room */
@@ -1413,11 +1419,11 @@ body.typing-focus:has(.keys-game) .lesson-progress-spark {
     .kbar-grid {
         gap: 0.45rem;
     }
-    .practice-layout .kbar-tile {
-        min-height: 6.2rem;
-    }
     .kbar-tile {
         padding: 0.4rem 0.65rem;
+    }
+    .practice-loading .kbar-tile {
+        min-height: 6.65rem;
     }
     .kbar-tile.kbar-mini {
         padding: 0.2rem 0.55rem;
@@ -1439,7 +1445,7 @@ body.typing-focus:has(.keys-game) .lesson-progress-spark {
         font-size: 1.2rem;
     }
     .typing-game .keys-chips {
-        margin: 0.3rem 0 0.4rem;
+        margin: 0.55rem 0 0.4rem;
     }
     .keys-chips-row .keys-chip.keys-heat-key {
         aspect-ratio: 1 / 0.94;
@@ -1471,14 +1477,10 @@ body.typing-focus:has(.keys-game) .lesson-progress-spark {
     }
 }
 @media (min-width: 641px) and (max-height: 760px) {
-    .practice-layout .kbar-tile {
-        min-height: 5.4rem;
-    }
-    .kbar-tile .kbar-sub:not(.typing-live) {
-        display: none;
-    }
-    .kbar-letter.kbar-mini .kbar-sub {
-        display: block;
+    /* one line under the meter: where the marks do not fit beside this lesson, they are left out */
+    .kbar-foot {
+        height: 1.6rem;
+        overflow: hidden;
     }
     .keys-word {
         font-size: calc(1.25rem * var(--typing-font-scale, 1));
@@ -1673,4 +1675,48 @@ body.typing-focus:has(.keys-game) .lesson-progress-spark {
 .settings-keyboard .key-zones .pi,
 .word-style .cursor-styles .pi {
     font-size: 1.15rem;
+}
+
+/* the speed and error tiles measure themselves: in a narrow one the texts shrink with it, so the unit switch and the marks are never cut */
+.kbar-speed,
+.kbar-errors {
+    container: kbar / inline-size;
+}
+.kbar-tile[data-tip]:hover {
+    z-index: 20;
+}
+@container kbar (max-width: 17rem) {
+    .kbar-foot {
+        column-gap: 0.6rem;
+    }
+    .kbar-foot .kbar-sub {
+        font-size: clamp(0.68rem, 6.6cqi, 0.92rem);
+        line-height: 1.25rem;
+    }
+    .kbar-foot .kbar-hint {
+        font-size: clamp(0.68rem, 6.6cqi, 0.85rem);
+        line-height: 1.25rem;
+    }
+    .kbar-now b {
+        font-size: clamp(0.9rem, 8.4cqi, 1.05rem);
+    }
+    .kbar-marks {
+        flex-wrap: wrap;
+        gap: 0 0.5rem;
+    }
+    .kbar-tile > .kbar-label {
+        gap: 0.3rem;
+        font-size: clamp(0.6rem, 6.2cqi, 0.72rem);
+        letter-spacing: 0;
+    }
+    .kbar-units {
+        flex: none;
+    }
+    .kbar-units.speed-unit-switch button {
+        padding-inline: 0.25rem;
+        font-size: 0.62rem;
+    }
+    .kbar-units.speed-unit-switch .pi.unit-icon {
+        display: none;
+    }
 }

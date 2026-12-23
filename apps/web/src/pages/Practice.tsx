@@ -364,6 +364,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                     <PracticeLoading
                         keyCount={TYPING_PROFILES[loadingLayout].alphabet.length}
                         bar={(lastKeys()?.lessonNumber ?? 1) > 1}
+                        nextLetter={!lastKeys()?.keys.every((k) => k.included)}
                         intro={(lastKeys()?.lessonNumber ?? 1) <= 1 && !firstLessonDone() && lastReport === null}
                         keyboard={keyboardView !== 'none' ? <TypingKeyboard next={null} lang={loadingLayout} geometry={keyboardView} /> : null}
                         labels={{

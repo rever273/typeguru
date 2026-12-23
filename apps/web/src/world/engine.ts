@@ -6,27 +6,32 @@ import type { WorldCrowd } from "../api";
 import { Butterflies } from "./butterflies";
 import { perchOf, Pigeon, type Perch } from "./pigeon";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { blockType, cellKey, chunkKey, chunkOf, FLOOR_HEIGHT, isNameBoard, restsOnFloor, slotOf, slotsClash, wallBehind, WORLD, type BlockType } from "@typeguru/core";
-import { cornerGeometry, disposeShapes, flatFormGeometry, plainCubeGeometry, shapeGeometry } from "./shapes";
+import { blockType, cellKey, chunkKey, chunkOf, FLOOR_HEIGHT, isNameBoard, isRoadway, restsOnFloor, slotOf, slotsClash, wallBehind, WORLD, type BlockType } from "@typeguru/core";
+import { cornerGeometry, disposeShapes, farGeometry, flatFormGeometry, plainCubeGeometry, shapeGeometry } from "./shapes";
 import { FLAT_REACH, flatFormOf, isFlatForm } from "./flatForms";
+import { fitOf, fittedType, isFitted } from "./fittedPieces";
 import { HomeLife, type FinishedHome, type LitHome } from "./homeLife";
 import { Interactions } from "./interactions";
 import { buildTower, type TowerHandle, type TowerScreen } from "./tower";
 import { buildPlaque, buildTree, disposeTreeShapes, type PlaqueStyleId, type TreeSpecies } from "./trees";
 import { cornerOf, turnsCorners, type Corner } from "./corners";
 import { portalRects, type Portal } from "./portals";
-import { cubeMaterial, disposeTextures, worldFade, faceMaterial, layeredSurface, setSurfaceDetail, surfaceLayer, setLayerLimit, waterTexture } from "./textures";
+import { cubeMaterial, mergedMaterial, shapeMaterial, disposeTextures, worldFade, faceMaterial, layeredSurface, setSurfaceDetail, surfaceLayer, setLayerLimit, waterTexture } from "./textures";
+import { growDepth, growing, Growth, STRAY } from "./growth";
 import { layeredParts } from "./layeredParts";
+import { chunksWithin, nearestFirst } from "./viewChunks";
+import { MERGE_REGION_VERTICES, MERGE_VERTICES, mergedMesh, mergeTemplate, pieceVertices, showMerged, writeOut, type Piece, type Pose } from "./mergedParts";
 import { Airship, Birds, cornerLight, RING, disposeAmbient, groundHaze, hasTufts, landShade, plantPose, tuftAt, tuftGeometry, tuftMaterial, variesBySite, warmCorners, type FlightPath } from "./ambient";
 import { CoastMask, isCoastLand } from "./coast";
 import { coastalWater } from "./water";
 import { SeaLife, type SeaPlaces } from "./sealife";
+import { Kraken } from "./kraken";
 import { SignLabels } from "./signLabels";
 import { animalOn, GroundLife, wildlifePatch, type GroundLifeSpot } from "./groundLife";
 import { chooseViews, disposeOverview, OVERVIEW_ZOOM, OVERVIEW_ZOOM_OUT, overviewMesh, viewSwitch } from "./overview";
 import { CLOUD_SHADE, cloudStrength, daylight, disposeSky, motionOf, setSkyTime, worldMotion, type Daylight } from "./sky";
 import { Construction, type Cell } from "./construction";
-import { SailingShip, Ufo } from "./rareSights";
+import { SailingShip, SHIP_LOOKOUT, Ufo } from "./rareSights";
 import { explorer } from "./explorer";
 import type { LetterCell } from "./letterWords";
 import type { Ambient } from "./worldSounds";
@@ -88,9 +93,31 @@ const WATER_Y = 0.85;
 const WATER_SIZE = 2400;
 const UP_Y = new THREE.Vector3(0, 1, 0);
 const VIEW_HEIGHT = 30;
-const MAX_CHUNKS_SIDE = 20;
+/** D225: cars drive from this zoom on: a little farther out than the page ever opens (openingZoom), where nothing used to move on the roads */
+const TRAFFIC_ZOOM = 0.4;
+/** D230: the open sea a kraken needs round it */
+const KRAKEN_RADIUS = 7;
+/** cells round the screen that are loaded with it: more than the edges of loaded ground draw back (growth.ts) */
+const VIEW_MARGIN = STRAY + 1;
+/** the most chunks loaded for a view (within the sync's MAX_CHUNKS) */
+const MAX_VIEW_CHUNKS = 2_300;
+/** the ground read ahead round a view at rest: as wide as the view so many times farther out, up to so many chunks with the view's own */
+const AHEAD = 2.5;
+const MAX_AHEAD_CHUNKS = 1_200;
 /** grass tufts are drawn from this zoom in */
 const TUFT_ZOOM = 0.45;
+/** 2026-12-23: a cell this many screen pixels wide or narrower: heavy pieces are drawn in their light form (shapeSets/far.ts) */
+const LIGHT_PIXELS = 16;
+/** the longest the shadows wait while loaded blocks appear one after another */
+const SHADOWS_HELD_MS = 2_000;
+/** the longest newly painted shallows wait for the rest of theirs */
+const COAST_HELD_MS = 700;
+/** the clock of appearing blocks, in seconds, always above 0 */
+const growClock = (): number => performance.now() / 1000 + 10;
+/** the longest the first blocks wait for their shaders */
+const SHADERS_WAIT_MS = 2_500;
+/** and when they are asked for without a first frame */
+const SHADERS_START_MS = 1_000;
 const TONES = { ok: 0x47d16c, bad: 0xff1919, destroy: 0xff3b30 } as const;
 const SUN_DISTANCE = 120;
 /** half the side of the sun's shadow area at zoom 1 (it shrinks as the camera zooms in: sharper shadows near) */
@@ -208,10 +235,25 @@ export class WorldEngine {
   private readonly byGroup = new Map<string, Set<Block>>();
   private readonly byChunk = new Map<string, Set<Block>>();
   private destroyMesh: THREE.Mesh | null = null;
-  private readonly meshes = new Map<string, { mesh: THREE.InstancedMesh; ids: number[]; tall: boolean }>();
+  private readonly meshes = new Map<string, { mesh: THREE.InstancedMesh; ids: number[]; tall: boolean; merged: boolean; forms?: Record<"near" | "far", THREE.BufferGeometry> }>();
+  /** 2026-12-23: what the kinds that are few in a region leave for its one joined mesh (mergedParts.ts), by group (`type|region`, `type|region|form`) */
+  private readonly pieces = new Map<string, Map<string, Piece>>();
+  private readonly mergedMeshes = new Map<string, THREE.Mesh>();
+  private readonly mergedDirty = new Set<string>();
+  /** the heavy pieces are drawn in their light forms now */
+  private lightForms = false;
   /** Corner pieces and buried terrain, one mesh per region, type and form (`group|form`). */
   private readonly parts = new Map<string, THREE.InstancedMesh>();
   /** D161: tufts of grass on the open tops of grass, one mesh per mesh region of a kind of grass */
+  /** 2026-12-23: chunks just loaded build themselves block by block (growth.ts) */
+  private readonly growth = new Growth();
+  private wasGrowing = false;
+  private wasRising = false;
+  /** since when painted shallows wait to be shown (0: none), and the window they were last shown for */
+  private coastHeld = 0;
+  private coastWindow = "";
+  /** since when the sun's shadows wait for the growing blocks */
+  private shadowsHeld = 0;
   private readonly tufts = new Map<string, THREE.InstancedMesh>();
   private tuftsShown = true;
   /** D196: the name boards that are loaded, the texts known for them and their drawn writing (redrawn on the next frame when either changes) */
@@ -226,6 +268,7 @@ export class WorldEngine {
   /** 2026-12-20: a sailing ship on the sea and a flying saucer, rarer than the airship (rareSights.ts) */
   private readonly ship = new SailingShip();
   private readonly ufo = new Ufo();
+  private readonly kraken = new Kraken(WATER_Y);
   private readonly walkers = new Walkers();
   /** TG_014: the letters lying around the homes in view */
   private readonly drops = new LetterDrops();
@@ -538,7 +581,7 @@ export class WorldEngine {
     this.scene.add(this.homeLife.group);
     this.scene.add(this.interactions.group);
     this.seaLife.group.visible = false;
-    this.scene.add(this.seaLife.group);
+    this.scene.add(this.seaLife.group, this.kraken.group);
     this.scene.add(this.signLabels.group);
     this.scene.add(this.groundLife.group);
     this.butterflies.group.visible = false;
@@ -550,6 +593,7 @@ export class WorldEngine {
     this.scene.add(this.machines.group);
 
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 2000);
+    this.walkers.setView(this.camera);
     this.camera.position.set(60, 80, 60);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.set(0, 1, 0);
@@ -618,16 +662,18 @@ export class WorldEngine {
   }
   /** the map is still being rebuilt (a loaded area is drawn in slices): other main-thread work such as the palette's pictures waits */
   get rebuilding(): boolean {
+    // nor is anything drawn before the first shaders are there: a picture of the palette would stop the page for its own
+    if (this.shaders !== "ready") return true;
     // a queue that waits for its view (the real blocks while far out) does not count
     return (this.camera.zoom > OVERVIEW_ZOOM && this.dirty.size > 0) || (this.overviewOn && this.overviewDirty.size > 0);
   }
   /** meshes in the scene (one per block type and region) */
   get meshCount(): number {
-    return this.shown.overview && !this.shown.real ? this.overview.size : this.meshes.size + this.parts.size + this.cubeMeshes.size;
+    return this.shown.overview && !this.shown.real ? this.overview.size : this.meshes.size + this.parts.size + this.cubeMeshes.size + this.mergedMeshes.size;
   }
-  /** instances drawn after hiding the blocks enclosed on all sides */
+  /** instances drawn after hiding the blocks enclosed on all sides (the joined pieces of a region count as one) */
   get drawnCount(): number {
-    let n = 0;
+    let n = this.mergedMeshes.size;
     for (const { mesh } of this.meshes.values()) n += mesh.count;
     for (const mesh of this.parts.values()) n += mesh.count;
     for (const { mesh } of this.cubeMeshes.values()) n += mesh.count;
@@ -657,24 +703,29 @@ export class WorldEngine {
         this.dirty.add(this.groupOf(n));
         this.looks.delete(n);
       }
-    // 2026-12-21: a flat piece reads its neighbours' neighbours too (a road inside a staircase of bends needs the bends beside it to be
-    // bends, and those read the cell between their roads, and a pavement reads the road beside it, flatForms.ts): the flat pieces up to
+    // 2026-12-21: a flat piece reads its neighbours' neighbours too (a pavement reads the road beside it, which reads the tiles it meets at a
+    // corner; a tile of a path at 45 degrees reads the bends beside it, flatForms.ts): the flat pieces up to
     // FLAT_REACH cells away lose their look as well; anything else closes a cut corner of the floors around it, diagonal ones too
     // (those wait for the next rebuild: a loaded street would otherwise look round each of its tiles, over the same cells again and again)
     if (blockType(b.type)?.shape === "floor") this.flatEdits.push([b.x, b.y, b.z]);
-    else this.dropFloors(b.x - 1, b.x + 1, b.y, b.z - 1, b.z + 1);
+    // beside a road the change can join or part two tiles that meet at a corner, and the pavement on their other side reads that
+    else if (this.dropFloors(b.x - 1, b.x + 1, b.y, b.z - 1, b.z + 1)) this.dropFloors(b.x - 2, b.x + 2, b.y, b.z - 2, b.z + 2);
   }
 
   /** flat pieces that came or went since the last rebuild (see touch) */
   private flatEdits: Array<readonly [number, number, number]> = [];
-  private dropFloors(x0: number, x1: number, y: number, z0: number, z1: number): void {
+  /** true when one of them is a road */
+  private dropFloors(x0: number, x1: number, y: number, z0: number, z1: number): boolean {
+    let road = false;
     for (let x = x0; x <= x1; x++)
       for (let z = z0; z <= z1; z++)
         for (const n of this.occupants(cellKey(x, y, z)))
           if (blockType(n.type)?.shape === "floor") {
             this.dirty.add(this.groupOf(n));
             this.looks.delete(n);
+            road ||= isRoadway(n.type);
           }
+    return road;
   }
   /** a few edits look round each piece; a loaded area goes by squares of 8 cells, each with its surroundings once */
   private dropFlatEdits(): void {
@@ -716,6 +767,9 @@ export class WorldEngine {
       } else if (t.shape === "floor") {
         // a road that bends and a paving tile that joins across its neighbours are drawn by their own meshes (flatForms.ts)
         form = flatFormOf(b, this.blockAt);
+      } else {
+        // a chimney on a slope, a balcony on a window
+        form = fitOf(b, this.blockAt);
       }
       // soft contact darkening: a block with others close above it gets less sky; solid ones also darken the corners under solid cubes
       let near = covered ? 2 : 0;
@@ -838,8 +892,22 @@ export class WorldEngine {
 
   // Installed only while the owner is inspecting the completed plot.
   onPlotChange?: (cx: number, cz: number) => void;
-  setChunkKnown(cx: number, cz: number, known: boolean): void {
+  private readonly knownChunks = new Set<string>();
+  /** counts the changes of the known chunks */
+  private knownVersion = 0;
+  private edgesSeen = "";
+  setChunkKnown(cx: number, cz: number, known: boolean, kept = false): void {
     this.onPlotChange?.(cx, cz);
+    const key = chunkKey(cx, cz);
+    this.knownVersion++;
+    if (!known) {
+      this.knownChunks.delete(key);
+      this.growth.forget(cx, cz);
+    } else if (!this.knownChunks.has(key)) {
+      this.knownChunks.add(key);
+      if (!kept && this.quality === "beautiful" && !this.reducedMotion && this.byChunk.get(key)?.size) this.growth.arrive(cx, cz, growClock());
+      else this.growth.settle(cx, cz);
+    }
     this.coast.setKnown(cx, cz, known);
     this.requestRender();
   }
@@ -886,9 +954,10 @@ export class WorldEngine {
         else forms.set(form, [b]);
       }
     }
+    const region = group.slice(group.indexOf("|") + 1);
+    this.dropPieces(region, group);
     // the plain and buried solid cubes go to the region's one cube mesh when all their surfaces can be layers (see cubeMaterial)
     if (t && this.layered(t)) {
-      const region = group.slice(group.indexOf("|") + 1);
       let lists = this.cubeLists.get(region);
       if (!lists) this.cubeLists.set(region, (lists = new Map()));
       const buried = forms.get("buried");
@@ -908,16 +977,21 @@ export class WorldEngine {
     for (const [form, blocks] of forms) {
       const key = `${group}|${form}`;
       let mesh = this.parts.get(key);
-      if (mesh && mesh.instanceMatrix.count < blocks.length) {
+      const own = isFitted(form) ? fittedType(t!, form) : t!;
+      const [kind, side] = form.split(":") as [Corner["kind"], string];
+      const geometry = form === "buried" || own !== t ? shapeGeometry(own) : isFlatForm(form) ? flatFormGeometry(t!, form) : cornerGeometry(t!, kind, Number(side) as 1 | -1);
+      const joined = form === "buried" ? null : this.mergePieces(region, key, own, t!, blocks, geometry, null);
+      if (mesh && (!!joined !== !!mesh.userData.merged || (joined && !joined.rest) || mesh.instanceMatrix.count < blocks.length)) {
         this.scene.remove(mesh);
         mesh.dispose();
+        this.parts.delete(key);
         mesh = undefined;
       }
+      if (joined && !joined.rest) continue;
+      if (!mesh && joined?.rest) this.parts.set(key, (mesh = this.restMesh(own, joined.rest, blocks.length)));
       if (!mesh) {
-        const [kind, side] = form.split(":") as [Corner["kind"], string];
-        const geometry = form === "buried" ? shapeGeometry(t!) : isFlatForm(form) ? flatFormGeometry(t!, form) : cornerGeometry(t!, kind, Number(side) as 1 | -1);
         // buried turf is one surface of earth all round: it keeps its own materials
-        const [shape, materials] = form === "buried" ? [geometry, this.materialsOf(t!, true, true)] : layeredParts(t!, geometry, this.materialsOf(t!, false, t!.shape === "floor"), t!.shape === "floor");
+        const [shape, materials] = form === "buried" ? [geometry, this.materialsOf(t!, true, true)] : layeredParts(own, geometry, this.materialsOf(own, false, own.shape === "floor"), own.shape === "floor");
         mesh = new THREE.InstancedMesh(shape, materials, Math.max(8, 2 ** Math.ceil(Math.log2(blocks.length * 1.25))));
         this.parts.set(key, mesh);
         this.scene.add(mesh);
@@ -935,23 +1009,121 @@ export class WorldEngine {
     }
     const portals = type === "magic_portal" ? portalRects(plain) : undefined;
     const instances = portals ? [...portals.keys()] : plain;
-    if (!entry || entry.mesh.instanceMatrix.count < instances.length) {
+    const light = farGeometry(t);
+    const joined = portals ? null : this.mergePieces(region, group, t, t, plain, shapeGeometry(t), light);
+    if (joined && !joined.rest) {
+      if (entry) {
+        this.scene.remove(entry.mesh);
+        entry.mesh.dispose();
+        this.meshes.delete(group);
+      }
+      return;
+    }
+    if (!entry || entry.merged !== !!joined || entry.mesh.instanceMatrix.count < instances.length) {
       if (entry) {
         this.scene.remove(entry.mesh);
         entry.mesh.dispose();
       }
-      const capacity = Math.max(8, 2 ** Math.ceil(Math.log2(instances.length * 1.25)));
-      const corners = solid(t.id) || t.shape === "floor";
-      // a solid cube left here has a surface with a shader of its own: its materials are used as they are
-      const own = this.materialsOf(t, false, corners);
-      const [shape, materials] = solid(t.id) ? [shapeGeometry(t), own] : layeredParts(t, shapeGeometry(t), own, corners);
-      const mesh = new THREE.InstancedMesh(shape, materials, capacity);
-      entry = { mesh, ids: [], tall: false };
+      if (joined?.rest) entry = { mesh: this.restMesh(t, joined.rest, instances.length), ids: [], tall: false, merged: true };
+      else {
+        const capacity = Math.max(8, 2 ** Math.ceil(Math.log2(instances.length * 1.25)));
+        const corners = solid(t.id) || t.shape === "floor";
+        // a solid cube left here has a surface with a shader of its own: its materials are used as they are
+        const own = this.materialsOf(t, false, corners);
+        const [shape, materials] = solid(t.id) ? [shapeGeometry(t), own] : layeredParts(t, shapeGeometry(t), own, corners);
+        const mesh = new THREE.InstancedMesh(shape, materials, capacity);
+        entry = { mesh, ids: [], tall: false, merged: false };
+        // the light form has the same surfaces, so the mesh keeps its materials
+        if (light) entry.forms = { near: shape, far: layeredParts(t, light, own, corners)[0] };
+        this.scene.add(mesh);
+      }
       this.meshes.set(group, entry);
-      this.scene.add(mesh);
     }
+    // measured (fill) with the full form
+    if (entry.forms) entry.mesh.geometry = entry.forms.near;
     entry.ids = instances.map((b) => b.id);
     entry.tall = this.fill(entry.mesh, instances, t, portals);
+    if (entry.forms && this.lightForms) entry.mesh.geometry = entry.forms.far;
+  }
+
+  /** forgets what a group left for its region's joined mesh */
+  private dropPieces(region: string, group: string): void {
+    const pieces = this.pieces.get(region);
+    if (!pieces) return;
+    for (const key of [...pieces.keys()])
+      if (key === group || key.startsWith(`${group}|`)) {
+        pieces.delete(key);
+        this.mergedDirty.add(region);
+      }
+  }
+
+  /**
+   * 2026-12-23: hands the blocks of a kind that is few in its region to the region's joined mesh (mergedParts.ts) and returns the template they
+   * were written from, whose `rest` still needs a mesh of its own; null: the kind is drawn instanced as a whole. `drawn`: the type as drawn.
+   */
+  private mergePieces(region: string, key: string, drawn: BlockType, t: BlockType, blocks: readonly Block[], shape: THREE.BufferGeometry, light: THREE.BufferGeometry | null): ReturnType<typeof mergeTemplate> {
+    // floors and solid cubes darken their corners by instance
+    if (t.shape === "floor" || solid(t.id)) return null;
+    // pieces on the ground level only (bridges on the sea) cast no shadow, the joined mesh does
+    if (!blocks.some((b) => b.y >= 1)) return null;
+    if ((shape.getAttribute("position").count + (light?.getAttribute("position").count ?? 0)) * blocks.length > MERGE_VERTICES) return null;
+    const full = mergeTemplate(drawn, shape);
+    if (!full) return null;
+    const far = light && mergeTemplate(drawn, light);
+    const count = (full.count + (far?.count ?? 0)) * blocks.length;
+    let pieces = this.pieces.get(region);
+    if (!pieces) this.pieces.set(region, (pieces = new Map()));
+    let taken = 0;
+    for (const p of pieces.values()) taken += pieceVertices(p);
+    if (taken + count > MERGE_REGION_VERTICES) return null;
+    const scale = new THREE.Vector3(1, 1, 1);
+    const plants = variesBySite(t.shape);
+    const poses = blocks.map((b): Pose => {
+      const look = this.lookOf(b, t);
+      const turn = (b.rot * Math.PI) / 2 + (plants ? plantPose(b.x, b.z, scale, t.shape) : 0);
+      return { x: b.x, y: b.y + look.drop, z: b.z, turn, sx: scale.x, sy: scale.y, sz: scale.z, tint: look.tint };
+    });
+    const written = writeOut(full, poses);
+    pieces.set(key, { always: far ? null : written, near: far ? written : null, far: far ? writeOut(far, poses) : null });
+    this.mergedDirty.add(region);
+    return full;
+  }
+
+  /** the mesh of the surfaces the joined mesh cannot draw */
+  private restMesh(t: BlockType, rest: NonNullable<NonNullable<ReturnType<typeof mergeTemplate>>["rest"]>, count: number): THREE.InstancedMesh {
+    const own = this.materialsOf(t);
+    const mesh = new THREE.InstancedMesh(rest.geometry, rest.faces.map((i) => own[i]!), Math.max(8, 2 ** Math.ceil(Math.log2(count * 1.25))));
+    mesh.userData.merged = true;
+    this.scene.add(mesh);
+    return mesh;
+  }
+
+  private rebuildMerged(region: string): void {
+    const old = this.mergedMeshes.get(region);
+    const pieces = this.pieces.get(region);
+    let mesh: THREE.Mesh | undefined;
+    if (pieces?.size) {
+      mesh = mergedMesh(pieces.values());
+      mesh.customDepthMaterial = growDepth("place");
+      showMerged(mesh, this.lightForms);
+      mesh.receiveShadow = this.quality === "beautiful";
+      mesh.castShadow = this.quality === "beautiful";
+      mesh.visible = this.shown.real;
+      this.scene.add(mesh);
+    } else this.pieces.delete(region);
+    if (old) {
+      this.scene.remove(old);
+      old.geometry.dispose();
+    }
+    if (mesh) this.mergedMeshes.set(region, mesh);
+    else this.mergedMeshes.delete(region);
+  }
+
+  /** the heavy pieces change to their light forms and back: only which vertices are drawn, nothing is built */
+  private showLight(on: boolean): void {
+    this.lightForms = on;
+    for (const { mesh, forms } of this.meshes.values()) if (forms) mesh.geometry = on ? forms.far : forms.near;
+    for (const mesh of this.mergedMeshes.values()) showMerged(mesh, on);
   }
 
   private readonly layeredTypes = new Map<string, boolean>();
@@ -1008,6 +1180,7 @@ export class WorldEngine {
       const mesh = overviewMesh(rx, rz, blocks);
       if (mesh) {
         mesh.visible = this.shown.overview;
+        mesh.customDepthMaterial = growDepth("columns");
         mesh.receiveShadow = mesh.castShadow = this.quality === "beautiful";
         this.overview.set(key, mesh);
         this.scene.add(mesh);
@@ -1025,6 +1198,7 @@ export class WorldEngine {
     for (const { mesh } of this.meshes.values()) mesh.visible = real;
     for (const mesh of this.parts.values()) mesh.visible = real;
     for (const { mesh } of this.cubeMeshes.values()) mesh.visible = real;
+    for (const mesh of this.mergedMeshes.values()) mesh.visible = real;
     for (const mesh of this.overview.values()) mesh.visible = columns;
   }
 
@@ -1138,6 +1312,7 @@ export class WorldEngine {
       attribute.addUpdateRange(0, n * size);
       attribute.needsUpdate = true;
     }
+    mesh.customDepthMaterial ??= growDepth("instance");
     mesh.receiveShadow = this.quality === "beautiful";
     mesh.castShadow = tall && this.quality === "beautiful";
     mesh.count = n;
@@ -1435,21 +1610,23 @@ export class WorldEngine {
     }
     if (this.destroyMesh) this.ghost.remove(this.destroyMesh);
     if (t && g.tone !== "destroy") {
-      let mats = this.ghostMaterials.get(t.id);
+      const fit = fitOf({ x: g.x, y: g.y, z: g.z, type: t.id, rot: g.rot }, this.blockAt);
+      const own = fit ? fittedType(t, fit) : t;
+      let mats = this.ghostMaterials.get(`${t.id}|${fit}`);
       if (!mats) {
-        mats = this.materialsOf(t).map((m) => {
+        mats = this.materialsOf(own).map((m) => {
           const c = m.clone();
           c.transparent = true;
           c.opacity = 0.62;
           c.depthWrite = false;
           return c;
         });
-        this.ghostMaterials.set(t.id, mats);
+        this.ghostMaterials.set(`${t.id}|${fit}`, mats);
       }
       // D162: a roof piece or stairs shows the corner it would make
       const corner = turnsCorners(t.id) ? cornerOf({ x: g.x, y: g.y, z: g.z, type: t.id, rot: g.rot }, this.blockAt) : null;
       const flat = t.shape === "floor" ? flatFormOf({ x: g.x, y: g.y, z: g.z, type: t.id, rot: g.rot }, this.blockAt) : "";
-      this.ghostMesh = new THREE.Mesh(corner ? cornerGeometry(t, corner.kind, corner.side) : flat ? flatFormGeometry(t, flat) : shapeGeometry(t), mats);
+      this.ghostMesh = new THREE.Mesh(corner ? cornerGeometry(t, corner.kind, corner.side) : flat ? flatFormGeometry(t, flat) : shapeGeometry(own), mats);
       if (variesBySite(t.shape)) this.ghostMesh.rotation.y = plantPose(g.x, g.z, this.ghostMesh.scale, t.shape);
       this.ghost.add(this.ghostMesh);
     } else if (g.tone === "destroy") {
@@ -1523,10 +1700,11 @@ export class WorldEngine {
         mesh.setColorAt(i, tint);
       });
       mesh.instanceMatrix.needsUpdate = true;
-      mesh.frustumCulled = false;
+      // a plan out of the view is left out (its seventy-odd draws went to the graphics card wherever one looked)
+      mesh.computeBoundingSphere();
       const depth = new THREE.InstancedMesh(mesh.geometry, this.planDepth, list.length);
       depth.instanceMatrix = mesh.instanceMatrix;
-      depth.frustumCulled = false;
+      depth.boundingSphere = mesh.boundingSphere;
       depth.renderOrder = 10;
       mesh.renderOrder = 11;
       group.add(depth);
@@ -1545,7 +1723,7 @@ export class WorldEngine {
         marks.setColorAt(i, colour.setHex(WorldEngine.PLAN_TONES[m.tone]));
       });
       marks.instanceMatrix.needsUpdate = true;
-      marks.frustumCulled = false;
+      marks.computeBoundingSphere();
       group.add(marks);
       meshes.push(marks);
     }
@@ -1827,6 +2005,8 @@ export class WorldEngine {
   // ---------- graphics quality (D130) ----------
 
   setQuality(q: "beautiful" | "simple"): void {
+    // the shaders are asked for after the first frame; under a panel that covers the world there is none, but the palette's pictures wait for them
+    if (this.shaders === "none") setTimeout(() => this.buildShaders(), SHADERS_START_MS);
     if (this.quality === q) return;
     this.quality = q;
     if (this.lit.length) this.applyHomeLife();
@@ -1862,7 +2042,7 @@ export class WorldEngine {
       mesh.receiveShadow = on;
       mesh.castShadow = on;
     }
-    for (const mesh of this.overview.values()) mesh.receiveShadow = mesh.castShadow = on;
+    for (const mesh of [...this.overview.values(), ...this.mergedMeshes.values()]) mesh.receiveShadow = mesh.castShadow = on;
     for (const { mesh, tall } of this.cubeMeshes.values()) {
       mesh.receiveShadow = on;
       mesh.castShadow = on && tall;
@@ -1877,8 +2057,10 @@ export class WorldEngine {
     this.pigeon.group.visible = on;
     this.life.group.visible = on;
     if (!on) {
+      this.growth.settleAll();
       this.ship.clear();
       this.ufo.clear();
+      this.kraken.clear();
       this.butterflies.clear();
       this.groundLife.clear();
       this.pigeon.clear();
@@ -1973,36 +2155,44 @@ export class WorldEngine {
     this.onControls();
   }
 
-  /** the chunks the camera can see, with one chunk of margin, at most MAX_CHUNKS_SIDE per side around the centre */
-  visibleChunks(): Array<[number, number]> {
-    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1);
-    const hit = new THREE.Vector3();
-    let x0 = Infinity;
-    let x1 = -Infinity;
-    let z0 = Infinity;
-    let z1 = -Infinity;
-    for (const [nx, ny] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]] as const) {
+  /** where the corners of the screen meet the level `y` when the view is at `zoom` (a level above the camera too: the way of the ray both ways) */
+  private corners(y: number, zoom = this.camera.zoom): Array<[number, number]> {
+    const now = this.camera.zoom;
+    this.camera.zoom = zoom;
+    this.camera.updateProjectionMatrix();
+    const out = ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([nx, ny]): [number, number] => {
       this.raycaster.setFromCamera(new THREE.Vector2(nx, ny), this.camera);
-      if (this.raycaster.ray.intersectPlane(plane, hit)) {
-        x0 = Math.min(x0, hit.x);
-        x1 = Math.max(x1, hit.x);
-        z0 = Math.min(z0, hit.z);
-        z1 = Math.max(z1, hit.z);
-      }
-    }
+      const { origin: o, direction: d } = this.raycaster.ray;
+      const t = (y - o.y) / d.y;
+      return [o.x + d.x * t, o.z + d.z * t];
+    });
+    this.camera.zoom = now;
+    this.camera.updateProjectionMatrix();
+    return out;
+  }
+
+  /** the chunks the camera can see (the ground on the screen and a little round it), nearest the middle first */
+  visibleChunks(): Array<[number, number]> {
     const t = this.controls.target;
-    // zoomed far out (the overview) more is loaded: up to 48 chunks a side, within the sync's MAX_CHUNKS
-    const side = this.camera.zoom < OVERVIEW_ZOOM_OUT ? Math.min(48, Math.ceil((MAX_CHUNKS_SIDE * OVERVIEW_ZOOM_OUT) / this.camera.zoom)) : MAX_CHUNKS_SIDE;
-    const half = (side / 2) * WORLD.chunk;
-    const cx0 = chunkOf(Math.max(x0, t.x - half)) - 1;
-    const cx1 = chunkOf(Math.min(x1, t.x + half)) + 1;
-    const cz0 = chunkOf(Math.max(z0, t.z - half)) - 1;
-    const cz1 = chunkOf(Math.min(z1, t.z + half)) + 1;
-    const out: Array<[number, number]> = [];
-    for (let cx = cx0; cx <= cx1; cx++) for (let cz = cz0; cz <= cz1; cz++) out.push([cx, cz]);
-    const tcx = chunkOf(t.x);
-    const tcz = chunkOf(t.z);
-    return out.sort((a, b) => Math.hypot(a[0] - tcx, a[1] - tcz) - Math.hypot(b[0] - tcx, b[1] - tcz));
+    return nearestFirst(chunksWithin(this.corners(1), VIEW_MARGIN), t.x, t.z, MAX_VIEW_CHUNKS);
+  }
+
+  /** the chunks to load for the view: those, then the ground below the lower edge whose tall buildings reach into the screen */
+  wantedChunks(): Array<[number, number]> {
+    return this.withMore(this.visibleChunks(), [...this.corners(1), ...this.corners(WORLD.maxY)]);
+  }
+
+  /** and to read ahead: well round the view, for the next steps out and to the sides; null when it is out far enough */
+  chunksAhead(): Array<[number, number]> | null {
+    const zoom = Math.max(this.controls.minZoom, this.camera.zoom / AHEAD);
+    return zoom < this.camera.zoom ? this.withMore(this.wantedChunks(), this.corners(1, zoom), MAX_AHEAD_CHUNKS) : null;
+  }
+
+  private withMore(chunks: Array<[number, number]>, outline: Array<[number, number]>, max = MAX_VIEW_CHUNKS): Array<[number, number]> {
+    const have = new Set(chunks.map(([cx, cz]) => chunkKey(cx, cz)));
+    const t = this.controls.target;
+    const more = chunksWithin(outline, VIEW_MARGIN).filter(([cx, cz]) => !have.has(chunkKey(cx, cz)));
+    return [...chunks, ...nearestFirst(more, t.x, t.z, Math.max(0, max - chunks.length))];
   }
 
   // ---------- picking ----------
@@ -2150,6 +2340,8 @@ export class WorldEngine {
     // an icon or a plan picture is never dissolved, whatever the zoom of the world view
     const fade = worldFade.value;
     worldFade.value = 0;
+    const grows = growing.value;
+    growing.value = 0;
     // and never swaying or under a cloud
     const motion = worldMotion.value, clouds = cloudStrength.value;
     worldMotion.value = cloudStrength.value = 0;
@@ -2163,6 +2355,7 @@ export class WorldEngine {
     const pixels = new Uint8Array(width * height * 4);
     this.renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels);
     worldFade.value = fade;
+    growing.value = grows;
     worldMotion.value = motion;
     cloudStrength.value = clouds;
     this.renderer.setRenderTarget(null);
@@ -2201,7 +2394,7 @@ export class WorldEngine {
     for (const b of [...blocks, ...land.values()]) {
       const c = turnsCorners(b.type) ? cornerOf(b, near) : null;
       const cap = blockType(b.type)?.faces[1]?.p === "grassSide" && near(b.x, b.y + 1, b.z);
-      const flat = blockType(b.type)?.shape === "floor" ? flatFormOf(b, near) : "";
+      const flat = blockType(b.type)?.shape === "floor" ? flatFormOf(b, near) : fitOf(b, near);
       const key = cap && solid(cap.type) ? b.type + "|buried" : c ? `${b.type}|${c.kind}:${c.side}` : flat ? `${b.type}|${flat}` : b.type;
       const list = byType.get(key);
       if (list) list.push(b);
@@ -2219,8 +2412,9 @@ export class WorldEngine {
       const t = blockType(type);
       if (!t) continue;
       const [kind, side] = (form ?? "").split(":") as [Corner["kind"], string];
-      const geometry = !form || form === "buried" ? shapeGeometry(t) : isFlatForm(form) ? flatFormGeometry(t, form) : cornerGeometry(t, kind, Number(side) as 1 | -1);
-      const mesh = new THREE.InstancedMesh(geometry, this.materialsOf(t, form === "buried"), list.length);
+      const own = form && isFitted(form) ? fittedType(t, form) : t;
+      const geometry = !form || form === "buried" || own !== t ? shapeGeometry(own) : isFlatForm(form) ? flatFormGeometry(t, form) : cornerGeometry(t, kind, Number(side) as 1 | -1);
+      const mesh = new THREE.InstancedMesh(geometry, this.materialsOf(own, form === "buried"), list.length);
       if (t.faces[0]?.p === "rockfield") fieldFaces(mesh, list, cells);
       const portals = type === "magic_portal" ? portalRects(list) : undefined;
       if (portals) mesh.count = portals.size;
@@ -2322,19 +2516,20 @@ export class WorldEngine {
       this.machines.animate(t);
       this.waterMap.offset.set(t * 0.012, Math.sin(t * 0.35) * 0.008);
       this.waterLook.setTime(t);
-      this.birds.update(dt, t, this.flightPath);
-      this.airship.update(dt, t, this.highFlightPath);
-      this.ship.update(dt, t, this.seaLane, WATER_Y);
-      this.ufo.update(dt, t, this.ufoPath, this.groundTop);
+      this.birds.update(dt, t, this.flightPath, this.inSight);
+      this.airship.update(dt, t, this.highFlightPath, this.inSight);
+      this.ship.update(dt, t, this.seaLane, WATER_Y, this.inSight, this.seaCourse);
+      this.ufo.update(dt, t, this.ufoPath, this.groundTop, this.inSight);
       this.walkers.step(dt);
       if (!this.dropFrame) this.drops.update(dt);
       if (this.homeLife.moving) this.homeLife.update(dt, t);
       this.seaLife.update(dt, this.seaPlaces);
+      this.kraken.update(dt, t, this.krakenPlace, Math.atan2(this.camera.position.x - this.controls.target.x, this.camera.position.z - this.controls.target.z));
       if (this.canSeeGroundLife) this.groundLife.update(Math.min(0.5, elapsed), this.groundLifeSpots, this.groundLifeVisible);
       else this.groundLife.clear();
       this.butterflies.update(dt, t, this.flowerSpots);
       this.pigeon.update(dt, t, this.letterPerches, this.letterStands);
-      this.life.update(dt, this.camera, this.blockAt, this.walkers, this.camera.zoom >= 0.7 && !this.shown.overview);
+      this.life.update(dt, this.camera, this.blockAt, this.walkers, this.camera.zoom >= 0.7 && !this.shown.overview, this.camera.zoom >= TRAFFIC_ZOOM && !this.shown.overview);
       if (this.frame) {
         cancelAnimationFrame(this.frame);
         this.frame = 0;
@@ -2379,6 +2574,12 @@ export class WorldEngine {
     return found;
   };
 
+  /** a sight at this point can be seen (with a margin for its size) */
+  private inSight = (point: THREE.Vector3): boolean => {
+    const p = this.sightPoint.copy(point).project(this.camera);
+    return Math.abs(p.x) < 1.1 && Math.abs(p.y) < 1.15;
+  };
+  private readonly sightPoint = new THREE.Vector3();
   private highFlightPath = (): FlightPath | null => this.flightPath(6);
   private ufoPath = (): FlightPath | null => (this.camera.zoom >= 0.5 && !this.shown.overview ? this.flightPath(4) : null);
   /** the height just above the highest block of a column (0 over the sea) */
@@ -2386,19 +2587,32 @@ export class WorldEngine {
     for (let y = WORLD.maxY; y >= 0; y--) if (this.has(x, y, z)) return y + 1;
     return WATER_Y;
   };
+  /** open sea where a ship may sail: beyond the loaded map is the open ocean; inside it, the way keeps clear of land and of piers and boats */
+  private seaClear = (x: number, z: number): boolean => {
+    const around = this.coast.isKnown(x - 2, z - 2) && this.coast.isKnown(x + 2, z + 2) && this.coast.isKnown(x - 2, z + 2) && this.coast.isKnown(x + 2, z - 2);
+    if (this.coast.isKnown(x, z) && !this.coast.isOpenSea(x, z, around ? 2 : 0)) return false;
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (this.has(x + dx, 0, z + dz)) return false;
+    return !this.kraken.near(x, z);
+  };
+  /** D229: the way on for a ship that somebody follows: the heading nearest to its own with open sea ahead, in a narrow bay the one with the most of it */
+  private seaCourse = (at: THREE.Vector3, heading: number): number => {
+    let best = heading, most = 0;
+    for (let k = 0; k <= 24; k++) {
+      // straight on, then a little to the one side and to the other, up to turning back
+      const a = heading + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 12);
+      let run = 0;
+      while (run < SHIP_LOOKOUT && this.seaClear(Math.round(at.x + Math.sin(a) * (run + 2)), Math.round(at.z + Math.cos(a) * (run + 2)))) run += 2;
+      if (run > most) [best, most] = [a, run];
+      if (run >= SHIP_LOOKOUT) break;
+    }
+    return best;
+  };
   /** a sailing ship's way: through open sea near the middle of the view, crossing it, with no land or anything built on the water near it */
   private seaLane = (): FlightPath | null => {
     if (this.camera.zoom < 0.45 || this.shown.overview) return null;
     const w = (this.camera.right - this.camera.left) / this.camera.zoom;
     const hh = (this.camera.top - this.camera.bottom) / this.camera.zoom;
     const half = Math.min(70, Math.hypot(w, hh) / 2 / Math.max(0.3, Math.cos(this.controls.getPolarAngle())) + 4);
-    const clear = (x: number, z: number): boolean => {
-      // beyond the loaded map is the open ocean; inside it, the way keeps clear of land and of piers and boats
-      const around = this.coast.isKnown(x - 2, z - 2) && this.coast.isKnown(x + 2, z + 2) && this.coast.isKnown(x - 2, z + 2) && this.coast.isKnown(x + 2, z - 2);
-      if (this.coast.isKnown(x, z) && !this.coast.isOpenSea(x, z, around ? 2 : 0)) return false;
-      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (this.has(x + dx, 0, z + dz)) return false;
-      return true;
-    };
     for (let tries = 0; tries < 6; tries++) {
       // a point of sea on the screen
       this.raycaster.setFromCamera(new THREE.Vector2((Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.1), this.camera);
@@ -2406,13 +2620,13 @@ export class WorldEngine {
       if (!this.raycaster.ray.intersectPlane(new THREE.Plane(UP_Y, -WATER_Y), centre)) return null;
       centre.set(Math.round(centre.x), WATER_Y, Math.round(centre.z));
       // the middle of the way lies in sea the map has loaded (not in an island still loading)
-      if (!this.coast.isOpenSea(centre.x, centre.z, 3) || !clear(centre.x, centre.z)) continue;
+      if (!this.coast.isOpenSea(centre.x, centre.z, 3) || !this.seaClear(centre.x, centre.z)) continue;
       const turn = Math.random() * Math.PI * 2;
       for (let k = 0; k < 6; k++) {
         const a = turn + (k * Math.PI) / 6;
         const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
         let ok = true;
-        for (let d = -half; d <= half && ok; d += 2) ok = clear(Math.round(centre.x + dir.x * d), Math.round(centre.z + dir.z * d));
+        for (let d = -half; d <= half && ok; d += 2) ok = this.seaClear(Math.round(centre.x + dir.x * d), Math.round(centre.z + dir.z * d));
         // either way along the line; a ship may sail it in both directions
         if (ok) return Math.random() < 0.5
           ? { from: centre.clone().addScaledVector(dir, -half), dir, length: half * 2 }
@@ -2514,6 +2728,20 @@ export class WorldEngine {
     },
   };
 
+  /** D230: where the kraken comes up: beside the way of a ship in view, else anywhere in the open sea in view */
+  private krakenPlace = (): THREE.Vector3 | null => {
+    if (this.camera.zoom < 0.45 || this.shown.overview) return null;
+    const ship = this.ship.where;
+    if (ship) for (const side of Math.random() < 0.5 ? [1, -1] : [-1, 1]) {
+      const x = Math.round(ship.x + Math.sin(ship.heading) * 8 + Math.cos(ship.heading) * 7 * side);
+      const z = Math.round(ship.z + Math.cos(ship.heading) * 8 - Math.sin(ship.heading) * 7 * side);
+      if (this.seaPlaces.open(x, z, KRAKEN_RADIUS)) return new THREE.Vector3(x, WATER_Y, z);
+    }
+    const spot = this.seaPlaces.spot(KRAKEN_RADIUS);
+    // never on the line the ship is sailing
+    return ship && spot && Math.abs((spot.x - ship.x) * Math.cos(ship.heading) - (spot.z - ship.z) * Math.sin(ship.heading)) < 6 ? null : spot;
+  };
+
   private get canSeeGroundLife(): boolean {
     return this.camera.zoom >= 0.7 && !this.shown.overview && this.ambientOn;
   }
@@ -2554,6 +2782,85 @@ export class WorldEngine {
     return Math.abs(p.x) < .92 && Math.abs(p.y) < .9 && Math.abs(p.z) < 1;
   };
 
+  /**
+   * 2026-12-23: a first visit builds some twenty shader programs, and drawing with one the graphics driver has not finished stops the page until
+   * it has: one after another these stops made a second and a half. So once the sea is on the screen the programs of the blocks are asked for,
+   * and the driver builds them side by side while the map is being fetched; the blocks are drawn when they are ready (rebuildable).
+   */
+  private shaders: "none" | "building" | "ready" = "none";
+  private buildShaders(): void {
+    if (this.shaders !== "none" || this.disposed) return;
+    this.shaders = "building";
+    const begin = () => {
+      if (this.shaders === "ready") return;
+      this.shaders = "ready";
+      this.requestRender();
+    };
+    // a driver that never answers must not keep the blocks hidden
+    setTimeout(begin, SHADERS_WAIT_MS);
+    const geometry = new THREE.BufferGeometry();
+    // the program depends on the material, on which of these three the shape has, and on its mesh being instanced and tinted
+    for (const [name, size] of [["position", 3], ["normal", 3], ["uv", 2]] as const) geometry.setAttribute(name, new THREE.BufferAttribute(new Float32Array(3 * size), size));
+    const instanced = (materials: THREE.Material | THREE.Material[], shape = geometry) => {
+      const mesh = new THREE.InstancedMesh(shape, materials, 1);
+      if (shape === geometry) mesh.setColorAt(0, new THREE.Color(1, 1, 1));
+      return mesh;
+    };
+    const surfaces = (id: string, corners = false) => () => instanced(this.materialsOf(blockType(id)!, false, corners));
+    const samples: Array<() => THREE.Object3D> = [
+      () => instanced(cubeMaterial()),
+      () => instanced(shapeMaterial(false)),
+      () => instanced(shapeMaterial(true)),
+      () => new THREE.Mesh(geometry, mergedMaterial()),
+      () => instanced(tuftMaterial(blockType("grass")!), tuftGeometry()),
+      // surfaces with a shader of their own that most views hold
+      surfaces("glass_block"),
+      surfaces("oak_tree"),
+      surfaces("magic_portal"),
+      surfaces("lava", true),
+      surfaces("magma_rock", true),
+      surfaces("rocky_ground", true),
+    ];
+    const asked: Array<Promise<unknown>> = [];
+    // one at a time, so that asking (the surface's picture, the program's text) never stops the page for long either
+    const next = () => {
+      if (this.disposed) return;
+      const sample = samples.shift();
+      if (!sample) {
+        geometry.dispose();
+        void Promise.all(asked).then(begin, begin);
+        return;
+      }
+      try {
+        asked.push(this.renderer.compileAsync(sample(), this.camera, this.scene));
+      } catch {
+        // drawn without: the block's first frame builds it
+      }
+      setTimeout(next, 0);
+    };
+    setTimeout(next, 0);
+  }
+
+  /** the chunks whose meshes are built since the last frame begin to appear; true while something is still appearing */
+  private grow(real: boolean, columns: boolean): boolean {
+    let waiting: Set<string> | null = null;
+    // the edges matter only where they are on the screen; looked at again when the view or the loaded ground changed
+    const c = this.camera;
+    const seen = `${c.position.x},${c.position.y},${c.position.z},${c.zoom},${c.right},${this.knownVersion}`;
+    if (seen !== this.edgesSeen && this.quality === "beautiful" && !this.reducedMotion) {
+      this.edgesSeen = seen;
+      const near = chunksWithin([...this.corners(1), ...this.corners(WORLD.maxY)], STRAY);
+      this.growth.look(growClock(), near.some(([cx, cz]) => !this.knownChunks.has(chunkKey(cx, cz))));
+    }
+    return this.growth.step(growClock(), (cx, cz) => {
+      const region = `${Math.floor((cx * WORLD.chunk) / REGION)}:${Math.floor((cz * WORLD.chunk) / REGION)}`;
+      if (columns && this.overviewDirty.has(region)) return false;
+      if (!real) return true;
+      waiting ??= new Set([...this.dirty].map((group) => group.slice(group.indexOf("|") + 1)));
+      return !waiting.has(region);
+    });
+  }
+
   private draw(): void {
     this.groundLife.group.visible = this.canSeeGroundLife;
     // grass tufts are below a pixel when zoomed far out: not drawn there (one draw call per region and kind of grass saved)
@@ -2562,6 +2869,8 @@ export class WorldEngine {
       this.tuftsShown = tufts;
       for (const mesh of this.tufts.values()) mesh.visible = tufts;
     }
+    const light = (this.renderer.domElement.height / VIEW_HEIGHT) * this.camera.zoom <= LIGHT_PIXELS;
+    if (light !== this.lightForms) this.showLight(light);
     if (this.labelsDirty) {
       this.labelsDirty = false;
       const places = [...this.boards].map((b) => ({ id: b.id, x: b.x, y: b.y, z: b.z, rot: b.rot, drop: this.drop(b) }));
@@ -2569,7 +2878,13 @@ export class WorldEngine {
     }
     this.coast.center(this.controls.target.x, this.controls.target.z);
     const coast = this.coast.update();
-    if (coast.changed) {
+    // the shallows of new ground are painted chunk by chunk over a few frames: shown together, so no squares run over the sea (and the picture
+    // goes to the graphics card once, not every frame); a moved window must be shown at once
+    if (coast.changed && !this.coastHeld) this.coastHeld = performance.now();
+    const window = `${this.coast.x},${this.coast.z},${this.coast.farDataX},${this.coast.farDataZ}`;
+    if (this.coastHeld && (!coast.pending || window !== this.coastWindow || performance.now() - this.coastHeld > COAST_HELD_MS)) {
+      this.coastHeld = 0;
+      this.coastWindow = window;
       this.waterLook.updateOrigin();
       this.waterLook.texture.needsUpdate = true;
     }
@@ -2580,10 +2895,11 @@ export class WorldEngine {
     const wantOverview = zoom < OVERVIEW_ZOOM_OUT;
     const wantReal = zoom > OVERVIEW_ZOOM;
     this.overviewOn = wantOverview;
-    const overviewWork = wantOverview && this.overviewDirty.size > 0;
+    const rebuildable = this.shaders === "ready";
+    const overviewWork = rebuildable && wantOverview && this.overviewDirty.size > 0;
     if (overviewWork) this.rebuildOverview();
     if (wantReal) this.dropFlatEdits();
-    const realWork = wantReal && this.dirty.size > 0;
+    const realWork = rebuildable && wantReal && this.dirty.size > 0;
     const heavy = realWork || overviewWork;
     if (realWork) {
       const t0 = performance.now();
@@ -2610,6 +2926,8 @@ export class WorldEngine {
       // the region cube meshes whose type groups changed, once each (a region's types may all have changed in this slice)
       for (const region of this.cubesDirty) this.rebuildCubes(region);
       this.cubesDirty.clear();
+      for (const region of this.mergedDirty) this.rebuildMerged(region);
+      this.mergedDirty.clear();
       this.slicing = sliced && this.dirty.size > 0;
       if (this.slicing) this.requestRender();
       this.lastRebuildMs = performance.now() - t0;
@@ -2648,8 +2966,18 @@ export class WorldEngine {
     worldFade.value = fade;
     const settled = (!wantOverview || this.overviewDirty.size === 0) && (!wantReal || this.dirty.size === 0);
     // while a loaded area is still being rebuilt in slices the sun's shadows wait for the last slice (one shadow pass, not one per slice)
-    this.renderer.shadowMap.needsUpdate = this.shadowDirty || swapped || (heavy && settled);
-    this.shadowDirty = false;
+    const growing = this.grow(wantReal, wantOverview);
+    const rising = growing && (this.growth.waiting || this.growth.rising(growClock()));
+    // blocks that are appearing throw no shadows yet: the shadows are drawn once they stand (or every two seconds of a long loading)
+    const shadows = this.shadowDirty || swapped || (heavy && settled) || (this.wasGrowing && !growing) || (this.wasRising && !rising);
+    if (!this.wasRising) this.shadowsHeld = now;
+    this.wasGrowing = growing;
+    this.wasRising = rising;
+    const hold = rising && now - this.shadowsHeld < SHADOWS_HELD_MS;
+    if (!hold) this.shadowsHeld = now;
+    this.renderer.shadowMap.needsUpdate = shadows && !hold;
+    this.shadowDirty = shadows && hold;
+    if (growing) this.requestRender();
     this.frames++;
     const r0 = performance.now();
     if (this.walkers.group.visible) {
@@ -2660,6 +2988,8 @@ export class WorldEngine {
     this.drops.scale((this.renderer.domElement.height * this.camera.zoom) / (this.camera.top - this.camera.bottom));
     this.renderer.render(this.scene, this.camera);
     keepLast(this.perf.renders, performance.now() - r0);
+    // the first frame (the sea) is out
+    if (this.shaders === "none") this.buildShaders();
   }
 
   private onDragStart = (): void => {
@@ -2765,8 +3095,8 @@ export class WorldEngine {
         this.events.onHonk?.();
         return;
       }
-      // 2026-12-21: the flock, the balloon or airship, the ship and the saucer answer a click (the sound comes with them, at their distance)
-      const sight = this.birds.poke(ray, limit) ? "birds" : this.airship.poke(ray, limit) ? this.airship.kind : this.ship.poke(ray, limit) ? "ship" : this.ufo.poke(ray, limit) ? "ufo" : null;
+      // 2026-12-21: the flock, the balloon or airship, the ship, the saucer and the kraken answer a click (the sound comes with them, at their distance)
+      const sight = this.birds.poke(ray, limit) ? "birds" : this.airship.poke(ray, limit) ? this.airship.kind : this.ship.poke(ray, limit) ? "ship" : this.ufo.poke(ray, limit) ? "ufo" : this.kraken.poke(ray, limit) ? "kraken" : null;
       if (sight) {
         explorer.click(sight);
         return;
@@ -2812,6 +3142,7 @@ export class WorldEngine {
     cancelAnimationFrame(this.ambientFrame);
     for (const kind of ["pointermove", "pointerdown", "keydown", "wheel"] as const) window.removeEventListener(kind, this.wake);
     document.removeEventListener("visibilitychange", this.wake);
+    this.growth.dispose();
     for (const { mesh } of this.meshes.values()) mesh.dispose();
     this.meshes.clear();
     for (const mesh of this.tufts.values()) mesh.dispose();
@@ -2819,6 +3150,9 @@ export class WorldEngine {
     for (const mesh of this.parts.values()) mesh.dispose();
     for (const { mesh } of this.cubeMeshes.values()) mesh.dispose();
     this.cubeMeshes.clear();
+    for (const mesh of this.mergedMeshes.values()) mesh.geometry.dispose();
+    this.mergedMeshes.clear();
+    this.pieces.clear();
     for (const mesh of this.overview.values()) disposeOverview(mesh);
     this.overview.clear();
     this.parts.clear();
@@ -2826,6 +3160,7 @@ export class WorldEngine {
     this.airship.dispose();
     this.ship.dispose();
     this.ufo.dispose();
+    this.kraken.dispose();
     this.walkers.dispose();
     this.drops.dispose();
     cancelAnimationFrame(this.dropFrame);

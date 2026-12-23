@@ -2929,12 +2929,26 @@ body:has(.shell-wide) .topbar {
         height: calc(100dvh - var(--topbar-h, 4.25rem) - 7.9rem);
         min-height: 24rem;
     }
+    /* the blocks always keep about two rows: with less room than that (large text) the whole palette scrolls */
+    .world-palette {
+        overflow-y: auto;
+        scrollbar-width: thin;
+    }
+    .world-palette .world-grid {
+        min-height: 12rem;
+    }
 }
 @media (max-height: 820px) and (min-width: 761px) {
     .world-palette,
     .world-stage {
         height: calc(100dvh - var(--topbar-h, 4.25rem) - 4.4rem);
         min-height: 24rem;
+    }
+}
+/* a middling window (a 2560x1440 screen at 150% leaves about 824px): smaller cards, and the tabs give way to three rows of blocks */
+@media (max-height: 1000px) and (min-width: 761px) {
+    .world-palette .world-grid {
+        flex: 1 0 16.5rem;
     }
     .world-card {
         gap: 0;
@@ -2950,8 +2964,11 @@ body:has(.shell-wide) .topbar {
     }
     /* the groups' names give their lines to the blocks; the tabs flow together */
     .world-palette .world-cats {
+        flex: 0 1 auto;
         flex-flow: row wrap;
-        max-height: 5.4rem;
+        min-height: 5.4rem;
+        overflow-y: auto;
+        scrollbar-width: thin;
     }
     .world-cat-group,
     .world-cat-row {
@@ -2959,6 +2976,15 @@ body:has(.shell-wide) .topbar {
     }
     .world-cat-group-name {
         display: none;
+    }
+}
+@media (max-height: 820px) and (min-width: 761px) {
+    .world-palette .world-cats {
+        flex: none;
+        max-height: 5.4rem;
+    }
+    .world-palette .world-grid {
+        flex: 1;
     }
 }
 /* a low window (a small laptop, a tablet on its side): the tabs in one row that scrolls sideways */
@@ -2970,6 +2996,7 @@ body:has(.shell-wide) .topbar {
     .world-palette .world-cats {
         flex-flow: row nowrap;
         flex: none;
+        min-height: 0;
         max-height: none;
         overflow-x: auto;
         overflow-y: hidden;

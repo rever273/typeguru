@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { TREE_CLEAR_HEIGHT, acceptedTypes, blockType, defaultRecipe, plotOf, planHome, plaqueSupport, type HomeRecipe } from "@typeguru/core";
+import { TREE_CLEAR_HEIGHT, blockType, defaultRecipe, plotOf, planHome, plaqueSupport, type HomeRecipe } from "@typeguru/core";
 import { Jar, raw, signInByEmail } from "./authHelpers.js";
 import { MeteredD1 } from "./d1meter.js";
 import { count, makeApp, resetDb, type App, type Clock } from "./helpers.js";
@@ -24,7 +24,6 @@ async function player(app: App, clock: Clock, email: string, points = 0): Promis
   if (points) await db.prepare("INSERT INTO world_wallet(owner_id, balance, earned, updated_at) VALUES (?1, ?2, ?2, 'x') ON CONFLICT(owner_id) DO UPDATE SET balance = balance + ?2, earned = earned + ?2").bind(id, points).run();
   return { jar, id };
 }
-const balance = async (p: Player) => (await db.prepare("SELECT balance FROM world_wallet WHERE owner_id = ?1").bind(p.id).first<{ balance: number }>())?.balance ?? 0;
 
 /** bare ground (nobody's grass) over a rectangle, as the starting island is */
 async function ground(x0: number, z0: number, x1: number, z1: number): Promise<void> {

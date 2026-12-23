@@ -1,5 +1,5 @@
 /** The report after a Key Builder lesson: the lesson's figures, the unlock summary, the next-key panel with its per-key charts. */
-import { isKeyTiming, keyTimingCpm, lessonsToNextKey, minKeyLessons } from '@typeguru/core';
+import { isKeyTiming, keyTimingCpm, minKeyLessons } from '@typeguru/core';
 import { useEffect, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { fmtDuration } from '../format';
@@ -40,7 +40,6 @@ export function barStats(plan: TypingKeysStartResponse, report: TypingKeysResult
             limit: 1 - o.minAccuracy,
             nextLetter,
             lessonsToNext: o.lessonsToNext,
-            lessonsToGoal: o.lessonsToGoal,
         };
     }
     const same =
@@ -55,8 +54,7 @@ export function barStats(plan: TypingKeysStartResponse, report: TypingKeysResult
         accuracyReached: next?.accuracy.reached ?? true,
         limit: next ? 1 - next.minAccuracy : 1 - minAccuracy,
         nextLetter,
-        lessonsToNext: next ? lessonsToNextKey(next) : null,
-        lessonsToGoal: same ? (report.goalForecast?.lessonsToGoal ?? null) : null,
+        lessonsToNext: next?.lessonsToNext ?? null,
     };
 }
 

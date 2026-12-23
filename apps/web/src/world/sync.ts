@@ -21,7 +21,8 @@ interface MapSink {
   add(b: SyncBlock): void;
   remove(id: number): void;
   blocksInChunk(cx: number, cz: number): SyncBlock[];
-  setChunkKnown?(cx: number, cz: number, known: boolean): void;
+  /** `kept`: drawn from this browser's own copy, on a reload: shown at once, without its appearing block by block */
+  setChunkKnown?(cx: number, cz: number, known: boolean, kept?: boolean): void;
   readonly blockCount?: number;
   /** gives a shown block another id in place (nothing is redrawn); false when it cannot */
   rekey?(from: number, to: number): boolean;
@@ -46,7 +47,7 @@ const BATCH = 64;
 /** chunk requests in flight at once */
 const PARALLEL = 3;
 /** tile requests in flight at once (most come from the browser cache or the edge, not the database) */
-const PARALLEL_TILES = 4;
+const PARALLEL_TILES = 8;
 /** tiles per key request (the server maximum) */
 const TILES_PER_INDEX = 64;
 
@@ -86,8 +87,8 @@ export class WorldSync {
   private readonly loading = new Map<string, Promise<void>>();
   /** chunks that failed to load (a limit or the network): tried again after a pause, not on every move of the view */
   private readonly failedAt = new Map<string, number>();
-  /** blocks destroyed while this page was open: never drawn again */
-  private readonly removed = new Set<number>();
+  /** blocks destroyed while this page was open, by the action that removed them: not drawn again unless they are put back (D226) */
+  private readonly removed = new Map<number, number>();
   /** D144: blocks this page is about to remove (a removal waiting for its undo seconds): not drawn, whatever the server sends */
   private readonly hidden = new Set<number>();
   /** own blocks confirmed by the server but maybe not yet in a snapshot */
@@ -138,7 +139,11 @@ export class WorldSync {
       if (!n || n.x !== b.x || n.y !== b.y || n.z !== b.z || n.type !== b.type || n.rot !== b.rot) this.sink.remove(b.id);
     }
     this.warmed.delete(key);
-    for (const b of now) if (!this.removed.has(b.id) && !this.hidden.has(b.id)) this.sink.add(b);
+    for (const b of now) {
+      // D226: a snapshot from after the removal that still has the block: it was put back under its old id
+      if ((this.removed.get(b.id) ?? Infinity) <= c.revision) this.removed.delete(b.id);
+      if (!this.removed.has(b.id) && !this.hidden.has(b.id)) this.sink.add(b);
+    }
     for (const b of this.own.values()) if (b.id > c.revision && chunkOf(b.x) === c.cx && chunkOf(b.z) === c.cz && !this.removed.has(b.id) && !this.hidden.has(b.id)) this.sink.add(b);
     for (const b of this.pending.values()) if (chunkOf(b.x) === c.cx && chunkOf(b.z) === c.cz && !this.sink.blocksInChunk(c.cx, c.cz).some((o) => o.x === b.x && o.y === b.y && o.z === b.z && slotsClash(o, b))) this.sink.add(b);
     this.chunks.set(key, c.revision);
@@ -151,10 +156,13 @@ export class WorldSync {
   private applyOne(ch: WorldChangeTuple): void {
     const [, kind, x, y, z, type, rot, blockId] = ch;
     if (kind === "destroy") {
-      this.removed.add(blockId);
+      this.removed.set(blockId, ch[0]);
       this.own.delete(blockId);
       this.sink.remove(blockId);
-    } else if (!this.removed.has(blockId) && !this.hidden.has(blockId)) {
+    } else {
+      // D226: a removed block put back comes under its own old id (an ordinary build's block has the id of its action)
+      if (ch[0] !== blockId) this.removed.delete(blockId);
+      if (this.removed.has(blockId) || this.hidden.has(blockId)) return;
       const b = { id: blockId, x, y, z, type, rot };
       this.dropPendingAt(b);
       this.sink.add(b);
@@ -232,7 +240,7 @@ export class WorldSync {
         const k = chunkKey(c.cx, c.cz);
         if (this.chunks.has(k)) continue;
         for (const b of unpackChunk(c.cx, c.cz, c.types, c.data)) if (!this.removed.has(b.id) && !this.hidden.has(b.id)) this.sink.add(b);
-        this.sink.setChunkKnown?.(c.cx, c.cz, true);
+        this.sink.setChunkKnown?.(c.cx, c.cz, true, true);
         this.warmed.set(k, key);
         drawn++;
       }
@@ -313,7 +321,7 @@ export class WorldSync {
   /**
    * reads the tiles holding the missing chunks: their keys in one request (sea tiles need nothing more), then the tiles a few at a time,
    * nearest first. A tile under the key just read is complete up to the key request's revision; a newer one (the server sent the page on)
-   * up to its own. Only the missing chunks are applied. Returns the first failure (or null); a failed chunk waits for its pause.
+   * up to its own. Chunks already known are left as they are. Returns the first failure (or null); a failed chunk waits for its pause.
    */
   private async loadTiles(missing: ReadonlyArray<readonly [number, number]>): Promise<unknown> {
     const T = WORLD_TILE_CHUNKS;
@@ -361,7 +369,8 @@ export class WorldSync {
             const tile = await this.api.tile!(t.tx, t.tz, key);
             const revision = tile.key === key ? Math.max(index.revision, tile.revision) : tile.revision;
             const want = new Set(t.chunks.map(([cx, cz]) => chunkKey(cx, cz)));
-            for (const c of tile.chunks) if (want.has(chunkKey(c.cx, c.cz))) this.applySnapshot({ ...c, revision });
+            // the rest of the tile is here too: taken now, it is not fetched and read again a step later, and its buildings come whole
+            for (const c of tile.chunks) if (want.has(chunkKey(c.cx, c.cz)) || !this.chunks.has(chunkKey(c.cx, c.cz))) this.applySnapshot({ ...c, revision });
           } catch (e) {
             failed(t.chunks);
             throw e;
@@ -382,6 +391,11 @@ export class WorldSync {
     this.failedAt.delete(k);
     this.since = Math.min(this.since, revision);
     return true;
+  }
+
+  /** room for ground nobody looks at yet (what is read ahead must never push out what is on the screen) */
+  get roomy(): boolean {
+    return (this.sink.blockCount ?? 0) < this.maxBlocks / 2;
   }
 
   /** forgets the farthest known chunks beyond MAX_CHUNKS, then, beyond MAX_BLOCKS, the farthest ones outside the view */

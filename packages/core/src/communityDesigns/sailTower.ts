@@ -26,7 +26,6 @@ export function sailTower(): CommunityDesign {
     for (const [dx, dz] of SIDES) stack.push([x + dx, z + dz]);
   }
   const old = columns(8, 8, (x, z) => !outside.has(key(x, z)));
-  const oldSet = new Set(old.map(([x, z]) => key(x, z)));
 
   /** an oval storey: half axes a and b, turned by `deg` */
   const oval = (a: number, b: number, deg: number): Array<[number, number]> => {

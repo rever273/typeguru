@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { WORLD_GUEST_BUILD_LIMIT } from '@typeguru/core';
+import { CARE, WORLD_GUEST_BUILD_LIMIT } from '@typeguru/core';
 import type { WorldState } from '@typeguru/contracts';
-import { addPlacement, chooseDaily, localDay, removePlacement, restoreDaily, rules, type Daily } from './dailyProgress';
+import { addPlacement, allowedGroup, chooseDaily, localDay, removePlacement, restoreDaily, rules, type Daily } from './dailyProgress';
 import { matchesGroup } from './blockGroups';
+import { inActiveCommunity } from '../communityView';
 import type { SyncBlock } from '../sync';
 
 const scenario = import.meta.env.DEV ? new URLSearchParams(location.search).get('goalPreview') : null;
@@ -14,7 +15,9 @@ function previewState(): Daily {
         blocks: Array.from({ length: n }, (_, x) => ({ x, y: 1, z: 0, id: x+1, type: 'sidewalk' })) };
 }
 
-export function useDailyTask(state: WorldState | null, viewer: string | null | undefined, admin: boolean, celebrate: (b?: SyncBlock) => void) {
+export function useDailyTask(state: WorldState | null, viewer: string | null | undefined, admin: boolean, celebrate: (b?: SyncBlock) => void,
+    /** D226: is a shared building being built that this person takes part in (undefined: not known yet) */
+    shared: boolean | undefined) {
     const [task, setTask] = useState<Daily>();
     const current = useRef<Daily | undefined>(undefined);
     const key = useRef('');
@@ -22,8 +25,11 @@ export function useDailyTask(state: WorldState | null, viewer: string | null | u
     const slots = previewDaily ? (scenario === 'daily-last-slot' ? 1 : 15)
         : state?.signedIn ? Infinity : WORLD_GUEST_BUILD_LIMIT - (state?.wallet.built ?? 0);
     const balance = previewDaily ? 500 : state?.wallet.balance ?? 0;
-    const resources = useRef({ balance, slots });
-    resources.current = { balance, slots };
+    const newcomer = !state?.signedIn || state.wallet.built < CARE.landUntil;
+    const who = useMemo(() => ({ newcomer, community: shared === true }), [newcomer, shared]);
+    const known = previewDaily || shared !== undefined;
+    const resources = useRef({ balance, slots, who, known });
+    resources.current = { balance, slots, who, known };
     const refreshDay = useRef<(() => void) | undefined>(undefined);
     const save = (next: Daily | undefined) => {
         current.current = next;
@@ -58,11 +64,14 @@ export function useDailyTask(state: WorldState | null, viewer: string | null | u
                     }
                 } catch { /* optional local reset */ }
             }
-            const { balance, slots } = resources.current;
-            if (prev?.day === today) {
+            const { balance, slots, who, known } = resources.current;
+            // a task this person should not have (the shared building is finished, or it is not for a newcomer and not begun) is replaced
+            const wrong = known && prev?.day === today && !prev.done && !allowedGroup(prev.rule.group, who) && (prev.rule.group === 'community' || !prev.blocks.length);
+            if (wrong) save(chooseDaily(key.current, today, balance, slots, undefined, who));
+            else if (prev?.day === today) {
                 current.current = prev;
                 setTask(prev);
-            } else save(chooseDaily(key.current, today, balance, slots, prev));
+            } else if (known) save(chooseDaily(key.current, today, balance, slots, prev, who));
             const midnight = new Date();
             midnight.setHours(24,0,0,0);
             window.clearTimeout(timer);
@@ -94,6 +103,7 @@ export function useDailyTask(state: WorldState | null, viewer: string | null | u
     useEffect(() => {
         if (!current.current && balance > 0 && slots > 0) refreshDay.current?.();
     }, [balance, slots]);
+    useEffect(() => { refreshDay.current?.(); }, [who, known]);
 
     const change = (transform: (prev: Daily) => Daily, block?: SyncBlock) => {
         const prev = read();
@@ -103,13 +113,14 @@ export function useDailyTask(state: WorldState | null, viewer: string | null | u
         save(next);
         if (!prev.done && next.done && !document.hidden) celebrate(block);
     };
-    const alternative = useMemo(() => task && !task.done && chooseDaily(key.current, task.day, balance, slots, task),
-        [task, balance, slots]);
+    const alternative = useMemo(() => task && !task.done && chooseDaily(key.current, task.day, balance, slots, task, who),
+        [task, balance, slots, who]);
     return {
         task: enabled || previewDaily ? task : undefined,
         capture: () => current.current,
         placed: (b: SyncBlock, before: Daily | undefined, gone: (p: Daily['blocks'][number]) => boolean) => {
             if (previewDaily || !before || before.done || !matchesGroup(b.type, before.rule.group)) return;
+            if (before.rule.group === 'community' && !inActiveCommunity(b.x, b.z)) return;
             if (current.current?.day === before.day && current.current.rule.id === before.rule.id)
                 change(s => s.rule.id === before.rule.id && !s.done
                     ? addPlacement({ ...s, blocks: s.blocks.filter(p => !gone(p)) }, b) : s, b);
@@ -119,7 +130,7 @@ export function useDailyTask(state: WorldState | null, viewer: string | null | u
                 || current.current?.others?.some(o => o.blocks.some(b => b.id === id)))) change(s => removePlacement(s,id));
         },
         toggle: () => change(s => ({ ...s, folded: !s.folded })),
-        swap: alternative ? () => change(s => chooseDaily(key.current, s.day, balance, slots, s) ?? s) : undefined,
+        swap: alternative ? () => change(s => chooseDaily(key.current, s.day, balance, slots, s, who) ?? s) : undefined,
         reset: () => { if (previewDaily) save(previewState()); },
         finish: () => { if (previewDaily) change(s => ({ ...s, done: true, folded: true, blocks: [] })); },
     };

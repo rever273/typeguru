@@ -1137,6 +1137,10 @@ export const isGroundOnly = (typeId: string | undefined): boolean => {
   return !!t && (GROUND_CATS.has(t.cat) || !!t.vehicle || t.shape === "manhole") && t.shape !== "cube" && !SEA_LEVEL.has(t.shape);
 };
 
+/** D225: a chimney stands on a sloping roof piece too: it is drawn with its shaft carried down into the slope */
+export const onSlope = (typeId: string | undefined, belowId: string | undefined): boolean =>
+  byId.get(typeId ?? "")?.shape === "chimney" && byId.get(belowId ?? "")?.shape === "roof";
+
 /** D143: wall decor hangs on the wall block behind its cell (local -z turned by `rot` quarter turns) */
 export const isWallDecor = (typeId: string | undefined): boolean => {
   const t = typeId ? byId.get(typeId) : undefined;
@@ -1163,9 +1167,10 @@ export const isWallSurface = (typeId: string | undefined): boolean => {
 };
 /**
  * D200: may this decoration hang on that block? A wall surface, except that a window or a glass block takes only a window's own dressing
- * (shutters, a window box, an awning) and a hedge takes nothing: a sconce or a painting on glass or on leaves hangs in the air
+ * (shutters, a window box, an awning, D225: a balcony, which makes a balcony door of it) and a hedge takes nothing: a sconce or a painting on
+ * glass or on leaves hangs in the air
  */
-const WINDOW_DRESSING = new Set<BlockShape>(["shutters", "planter", "awning"]);
+const WINDOW_DRESSING = new Set<BlockShape>(["shutters", "planter", "awning", "balcony"]);
 export const canHangOn = (decorId: string, wallId: string | undefined): boolean => {
   if (!isWallSurface(wallId)) return false;
   const w = byId.get(wallId!)!;
@@ -1254,14 +1259,14 @@ export function flatError(map: Pick<MapView, "typeAt">, typeId: string, x: numbe
   if (isRoadway(below) && (typeId === "car" || typeId === "taxi" || typeId === "van")) return "ON_FLAT";
   // D206: above a pavement or a floor tile a block may hang on a wall beside it (stairs up a wall indoors), as it may over empty air
   if (isFlat(below) && !onFloor && !(isFloorShape(below) && !isRoadway(below) && besideWall(map, x, y, z))) return "ON_FLAT";
-  if (isTopless(below)) return "NOTHING_ON_TOP";
+  if (isTopless(below) && !onSlope(typeId, below)) return "NOTHING_ON_TOP";
   // D158: trees, plants, rocks, lamps and benches stand on land (level 1 always does), never on a wall, a roof or beside a wall in the air
   if (y > 1 && isGroundOnly(typeId) && !onFloor && byId.get(under ?? "")?.cat !== "terrain") return "ON_GROUND_ONLY";
   const above = map.typeAt(x, y + 1, z);
   if (above === undefined || isWallDecor(above)) return null;
   // D206: the same both ways: a floor tile goes under a block that hangs on a wall beside it
   if (isFlat(typeId) && !(isFloorShape(typeId) && !isRoadway(typeId) && besideWall(map, x, y + 1, z))) return "FLAT_UNDER_BLOCK";
-  if (isTopless(typeId)) return "TOPLESS_UNDER_BLOCK";
+  if (isTopless(typeId) && !onSlope(above, typeId)) return "TOPLESS_UNDER_BLOCK";
   return null;
 }
 

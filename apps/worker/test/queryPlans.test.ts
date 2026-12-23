@@ -175,6 +175,8 @@ describe("query plans", () => {
       // per guest do not grow with the 100,000 lessons (only the one bounded scan of owners differs, by the number of owners)
       for (let k = 0; k < 20; k++) await seedLessons(10, (prefix.charCodeAt(0) * 20 + k).toString(16).padStart(2, "0").repeat(32).slice(0, 64), { prefix: `${prefix}c${k}`, start: DAY0 });
       meter.reset();
+      // (the one-time raise of the removal ceiling, D226, is not part of the clean-up being measured)
+      await env.DB.prepare("UPDATE world_meta SET foreign_destroy_limit = 120 WHERE id = 1").run();
       const report = await runCleanup({ ...env, DB: meter.binding } as unknown as Env, new Date(Date.parse("2026-02-05T12:00:00Z")));
       const m = meter.reset();
       expect(report.owners).toBe(20);

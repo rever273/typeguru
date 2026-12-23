@@ -7,7 +7,6 @@ import { readFileSync, writeFileSync } from "node:fs";
 const [KB, OUT, SHA, XKB_RU, XKB_SHA] = process.argv.slice(2);
 const SPACING = { 0x300: "`", 0x301: "\u00b4", 0x302: "^", 0x303: "~", 0x308: "\u00a8" };
 const ALPHABET = { en: "abcdefghijklmnopqrstuvwxyz", ru: "абвгдежзийклмнопрстуфхцчшщъыьэюя", es: "abcdefghijklmnñopqrstuvwxyz" };
-const ACCENTED = { es: "áéíóúü" };
 /** the Russian keysyms of xkeyboard-config, and the punctuation the layouts use; anything else is left out */
 const CYRILLIC = { a: "а", be: "б", ve: "в", ghe: "г", de: "д", ie: "е", io: "ё", zhe: "ж", ze: "з", i: "и", shorti: "й", ka: "к", el: "л", em: "м", en: "н", o: "о", pe: "п", er: "р", es: "с", te: "т", u: "у", ef: "ф", ha: "х", tse: "ц", che: "ч", sha: "ш", shcha: "щ", hardsign: "ъ", yeru: "ы", softsign: "ь", e: "э", yu: "ю", ya: "я" };
 const KEYSYMS = { exclam: "!", at: "@", numbersign: "#", dollar: "$", percent: "%", asciicircum: "^", ampersand: "&", asterisk: "*", parenleft: "(", parenright: ")", minus: "-", underscore: "_", equal: "=", plus: "+", bracketleft: "[", bracketright: "]", braceleft: "{", braceright: "}", semicolon: ";", colon: ":", apostrophe: "'", quotedbl: '"', grave: "`", asciitilde: "~", backslash: "\\", bar: "|", comma: ",", less: "<", period: ".", greater: ">", slash: "/", question: "?", numerosign: "\u2116" };

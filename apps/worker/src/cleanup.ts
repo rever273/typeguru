@@ -3,6 +3,7 @@ import type { Env } from "./env.js";
 import { eraseHistory } from "./ownerErase.js";
 import { loadState } from "./ownerState.js";
 import { Store } from "./store.js";
+import { raiseRemovalCeiling, sweepGuestBlocks } from "./worldCare.js";
 
 /**
  * The daily clean-up (TG_008, D95; Cron Trigger in wrangler.jsonc, free): removes guests that did not practise for 30 days, and expired
@@ -54,6 +55,8 @@ interface CleanupReport {
   sessions: number;
   /** TypeWorld lag reports older than 30 days (D157) */
   perfReports: number;
+  /** guests' loose blocks taken off the world map (D226) */
+  guestBlocks: number;
   /** lessons left 'active' that were interrupted, and stuck state rebuilds brought to their end (D169) */
   staleLessons: number;
   statesFinished: number;
@@ -107,7 +110,7 @@ const FINISH_SQL = [
 
 export async function runCleanup(env: Env, now: Date, tuning: CleanupTuning = CLEANUP): Promise<CleanupReport> {
   const s = new Store(env.DB, env);
-  const report: CleanupReport = { owners: 0, lessons: 0, rateLimits: 0, verification: 0, sessions: 0, perfReports: 0, staleLessons: 0, statesFinished: 0, rowsWritten: 0, rowsRead: 0, queries: 0, dbBytes: null, stop: "done", more: false };
+  const report: CleanupReport = { owners: 0, lessons: 0, rateLimits: 0, verification: 0, sessions: 0, perfReports: 0, guestBlocks: 0, staleLessons: 0, statesFinished: 0, rowsWritten: 0, rowsRead: 0, queries: 0, dbBytes: null, stop: "done", more: false };
   const full = (): boolean => s.rowsWritten >= tuning.writeBudget || s.queries >= tuning.maxQueries;
   const stopFor = (): CleanupReport["stop"] => (s.rowsWritten >= tuning.writeBudget ? "budget" : "queries");
   try {
@@ -124,6 +127,16 @@ export async function runCleanup(env: Env, now: Date, tuning: CleanupTuning = CL
         const removed = res!.meta.changes ?? 0;
         report[field] += removed;
         if (removed < tuning.sweepChunk) break;
+      }
+    }
+
+    // D226: a few reads and one write; its failure must not hold up the rest
+    if (!full()) {
+      try {
+        await raiseRemovalCeiling(s);
+        report.guestBlocks = await sweepGuestBlocks(s, now);
+      } catch (err) {
+        console.error(JSON.stringify({ cleanup: "guest blocks failed", error: err instanceof Error ? err.message : String(err) }));
       }
     }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chooseViews, OVERVIEW_ZOOM, OVERVIEW_ZOOM_OUT, viewSwitch } from "../src/world/overview";
+import { chooseViews, columnRuns, OVERVIEW_ZOOM, OVERVIEW_ZOOM_OUT, viewSwitch } from "../src/world/overview";
 
 const idle = { real: false, overview: false };
 const band = (OVERVIEW_ZOOM + OVERVIEW_ZOOM_OUT) / 2;
@@ -46,5 +46,28 @@ describe("TypeWorld far view switch", () => {
     const state = viewSwitch();
     chooseViews(0.08, state, idle);
     expect(chooseViews(band, state, { real: true, overview: false })).toEqual({ real: true, columns: true, fade: expect.closeTo(0.5, 6) });
+  });
+});
+
+describe("TypeWorld far view columns", () => {
+  const block = (y: number, rgb: [number, number, number], height = 1) => ({ y, k: 1, s: { height, rgb, side: [1, 1, 1] as const } });
+  const light: [number, number, number] = [255, 255, 255];
+  const dark: [number, number, number] = [0, 0, 0];
+
+  it("a dark block on the edge of a tower does not paint its walls", () => {
+    const [run, ...rest] = columnRuns([block(3, dark), block(1, light), block(2, light)]);
+    expect(rest).toEqual([]);
+    expect(run).toMatchObject({ bottom: 1, top: 4, rgb: [0, 0, 0] });
+    // the two light blocks share a band, so a plain wall stays one quad
+    expect(run!.bands).toEqual([
+      { bottom: 1, top: 3, rgb: [expect.closeTo(1), expect.closeTo(1), expect.closeTo(1)] },
+      { bottom: 3, top: 4, rgb: [0, 0, 0] },
+    ]);
+  });
+
+  it("the bands fill the run without gaps, also over a slab, and a gap starts a new run", () => {
+    const runs = columnRuns([block(1, light, 0.5), block(2, dark), block(6, light)]);
+    expect(runs.map((r) => [r.bottom, r.top])).toEqual([[1, 3], [6, 7]]);
+    expect(runs[0]!.bands.map((b) => [b.bottom, b.top])).toEqual([[1, 2], [2, 3]]);
   });
 });

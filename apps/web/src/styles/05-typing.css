@@ -70,10 +70,6 @@
     gap: 0.6rem;
     align-items: stretch;
 }
-/* the Test mode: live speed and accuracy only */
-.kbar-grid.kbar-grid-test {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) 9rem;
-}
 .kbar-tile {
     display: flex;
     flex-direction: column;
@@ -145,7 +141,7 @@
     white-space: nowrap;
 }
 .kbar-value small {
-    font-size: 0.8rem;
+    font-size: 0.85rem;
     font-weight: 500;
     color: var(--muted);
 }
@@ -155,15 +151,42 @@
 .kbar-value.bad {
     color: var(--err-fg);
 }
-.kbar-sub {
+.kbar-sub,
+.kbar-hint {
     font-size: 0.78rem;
     color: var(--muted);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.kbar-sub .kmeter-key {
+
+/* under the meter: this lesson, the figure looked at while typing, and what the marks on the meter mean; two lines where one is too narrow */
+.kbar-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    align-items: stretch;
+    gap: 0 1rem;
+    min-width: 0;
+}
+.kbar-foot .kbar-sub {
+    font-size: 0.92rem;
+    line-height: 1.6rem;
+}
+.kbar-hint {
+    font-size: 0.8rem;
+    line-height: 1.6rem;
+}
+.kbar-now b {
     margin-left: 0.15rem;
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--text);
+}
+.kbar-marks {
+    display: flex;
+    gap: 0.9rem;
 }
 .kbar-tile .kmeter,
 .kbar-tile .keys-bar {
@@ -202,9 +225,40 @@
 /* the focus letter over the next letter, in one column of two small tiles */
 .kbar-letters {
     display: grid;
-    grid-template-rows: 1fr 1fr;
+    /* the next letter's tile is the taller one: it carries the bar */
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1.22fr);
     gap: 0.4rem;
     min-width: 0;
+}
+/* every letter is open: the focus letter alone, over the whole height */
+.kbar-letters:has(> .kbar-whole) {
+    grid-template-rows: 1fr;
+}
+/* how near the next letter is: a strip along the foot of its tile, orange far away, green at the letter */
+.kbar-next {
+    position: relative;
+}
+.kbar-next-bar {
+    position: absolute;
+    inset: auto 0 0;
+    height: 0.25rem;
+    border-radius: 0 0 0.55rem 0.55rem;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--border) 60%, transparent);
+}
+.kbar-next-bar > span {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, var(--tone-orange), var(--tone-gold) 45%, var(--tone-green));
+    clip-path: inset(0 calc((1 - var(--open)) * 100%) 0 0 round 0 1rem 1rem 0);
+}
+@media (prefers-reduced-motion: no-preference) {
+    .kbar-next-bar > span {
+        transition: clip-path 0.9s cubic-bezier(0.3, 0.7, 0.2, 1);
+    }
+}
+.kbar-tile.kbar-next.kbar-mini {
+    padding-bottom: 0.55rem;
 }
 .kbar-tile.kbar-mini {
     display: grid;
@@ -279,8 +333,19 @@
     color: var(--muted);
     cursor: pointer;
 }
+/* the Test mode: its time where a lesson has the focus letter, then speed and accuracy, each as wide as in a lesson */
 .kbar-grid-test .kbar-report-open {
     padding-bottom: 0.55rem;
+}
+.kbar-grid-test .kbar-value {
+    font-size: 1.6rem;
+}
+.kbar-grid-test .kbar-sub {
+    font-size: 0.92rem;
+}
+/* as high as the row with the unit switch, so the figures of all tiles stand on one line */
+.kbar-grid-test .kbar-tile > .kbar-label {
+    min-height: 1.35rem;
 }
 .kbar-letter .kbar-sub {
     max-width: 100%;
@@ -360,17 +425,16 @@
         transform: rotate(1turn);
     }
 }
-.practice-layout .kbar-tile {
-    min-height: 7.8rem;
-}
+/* about as high as the lesson's own tiles, which take the height of what is in them */
 .practice-loading .kbar-tile {
+    min-height: 7.9rem;
     justify-content: space-between;
     cursor: default;
 }
 .practice-loading .kbar-tile .practice-ring {
     margin: auto;
 }
-.practice-layout .kbar-head {
+.typing-game .kbar-head {
     min-height: 1.8rem;
 }
 .practice-loading-keys {
@@ -413,11 +477,11 @@
     font-weight: 600;
 }
 @media (max-width: 640px) {
-    .practice-layout .kbar-tile {
+    .practice-loading .kbar-tile {
         min-height: 5.65rem;
     }
-    .practice-layout .kbar-speed {
-        min-height: 6.7rem;
+    .practice-loading .kbar-speed {
+        min-height: 7.9rem;
     }
     .practice-layout .keys-text {
         min-height: 15.5rem;
@@ -743,6 +807,9 @@ kbd {
     flex-wrap: wrap;
     gap: 0.3rem;
     margin: 0.5rem 0 0.8rem;
+}
+.keys-game .keys-chips-row {
+    margin-top: 0.8rem;
 }
 /* a key fills from the bottom as its best speed nears the target; the hue goes from red to green (set inline) */
 .keys-chip {
@@ -1881,7 +1948,7 @@ body:has(.keys-report-backdrop) .toasts {
     display: inline-block;
     width: 2px;
     height: 0.8em;
-    vertical-align: -0.1em;
+    vertical-align: 0em;
     box-shadow: 0 0 0 1px rgb(var(--shadow-rgb) / calc(45% * var(--shadow-k)));
 }
 .keys-meter-legend {
@@ -2329,12 +2396,17 @@ body:has(.keys-report-backdrop) .toasts {
 .community-strip-hint {
     font-size: 0.8rem;
 }
-.community-strip-text .pi-building {
+/* one icon for both lines, at their left and in the middle of their height */
+.community-strip-text > .pi-building {
+    grid-row: 1 / -1;
+    font-size: 1.25rem;
     color: var(--amber);
 }
 .community-strip-text {
     display: grid;
-    gap: 0.3rem;
+    grid-template: auto auto / auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.3rem 0.7rem;
     line-height: 1.3;
     flex: 1;
     min-width: 0;

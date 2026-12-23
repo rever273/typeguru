@@ -1,15 +1,11 @@
 /**
  * Shared monuments of TypeWorld (TG_012, D168): everybody's lessons build them, block by block. Each monument is a deterministic list of
- * cells (land first, then layer by layer from the bottom), computed here so the Worker places exactly the same cells in the same order on
- * every run and a test can check them. Each design lives in its own file next to this one. Nobody may build or destroy inside a monument's zone (the zones are reserved by migration 0034).
+ * cells (land first, then layer by layer from the bottom), so the Worker places exactly the same cells in the same order on every run.
+ * Each design is drawn in its own file (designs.ts lists them); drawing takes seconds of CPU, so the finished lists are kept in
+ * cells.data.ts (`npm run community:land`; a test keeps the two equal) and the Worker never draws. Nobody may build or destroy inside a monument's zone (the zones are reserved by migration 0034).
  */
 import { blockType } from "../world.js";
-import { babel } from "./babel.js";
-import { colosseum } from "./colosseum.js";
-import { colossus } from "./colossus.js";
-import { greatWall } from "./great-wall.js";
-import { petra } from "./petra.js";
-import { sagrada } from "./sagrada.js";
+import { MONUMENT_CELLS } from "./cells.data.js";
 export { LAND_RUNS, MONUMENT_RUNS } from "./land.data.js";
 export { KEPT_BUILDS } from "./kept.js";
 
@@ -73,51 +69,13 @@ export const inZone = (m: Monument, x: number, z: number): boolean => x >= m.zon
 export const monumentPrice = (m: Monument, total: number): number =>
   Math.max(1, Math.round((COMMUNITY.dailyChars * COMMUNITY.baseDays * m.factor) / COMMUNITY.slower / Math.max(1, m.priceCells ?? total)));
 
-/** each design and the bounds it was drawn in (in its own coordinates, before the shift) */
-const DESIGNS: Record<string, { draw: () => MonumentCell[]; bounds: Monument["zone"] }> = {
-  babel: { draw: babel, bounds: { x0: -225, z0: -200, x1: -129, z1: -104 } },
-  colosseum: { draw: colosseum, bounds: { x0: -60, z0: -232, x1: 50, z1: -142 } },
-  petra: { draw: petra, bounds: { x0: -132, z0: 66, x1: -61, z1: 142 } },
-  colossus: { draw: colossus, bounds: { x0: -2, z0: 150, x1: 118, z1: 240 } },
-  great_wall: { draw: greatWall, bounds: { x0: -170, z0: -360, x1: 100, z1: -270 } },
-  sagrada_familia: { draw: sagrada, bounds: { x0: -30, z0: -32, x1: 30, z1: 40 } },
-};
-
-/** a design's cells where it was drawn (for placing it; the world uses monumentCells) */
-export function designCells(slug: string): MonumentCell[] {
-  const d = DESIGNS[slug];
-  if (!d) return [];
-  const b = d.bounds;
-  return grounded(d.draw().filter((c) => c.x >= b.x0 && c.x <= b.x1 && c.z >= b.z0 && c.z <= b.z1 && blockType(c.type)));
-}
 const cache = new Map<string, MonumentCell[]>();
 
-/** only the cells joined to the ground level through their faces (a broken edge may leave a piece touching only by a corner) */
-function grounded(cells: MonumentCell[]): MonumentCell[] {
-  const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
-  const all = new Set(cells.map((c) => key(c.x, c.y, c.z)));
-  const joined = new Set<string>();
-  const stack: MonumentCell[] = [];
-  const at = new Map(cells.map((c) => [key(c.x, c.y, c.z), c]));
-  for (const c of cells) if (c.y === 0) (joined.add(key(c.x, 0, c.z)), stack.push(c));
-  while (stack.length > 0) {
-    const c = stack.pop()!;
-    for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const) {
-      const k = key(c.x + dx, c.y + dy, c.z + dz);
-      if (all.has(k) && !joined.has(k)) {
-        joined.add(k);
-        stack.push(at.get(k)!);
-      }
-    }
-  }
-  return cells.filter((c) => joined.has(key(c.x, c.y, c.z)));
-}
-
 /** the columns a monument stands on (its land and everything on it): reserved once its design is approved */
-export function monumentFootprint(slug: string): Array<[number, number]> {
+export function monumentFootprint(slug: string, cells = monumentCells(slug)): Array<[number, number]> {
   const seen = new Set<string>();
   const out: Array<[number, number]> = [];
-  for (const c of monumentCells(slug)) {
+  for (const c of cells) {
     const key = `${c.x},${c.z}`;
     if (!seen.has(key)) {
       seen.add(key);
@@ -138,10 +96,10 @@ const LAND_SHAPES: ReadonlySet<string> = new Set(["treeOak", "treePine", "treeBi
  * it, which carries it), plants and stones aside (D205). The land around it (columns with only ground and such plants) opens for building
  * and removing.
  */
-export function monumentStructure(slug: string): Array<[number, number]> {
+export function monumentStructure(slug: string, cells = monumentCells(slug)): Array<[number, number]> {
   const seen = new Set<string>();
   const out: Array<[number, number]> = [];
-  for (const c of monumentCells(slug)) {
+  for (const c of cells) {
     const key = `${c.x},${c.z}`;
     if (c.y >= 1 && !LAND_SHAPES.has(blockType(c.type)?.shape ?? "") && !seen.has(key)) {
       seen.add(key);
@@ -162,24 +120,74 @@ export function monumentCells(slug: string): readonly MonumentCell[] {
   let list = cache.get(slug);
   if (!list) {
     const m = monument(slug);
-    list = m ? designCells(slug).map((c) => ({ ...c, x: c.x + m.shift.x, z: c.z + m.shift.z })).filter((c) => inZone(m, c.x, c.z)) : [];
+    const kept = MONUMENT_CELLS[slug];
+    list = m && kept ? unpackCells(m.zone, kept) : [];
     cache.set(slug, list);
   }
   return list;
 }
 
+/**
+ * A list of cells as cells.data.ts keeps it: how many there are on each level (the list goes level by level from 0), then for every cell its
+ * place in the zone (two bytes) and its type and turn (one byte), both in base64.
+ */
+export interface PackedCells {
+  types: readonly string[];
+  levels: readonly number[];
+  places: string;
+  kinds: string;
+}
+type Zone = Monument["zone"];
+
+export function packCells(zone: Zone, cells: readonly MonumentCell[]): PackedCells {
+  const width = zone.x1 - zone.x0 + 1;
+  const types = [...new Set(cells.map((c) => c.type))];
+  const levels: number[] = [];
+  const places = new Uint8Array(cells.length * 2);
+  const kinds = new Uint8Array(cells.length);
+  if (width * (zone.z1 - zone.z0 + 1) > 65_536 || types.length > 64) throw new Error("a monument too large for the packed form");
+  let level = 0;
+  cells.forEach((c, i) => {
+    if (c.y < level) throw new Error("the cells must go level by level");
+    level = c.y;
+    while (levels.length <= level) levels.push(0);
+    levels[level]!++;
+    const place = (c.z - zone.z0) * width + (c.x - zone.x0);
+    places[i * 2] = place & 255;
+    places[i * 2 + 1] = place >> 8;
+    kinds[i] = types.indexOf(c.type) * 4 + c.rot;
+  });
+  const text = (bytes: Uint8Array) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
+  return { types, levels, places: text(places), kinds: text(kinds) };
+}
+
+export function unpackCells(zone: Zone, packed: PackedCells): MonumentCell[] {
+  const width = zone.x1 - zone.x0 + 1;
+  const places = atob(packed.places);
+  const kinds = atob(packed.kinds);
+  const out: MonumentCell[] = [];
+  packed.levels.forEach((count, y) => {
+    for (const end = out.length + count; out.length < end; ) {
+      const i = out.length;
+      const place = places.charCodeAt(i * 2) + places.charCodeAt(i * 2 + 1) * 256;
+      const kind = kinds.charCodeAt(i);
+      out.push({ x: zone.x0 + (place % width), y, z: zone.z0 + Math.floor(place / width), type: packed.types[kind >> 2]!, rot: kind & 3 });
+    }
+  });
+  return out;
+}
 
 /**
- * The columns of every approved monument as runs along x, [z, x0, x1], sorted by z then x. Computing them draws every design (about two
- * seconds of CPU), so the Worker serves the copy in land.data.ts (written by `npm run community:land`; a test keeps the two equal).
+ * The columns of every approved monument as runs along x, [z, x0, x1], sorted by z then x. The Worker serves the
+ * copy in land.data.ts (written by `npm run community:land`; a test keeps the two equal).
  */
-export function landRuns(): Array<[number, number, number]> {
-  return runsOf(MONUMENTS.filter((m) => m.ready).flatMap((m) => monumentFootprint(m.slug)));
+export function landRuns(cellsOf: (slug: string) => readonly MonumentCell[] = monumentCells): Array<[number, number, number]> {
+  return runsOf(MONUMENTS.filter((m) => m.ready).flatMap((m) => monumentFootprint(m.slug, cellsOf(m.slug))));
 }
 
 /** D188: per approved monument, its whole footprint and the columns kept after it is finished, as runs (generated into land.data.ts) */
-export function monumentRuns(): Record<string, { all: Array<[number, number, number]>; kept: Array<[number, number, number]> }> {
-  return Object.fromEntries(MONUMENTS.filter((m) => m.ready).map((m) => [m.slug, { all: runsOf(monumentFootprint(m.slug)), kept: runsOf(monumentStructure(m.slug)) }]));
+export function monumentRuns(cellsOf: (slug: string) => readonly MonumentCell[] = monumentCells): Record<string, { all: Array<[number, number, number]>; kept: Array<[number, number, number]> }> {
+  return Object.fromEntries(MONUMENTS.filter((m) => m.ready).map((m) => [m.slug, { all: runsOf(monumentFootprint(m.slug, cellsOf(m.slug))), kept: runsOf(monumentStructure(m.slug, cellsOf(m.slug))) }]));
 }
 
 function runsOf(columns: Array<[number, number]>): Array<[number, number, number]> {

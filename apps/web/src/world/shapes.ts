@@ -10,6 +10,7 @@ import { streetShape } from "./shapeSets/street";
 import { uniqueShape } from "./shapeSets/unique";
 import { achievementShape } from "./shapeSets/achievements";
 import { rareShape } from "./shapeSets/rare";
+import { CANOPY, FLOWERS, farShape } from "./shapeSets/far";
 import { buildFlat } from "./flatForms";
 
 /**
@@ -32,7 +33,7 @@ function make(shape: BlockShape | "canopy" | "portal" | "chestBase" | "chestLid"
       b.box(-0.5, 0, -0.5, 0.5, 1, 0.5, cubeSlots);
       break;
     case "canopy":
-      cloth(b, 0, 1, [[-0.5, 0.24], [-0.26, 0.32], [0, 0.48], [0.26, 0.32], [0.5, 0.24]], 0.1);
+      cloth(b, 0, 1, CANOPY, 0.1);
       for (const x of [-0.465, 0.465]) for (const z of [-0.46, 0.46])
         b.box(x - 0.02, 0, z - 0.02, x + 0.02, 0.26, z + 0.02, () => 2);
       break;
@@ -81,7 +82,10 @@ function make(shape: BlockShape | "canopy" | "portal" | "chestBase" | "chestLid"
       b.profile(0, 10, [[0.38, 0.11], [0.29, 0.19], [0.235, 0.82], [0.38, 0.9]]);
       b.box(-0.4, 0.9, -0.4, 0.4, 1, 0.4, one, -0.04);
       break;
-    case "chimney": {
+    case "chimney":
+    case "chimneySlope" as BlockShape: {
+      // on a sloping roof piece (fittedPieces.ts) the shaft goes on into the roof below, as deep as the slope is low under its front edge
+      if (shape !== "chimney") b.box(-0.28, -0.8, -0.28, 0.28, 0, 0.28, one);
       b.box(-0.28, 0, -0.28, 0.28, 0.86, 0.28, one);
       b.box(-0.36, 0.86, -0.36, 0.36, 1, 0.36, () => 1);
       // 2026-12-19: four puffs of smoke (2), built a hundredth of their size inside the cap; the smoke motion (sky.ts) lets them out,
@@ -202,15 +206,10 @@ function make(shape: BlockShape | "canopy" | "portal" | "chestBase" | "chestLid"
     case "flowers": {
       // 2026-12-14 (owner: "vary the flowers' form"): a bed (0) of seven flowers of three kinds on leaning stems of uneven height:
       // tulip cups, open daisies and round blooms (1); the engine also turns each bed a quarter turn and stretches it by its place
-      const spots = [[-0.27, -0.22], [0.19, -0.29], [-0.02, 0.0], [-0.25, 0.23], [0.28, 0.15], [0.09, -0.1], [0.04, 0.3]] as const;
       b.box(-0.45, 0, -0.45, 0.45, 0.04, 0.45, one);
-      spots.forEach(([x, z], i) => {
-        const h = 0.17 + 0.2 * ((i * 0.618) % 1);
-        const lean = 0.05 * Math.sin(i * 2.4);
-        const top = new THREE.Vector3(x + lean * Math.cos(i), h, z + lean * Math.sin(i));
+      FLOWERS.forEach(({ x, z, h, top, kind }, i) => {
         rodIn(b, 0, new THREE.Vector3(x, 0.03, z), top, 0.016);
         if (i % 2 === 0) b.mesh(new THREE.BoxGeometry(0.12, 0.022, 0.05), 0, at(x, h * 0.45, z, 1, 1, 1, i, 0.38));
-        const kind = [0, 1, 2, 1, 0, 2, 1][i]!;
         if (kind === 0) {
           // a tulip: a cup opening upwards
           b.mesh(new THREE.CylinderGeometry(0.078, 0.03, 0.09, 6), 1, at(top.x, h + 0.035, top.z, 1, 1, 1, i, 0.2 * Math.cos(i)));
@@ -309,14 +308,34 @@ function make(shape: BlockShape | "canopy" | "portal" | "chestBase" | "chestLid"
 
 const cache = new Map<string, THREE.BufferGeometry>();
 /** one geometry per shape (a letter monument per letter) */
-/** a cube in one material group (the region cube meshes of engine.ts pick top and side pictures in their shader) */
+/**
+ * a cube in one material group (the region cube meshes of engine.ts pick top and side pictures in their shader), without its underside: the
+ * camera and the sun are always above
+ */
 export function plainCubeGeometry(): THREE.BufferGeometry {
-  const key = "cube|0,0,0";
+  // a name of its own: the whole cube with one surface is kept as "cube|0,0,0" (shapeGeometry)
+  const key = "regionCube";
   let g = cache.get(key);
   if (!g) {
-    g = make("cube", [], [0, 0, 0]);
+    g = withoutUndersides(make("cube", [], [0, 0, 0]));
     cache.set(key, g);
   }
+  return g;
+}
+
+/** whether a face looks (almost) straight down: the camera looks down by 20 degrees or more and the sun stands higher, so neither meets it */
+export const underside = (ny: number): boolean => ny < -0.97;
+function withoutUndersides(source: THREE.BufferGeometry): THREE.BufferGeometry {
+  const normal = source.getAttribute("normal");
+  const kept: number[] = [];
+  for (let v = 0; v < normal.count; v++) if (!underside(normal.getY(v))) kept.push(v);
+  const g = new THREE.BufferGeometry();
+  for (const [name, from] of Object.entries(source.attributes))
+    g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(kept.flatMap((v) => Array.from({ length: from.itemSize }, (_, k) => from.getComponent(v, k)))), from.itemSize));
+  g.addGroup(0, kept.length, 0);
+  g.boundingBox = source.boundingBox;
+  g.boundingSphere = source.boundingSphere;
+  source.dispose();
   return g;
 }
 
@@ -327,6 +346,21 @@ export function shapeGeometry(t: BlockType): THREE.BufferGeometry {
   let g = cache.get(key);
   if (!g) {
     g = make(shape, t.glyph, remap);
+    cache.set(key, g);
+  }
+  return g;
+}
+
+/** 2026-12-23: the light form a heavy piece is drawn with when its cell is only a few pixels wide (shapeSets/far.ts), or null */
+export function farGeometry(t: BlockType): THREE.BufferGeometry | null {
+  if (t.id !== "canvas" && t.shape !== "flowers" && t.shape !== "column") return null;
+  const remap = slotsOf(t);
+  const key = `far:${t.id === "canvas" ? "canopy" : t.shape}|${remap.join(",")}`;
+  let g = cache.get(key);
+  if (!g) {
+    const b = new Builder();
+    farShape(b, t);
+    g = b.build(remap);
     cache.set(key, g);
   }
   return g;

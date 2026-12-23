@@ -1045,7 +1045,7 @@ describe("D151: administrators, bans, fair removals, the first view and bridges"
     expect((await build(app, clock, a, 1, 0, 0)).status).toBe(201);
   });
 
-  it("an addition put onto one's building later is removed at its build price, outside the daily limit; the limit is 15", async () => {
+  it("an addition put onto one's building later is removed at its build price, outside the daily limit; the ceiling is 15", async () => {
     const clock = start();
     const app = makeApp(clock);
     expect((await meta())!.foreign_destroy_limit).toBe(15);

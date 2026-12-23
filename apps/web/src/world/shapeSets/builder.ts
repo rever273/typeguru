@@ -119,8 +119,9 @@ export function rodIn(b: Builder, slot: number, from: THREE.Vector3, to: THREE.V
   b.mesh(new THREE.CylinderGeometry(r, r, from.distanceTo(to), 5), slot, new THREE.Matrix4().compose(from.clone().add(to).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1)));
 }
 
-/** Thin canvas, visible from both sides. Keep stripes aligned across every fold. */
-export function cloth(b: Builder, slot: number, width: number, profile: readonly (readonly [number, number])[], drop: number, rearHem = true): void {
+/** Thin canvas, visible from both sides. Keep stripes aligned across every fold. `folds` 1: a flat cloth at the folds' middle height. */
+export function cloth(b: Builder, slot: number, width: number, profile: readonly (readonly [number, number])[], drop: number, rearHem = true, folds = 16): void {
+  const wave = (i: number) => (folds === 1 ? 0.5 : i % 2);
   const uv = (v: THREE.Vector3): [number, number] => [v.x / width + 0.5, v.y - v.z];
   const panel = (a: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, e: THREE.Vector3) => {
     b.tri(slot, a, c, d, uv);
@@ -129,16 +130,16 @@ export function cloth(b: Builder, slot: number, width: number, profile: readonly
     b.tri(slot, e, d, a, uv);
   };
   const point = (i: number, [z, y]: readonly [number, number]) =>
-    new THREE.Vector3(width * (i / 16 - 0.5), y + (i % 2) * 0.012, z);
+    new THREE.Vector3(width * (i / folds - 0.5), y + wave(i) * 0.012, z);
   const hems = rearHem ? [profile[0]!, profile[profile.length - 1]!] : [profile[profile.length - 1]!];
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < folds; i++) {
     for (let k = 1; k < profile.length; k++) {
       const p = profile[k - 1]!;
       const q = profile[k]!;
       panel(point(i, p), point(i, q), point(i + 1, q), point(i + 1, p));
     }
     for (const end of hems) {
-      const hem = (j: number) => point(j, end).add(new THREE.Vector3(0, -drop - (j % 2) * 0.045, 0));
+      const hem = (j: number) => point(j, end).add(new THREE.Vector3(0, -drop - wave(j) * 0.045, 0));
       panel(point(i, end), hem(i), hem(i + 1), point(i + 1, end));
     }
   }

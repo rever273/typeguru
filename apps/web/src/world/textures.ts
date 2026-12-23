@@ -1,8 +1,9 @@
 import * as THREE from "three";
+import { growBlocks } from "./growth";
 import { LayerRoom } from "./layerRoom";
 import { BLOCK_TYPES } from "@typeguru/core";
 import type { Face } from "@typeguru/core";
-import { cloudShader, motionShader, WINDOW_LIGHT, WINDOW_LIT, worldMotion, worldTime, type Motion } from "./sky";
+import { cloudShader, mergedColour, mergedLight, mergedVertex, motionShader, WINDOW_LIGHT, WINDOW_LIT, worldMotion, worldTime, type Motion } from "./sky";
 
 /**
  * Procedural surfaces of TypeWorld: every material is drawn once on a 64×64 grid from its pattern and two colours, with a seed taken
@@ -951,7 +952,9 @@ function skyCornersShader(shader: THREE.WebGLProgramParametersWithUniforms): voi
 export const worldFade = { value: 0 };
 /** materials that had no shader of their own before the dissolve was added (see layeredSurface) */
 const plainShader = new WeakSet<THREE.Material>();
-function fadeShader(shader: THREE.WebGLProgramParametersWithUniforms): void {
+function fadeShader(shader: THREE.WebGLProgramParametersWithUniforms, site?: "place"): void {
+  // a chunk just loaded builds itself block by block (growth.ts)
+  growBlocks(shader, site);
   shader.uniforms.worldFade = worldFade;
   shader.fragmentShader = "uniform float worldFade;\n" + shader.fragmentShader.replace(
     "#include <clipping_planes_fragment>",
@@ -1063,7 +1066,7 @@ export function setSurfaceDetail(on: boolean): void {
     // the shadow switch recompiles every material
     m.needsUpdate = true;
   }
-  const arrays = [cubes, ...shapeLayers].filter((m) => m !== null);
+  const arrays = [cubes, ...shapeLayers, merged].filter((m) => m !== null);
   if (arrays.length && on) for (let i = 0; i < layerFaces.length; i++) writeBump(i);
   for (const m of arrays) {
     m.bumpMap = on ? blank() : null;
@@ -1112,6 +1115,8 @@ const fresh = new WeakSet<THREE.Texture>();
 let cubes: THREE.MeshLambertMaterial | null = null;
 /** 2026-12-22: the same for the plain surfaces of every other shape (layers per vertex); [1] with the darkened corners (floors) */
 const shapeLayers: [THREE.MeshLambertMaterial | null, THREE.MeshLambertMaterial | null] = [null, null];
+/** 2026-12-23: and for the pieces of different shapes joined in one mesh (mergedParts.ts) */
+let merged: THREE.MeshLambertMaterial | null = null;
 let blankTexture: THREE.DataTexture | null = null;
 
 /** a white pixel: switches the material's map and relief code on; the pictures come from the arrays */
@@ -1134,6 +1139,17 @@ export function layeredSurface(face: Face): boolean {
     plainShader.has(m) &&
     (m.map?.image as HTMLCanvasElement | undefined)?.width === LAYER
   );
+}
+
+/**
+ * whether a surface can be a layer of the joined mesh (mergedParts.ts), whose material can also leave a surface unlit: a plain lit one, or a
+ * glowing one with nothing but its picture
+ */
+export function mergedSurface(face: Face): "lit" | "unlit" | null {
+  if (layeredSurface(face)) return "lit";
+  if (face.p === "lava" || face.p === "portal") return null;
+  const m = faceMaterial(face);
+  return m instanceof THREE.MeshBasicMaterial && !m.transparent && plainShader.has(m) && (m.map?.image as HTMLCanvasElement | undefined)?.width === LAYER ? "unlit" : null;
 }
 
 function arrayTexture(size: number, depth: number, colour: boolean, from: THREE.DataArrayTexture | null): THREE.DataArrayTexture {
@@ -1187,7 +1203,7 @@ export function surfaceLayer(face: Face): number {
   layers.set(key, layer);
   layerFaces.push(face);
   // 2026-12-14: the window layers light up now and then (see cubeMaterial)
-  if (face.p === "window") {
+  if (face.p === "window" && cubeSurfaces().has(key)) {
     const free = windowLayers.value.indexOf(-1);
     if (free >= 0) windowLayers.value[free] = layer;
   }
@@ -1216,7 +1232,19 @@ export function shapeMaterial(corners: boolean): THREE.MeshLambertMaterial {
   return (shapeLayers[corners ? 1 : 0] ??= layeredMaterial("shape", corners));
 }
 
-function layeredMaterial(kind: "cube" | "shape", corners: boolean): THREE.MeshLambertMaterial {
+/** 2026-12-23: the material of the joined meshes (mergedParts.ts): layer, shade, motion and glow by vertex */
+export function mergedMaterial(): THREE.MeshLambertMaterial {
+  return (merged ??= layeredMaterial("merged", false));
+}
+
+/** what each kind's geometry carries, and how the shader reads its layer (+0.5 or a flag: a turf side) */
+const LAYER_INPUT = {
+  cube: { attributes: "attribute vec2 surface;", layer: "float pick = normal.y > 0.5 ? surface.x : surface.y; vLayer = floor(pick + 0.01); vHeld = pick - vLayer > 0.25 ? 1.0 : 0.0;" },
+  shape: { attributes: "attribute float surfaceLayer;", layer: "vLayer = floor(surfaceLayer + 0.01); vHeld = surfaceLayer - vLayer > 0.25 ? 1.0 : 0.0;" },
+  merged: { attributes: "attribute vec2 layerOf;\nattribute vec4 place;\nattribute vec4 look;\nuniform float worldTime;\nuniform float worldMotion;\nvarying vec4 vLook;", layer: "vLayer = layerOf.x; vHeld = layerOf.y; vWinSeed += place.xyz;" },
+} as const;
+
+function layeredMaterial(kind: keyof typeof LAYER_INPUT, corners: boolean): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial({ map: blank() });
   m.bumpMap = detail ? blank() : null;
   m.bumpScale = 2.2;
@@ -1229,7 +1257,7 @@ function layeredMaterial(kind: "cube" | "shape", corners: boolean): THREE.MeshLa
     shader.uniforms.worldMotion = worldMotion;
     shader.uniforms.windowLayers = windowLayers;
     shader.vertexShader =
-      `attribute ${kind === "cube" ? "vec2 surface" : "float surfaceLayer"};\n` + "flat varying float vLayer;\nflat varying float vHeld;\nflat varying vec3 vWinSeed;\n" +
+      `${LAYER_INPUT[kind].attributes}\n` + "flat varying float vLayer;\nflat varying float vHeld;\nflat varying vec3 vWinSeed;\n" +
       shader.vertexShader.replace(
         "#include <uv_vertex>",
         `#include <uv_vertex>
@@ -1239,20 +1267,19 @@ function layeredMaterial(kind: "cube" | "shape", corners: boolean): THREE.MeshLa
           vWinSeed = normal * 0.31;
         #endif
         // a cube: tops (the shape's own up) take the first layer, every other face the second
-        float pick = ${kind === "cube" ? "normal.y > 0.5 ? surface.x : surface.y" : "surfaceLayer"};
-        vLayer = floor(pick + 0.01);
-        vHeld = pick - vLayer > 0.25 ? 1.0 : 0.0;`,
+        ${LAYER_INPUT[kind].layer}`,
       );
+    if (kind === "merged") shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>\n${mergedVertex()}`);
     // a turf side is held at its top and bottom edges like its own picture (clamped there, repeated elsewhere)
     const held = (size: number) => `vec2 heldUv${size}(vec2 uv) { if (vHeld > 0.5) uv.y = clamp(uv.y, ${(0.5 / size).toFixed(6)}, ${(1 - 0.5 / size).toFixed(6)}); return uv; }`;
     shader.fragmentShader =
       `uniform highp sampler2DArray surfaceMaps;\nuniform highp sampler2DArray surfaceBumps;\nflat varying float vLayer;\nflat varying float vHeld;\n${held(LAYER)}\n${held(BUMP)}\n` +
-      `uniform float worldTime;\nuniform float worldMotion;\nuniform float windowLayers[8];\nflat varying vec3 vWinSeed;\n${WINDOW_LIT}\n` +
+      `uniform float worldTime;\nuniform float worldMotion;\nuniform float windowLayers[8];\nflat varying vec3 vWinSeed;\n${kind === "merged" ? "varying vec4 vLook;\n" : ""}${WINDOW_LIT}\n` +
       shader.fragmentShader
-        .replace("#include <map_fragment>", `diffuseColor *= texture(surfaceMaps, vec3(heldUv${LAYER}(vMapUv), vLayer));`)
+        .replace("#include <map_fragment>", `diffuseColor *= texture(surfaceMaps, vec3(heldUv${LAYER}(vMapUv), vLayer));${kind === "merged" ? mergedColour() : ""}`)
         .replace(
           "#include <opaque_fragment>",
-          `if (worldMotion > 0.0) {
+          kind === "merged" ? `${mergedLight()}\n#include <opaque_fragment>` : `if (worldMotion > 0.0) {
             bool isWindow = false;
             for (int i = 0; i < 8; i++) isWindow = isWindow || abs(windowLayers[i] - vLayer) < 0.5;
             if (isWindow) ${WINDOW_LIGHT}
@@ -1270,7 +1297,7 @@ function layeredMaterial(kind: "cube" | "shape", corners: boolean): THREE.MeshLa
   const prepare = m.onBeforeCompile;
   m.onBeforeCompile = function (shader, renderer) {
     prepare.call(this, shader, renderer);
-    fadeShader(shader);
+    fadeShader(shader, kind === "merged" ? "place" : undefined);
   };
   return m;
 }
@@ -1322,6 +1349,8 @@ export function disposeTextures(): void {
   cubes = null;
   for (const m of shapeLayers) m?.dispose();
   shapeLayers.fill(null);
+  merged?.dispose();
+  merged = null;
   surfaceMaps.value?.dispose();
   surfaceBumps.value?.dispose();
   surfaceMaps.value = surfaceBumps.value = null;

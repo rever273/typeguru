@@ -526,11 +526,25 @@ describe("D199: palette tabs, floor rests and the new pieces", () => {
   });
 });
 
+describe("D225: a chimney on a sloping roof", () => {
+  it("stands on a roof piece, which may also be put under it; nothing else stands there", () => {
+    const at = (cells: Record<string, string>) => ({ typeAt: (x: number, y: number, z: number) => cells[`${x},${y},${z}`] });
+    for (const chimney of ["chimney_brick", "chimney_stone", "chimney_dark"]) {
+      expect(flatError(at({ "0,3,0": "roof_red" }), chimney, 0, 4, 0)).toBeNull();
+      expect(flatError(at({ "0,4,0": chimney }), "roof_thatch", 0, 3, 0)).toBeNull();
+    }
+    expect(flatError(at({ "0,3,0": "roof_red" }), "red_brick", 0, 4, 0)).toBe("NOTHING_ON_TOP");
+    expect(flatError(at({ "0,4,0": "red_brick" }), "roof_red", 0, 3, 0)).toBe("TOPLESS_UNDER_BLOCK");
+    expect(flatError(at({ "0,3,0": "street_lamp" }), "chimney_brick", 0, 4, 0)).toBe("NOTHING_ON_TOP");
+    expect(flatError(at({ "0,3,0": "chimney_brick" }), "chimney_brick", 0, 4, 0)).toBe("NOTHING_ON_TOP");
+  });
+});
+
 describe("D200: what a wall piece may hang on", () => {
   it("a window or a glass block takes only its own dressing; a hedge takes nothing; a wall takes anything", () => {
     for (const w of ["window_white", "window_wood", "window_shutters", "glass_block"]) {
       for (const d of ["wall_sconce", "painting_landscape", "wall_lantern", "wall_tv", "ivy", "neon_sign"]) expect(canHangOn(d, w), `${d} on ${w}`).toBe(false);
-      for (const d of ["shutters_green", "planter_red", "awning_blue"]) expect(canHangOn(d, w), `${d} on ${w}`).toBe(true);
+      for (const d of ["shutters_green", "planter_red", "awning_blue", "balcony_wood", "balcony_iron"]) expect(canHangOn(d, w), `${d} on ${w}`).toBe(true);
     }
     expect(canHangOn("ivy", "hedge")).toBe(false);
     for (const d of ["wall_sconce", "shutters_green", "wall_rug"]) expect(canHangOn(d, "plaster_white"), d).toBe(true);

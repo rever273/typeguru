@@ -2,7 +2,7 @@
  * D215: a Victorian railway terminus: a long brick hall under a glass barrel roof with iron ribs, a clock tower, a platform with a canopy and
  * a steam train with two carriages beside it.
  */
-import { coast, columns, Drawing, island, plant, riseRot, type CommunityDesign } from "./draw.js";
+import { coast, columns, Drawing, island, plant, type CommunityDesign } from "./draw.js";
 
 export function station(): CommunityDesign {
   const d = new Drawing();

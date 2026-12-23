@@ -295,7 +295,7 @@ export function playWordSound(length: number): void {
 /** what the animals, visitors and celebrations of the world sound like (each module says where it happens with soundAt) */
 export type WorldSound = "chirp" | "coo" | "squawk" | "meow" | "splash" | "whale" | "firework" | "croak" | "squeak" | "cricket" | "shipBell" | "ufo"
   // 2026-12-21: the answers to a click on a flock, the balloon's burner, the airship, the ship's horn and the saucer
-  | "flutter" | "burner" | "engine" | "shipHorn" | "zip";
+  | "flutter" | "burner" | "engine" | "shipHorn" | "zip" | "kraken";
 
 let sink: ((kind: WorldSound, x: number, z: number) => void) | null = null;
 /** the page decides whether a sound at a place is heard and how loud (the world's sound, the camera's distance and zoom) */
@@ -366,6 +366,53 @@ function waterSplash(o: Out, size = 1): void {
     tone(o, 320 + Math.random() * 200, 0.08, 0.035, { to: 560 + Math.random() * 300, delay: 0.1 + i * 0.075 + Math.random() * 0.05 });
 }
 
+/** D230: something large growling quietly under water: a low, rough voice that opens and closes, a rumble below it and bubbles coming up */
+function growl(o: Out, level: number): void {
+  const { ctx, t, out } = o;
+  const len = 2.7, p = 0.92 + Math.random() * 0.16;
+  const mouth = ctx.createBiquadFilter();
+  mouth.type = "lowpass";
+  mouth.Q.value = 4;
+  mouth.frequency.setValueAtTime(170, t);
+  mouth.frequency.linearRampToValueAtTime(520, t + 0.9);
+  mouth.frequency.linearRampToValueAtTime(330, t + 1.6);
+  mouth.frequency.exponentialRampToValueAtTime(130, t + len);
+  const voice = ctx.createGain();
+  voice.gain.setValueAtTime(0, t);
+  voice.gain.linearRampToValueAtTime(level, t + 0.55);
+  voice.gain.setValueAtTime(level, t + 1.5);
+  voice.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  // the roughness: the loudness trembles faster than one can follow, a little slower towards the end
+  const rough = ctx.createGain();
+  rough.gain.value = 0.55;
+  const tremble = ctx.createOscillator();
+  tremble.type = "triangle";
+  tremble.frequency.setValueAtTime(31 * p, t);
+  tremble.frequency.linearRampToValueAtTime(19 * p, t + len);
+  const depth = ctx.createGain();
+  depth.gain.value = 0.45;
+  tremble.connect(depth).connect(rough.gain);
+  mouth.connect(rough).connect(voice).connect(out);
+  const sources: OscillatorNode[] = [tremble];
+  for (const [ratio, k] of [[1, 0.6], [1.013, 0.5], [1.5, 0.22]] as const) {
+    const osc = ctx.createOscillator();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(58 * p * ratio, t);
+    osc.frequency.linearRampToValueAtTime(82 * p * ratio, t + 0.9);
+    osc.frequency.exponentialRampToValueAtTime(46 * p * ratio, t + len);
+    const gain = ctx.createGain();
+    gain.gain.value = k;
+    osc.connect(gain).connect(mouth);
+    sources.push(osc);
+  }
+  for (const s of sources) {
+    s.start(t);
+    s.stop(t + len + 0.05);
+  }
+  noise(o, "lowpass", 260, len, level * 0.8, { sweep: 90, attack: 0.5 });
+  for (let i = 0; i < 9; i++) tone(o, 150 + Math.random() * 130, 0.11, level * 0.22, { to: 330 + Math.random() * 260, delay: 0.5 + i * 0.27 + Math.random() * 0.15 });
+}
+
 const LIFE: Record<WorldSound, (o: Out) => void> = {
   chirp: (o) => {
     const n = 2 + Math.floor(Math.random() * 4);
@@ -385,6 +432,7 @@ const LIFE: Record<WorldSound, (o: Out) => void> = {
   cricket: (o) => { for (let r = 0; r < 3; r++) for (let i = 0; i < 4; i++) tone(o, 4700, 0.018, 0.025, { type: "square", delay: r * 0.3 + i * 0.03 }); },
   shipBell: (o) => { bell(o, 880, 1.4, 0.07); bell(o, 880, 1.4, 0.07, 0.35); },
   ufo: (o) => theremin(o, 0.07),
+  kraken: (o) => growl(o, 0.2),
   // wings beating in a hurry and a few startled calls
   flutter: (o) => {
     for (let i = 0; i < 9; i++) noise(o, "bandpass", 1300 + Math.random() * 500, 0.05, 0.22, { delay: i * 0.055 + Math.random() * 0.02, q: 1.5 });

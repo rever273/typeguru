@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OrthographicCamera, Ray, Vector3 } from "three";
-import { StreetLife, junctionTurn, laneAt, nextLane, roadExits, windowFlightClear } from "../src/world/streetLife";
+import { StreetLife, connectedRoad, junctionTurn, laneAt, nextLane, roadExits, windowFlightClear } from "../src/world/streetLife";
 import { talents } from "../src/world/reactions";
 import { Walkers } from "../src/world/walkers";
 import { WorldLife, roofRoute } from "../src/world/worldLife";
@@ -208,6 +208,55 @@ describe("D173 world life", () => {
     expect(street["cars"][0]).toBe(first);
     expect(first.age).toBeGreaterThan(45);
     street.dispose();
+  });
+
+  it("D225: a ring road whole in view, with no way in, still gets cars; more road holds more of them", () => {
+    const ring = (n: number) => Array.from({ length: n * 4 }, (_, i) => {
+      const side = Math.floor(i / n), k = i % n;
+      const [x, z] = [[k, 0], [n, k], [n - k, n], [0, n - k]][side]!;
+      return { id: i, x: x! - n / 2, y: 1, z: z! - n / 2, type: "asphalt", rot: 0 } as Block;
+    });
+    const cars = (blocks: Block[], seconds: number) => {
+      const street = new StreetLife();
+      const cells = new Map(blocks.map((b) => [`${b.x},${b.y},${b.z}`, b]));
+      for (const b of blocks) street.edit(b, true);
+      const view = camera();
+      view.zoom = 0.2;
+      view.updateProjectionMatrix();
+      for (let t = 0; t < seconds; t += 0.1) street.update(0.1, view, (x, y, z) => cells.get(`${x},${y},${z}`));
+      const n = street["cars"].length;
+      street.dispose();
+      return n;
+    };
+    expect(cars(ring(14), 30)).toBeGreaterThanOrEqual(3);
+    // many streets: more than the six there were, and never more than the mesh holds
+    const town = Array.from({ length: 12 }, (_, r) => Array.from({ length: 60 }, (_, i) => ({ id: r * 60 + i, x: i - 30, y: 1, z: r * 4 - 22, type: "asphalt", rot: 0 }) as Block)).flat();
+    const many = cars(town, 40);
+    expect(many).toBeGreaterThan(6);
+    expect(many).toBeLessThanOrEqual(14);
+  });
+
+  it("D225: a car drives through a road laid corner to corner and out of its other end, along its lane at 45 degrees", () => {
+    const line: Array<[number, number]> = [[-3, 0], [-2, 0], [-1, 0], [0, 0], [1, 1], [2, 2], [3, 3], [4, 3], [5, 3]];
+    const cells = new Map(line.map(([x, z], id) => [`${x},1,${z}`, { id, x, y: 1, z, type: "asphalt", rot: 0 } as Block]));
+    const at = (x: number, y: number, z: number) => cells.get(`${x},${y},${z}`);
+    for (const way of [line, [...line].reverse()]) {
+      let lane = laneAt(at(way[0]![0], 1, way[0]![1])!, Math.sign(way[1]![0] - way[0]![0]), 0, at);
+      const tiles = [lane.tile];
+      for (let i = 1; i < way.length; i++) {
+        const from = lane;
+        lane = nextLane(lane, at)!;
+        tiles.push(lane.tile);
+        // it moves where it points (within the few degrees of the shift between two lanes)
+        const [vx, vz] = [lane.x - from.x, lane.z - from.z];
+        expect((vx * lane.dx + vz * lane.dz) / Math.hypot(vx, vz)).toBeGreaterThan(0.98);
+        // on its own side of the road, inside it
+        if (Math.abs(lane.dx) < 0.9) expect(Math.abs((lane.x - lane.tile.x) * -lane.dz + (lane.z - lane.tile.z) * lane.dx)).toBeCloseTo(0.216, 6);
+      }
+      expect(tiles.map((t) => [t.x, t.z])).toEqual(way);
+      expect(nextLane(lane, at)).toBeUndefined();
+    }
+    expect(connectedRoad(at(-3, 1, 0)!, at)).toBe(8);
   });
 
   it("routes traffic around a bend and clears cars at road ends and obstructions", () => {

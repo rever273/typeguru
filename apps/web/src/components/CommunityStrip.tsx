@@ -150,8 +150,9 @@ export function CommunityStrip({ onNavigate }: { onNavigate: (path: string) => v
             data-testid="community-strip"
         >
             <div className="community-strip-text">
+                <i className="pi pi-building" aria-hidden="true" />
                 <div>
-                    <i className="pi pi-building" aria-hidden="true" /> {t('community.strip', { percent: pct(now.placed, now.total), n: now.ord })}
+                    {t('community.strip', { percent: pct(now.placed, now.total), n: now.ord })}
                     {now.mine * 100_000 >= now.total && (
                         <span className="community-strip-share">{t('community.share', { share: pct(now.mine, now.total, 3) })}</span>
                     )}

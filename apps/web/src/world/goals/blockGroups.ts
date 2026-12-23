@@ -17,12 +17,17 @@ const dailyGroups = {
     roof: 'roof_tiles slate_tiles metal_sheet',
     steps: 'stairs_stone stairs_wood stairs_brick',
     seat: 'bench',
+    lamp: 'street_lamp',
+    rock: 'boulder',
+    boats: 'rowboat sailboat buoy',
     shade: 'awning_red awning_green awning_blue',
     structure: '',
+    // D226: the building everybody builds together: which blocks count is decided by the cell, not by the type
+    community: '',
 };
 const groups = {
     ...dailyGroups,
-    mail: 'mailbox', lamp: 'street_lamp', rock: 'boulder', vine: 'ivy', crate: 'wooden_crate',
+    mail: 'mailbox', vine: 'ivy', crate: 'wooden_crate',
     barrel: 'barrel', ac: 'air_conditioner', drain: 'drainpipe drainpipe_copper',
     balcony: 'balcony_iron balcony_wood', cornice: 'cornice_white cornice_stone',
     shutters: 'shutters_green shutters_blue', banner: 'banner_red banner_blue banner_green',
@@ -37,7 +42,7 @@ for (const group of Object.keys(groups) as BlockGroup[]) {
     const ids = new Set(groups[group].split(' '));
     const options = BLOCK_TYPES.filter(b => b.sale !== false && !b.secret && !isSpecial(b) &&
         (group === 'earth' ? b.cat === 'terrain' : group === 'stone' ? b.cat === 'stone' :
-            group === 'structure' ? ['stone', 'wood', 'construction', 'colors', 'architecture'].includes(b.cat) : ids.has(b.id)));
+            group === 'structure' || group === 'community' ? ['stone', 'wood', 'construction', 'colors', 'architecture'].includes(b.cat) || group === 'community' : ids.has(b.id)));
     members.set(group, new Set(options.map(b => b.id)));
     minimumCost.set(group, Math.min(...options.map(buildPrice)));
 }

@@ -55,7 +55,8 @@ export const COMMUNITY_HOME: Readonly<Record<string, { x: number; z: number }>> 
   // D215: the unfinished tower stands where somebody began it; D221: the islands of the others lie where the owner chose them in production's
   // free water, and the bridge joins the ring road at (61, 76) to the end of the city's street at (53, 32)
   sail_tower: { x: -13, z: -36 },
-  galleon: { x: -156, z: 82 },
+  // moved from (-156, 82) by migration 0063
+  galleon: { x: -201, z: 73 },
   heaven_hall: { x: 30, z: -146 },
   castle_keep: { x: 126, z: 80 },
   railway_station: { x: -134, z: -72 },

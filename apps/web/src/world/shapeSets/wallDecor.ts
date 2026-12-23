@@ -134,7 +134,15 @@ export function wallDecorShape(b: Builder, shape: string): boolean {
       for (const y of [0.38, 0.71]) b.box(-0.043, y, -0.33, 0.043, y + 0.03, 0.11, () => 1);
       break;
     }
-    case "balcony": {
+    case "balcony":
+    case "balconyDoor": {
+      if (shape === "balconyDoor") {
+        // a balcony on a window (fittedPieces.ts): a glazed door over the window's right half, its frame (2), two panes (3) and a handle (1)
+        b.box(0.015, 0.09, -0.5, 0.47, 0.94, -0.482, () => 2);
+        b.box(0.075, 0.4, -0.49, 0.41, 0.88, -0.477, () => 3);
+        b.box(0.075, 0.15, -0.49, 0.41, 0.34, -0.477, () => 3);
+        b.box(0.035, 0.44, -0.485, 0.055, 0.54, -0.462, () => 1);
+      }
       // a floor (0) out from the wall with a railing (1)
       b.box(-0.5, 0, -0.5, 0.5, 0.09, 0.035, one);
       b.box(-0.5, 0.46, -0.033, 0.5, 0.52, 0.033, () => 1);

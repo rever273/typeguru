@@ -100,6 +100,9 @@ describe("a person who left the idea", () => {
     setClosedZones([{ x0: 10, z0: 10, x1: 20, z1: 20 }]);
     try {
       expect(restrictionOf(() => false, false, { kind: "build", x: 15, y: 1, z: 15, type: "red_brick" })).toEqual({ code: "ZONE_RESERVED" });
+      // D228: an administrator edits it, the wonders and the kept buildings too
+      expect(restrictionOf(() => true, true, { kind: "build", x: 15, y: 1, z: 15, type: "red_brick" })).toBeNull();
+      expect(restrictionOf(() => true, true, { kind: "destroy", x: 25, y: 0, z: 15 })).toBeNull();
       expect(restrictionOf(() => false, false, { kind: "build", x: 25, y: 1, z: 15, type: "red_brick" })).toBeNull();
       expect(inClosedZone(15, 15)).toBe(true);
     } finally {

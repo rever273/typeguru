@@ -27,6 +27,7 @@ interface Settings {
  */
 export function useCommunityIdea(engineRef: { current: WorldEngine | null }, known: (x: number, z: number) => boolean, ready: boolean) {
     const [ideas, setIdeas] = useState<CommunityIdeaState[]>([]);
+    const [loaded, setLoaded] = useState(false);
     const [settings, setSettingsState] = useState<Settings>(() => store.get<Settings>(SETTINGS_KEY, { mode: 'missing', layer: null, collapsed: true }));
     const [view, setView] = useState<CommunityView | null>(null);
     const knownRef = useRef(known);
@@ -37,6 +38,7 @@ export function useCommunityIdea(engineRef: { current: WorldEngine | null }, kno
             .then((r) => {
                 setIdeas(r.ideas);
                 setFinishedCommunity(r.finished ?? []);
+                setLoaded(true);
             })
             .catch(() => {});
     }, []);
@@ -113,7 +115,7 @@ export function useCommunityIdea(engineRef: { current: WorldEngine | null }, kno
             refresh();
         }
     };
-    return { idea, known: listed, view, settings, setSettings, decline: () => decide(true), takeBack: () => decide(false) };
+    return { loaded, idea, known: listed, view, settings, setSettings, decline: () => decide(true), takeBack: () => decide(false) };
 }
 
 type Community = ReturnType<typeof useCommunityIdea>;

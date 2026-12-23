@@ -12,6 +12,7 @@ export * from "./stats.js";
 export * from "./text.js";
 export * from "./xp.js";
 export * from "./world.js";
+export * from "./worldCare.js";
 export * from "./typingTest.js";
 export * from "./recommendations.js";
 export * from "./homePlans.js";

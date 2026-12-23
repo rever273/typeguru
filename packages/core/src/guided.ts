@@ -471,6 +471,80 @@ export function accuracyOutlookOf(acc: Pick<KeyAcc, "recent">, st: KeyStats, min
   return { recentErrorRate, cleanLessons: lessonsAt(0), usualLessons: lessonsAt(recentErrorRate) };
 }
 
+/** the lessons back a key's own pace is read from, the pace assumed before there is any, and how many lessons that assumption weighs */
+const PACE_LESSONS = 20;
+const PRIOR_PACE = 0.0085;
+const PRIOR_WEIGHT = 20;
+/** the learner's error rate is taken to fall this much a lesson (a held rate would say "never" to somebody a little above the limit) */
+const ERROR_DECAY = 0.985;
+/** no estimate goes further than this */
+export const FORECAST_LIMIT = 99;
+
+/** how much faster a key gets in a lesson: the slope of ln(time) over its latest lessons, blended with PRIOR_PACE (0 = no gain at all) */
+function keyPace(samples: readonly KeySample[], lessons: number): number {
+  const own = samples.filter((s) => s.index >= lessons - PACE_LESSONS);
+  if (own.length < 3) return PRIOR_PACE;
+  const n = own.length;
+  const mx = own.reduce((a, s) => a + s.index, 0) / n;
+  const my = own.reduce((a, s) => a + Math.log(s.filteredTimeToType), 0) / n;
+  let cov = 0, dev = 0;
+  for (const s of own) {
+    cov += (s.index - mx) * (Math.log(s.filteredTimeToType) - my);
+    dev += (s.index - mx) ** 2;
+  }
+  return (n * Math.max(0, dev > 0 ? -cov / dev : 0) + PRIOR_WEIGHT * PRIOR_PACE) / (n + PRIOR_WEIGHT);
+}
+
+/**
+ * Lessons until the next letter opens (at least 1, at most FORECAST_LIMIT, a fraction): the same three conditions lessonKeysOf opens it by, each run
+ * forward, and the longest of them:
+ * - speed: the slowest open key's way to the target, ln(time / target time), at its own recent pace. A key's time falls by a share of itself
+ *   per lesson, so the way is measured in logarithms; the pace of a few lessons is mostly noise, hence the blend with an assumed one;
+ * - lessons: the timed lessons every open key still needs at this stage;
+ * - accuracy: the errors of all open keys together (overallAccuracy), smoothed on with the recent error rate slowly falling.
+ * Unlike a polynomial fit of the speed it always gives an answer. Explanation only: it never decides anything.
+ */
+export function lessonsToOpen(open: readonly LessonKey[], o: { targetCpm: number; minAccuracy: number; minimumLessons: number; lessons: number; recent: (letter: string) => ReadonlyArray<readonly [number, number]> }): number {
+  let most = 1;
+  let [hits, misses, seen] = [0, 0, 0];
+  // a key never timed is taken as a third slower than the learner's middle key: a fast typist has a new letter ready in a few lessons
+  const known = open.flatMap((k) => (k.confidence == null ? [] : [Math.log(k.confidence)])).sort((a, b) => a - b);
+  const unknown = Math.log(4 / 3) - (known[known.length >> 1] ?? 0);
+  for (const k of open) {
+    most = Math.max(most, o.minimumLessons - k.stats.sampleCount);
+    const way = k.confidence == null ? unknown : -Math.log(k.confidence);
+    if (way > 0) most = Math.max(most, way / keyPace(k.stats.samples, o.lessons));
+    const recent = o.recent(k.letter);
+    seen = Math.max(seen, recent.length);
+    for (const [h, m] of recent) {
+      hits += h;
+      misses += m;
+    }
+  }
+  const stats = open.map((k) => k.stats);
+  if (seen > 0 && !overallAccuracy(stats, o.minAccuracy).reached) {
+    const perLesson = (hits + misses) / seen;
+    let rate = misses / (hits + misses);
+    let m = stats.reduce((a, k) => a + k.errorMisses, 0);
+    let p = stats.reduce((a, k) => a + k.errorPresses, 0);
+    let lessons = 0;
+    while (lessons < FORECAST_LIMIT && wilsonLower(m / p, p) > 1 - o.minAccuracy + 1e-9) {
+      lessons++;
+      rate *= ERROR_DECAY;
+      m = (1 - SMOOTHING_ALPHA) * m + rate * perLesson;
+      p = (1 - SMOOTHING_ALPHA) * p + perLesson;
+    }
+    most = Math.max(most, lessons);
+  }
+  return Math.min(FORECAST_LIMIT, most);
+}
+
+/**
+ * How full the bar to the next letter is, 0..1: it depends on the lessons left alone, so it moves back when the letter gets farther. Half
+ * at 10 lessons, 0.9 at one, a tenth at 90: every distance learners really have keeps a visible part of the bar.
+ */
+export const openingProgress = (lessons: number): number => 10 / (10 + Math.max(0, lessons));
+
 export interface GoalForecast {
   /** CPM gained per lesson by the linear trend of recent lessons */
   cpmPerLesson: number;

@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { soundAt } from "./worldSounds";
 import { explorer } from "./explorer";
 import { FLOOR_HEIGHT, isRoadway, WORLD } from "@typeguru/core";
-import { roadBend, roadDiagonal, roadRamp } from "./flatForms";
+import { cornerLinks, roadBend } from "./flatForms";
 import type { Block } from "./engine";
 
 type Lookup = (x: number, y: number, z: number) => Block | undefined;
@@ -28,7 +28,12 @@ const level = (b: Block) => bridge(b) ? b.y + 1 : b.y;
 const road = (b: Block) => bridge(b) || (b.type !== "bike_lane" && isRoadway(b.type));
 const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 const colours = [0xffb230, 0x42c0c5, 0xf4776b, 0x9788db, 0xe7ecef];
-const maxCars = 6;
+/**
+ * D225: how many cars the view holds: one for so many road tiles in it, between these two. A fixed six were lost in a view of a whole town.
+ */
+const TILES_PER_CAR = 65;
+const MIN_CARS = 6;
+const MAX_CARS = 14;
 type Lane = { tile: Block; dx: number; dz: number; x: number; z: number; width: number };
 type Car = {
   from: Lane; to: Lane; progress: number; colour: number; age: number; exiting: boolean; turn?: Lane[];
@@ -40,8 +45,6 @@ type Car = {
 };
 /** where a single-lane car drives, to the right of the middle of its tile (laneAt) */
 const LANE = 0.216;
-/** the lane on a 45 degree road: a little nearer to the middle, so the short curve between it and a straight road's lane turns no further than 45 degrees */
-const DIAG_LANE = 0.16;
 type Piece = { len: number; at: (f: number) => readonly [number, number, number] };
 type Route = { pieces: Piece[]; length: number };
 
@@ -64,56 +67,6 @@ export function bendArc(tile: Block, dx: number, dz: number, at: Lookup) {
   const a0 = Math.atan2(entry[1] - pz, entry[0] - px);
   const heading = Math.atan2(dz, dx);
   const arc = (t: number) => [px + r * Math.cos(a0 + sign * t * Math.PI / 2), pz + r * Math.sin(a0 + sign * t * Math.PI / 2), heading + sign * t * Math.PI / 2] as const;
-  // round 3: inside a staircase of bends the road is a straight 45 degree line (flatForms.ts roadDiagonal), the lane at the car's right of it
-  if (roadDiagonal(tile, at)) {
-    const k = Math.SQRT1_2;
-    const hx = (dx + ex) * k, hz = (dz + ez) * k;
-    const e0 = [tile.x - 0.5 * dx - DIAG_LANE * hz, tile.z - 0.5 * dz + DIAG_LANE * hx];
-    // where that line crosses the side the car comes in by and the side it leaves by
-    const tIn = (-0.5 - ((e0[0]! - tile.x) * dx + (e0[1]! - tile.z) * dz)) / (hx * dx + hz * dz);
-    const tOut = (0.5 - ((e0[0]! - tile.x) * ex + (e0[1]! - tile.z) * ez)) / (hx * ex + hz * ez);
-    const at2 = (t: number) => [e0[0]! + hx * t, e0[1]! + hz * t, Math.atan2(hz, hx)] as const;
-    const mid = (tIn + tOut) / 2;
-    const [a, m, z] = [at2(tIn), at2(mid), at2(tOut)];
-    return { exit: [ex, ez] as const, entry: [a[0], a[1]] as const, out: z, first: run(a[0], a[1], m[0], m[1], a[2], a[2]), second: run(m[0], m[1], z[0], z[1], a[2], a[2]) };
-  }
-  // round 5: where a straight road meets a run of diagonal pieces the turn is 45 degrees: a curve from the straight road's lane (square to
-  // its side) into the diagonal's lane (at 45 degrees), the heading easing between them
-  const ramp = roadRamp(tile, at);
-  if (ramp) {
-    const k = Math.SQRT1_2;
-    const hx = (dx + ex) * k, hz = (dz + ez) * k;
-    const off = [-hz * DIAG_LANE, hx * DIAG_LANE];
-    // the diagonal's lane crosses the side it shares with the diagonal piece (the one the car leaves by, or comes in by) at this point
-    const side = ramp[0] === ex && ramp[1] === ez ? [ex, ez] : [-dx, -dz];
-    const cross = (off[0]! * side[0]! + off[1]! * side[1]!) / (hx * side[0]! + hz * side[1]!);
-    const [sx, sz] = side;
-    const onDiag = [tile.x + 0.5 * sx! + off[0]! - hx * cross, tile.z + 0.5 * sz! + off[1]! - hz * cross] as const;
-    const onStraight = side[0] === ex && side[1] === ez ? [tile.x - 0.5 * dx + LANE * rx, tile.z - 0.5 * dz + LANE * rz] as const : [tile.x + 0.5 * ex + LANE * -ez, tile.z + 0.5 * ez + LANE * ex] as const;
-    const h0 = Math.atan2(dz, dx), h1 = Math.atan2(hz, hx);
-    const [p0, p1] = side[0] === ex && side[1] === ez ? [onStraight, onDiag] : [onDiag, onStraight];
-    const [a0h, a1h] = side[0] === ex && side[1] === ez ? [h0, h1] : [h1, Math.atan2(ez, ex)];
-    const pull = 0.2 * Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
-    const c0 = [p0[0] + Math.cos(a0h) * pull, p0[1] + Math.sin(a0h) * pull], c1 = [p1[0] - Math.cos(a1h) * pull, p1[1] - Math.sin(a1h) * pull];
-    const curve = (t: number) => {
-      const w = [(1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3];
-      const x = w[0]! * p0[0] + w[1]! * c0[0]! + w[2]! * c1[0]! + w[3]! * p1[0];
-      const z = w[0]! * p0[1] + w[1]! * c0[1]! + w[2]! * c1[1]! + w[3]! * p1[1];
-      const vx = 3 * ((1 - t) ** 2 * (c0[0]! - p0[0]) + 2 * t * (1 - t) * (c1[0]! - c0[0]!) + t * t * (p1[0] - c1[0]!));
-      const vz = 3 * ((1 - t) ** 2 * (c0[1]! - p0[1]) + 2 * t * (1 - t) * (c1[1]! - c0[1]!) + t * t * (p1[1] - c1[1]!));
-      return [x, z, Math.atan2(vz, vx)] as const;
-    };
-    const piece = (t0: number, t1: number): Piece => {
-      let len = 0, [px, pz] = curve(t0);
-      for (let i = 1; i <= 12; i++) {
-        const [x, z] = curve(t0 + ((t1 - t0) * i) / 12);
-        len += Math.hypot(x - px, z - pz);
-        [px, pz] = [x, z];
-      }
-      return { len, at: (f) => curve(t0 + (t1 - t0) * f) };
-    };
-    return { exit: [ex, ez] as const, entry: [p0[0], p0[1]] as const, out: curve(1), first: piece(0, 0.5), second: piece(0.5, 1) };
-  }
   return { exit: [ex, ez] as const, entry, out: arc(1), first: part(arc, r, 0, 0.5), second: part(arc, r, 0.5, 1) };
 }
 
@@ -141,7 +94,7 @@ export function routeOf(car: Pick<Car, "from" | "to">, at: Lookup): Route | unde
     [x, z, before] = leaving.out;
   }
   const [tx, tz] = enter ? enter.entry : [to.x, to.z];
-  // a short link between two pieces (the lanes of an arc and of a diagonal are a little apart) turns from the one's heading to the other's
+  // a short link between two pieces turns from the one's heading to the other's
   pieces.push(run(x, z, tx, tz, before, enter ? enter.first.at(0)[2] : lane));
   if (enter) pieces.push(enter.first);
   return { pieces, length: pieces.reduce((n, p) => n + p.len, 0) };
@@ -162,6 +115,17 @@ export function onRoute(route: Route, s: number): readonly [number, number, numb
   return [0, 0, 0];
 }
 
+/** D225: the road tiles this one goes on to over its corners (flatForms.ts cornerLinks), as lanes at 45 degrees */
+export function cornerLanes(tile: Block, at: Lookup): Lane[] {
+  const y = level(tile);
+  return cornerLinks(tile, at).flatMap(([kx, kz]) => {
+    const next = surface(tile.x + kx, y, tile.z + kz, at);
+    if (!next) return [];
+    const [dx, dz] = [kx * Math.SQRT1_2, kz * Math.SQRT1_2];
+    return [{ tile: next, dx, dz, width: 1, x: next.x - dz * LANE, z: next.z + dx * LANE }];
+  });
+}
+
 /** 2026-12-21 (owner): cars drive only on a connected road of at least this many tiles (before: any road with four tiles in a row) */
 export const MIN_NETWORK = 8;
 /** how many road tiles are joined to `tile` (counted up to MIN_NETWORK) */
@@ -175,6 +139,10 @@ export function connectedRoad(tile: Block, at: Lookup): number {
         seen.add(next);
         queue.push(next);
       }
+    }
+    for (const { tile: next } of cornerLanes(queue[i]!, at)) if (!seen.has(next)) {
+      seen.add(next);
+      queue.push(next);
     }
   }
   return seen.size;
@@ -253,7 +221,7 @@ function roadEnd({ tile, width, dx, dz }: Lane, at: Lookup) {
  * the oncoming lanes before joining the right side of the outgoing street. */
 export function junctionTurn(lane: Lane, at: Lookup, random = Math.random): Lane[] | undefined {
   const { tile, dx, dz, width } = lane;
-  if (bridge(tile)) return;
+  if (bridge(tile) || cornerLinks(tile, at).length) return;
   const options: Lane[][] = [];
   let span = 0;
   for (const sign of [1, -1]) {
@@ -289,6 +257,14 @@ export function junctionTurn(lane: Lane, at: Lookup, random = Math.random): Lane
 /** Keep the heading through crossings. A wider cross-section lasting only a few cells is a junction. */
 export function nextLane(lane: Lane, at: Lookup): Lane | undefined {
   const { tile, dx, dz, width } = lane;
+  const over = cornerLanes(tile, at);
+  if (over.length) {
+    // on a road laid corner to corner: the way on that turns least, never back (a right angle is still a way on)
+    const sides = dirs.flatMap(([sx, sz]) => { const next = along(tile, sx, sz, at); return next ? [laneAt(next, sx, sz, at)] : []; });
+    const straight = (l: Lane) => l.dx * dx + l.dz * dz;
+    const best = [...over, ...sides].reduce((a, l) => (straight(l) > straight(a) + 1e-9 ? l : a));
+    return straight(best) > -0.1 ? best : undefined;
+  }
   const ahead = along(tile, dx, dz, at);
   // On a wide right bend the near lane turns before the far edge. Through traffic
   // keeps priority whenever the incoming road continues beyond the junction.
@@ -346,7 +322,7 @@ export function nextLane(lane: Lane, at: Lookup): Lane | undefined {
 
 /** Decorative street traffic and an occasional parrot. Only visible props occupy the shared batch. */
 export class StreetLife {
-  readonly mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshLambertMaterial(), maxCars * 10 + 24);
+  readonly mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshLambertMaterial(), MAX_CARS * 10 + 27);
   private readonly streets = new Set<Block>();
   private readonly windows = new Set<Block>();
   private readonly cars: Car[] = [];
@@ -357,6 +333,8 @@ export class StreetLife {
   private window?: Block;
   private birdTime = -10;
   private spawnIn = 0;
+  /** how many cars the roads in view hold (counted at each try to add one) */
+  private wanted = MIN_CARS;
   private count = 0;
 
   constructor() {
@@ -393,15 +371,22 @@ export class StreetLife {
   }
 
   private spawn(at: Lookup, camera: THREE.Camera) {
-    let seen = 0;
+    let seen = 0, tiles = 0, places = 0;
     let route: { start: Lane; next: Lane; entering: boolean } | undefined;
+    // no road leads into the view (a ring road whole on the screen): a car may start in the middle of one
+    let inside: typeof route;
+    const empty = this.cars.length < this.wanted / 2;
     const known = new Map<Block, boolean>();
     const long = (tile: Block) => { let v = known.get(tile); if (v === undefined) known.set(tile, v = connectedRoad(tile, at) >= MIN_NETWORK); return v; };
     for (const from of this.streets) {
-      if (!this.visible(from, camera) || at(from.x, from.y + 1, from.z)) continue;
+      if (!this.visible(from, camera)) continue;
+      tiles++;
+      if (at(from.x, from.y + 1, from.z)) continue;
       for (const [dx, dz] of dirs) {
         const behind = along(from, -dx, -dz, at);
-        if (behind && this.visible(behind, camera)) continue;
+        const middle = !!behind && this.visible(behind, camera);
+        // one place in five or so is looked at closely: a town has hundreds
+        if (middle && (!empty || Math.random() > 0.2)) continue;
         if (!along(from, dx, dz, at)) continue;
         const start = laneAt(behind ?? from, dx, dz, at);
         if (start.width > 3 || start.tile !== (behind ?? from)) continue;
@@ -416,25 +401,36 @@ export class StreetLife {
         const fourth = third && nextLane(third, at);
         if (!third || !fourth || fourth.tile === start.tile) continue;
         if (start.width > 1 && (third.dx !== dx || third.dz !== dz || fourth.dx !== dx || fourth.dz !== dz)) continue;
-        if (!long(from) || Math.random() * ++seen >= 1) continue;
-        route = { start, next, entering: !!behind };
+        if (!long(from)) continue;
+        if (middle) {
+          if (Math.random() * ++places < 1) inside = { start, next, entering: false };
+        } else if (Math.random() * ++seen < 1) route = { start, next, entering: !!behind };
       }
     }
+    this.wanted = Math.min(MAX_CARS, Math.max(MIN_CARS, Math.round(tiles / TILES_PER_CAR)));
+    const within = !route && !!inside;
+    route ??= inside;
     if (!route) return;
     const van = !this.cars.some(c => c.van) && Math.random() >= 1 - VAN_CHANCE; // the top of the range, so the other random choices' low draws never make a van
     if (van) explorer.see("van");
     this.cars.push({ from: route.start, to: route.next, age: route.entering ? 1 : 0,
-      progress: route.entering ? 0 : -0.12, colour: van ? VAN_COLOUR : colours[Math.floor(Math.random() * colours.length)]!, exiting: false,
+      progress: route.entering || within ? 0 : -0.12, colour: van ? VAN_COLOUR : colours[Math.floor(Math.random() * colours.length)]!, exiting: false,
       ...(van ? { van: { stop: 0, letter: 0, delivered: false } } : {}) });
   }
 
   update(dt: number, camera: THREE.Camera, at: Lookup) {
     this.count = 0;
     this.spawnIn -= dt;
-    if (this.spawnIn <= 0 && this.cars.length < maxCars) {
-      this.spawnIn = 2.5;
+    if (this.spawnIn <= 0 && this.cars.length < this.wanted) {
       this.spawn(at, camera);
+      // a view that has just come to a town fills soon; then one car now and then, as before
+      this.spawnIn = this.cars.length < this.wanted / 2 ? 0.5 : 2.5;
     }
+    // where every car is as the frame begins, for the distances between them
+    const places = this.cars.map((car) => {
+      const way = routeOf(car, at);
+      return way ? onRoute(way, car.progress * way.length) : [car.from.x + (car.to.x - car.from.x) * car.progress, car.from.z + (car.to.z - car.from.z) * car.progress] as const;
+    });
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const car = this.cars[i]!;
       const { from, to } = car;
@@ -451,8 +447,7 @@ export class StreetLife {
       const [x, z] = route ? onRoute(route, progress * route.length) : [from.x + (to.x - from.x) * progress, from.z + (to.z - from.z) * progress];
       const blocked = this.cars.some((other, otherIndex) => {
         if (other === car || level(other.from.tile) !== level(from.tile)) return false;
-        const way = routeOf(other, at);
-        const [px, pz] = way ? onRoute(way, other.progress * way.length) : [other.from.x + (other.to.x - other.from.x) * other.progress, other.from.z + (other.to.z - other.from.z) * other.progress];
+        const [px, pz] = places[otherIndex]!;
         const ox = px - x;
         const oz = pz - z;
         const ahead = ox * to.dx + oz * to.dz;

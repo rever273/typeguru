@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { planWalk, Walkers, walkways } from "../src/world/walkers";
 import { portalRects } from "../src/world/portals";
-import { Fog, Vector3 } from "three";
+import { Fog, Vector3, OrthographicCamera } from "three";
 import { BLOCK_CATEGORIES, BLOCK_TYPES, packChunk, unpackChunk } from "@typeguru/core";
 import { WORLD_TILE_CHUNKS, type WorldChangeTuple, type WorldChanges } from "@typeguru/contracts";
 import { LANGUAGES } from "../src/i18n";
@@ -156,6 +156,57 @@ describe("sidewalk walkers", () => {
       random.mockRestore();
       crowd.dispose();
     }
+  });
+
+  it("D225: people without a home walk where the view is, come back when it moves on, and are not drawn out of it", () => {
+    const crowd = new Walkers();
+    // two streets far apart
+    const street = (z: number) => Array.from({ length: 60 }, (_, x) => ({ x: x - 30, y: 1, z, type: "sidewalk" }));
+    const camera = new OrthographicCamera(-16, 16, 9, -9, 0.1, 500);
+    const look = (z: number) => { camera.position.set(40, 60, z + 50); camera.lookAt(0, 1, z); camera.updateMatrixWorld(); };
+    const none = () => undefined;
+    for (const tile of [...street(0), ...street(200)]) crowd.edit(tile, true, none);
+    look(0);
+    crowd.setView(camera);
+    crowd.sync(6, none);
+    type P = { from: { x: number; z: number }; unseen?: boolean };
+    const people = () => crowd["people"] as unknown as P[];
+    const near = (z: number) => people().filter((p) => p.from.z === z && p.unseen === false).length;
+    // people stop for a chat or a bench on the way: all of them are there within a while, not at a given second
+    const arrive = (z: number) => { for (let t = 0; t < 120 && near(z) < 6; t += 0.1) crowd.step(0.1); return near(z); };
+    const run = (s: number) => { for (let t = 0; t < s; t += 0.1) crowd.step(0.1); };
+    try {
+      crowd.group.visible = true;
+      expect(arrive(0)).toBe(6);
+      expect(people().every((p) => p.unseen === false)).toBe(true);
+      // the view goes to the other street: nobody left behind is drawn, then they walk in there
+      look(200);
+      crowd.step(0.1);
+      const behind = people().map((p) => p.from.z === 0);
+      expect(behind.filter(Boolean).length).toBeGreaterThan(2);
+      expect(people().every((p, i) => !behind[i] || p.unseen)).toBe(true);
+      const drawn = (crowd.group.children[0] as import("three").InstancedMesh).instanceMatrix.array;
+      expect(Math.max(...Array.from(drawn.slice(0, 6 * 12 * 16)).map((v, i) => (i % 16 < 3 && behind[Math.floor(i / (12 * 16))] ? Math.abs(v) : 0)))).toBe(0);
+      expect(arrive(200)).toBe(6);
+      // far out they are specks: nobody is moved
+      camera.zoom = 0.2;
+      camera.updateProjectionMatrix();
+      look(-2000);
+      run(10);
+      expect(people().every((p) => p.from.z === 200)).toBe(true);
+    } finally {
+      crowd.dispose();
+    }
+  });
+
+  it("D225: a pavement laid one tile a step beside a 45 degree road is walked on over its corners, a gap between two gardens is not", () => {
+    const pavement = [[-3, 0], [-2, 0], [-1, 0], [0, 0], [1, 1], [2, 2], [3, 3], [4, 3], [5, 3]].map(([x, z]) => ({ x: x!, y: 1, z: z! }));
+    const road = new Map([[0, 1], [1, 2], [2, 3]].map(([x, z]) => [`${x},1,${z}`, { type: "asphalt" }]));
+    const joined = walkways(pavement, (x, y, z) => road.get(`${x},${y},${z}`));
+    expect(joined.size).toBe(9);
+    expect(joined.get("1,1,1")!.neighbours.map((n) => `${n.x},${n.z}`).sort()).toEqual(["0,0", "2,2"]);
+    // the same tiles with open ground on both sides
+    expect(walkways(pavement, () => undefined).size).toBe(0);
   });
 
   it("chooses connected destinations on different branches within the home area", () => {
@@ -500,6 +551,16 @@ describe("TypeWorld sync", () => {
     await sync.ensure([[0, 0], [-1, -1]]);
     expect(sync.requests).toBe(1);
     expect(sink.blocks.has(3)).toBe(false);
+    // D226: put back later, it comes under its old id and is drawn again
+    sync.applyChange([13, "build", 0, 0, 0, "grass", 0, 3]);
+    expect(sink.blocks.has(3)).toBe(true);
+    // removed again and put back while this page was away: it learns of it from a newer snapshot, not from an older one
+    sync.applyOwn([20, "destroy", 0, 0, 0, "grass", 0, 3]);
+    const again = packChunk(0, 0, [{ id: 3, x: 0, y: 0, z: 0, type: "grass", rot: 0 }]);
+    sync.applySnapshot({ cx: 0, cz: 0, revision: 19, ...again });
+    expect(sink.blocks.has(3)).toBe(false);
+    sync.applySnapshot({ cx: 0, cz: 0, revision: 21, ...again });
+    expect(sink.blocks.has(3)).toBe(true);
   });
 
   it("forgets the farthest blocks outside the view when too many are loaded, never those of the view", async () => {
@@ -617,8 +678,8 @@ describe("TypeWorld sync", () => {
     expect(asked[0]).toBe("index 0:0,1:0,2:0");
     expect(asked.filter((a) => a.startsWith("tile")).sort()).toEqual(["tile 0:0", "tile 1:0"]);
     expect([...sink.blocks.keys()].sort((a, b) => a - b)).toEqual([10, 12, 60]);
-    // only the asked chunks are known; the sea tile's chunk is known and empty
-    expect(sync.isLoaded(8, 0) && sync.isLoaded(1, 0) && !sync.isLoaded(2, 0)).toBe(true);
+    // the whole of a fetched tile is known (it is not fetched again for its other chunks); of the sea tile only the asked chunk, empty
+    expect(sync.isLoaded(8, 0) && !sync.isLoaded(9, 0) && sync.isLoaded(1, 0) && sync.isLoaded(2, 3) && sync.isLoaded(7, 3)).toBe(true);
     // labels: the old cached tile counts up to the key request (50), the newer one up to its own revision: the poll cursor never goes back
     expect(sync.since).toBe(50);
   });

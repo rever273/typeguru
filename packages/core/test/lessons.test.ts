@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { abortCounters, buildStats, completeLesson, currentKeysOf, emptyKeyAcc, emptyState, foldKey, lessonResult, lessonsToNextKey, lessonText, LessonRuleError, offlineLessonTokens, planLesson, stateOf, statsFrom, validateCompletion, type ActiveLesson, type LessonRecord } from "../src/index.js";
+import { abortCounters, buildStats, completeLesson, currentKeysOf, emptyKeyAcc, emptyState, foldKey, lessonResult, lessonsToOpen, openingProgress, FORECAST_LIMIT, keyStatsOf, type LessonKey, lessonText, LessonRuleError, offlineLessonTokens, planLesson, stateOf, statsFrom, validateCompletion, type ActiveLesson, type LessonRecord } from "../src/index.js";
 import { loadData, seeded } from "./helpers.js";
 
 const data = loadData();
@@ -45,6 +45,9 @@ describe("planLesson", () => {
     expect(after.currentCpm).toBe(done.result.cpm);
     expect(after.errorRate).toBe(0);
     expect(after.accuracyReached).toBe(true);
+    // the report and the next plan say the same
+    expect(after.lessonsToNext).toBe(done.result.nextKey.lessonsToNext);
+    expect(after.lessonsToNext).toBeGreaterThanOrEqual(1);
   });
 
   it("shows over the lesson the same error figure the next letter is judged by", () => {
@@ -60,15 +63,39 @@ describe("planLesson", () => {
     expect(outlook.errorRate).toBeLessThan(done.result.nextKey.accuracy.errorRate!);
   });
 
-  it("estimates the lessons to the next letter from the slowest key and the accuracy still needed", () => {
-    const key = { speedReached: false, accuracyReached: true, lessonsLeft: 3, lessonsNeeded: 0, cleanLessonsLeft: 0 };
-    const next = (keys: object[], reached = true) => ({ letter: "t", accuracy: { reached }, keys }) as unknown as Parameters<typeof lessonsToNextKey>[0];
-    expect(lessonsToNextKey(next([key, { ...key, lessonsLeft: 5 }]))).toBe(5);
-    expect(lessonsToNextKey(next([{ ...key, speedReached: true, lessonsLeft: 0, lessonsNeeded: 2 }]))).toBe(2);
-    expect(lessonsToNextKey(next([key, { ...key, lessonsLeft: null }]))).toBeNull();
-    expect(lessonsToNextKey(next([{ ...key, accuracyReached: false, cleanLessonsLeft: 7 }], false))).toBe(7);
-    expect(lessonsToNextKey(next([key], false))).toBeNull();
-    expect(lessonsToNextKey({ ...next([key]), letter: null })).toBeNull();
+  it("forecasts the lessons to the next letter: the longest of speed, lessons with each key and accuracy, always with an answer", () => {
+    /** a key typed at `cpm` a lesson, `misses` wrong presses in 20 */
+    const key = (letter: string, cpm: readonly number[], misses = 0): LessonKey => {
+      const acc = emptyKeyAcc();
+      cpm.forEach((v, i) => foldKey(acc, { lessonIndex: i, at: i, open: 6, hits: 20, misses, meanMs: 60000 / v }));
+      const stats = keyStatsOf(letter, acc, 6);
+      return { letter, stats, confidence: stats.timeToType == null ? null : 60000 / 200 / stats.timeToType, bestConfidence: null, readiness: 0, included: true, focused: false };
+    };
+    const left = (keys: LessonKey[], misses = 0, minimumLessons = 1) =>
+      lessonsToOpen(keys, { targetCpm: 200, minAccuracy: 0.95, minimumLessons, lessons: 12, recent: () => Array.from({ length: 10 }, () => [20, misses] as const) });
+    const flat = (v: number) => Array.from({ length: 12 }, () => v);
+    const fast = key("a", flat(240));
+    // everything reached: the next lesson opens it
+    expect(left([fast, fast])).toBe(1);
+    // the slowest key decides, and the farther it is the longer
+    const near = left([fast, key("b", flat(190))]), far = left([fast, key("b", flat(190)), key("c", flat(130))]);
+    expect(near).toBeGreaterThan(1);
+    expect(far).toBeGreaterThan(near * 3);
+    // a key that gets faster is ready sooner than one that stands still at the same speed now
+    const rising = key("b", Array.from({ length: 12 }, (_, i) => 90 + i * 6));
+    const still = key("b", flat(60000 / rising.stats.timeToType!));
+    expect(left([fast, rising])).toBeLessThan(left([fast, still]));
+    // a letter not typed yet: soon for a fast typist, the stage's lessons at least
+    expect(left([fast, fast, key("d", [])], 0, 3)).toBeLessThan(20);
+    expect(left([key("a", flat(400)), key("d", [])], 0, 3)).toBe(3);
+    // errors above the limit hold it back, and hopeless figures still give a number
+    const sloppy = [key("a", flat(240), 3), key("b", flat(240), 3)];
+    expect(left(sloppy, 3)).toBeGreaterThan(5);
+    expect(left([key("a", flat(20))])).toBe(FORECAST_LIMIT);
+    // the bar: full use of its length, back when the letter gets farther
+    expect(openingProgress(1)).toBeGreaterThan(0.9);
+    expect(openingProgress(10)).toBe(0.5);
+    expect(openingProgress(60)).toBeLessThan(0.2);
   });
 
   it("starts with six open keys, text only from them, pseudo-words marked, about 150 characters", () => {

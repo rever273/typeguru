@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { soundAt } from "./worldSounds";
-import type { FlightPath } from "./ambient";
+import { Onlooker, type FlightPath } from "./ambient";
 import { explorer } from "./explorer";
 
 /**
@@ -31,6 +31,12 @@ class Parts {
   }
 }
 
+/** cells a second, and how fast the ship turns (radians a second: a circle of about 4 cells) */
+const SHIP_SPEED = 1.3;
+const SHIP_TURN = 0.33;
+/** how far ahead a ship looks for land */
+export const SHIP_LOOKOUT = 14;
+
 /** a sailing ship crossing the sea: a voxel hull, two masts with square sails and a pennant; it rocks on the swell */
 export class SailingShip {
   readonly group = new THREE.Group();
@@ -43,8 +49,9 @@ export class SailingShip {
   private readonly foam: THREE.Mesh;
   private readonly foamMaterial = new THREE.MeshBasicMaterial({ color: 0xf4fbff, transparent: true, opacity: 0, depthWrite: false });
   private blast = 0;
-  private voyage: { path: FlightPath; travelled: number; phase: number } | null = null;
+  private voyage: { path: FlightPath; travelled: number; phase: number; heading: number; course: number; check: number; /** past its planned way, steering by itself */ free: boolean } | null = null;
   private wait = 180 + Math.random() * 240;
+  private readonly onlooker = new Onlooker();
 
   constructor() {
     const p = this.parts;
@@ -76,6 +83,10 @@ export class SailingShip {
     this.group.add(this.ship);
   }
 
+  /** where it is and which way it sails (an angle about y, 0 along +z), or null */
+  get where(): { x: number; z: number; heading: number } | null {
+    return this.voyage && { x: this.ship.position.x, z: this.ship.position.z, heading: this.voyage.heading };
+  }
   get sailing(): boolean {
     return this.voyage !== null;
   }
@@ -90,8 +101,8 @@ export class SailingShip {
     return true;
   }
 
-  /** `lane`: a way across open sea in view at the water level, or null */
-  update(dt: number, time: number, lane: () => FlightPath | null, waterY: number): void {
+  /** `lane`: a way across open sea in view at the water level, or null; `steer`: the way on past its end, a heading with open sea ahead */
+  update(dt: number, time: number, lane: () => FlightPath | null, waterY: number, seen?: (p: THREE.Vector3) => boolean, steer?: (at: THREE.Vector3, heading: number) => number): void {
     if (!this.voyage) {
       this.wait -= dt;
       if (this.wait > 0) return;
@@ -100,23 +111,39 @@ export class SailingShip {
         this.wait = 25;
         return;
       }
-      this.voyage = { path, travelled: 0, phase: Math.random() * 6 };
-      this.ship.rotation.y = Math.atan2(path.dir.x, path.dir.z);
+      const heading = Math.atan2(path.dir.x, path.dir.z);
+      this.voyage = { path, travelled: 0, phase: Math.random() * 6, heading, course: heading, check: 0, free: false };
+      this.ship.position.copy(path.from);
+      this.onlooker.start();
       this.ship.visible = true;
       explorer.see("ship");
     }
     const v = this.voyage;
     const before = v.travelled;
-    v.travelled += 1.3 * dt;
+    v.travelled += SHIP_SPEED * dt;
     // its bell rings as it passes the middle of the view
     if (before < v.path.length / 2 && v.travelled >= v.path.length / 2) soundAt("shipBell", this.ship.position.x, this.ship.position.z);
-    if (v.travelled > v.path.length) {
+    if (!this.onlooker.follow(dt, v.path, v.travelled, seen, v.free ? this.ship.position : undefined)) {
       this.ship.visible = false;
       this.voyage = null;
-      this.wait = 600 + Math.random() * 600;
+      this.wait = this.onlooker.wait(600 + Math.random() * 600);
       return;
     }
-    this.ship.position.copy(v.path.from).addScaledVector(v.path.dir, v.travelled);
+    // the sea is known to be open only as far as the planned way goes: it looks out before the end of it
+    if (!v.free && v.travelled <= v.path.length - (steer ? SHIP_LOOKOUT : 0)) this.ship.position.copy(v.path.from).addScaledVector(v.path.dir, v.travelled);
+    else {
+      // D229: somebody saw it, so it sails on past its planned way, turning gently aside where land or a pier comes near
+      v.free = true;
+      if ((v.check -= dt) <= 0) {
+        v.check = 1;
+        v.course = steer?.(this.ship.position, v.heading) ?? v.course;
+      }
+      const off = Math.atan2(Math.sin(v.course - v.heading), Math.cos(v.course - v.heading));
+      v.heading += Math.max(-SHIP_TURN * dt, Math.min(SHIP_TURN * dt, off));
+      this.ship.position.x += Math.sin(v.heading) * SHIP_SPEED * dt;
+      this.ship.position.z += Math.cos(v.heading) * SHIP_SPEED * dt;
+    }
+    this.ship.rotation.y = v.heading;
     this.blast = Math.max(0, this.blast - dt);
     const u = 1 - this.blast / BLAST_S;
     const bump = this.blast > 0 ? Math.sin(Math.PI * u) : 0;
@@ -127,9 +154,8 @@ export class SailingShip {
       this.foam.scale.set(1.4 + u * 1.8, 1, 2.6 + u * 2.4);
       this.foamMaterial.opacity = 0.7 * (1 - u);
     }
-    // it grows out of the haze at the start and sinks back into it at the end of its way
-    const edge = Math.min(v.travelled, v.path.length - v.travelled);
-    this.ship.scale.setScalar(Math.min(1, edge / 3));
+    // it grows out of the haze at the start of its way
+    this.ship.scale.setScalar(Math.min(1, v.travelled / 3));
     this.body.rotation.z = Math.sin(time * 0.9 + v.phase) * 0.05 + bump * Math.sin(u * 14) * 0.1;
     this.body.rotation.x = Math.sin(time * 0.7 + v.phase * 2) * 0.025;
     this.pennant.rotation.y = Math.sin(time * 5) * 0.35;
@@ -209,7 +235,7 @@ export class Ufo {
   }
 
   /** `start`: a high way across the view (its middle is where the saucer stops); `ground`: the height of the top at a cell */
-  update(dt: number, time: number, start: () => FlightPath | null, ground: (x: number, z: number) => number): void {
+  update(dt: number, time: number, start: () => FlightPath | null, ground: (x: number, z: number) => number, seen?: (p: THREE.Vector3) => boolean): void {
     if (!this.visit) {
       this.wait -= dt;
       if (this.wait > 0) return;
@@ -238,7 +264,8 @@ export class Ufo {
       this.craft.position.copy(v.stop);
       this.craft.position.y += Math.sin(h * 2.4) * 0.12;
       beam = Math.min(1, h / 0.5, (UFO_HOVER - h) / 0.5);
-    } else if (v.t < UFO_IN + UFO_HOVER + UFO_OUT) {
+    } else if (v.t < UFO_IN + UFO_HOVER + UFO_OUT || seen?.(this.craft.position)) {
+      // D229: faster and faster, and never gone before it has left the view
       const u = (v.t - UFO_IN - UFO_HOVER) / UFO_OUT;
       this.craft.position.lerpVectors(v.stop, v.away, u * u);
     } else {

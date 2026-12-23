@@ -13,6 +13,7 @@ import {
     keyStatsOf,
     keyTimingCpm,
     learningRate,
+    lessonsToOpen,
     lessonKeysOf,
     minKeyLessons,
     overallAccuracy,
@@ -303,29 +304,23 @@ function outlookOf(now: KeysNow): NonNullable<TypingKeysStartResponse['outlook']
         // the figure the next letter is judged by (and the report shows), not the raw measured share: one number everywhere
         errorRate: next.accuracy.errorBound,
         accuracyReached: next.accuracy.reached,
-        lessonsToNext: lessonsToNextKey(next),
+        lessonsToNext: lessonsToNextOf(now),
         lessonsToGoal: goalForecast(now.state.forecast, now.goal)?.lessonsToGoal ?? null,
     };
 }
 
-/**
- * A rough count of lessons until the next letter opens: the slowest open key by speed (using the learning rate), the stage's minimum of
- * lessons per key, and the clean lessons the accuracy still needs. Null when every letter is open or a part has no honest estimate.
- */
-export function lessonsToNextKey(next: TypingKeysResult['nextKey']): number | null {
-    if (next.letter == null) return null;
-    let most = 1;
-    for (const k of next.keys) {
-        const speed = k.speedReached ? 0 : k.lessonsLeft;
-        if (speed == null) return null;
-        most = Math.max(most, speed, k.lessonsNeeded);
-    }
-    if (!next.accuracy.reached) {
-        const clean = next.keys.filter((k) => !k.accuracyReached).map((k) => k.cleanLessonsLeft);
-        if (clean.length === 0 || clean.some((c) => c == null)) return null;
-        most = Math.max(most, ...(clean as number[]));
-    }
-    return most;
+/** lessons until the next letter opens (lessonsToOpen, one decimal); null when every letter is open or nothing was typed yet */
+function lessonsToNextOf(now: KeysNow): number | null {
+    const open = now.keys.filter((k) => k.included);
+    if (open.length === now.keys.length || now.lessons === 0) return null;
+    const lessons = lessonsToOpen(open, {
+        targetCpm: now.target,
+        minAccuracy: now.minAccuracy,
+        minimumLessons: now.minimumLessons,
+        lessons: now.lessons,
+        recent: (letter) => now.state.keys[letter]?.recent ?? [],
+    });
+    return Math.round(lessons * 10) / 10;
 }
 
 /**
@@ -712,6 +707,7 @@ function nextKeyOutlook(now: KeysNow, lesson: readonly LetterFact[]): TypingKeys
         targetCpm: now.target,
         minAccuracy: now.minAccuracy,
         progress: Math.round(progress * 100) / 100,
+        lessonsToNext: lessonsToNextOf(now),
         accuracy,
         keys,
     };

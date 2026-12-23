@@ -128,8 +128,11 @@ export class WorldLife {
     if (this.catTime >= 0) this.catTime = -20 - Math.random() * 40;
   }
 
-  /** `close`: the view is near enough to see a cat (it neither comes nor stays when it is not) */
-  update(dt: number, camera: THREE.Camera, at: Lookup, walkers: Walkers, close = true) {
+  /**
+   * `close`: the view is near enough to see a cat (it neither comes nor stays when it is not); `traffic`: near enough to see cars, which are
+   * larger and move, so from farther out
+   */
+  update(dt: number, camera: THREE.Camera, at: Lookup, walkers: Walkers, close = true, traffic = close) {
     this.retry -= dt;
     if ((this.pendingLetter || this.pendingFirework) && this.retry <= 0) {
       this.retry = 1;
@@ -156,7 +159,7 @@ export class WorldLife {
       }
     }
     if (this.burst > 0) this.firework(dt, camera);
-    if (close) this.street.update(dt, camera, at);
+    if (traffic) this.street.update(dt, camera, at);
     else this.street.mesh.visible = false; // Pause traffic in overview, preserving routes and positions.
     this.catTime += dt;
     if (this.catTime < 0) return;

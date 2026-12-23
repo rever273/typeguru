@@ -12,7 +12,7 @@ export const EXPLORER_ANIMALS = [
   "birds", "butterfly", "pigeon", "parrot", "cat", "dolphin", "whale",
   "hare", "mole", "mouse", "frog", "crab", "lizard", "snail", "worm", "bug", "ladybug", "ant", "grasshopper", "scorpion", "alien",
 ] as const;
-export const EXPLORER_VISITORS = ["balloon", "airship", "ship", "ufo", "van"] as const;
+export const EXPLORER_VISITORS = ["balloon", "airship", "ship", "ufo", "kraken", "van"] as const;
 export const EXPLORER_FIREWORKS = ["small", "medium", "colorful"] as const;
 export type ExplorerSight = (typeof EXPLORER_ANIMALS)[number] | (typeof EXPLORER_VISITORS)[number] | `firework_${(typeof EXPLORER_FIREWORKS)[number]}` | "celebration";
 

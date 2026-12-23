@@ -38,7 +38,7 @@ import { groupTypes, matchesGroup, type BlockGroup } from './goals/blockGroups';
 import { useDailyTask, previewDaily } from './goals/useDailyTask';
 import { playBlockSound, playDailyApplause } from './blockSounds';
 import { currentLocale } from '../i18n';
-import { TOWER, TOWER_METRICS, isNameBoard } from '@typeguru/core';
+import { CARE, TOWER, TOWER_METRICS, isNameBoard } from '@typeguru/core';
 import { refreshTower, towerSnapshot } from './towerFeed';
 import { interactionOf } from './interactions';
 import { guardWorldWheel } from './wheelGuard';
@@ -46,6 +46,7 @@ import { mailboxFacts, mailboxFactFor } from './mailboxFacts';
 import { WorldEngine, type CameraView, type Hover } from './engine';
 import { lockShort, lockText } from './locks';
 import { isPendingId, WorldSync, type TileKey } from './sync';
+import { ViewLoader } from './viewLoader';
 import { WorldAdmin } from './WorldAdmin';
 import { WorldIdeas } from './WorldIdeas';
 import { IDEAS, type IdeaTab } from './ideas';
@@ -56,6 +57,7 @@ import { CommunityCard, WorldCommunityPanel, useCommunityIdea } from './WorldCom
 import { inClosedZone, inCommunityNoGo, setClosedZones } from './communityView';
 import { OFFER_HOME } from '../components/worldInvites';
 import { useIdeasNotice, previewIdeas } from './worldNotices';
+import { WorldLostNotice } from './WorldLostNotice';
 import { WorldRecap } from './WorldRecap';
 import { WorldPlantPicker, type PlantSpot } from './WorldPlantPicker';
 import { CompletedHomePicture, WorldHomePanel } from './WorldHomePanel';
@@ -249,13 +251,18 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const projectGoal = useProjectGoal(viewer);
     const [requestedGoal] = useState(() => new URLSearchParams(location.search).get('goal') === '1');
     const openGoal = useRef(requestedGoal);
+    const [sharedBuild, setSharedBuild] = useState<boolean>();
     const daily = useDailyTask(state, viewer, adminOn, (block) => {
         engineRef.current?.playDailyCelebration(block);
         if (soundRef.current) playDailyApplause();
-    });
+    }, sharedBuild);
     const [yardGroup, setYardGroup] = useState<Suggestion | null>(null);
     const group = yardGroup ?? (!daily.task?.done && daily.task?.rule.group === taskGroup ? taskGroup : null);
     const [adminOpen, setAdminOpen] = useState(false);
+    // D226: with the admin window open and no block chosen, a click on the map asks who removed blocks there
+    const [adminPlace, setAdminPlace] = useState<{ x: number; z: number } | null>(null);
+    const adminAsks = useRef(false);
+    adminAsks.current = adminOpen;
     const [ideasOpen, setIdeasOpen] = useState(false);
     const [recapVisible, setRecapVisible] = useState(false);
     const [featured, setFeatured] = useState<string>();
@@ -920,19 +927,19 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             }
             show('draw', 0.7 + 0.3 * (mostLeft ? 1 - left / mostLeft : 1));
         }, 120);
-        let loadTimer: ReturnType<typeof setTimeout> | null = null;
         let saveTimer: ReturnType<typeof setTimeout> | null = null;
-        const load = () => {
-            if (loadTimer) clearTimeout(loadTimer);
-            loadTimer = setTimeout(() => {
-                refreshPlots.current(false);
-                // nearest first; what was read before stays known, so only new ground is asked for
-                sync
-                    .ensure(engine.visibleChunks())
-                    .then(() => engine.constructionFromNewest())
-                    .catch(() => {});
-            }, 250);
-        };
+        // somebody who saves data, a slow connection or a small device loads only what is on the screen
+        const device = navigator as { deviceMemory?: number; connection?: { saveData?: boolean; effectiveType?: string } };
+        const readsAhead = !device.connection?.saveData && (device.connection?.effectiveType ?? '4g') === '4g' && (device.deviceMemory ?? 8) > 4;
+        const loader = new ViewLoader({
+            view: () => engine.wantedChunks(),
+            // nearest first; what was read before stays known, so only new ground is asked for
+            load: (chunks) => sync.ensure(chunks),
+            ahead: () => (readsAhead && sync.roomy && document.visibilityState === 'visible' ? engine.chunksAhead() : null),
+            still: () => refreshPlots.current(false),
+            loaded: () => engine.constructionFromNewest(),
+        });
+        const load = () => loader.moved();
         refreshChunks.current = load;
         let walked: { x: number; z: number } | null = null;
         onView.current = () => {
@@ -973,7 +980,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             engine.setView(opening.view);
             void sync.warm(store.get<TileKey[]>(early === 'home' ? HOME_TILES_KEY : TILES_KEY, []));
         }
-        (async () => {
+        void (async () => {
             try {
                 const s = await fetchWorldState(!saved);
                 if (closed) return;
@@ -1112,7 +1119,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             sync.stop();
             signs.stop();
             signLoader.current = null;
-            for (const timer of [loadTimer, saveTimer, iconTimer]) if (timer) clearTimeout(timer);
+            loader.stop();
+            for (const timer of [saveTimer, iconTimer]) if (timer) clearTimeout(timer);
             if (debugTimer) clearInterval(debugTimer);
             log.stop();
             requestLog.current = null;
@@ -1272,7 +1280,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             } catch { /* retry on the next refresh */ }
             finally { reading = false; }
         };
-        read();
+        void read();
         const timer = setInterval(read, 60_000);
         document.addEventListener('visibilitychange', read);
         return () => {
@@ -1366,6 +1374,10 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         setTipId(h?.kind === 'block' ? h.block.id : null);
     };
     onClick.current = (h, touch, cell) => {
+        if (h && adminAsks.current && live.current.mode === 'build' && !live.current.typeId && !tryingRef.current && !plantOpenRef.current) {
+            setAdminPlace(h.kind === 'block' ? { x: h.block.x, z: h.block.z } : { x: h.x, z: h.z });
+            return;
+        }
         const info = treeInfo(cell);
         if (info) { show(info); return; }
         // a click on the wall a name plaque hangs on (with no block chosen) reads the plaque: public and read-only
@@ -1684,6 +1696,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     };
     // D211: the community idea, on the map for everybody until it is finished or the person leaves it
     const community = useCommunityIdea(engineRef, (x, z) => syncRef.current?.isLoaded(chunkOf(x), chunkOf(z)) ?? false, Boolean(state && !loading && !failed));
+    // D226: the task of the day offers the shared building only while there is one
+    const sharing = community.loaded ? Boolean(community.idea) : undefined;
+    useEffect(() => setSharedBuild(sharing), [sharing]);
     const pickCommunity = (type: string, rotation: number) => {
         if (typeId !== type || mode !== 'build') choose(type);
         if (blockType(type)?.rotatable && !lockOf(type)) setRot(rotation);
@@ -2116,7 +2131,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                                 </button>
                             ) : !loading && !failed && !previewWelcome && !PreviewHome && (!full || group) && (
                                 <WorldDailyTask daily={daily} filtered={!!group}
-                                    find={() => filterBlocks(group ? null : daily.task!.rule.group)} />
+                                    find={() => (daily.task!.rule.group === 'community' ? showCommunity() : filterBlocks(group ? null : daily.task!.rule.group))} />
                             )}
                             <input
                                 className="world-search"
@@ -2210,6 +2225,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                                                   ? t('world.info.island')
                                                   : t('world.info.unknown')}
                                         </span>
+                                        {info.open && <span>{t('world.info.open')}</span>}
                                         {!info.island && (
                                             <span className="muted">
                                                 {new Date(info.createdAt).toLocaleString(currentLocale(), { dateStyle: 'medium', timeStyle: 'short' })}
@@ -2261,7 +2277,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                                 </>
                             ) : (
                                 <>
-                                    <span>{guestRemaining ? t('world.guestBlocks', { n: fmt(guestRemaining) }) : t('world.guestLimit')}</span>
+                                    <span>{guestRemaining ? t('world.guestBlocks', { n: fmt(guestRemaining) }) : t('world.guestLimit')}{wallet.built > 0 && <> {t('world.guestKeep', { n: CARE.guestDays })}</>}</span>
                                     <button type="button" className="btn btn-primary" onClick={() => onNavigate('/login')}>
                                         {t('common.logIn')}
                                     </button>
@@ -2367,7 +2383,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     {warnDestroy && (
                         <div className="world-warn" role="alertdialog" aria-label={t('world.destroyWarnTitle')}>
                             <strong>{t('world.destroyWarnTitle')}</strong>
-                            <p>{t('world.destroyWarnText', { limit: state?.foreignDestroyLimit ?? 30 })}</p>
+                            <p>{t('world.destroyWarnText', { limit: state?.foreignDestroyLimit ?? 5, solid: state?.solidDestroyLimit ?? 1 })}</p>
                             <div>
                                 <button
                                     type="button"
@@ -2392,7 +2408,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             </div>
                         </div>
                     )}
-                    {adminOpen && state?.admin && <WorldAdmin onClose={() => setAdminOpen(false)} />}
+                    {adminOpen && state?.admin && <WorldAdmin place={adminPlace} onChanged={() => void syncRef.current?.poll().catch(() => {})} onClose={() => { setAdminOpen(false); setAdminPlace(null); }} />}
                     {reportOpen && <WorldReport collect={collectReport} onClose={() => setReportOpen(false)} />}
                     {ideasOpen && engineRef.current && <WorldIdeas goal={projectGoal} featured={featured}
                         communityCard={(tab) => (community.known && tab !== 'home' && (!community.known.optedOut || tab === 'complex') ? <CommunityCard community={community} onShow={showCommunity} /> : null)}
@@ -2451,6 +2467,14 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             busy={!!notice?.idea || homeInviteEligible || firstBlock || ideasOpen || warnDestroy || Boolean(tryTarget) || Boolean(typeId) || mode === 'destroy' || homePanel || plaqueKey !== null}
                             ensure={(keys) => syncRef.current?.ensure(keys) ?? Promise.resolve()}
                             host={host.current}
+                        />
+                    )}
+                    {state?.signedIn && viewer && !loading && !failed && !previewDaily && !PreviewHome && !recapVisible && !ideasOpen && !tryTarget && !warnDestroy && !firstBlock && !adminOpen && (
+                        <WorldLostNotice
+                            key={viewer}
+                            viewer={viewer}
+                            onShow={(x, z) => engineRef.current?.setView({ x, z })}
+                            onRestored={() => void syncRef.current?.poll().catch(() => {})}
                         />
                     )}
                     {firstBlock && (

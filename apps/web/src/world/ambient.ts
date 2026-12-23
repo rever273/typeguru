@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { soundAt } from "./worldSounds";
 import { explorer } from "./explorer";
 import type { BlockType } from "@typeguru/core";
+import { growBlocks } from "./growth";
 import { cloudShader, motionShader } from "./sky";
 
 /**
@@ -42,6 +43,8 @@ const patches = (x: number, z: number, size: number): number => {
 };
 /** the brightness of a cell of land: soft patches a few percent lighter or darker, so a meadow is not one flat colour */
 export const landShade = (x: number, z: number): number => 0.94 + 0.1 * (0.65 * patches(x, z, 7) + 0.35 * hash(x + 911, z - 377));
+/** the same patches from far away: no speckle of single cells and in steps of 2%, so that land of one kind joins into large pieces (overview.ts) */
+export const farLandShade = (x: number, z: number): number => Math.round((0.94 + 0.1 * (0.65 * patches(x, z, 7) + 0.175)) * 50) / 50;
 
 // The bit order is shared by neighbourhood updates and the corner light table.
 export const RING = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
@@ -121,6 +124,7 @@ export function tuftGeometry(): THREE.BufferGeometry {
 const tuftMaterials = new Map<string, THREE.Material>();
 const tuftShader = (shader: THREE.WebGLProgramParametersWithUniforms): void => {
   motionShader(shader, "tuft");
+  growBlocks(shader);
   cloudShader(shader);
 };
 /** one material per kind of grass: the colour of its top turned a little towards a sunny yellow-green, so the blades stand out from the texture */
@@ -160,6 +164,46 @@ export interface FlightPath {
   length: number;
 }
 
+/** seconds in view that count as seen, and how long a sight that was seen goes on out of the view, for somebody who follows it */
+const NOTICED_S = 1;
+const FOLLOW_S = 60;
+/**
+ * D225, D229: whether a sight on its way (birds, an airship, a ship) is still for somebody. One that nobody has seen ends as soon as the rest of its
+ * way cannot come into the view. One that was seen never ends before anybody's eyes, nor just beyond the edge: it goes on, past the end of its
+ * planned way too, until it has been out of the view for FOLLOW_S, so the player can go after it. One that was hardly seen is still owed: it
+ * comes again soon instead of after its long wait.
+ */
+export class Onlooker {
+  private looked = 0;
+  private away = 0;
+  private check = 0;
+  private readonly point = new THREE.Vector3();
+  start(): void {
+    this.looked = this.away = this.check = 0;
+  }
+  /** false when the sight is over; `spot`: where it is, when it has left the straight line of its path */
+  follow(dt: number, path: FlightPath, travelled: number, seen?: (p: THREE.Vector3) => boolean, spot?: THREE.Vector3): boolean {
+    if (!seen) return travelled <= path.length;
+    const at = (along: number) => seen(this.point.copy(path.from).addScaledVector(path.dir, along));
+    if (spot ? seen(spot) : at(travelled)) {
+      this.looked += dt;
+      this.away = 0;
+      return true;
+    }
+    if (this.looked >= NOTICED_S) return (this.away += dt) < FOLLOW_S;
+    if (travelled >= path.length) return false;
+    this.check -= dt;
+    if (this.check > 0) return true;
+    this.check = 1;
+    for (let i = 1; i <= 24; i++) if (at(travelled + ((path.length - travelled) * i) / 24)) return true;
+    return false;
+  }
+  /** the wait for the next one: `usual`, or a short one when this one was hardly seen */
+  wait(usual: number): number {
+    return this.looked < 4 ? 15 + Math.random() * 15 : usual;
+  }
+}
+
 /**
  * A flock of a few gulls crossing the view high above the builds now and then: a body and two wings each, flapping and gliding. Three
  * instanced meshes, so a flock is three draw calls; nothing is drawn between flocks.
@@ -174,6 +218,7 @@ export class Birds {
   private flock: { path: FlightPath; travelled: number; birds: Array<{ side: number; back: number; up: number; phase: number }> } | null = null;
   /** seconds until the next flock */
   private wait = 20 + Math.random() * 25;
+  private readonly onlooker = new Onlooker();
   /** seconds until the flock calls again */
   private call = 0;
   /** 2026-12-21: seconds left of a scare (a click on the flock): it flaps hard, spreads and climbs, then settles back into its flight */
@@ -215,7 +260,7 @@ export class Birds {
   }
 
   /** moves the birds on by `dt` seconds; `start` gives a path across the view when a new flock is due */
-  update(dt: number, time: number, start: () => FlightPath | null): void {
+  update(dt: number, time: number, start: () => FlightPath | null, seen?: (p: THREE.Vector3) => boolean): void {
     if (!this.flock) {
       this.wait -= dt;
       if (this.wait > 0) return;
@@ -231,6 +276,7 @@ export class Birds {
         return { side: (i % 2 ? -1 : 1) * rank * 0.9 + (Math.random() - 0.5) * 0.3, back: rank * 1.1 + (Math.random() - 0.5) * 0.4, up: (Math.random() - 0.5) * 0.6, phase: Math.random() * Math.PI * 2 };
       });
       this.flock = { path, travelled: 0, birds };
+      this.onlooker.start();
       explorer.see("birds");
     }
     const f = this.flock;
@@ -238,11 +284,11 @@ export class Birds {
     // 0 at rest, up to 1 in the middle of a scare
     const fright = Math.sin(Math.PI * (this.scare / SCARE_S)) ** 0.7;
     f.travelled += SPEED * dt * (1 + fright * 0.8);
-    if (f.travelled > f.path.length + 12) {
+    if (!this.onlooker.follow(dt, f.path, f.travelled, seen)) {
       this.flock = null;
       this.scare = 0;
       this.left.count = this.right.count = this.body.count = 0;
-      this.wait = 90 + Math.random() * 90;
+      this.wait = this.onlooker.wait(90 + Math.random() * 90);
       return;
     }
     const { from, dir } = f.path;
@@ -302,6 +348,7 @@ export class Airship {
   private flight: { path: FlightPath; travelled: number; craft: THREE.Group; speed: number; phase: number } | null = null;
   /** seconds until the next one: the first comes after a few minutes, then rarely */
   private wait = 240 + Math.random() * 240;
+  private readonly onlooker = new Onlooker();
 
   constructor() {
     const mat = (color: number) => {
@@ -381,7 +428,7 @@ export class Airship {
     return this.flight?.craft === this.balloon ? "balloon" : "airship";
   }
 
-  update(dt: number, time: number, start: () => FlightPath | null): void {
+  update(dt: number, time: number, start: () => FlightPath | null, seen?: (p: THREE.Vector3) => boolean): void {
     if (!this.flight) {
       this.react = 0;
       this.wait -= dt;
@@ -396,14 +443,15 @@ export class Airship {
       // slow: a balloon drifts, an airship cruises
       this.flight = { path, travelled: -6, craft, speed: craft === this.balloon ? 1.1 : 1.7, phase: Math.random() * 6 };
       craft.rotation.y = Math.atan2(path.dir.x, path.dir.z);
+      this.onlooker.start();
       explorer.see(craft === this.balloon ? "balloon" : "airship");
     }
     const f = this.flight;
     f.travelled += f.speed * dt;
-    if (f.travelled > f.path.length + 8) {
+    if (!this.onlooker.follow(dt, f.path, f.travelled, seen)) {
       f.craft.visible = false;
       this.flight = null;
-      this.wait = 600 + Math.random() * 600;
+      this.wait = this.onlooker.wait(600 + Math.random() * 600);
       return;
     }
     f.craft.position.copy(f.path.from).addScaledVector(f.path.dir, f.travelled);

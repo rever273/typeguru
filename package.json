@@ -15,6 +15,7 @@
   "scripts": {
     "dev": "npm run dev -w @typeguru/web",
     "build": "npm run build -w @typeguru/web && node scripts/check-dist.mjs",
+    "lint": "oxlint --type-aware --quiet",
     "typecheck": "tsc -p packages/core && tsc -p packages/contracts && tsc -p apps/worker && tsc -p apps/web",
     "test": "npm run test:unit && npm run test:worker",
     "test:unit": "vitest run --config vitest.unit.config.ts",
@@ -34,6 +35,8 @@
     "@types/react-dom": "19.3.0",
     "@types/three": "0.187.0",
     "@vitejs/plugin-react": "6.3.0",
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "7.0.2009",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vite": "8.4.0",

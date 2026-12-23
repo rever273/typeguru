@@ -110,14 +110,15 @@ export const inClosedZone = (x: number, z: number): boolean => zones.some((r) =>
 
 /**
  * D211, round 4: the shared rule of core (the Worker asks the same function) over what this page knows: the monuments' land (`reserved`, from the
- * engine), the zone of the monument being built, the finished community buildings and the active idea. An admin's change skips the idea's own rules
- * only (the database's check stays for everyone).
+ * engine), the zone of the monument being built, the finished community buildings and the active idea. D228: an administrator in admin mode
+ * edits all of it (the database lets the role through too).
  */
 export const restrictionOf = (reserved: (x: number, z: number) => boolean, adminOn: boolean, op: { kind: "build" | "destroy"; x: number; y: number; z: number; type?: string }): Restriction | null => {
+  if (adminOn) return null;
   const bp = active && communityBlueprint(active.id);
   return restrictionAt(
     // D215: the land list is read once a page, so it may still hold the island that was waiting until now: the active idea's own rules apply there
-    { reserved: (x, z) => (reserved(x, z) && !inActiveCommunity(x, z)) || finished.has(`${x},${z}`), zones, ideas: bp && !adminOn ? [{ blueprint: bp, origin: active! }] : [] },
+    { reserved: (x, z) => (reserved(x, z) && !inActiveCommunity(x, z)) || finished.has(`${x},${z}`), zones, ideas: bp ? [{ blueprint: bp, origin: active! }] : [] },
     op,
   );
 };

@@ -49,6 +49,8 @@ export const LIMITS = {
   worldReportPerIp: { scope: "world-report-ip", max: 3, windowSeconds: 600 },
   /** TypeWorld guests: home visits reported by a page for its own walker, per owner (a walker meets a few homes an hour; one counts per home a day) */
   worldVisitPerOwner: { scope: "world-visit", max: 60, windowSeconds: 3600 },
+  /** D226: a person's own lost blocks asked for and put back (a page asks once when it opens) */
+  worldLostPerOwner: { scope: "world-lost", max: 60, windowSeconds: 600 },
   /** TG_014: letters picked up per account (at most 15 lie around a home; a page asks once per click) */
   worldLetterPerOwner: { scope: "world-letter", max: 240, windowSeconds: 3600 },
 } as const satisfies Record<string, Limit>;

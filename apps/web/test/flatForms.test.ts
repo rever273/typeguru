@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import { Ray, Vector3 } from "three";
 import { SailingShip, Ufo } from "../src/world/rareSights";
 import { blockType, buildShapeError } from "@typeguru/core";
+import { Birds } from "../src/world/ambient";
 import { FLAT_REACH, flatFormOf, roadBend } from "../src/world/flatForms";
 import { flatFormGeometry, shapeGeometry } from "../src/world/shapes";
-import { bendArc, connectedRoad, laneAt, MIN_NETWORK, nextLane, onRoute, routeOf } from "../src/world/streetLife";
+import { connectedRoad, laneAt, MIN_NETWORK, nextLane, onRoute, routeOf } from "../src/world/streetLife";
 import { Walkers, walkways } from "../src/world/walkers";
 import type { Block } from "../src/world/engine";
 
@@ -28,32 +29,40 @@ describe("2026-12-21 flat forms", () => {
     expect(roadBend(tee.tile(0, 0), tee.at)).toBeNull();
     // a crosswalk does not bend; a marked road does, whatever its turn
     const marked = world([[0, 0, "asphalt_line", 1], [1, 0, "asphalt"], [0, -1, "asphalt"]]);
-    expect(flatFormOf(marked.tile(0, 0), marked.at)).toMatch(/^curve:/);
+    expect(flatFormOf(marked.tile(0, 0), marked.at)).toMatch(/^turn:/);
+    // an unmarked one has nothing to turn: the plain tile
+    expect(flatFormOf(w.tile(0, 0), w.at)).toBe("");
     const zebra = world([[0, 0, "crosswalk"], [1, 0, "asphalt"], [0, -1, "asphalt"]]);
     expect(flatFormOf(zebra.tile(0, 0), zebra.at)).toBe("");
   });
 
   it("names the corner in the piece's own frame, so a turned piece keeps its place", () => {
     // the neighbours at +x and +z
-    const a = world([[0, 0, "asphalt", 0], [1, 0, "asphalt"], [0, 1, "asphalt"]]);
-    expect(flatFormOf(a.tile(0, 0), a.at)).toBe("curve:1:1");
+    const a = world([[0, 0, "asphalt_line", 0], [1, 0, "asphalt"], [0, 1, "asphalt"]]);
+    expect(flatFormOf(a.tile(0, 0), a.at)).toBe("turn:1:1");
     // a quarter turn: the world +x side is the piece's own -z side (turn 1 maps local -z to world -x... checked through the neighbours)
-    const b = world([[0, 0, "asphalt", 1], [1, 0, "asphalt"], [0, 1, "asphalt"]]);
+    const b = world([[0, 0, "asphalt_line", 1], [1, 0, "asphalt"], [0, 1, "asphalt"]]);
     const form = flatFormOf(b.tile(0, 0), b.at);
-    expect(form).toMatch(/^curve:-?1:-?1$/);
-    expect(form).not.toBe("curve:1:1");
+    expect(form).toMatch(/^turn:-?1:-?1$/);
+    expect(form).not.toBe("turn:1:1");
   });
 
-  it("builds the geometries of a curve (marked or plain) and of a paving join", () => {
-    for (const id of ["asphalt", "asphalt_line", "asphalt_yellow_line"]) {
-      const g = flatFormGeometry(blockType(id)!, "curve:1:-1");
-      expect(g.getAttribute("position").count).toBeGreaterThan(30);
-      // the quarter disc stays inside the cell and is a thin slab
+  it("D225: a turning road keeps its whole square, so no gap opens against the pavement; its line runs from side to side at 45 degrees", () => {
+    for (const id of ["asphalt_line", "asphalt_yellow_line"]) {
+      const g = flatFormGeometry(blockType(id)!, "turn:1:-1");
+      const p = g.getAttribute("position");
+      let area = 0;
+      for (let i = 0; i < p.count; i += 3) {
+        if ([0, 1, 2].some((k) => p.getY(i + k) < 0.1)) continue;
+        area += Math.abs((p.getX(i + 1) - p.getX(i)) * (p.getZ(i + 2) - p.getZ(i)) - (p.getX(i + 2) - p.getX(i)) * (p.getZ(i + 1) - p.getZ(i))) / 2;
+      }
+      expect(area).toBeCloseTo(1, 6);
+      const paint = g.groups.find((group) => group.materialIndex === 0)!;
+      expect(paint.count).toBeGreaterThan(0);
+      for (let i = paint.start; i < paint.start + paint.count; i++) expect(Math.abs(p.getX(i) - p.getZ(i) - 0.5)).toBeLessThanOrEqual((3 / 64) * Math.SQRT2 + 1e-6);
       g.computeBoundingBox();
-      expect(g.boundingBox!.min.y).toBeGreaterThanOrEqual(0);
-      expect(g.boundingBox!.max.y).toBeCloseTo(0.125, 5);
-      expect(Math.abs(g.boundingBox!.max.x)).toBeLessThanOrEqual(0.5 + 1e-6);
-      expect(Math.abs(g.boundingBox!.min.x)).toBeLessThanOrEqual(0.5 + 1e-6);
+      expect(g.boundingBox!.min.toArray().map((v) => Math.round(v * 1e6) / 1e6)).toEqual([-0.5, 0, -0.5]);
+      expect(g.boundingBox!.max.toArray().map((v) => Math.round(v * 1e6) / 1e6)).toEqual([0.5, 0.125, 0.5]);
     }
     const join = flatFormGeometry(blockType("paving_grey")!, "join:-1:1:10");
     expect(join.getAttribute("position").count).toBe(6 + 6 + 24);
@@ -137,15 +146,15 @@ describe("2026-12-21 footbridges", () => {
 });
 
 describe("2026-12-21 round 2: wide roads, S-bends, networks", () => {
-  it("rounds only a true L bend: the cell between the two roads must be no road", () => {
+  it("turns the line only in a true L bend: the cell between the two roads must be no road", () => {
     // the end of a road three tiles wide stays square, whatever its corner tile's neighbours
     const wide = world([[0, 0, "asphalt_line"], [0, 1, "asphalt"], [0, -1, "asphalt"], [1, 0, "asphalt_line"], [1, 1, "asphalt"], [1, -1, "asphalt"]]);
     for (const z of [-1, 0, 1]) expect(flatFormOf(wide.tile(0, z), wide.at)).toBe("");
-    // a wide road that turns keeps its corner square, a single-tile L is rounded
+    // a wide road that turns keeps its line straight, a single-tile L turns it
     const turn = world([[0, 0, "asphalt"], [1, 0, "asphalt"], [0, 1, "asphalt"], [1, 1, "asphalt"], [2, 0, "asphalt"], [0, 2, "asphalt"]]);
     expect(flatFormOf(turn.tile(1, 1), turn.at)).toBe("");
-    const bend = world([[0, 0, "asphalt"], [1, 0, "asphalt"], [0, 1, "asphalt"]]);
-    expect(flatFormOf(bend.tile(0, 0), bend.at)).toMatch(/^curve:/);
+    const bend = world([[0, 0, "asphalt_line"], [1, 0, "asphalt"], [0, 1, "asphalt"]]);
+    expect(flatFormOf(bend.tile(0, 0), bend.at)).toMatch(/^turn:/);
   });
 
   it("drives both arcs of an S-bend along their tangent, in all 8 orientations", () => {
@@ -224,226 +233,112 @@ describe("2026-12-21 round 2: clicks on the sights of sky and sea", () => {
   });
 });
 
-describe("2026-12-21 round 3: staircase roads as a 45 degree road", () => {
-  const stairs: Array<[number, number, string]> = [[0, 0, "asphalt"], [1, 0, "asphalt"], [1, 1, "asphalt"], [2, 1, "asphalt"], [2, 2, "asphalt"], [3, 2, "asphalt"], [3, 3, "asphalt"]];
+describe("D229: a sight ends for nobody's eyes only", () => {
+  const way = () => ({ from: new Vector3(-20, 0, 0), dir: new Vector3(1, 0, 0), length: 40 });
+  const voyage = (seen: () => (p: Vector3) => boolean, steer?: (at: Vector3, heading: number) => number) => {
+    const ship = new SailingShip();
+    ship["wait"] = 0;
+    return { ship, at: ship["ship"].position, sail: (s: number) => { for (let t = 0; t < s; t += 0.25) ship.update(0.25, t, way, 0, (p) => seen()(p), steer); } };
+  };
 
-  it("finds the tiles inside a staircase of bends; the ends, steps of another length and branches stay single bends", () => {
-    const w = world(stairs);
-    const form = (x: number, z: number) => flatFormOf(w.tile(x, z), w.at).split(":")[0];
-    expect([[1, 0], [1, 1], [2, 1], [2, 2], [3, 2]].map(([x, z]) => form(x!, z!))).toEqual(["diag", "diag", "diag", "diag", "diag"]);
-    expect(form(0, 0)).toBe("");
-    expect(form(3, 3)).toBe("");
-    // a long straight approach changes nothing; an S-bend (only two bends in a row) and a lone bend stay arcs
-    const long = world([[0, 0, "asphalt"], [1, 0, "asphalt"], [2, 0, "asphalt"], [2, 1, "asphalt"], [3, 1, "asphalt"], [3, 2, "asphalt"], [4, 2, "asphalt"]]);
-    expect([[2, 0], [2, 1], [3, 1], [3, 2]].map(([x, z]) => flatFormOf(long.tile(x!, z!), long.at).split(":")[0])).toEqual(["diag", "diag", "diag", "diag"]);
-    const s = world([[0, 0, "asphalt"], [1, 0, "asphalt"], [1, 1, "asphalt"], [2, 1, "asphalt"]]);
-    expect([[1, 0], [1, 1]].map(([x, z]) => flatFormOf(s.tile(x!, z!), s.at).split(":")[0])).toEqual(["curve", "curve"]);
-    // a step of two tiles in the middle of a staircase (east, south, east, east, south...) breaks it there: the bends beside it are arcs
-    const step = world([[0, 0, "asphalt"], [1, 0, "asphalt"], [1, 1, "asphalt"], [2, 1, "asphalt"], [3, 1, "asphalt"], [3, 2, "asphalt"], [4, 2, "asphalt"]]);
-    expect([[1, 0], [1, 1], [3, 1], [3, 2]].map(([x, z]) => flatFormOf(step.tile(x!, z!), step.at).split(":")[0])).toEqual(["curve", "curve", "curve", "curve"]);
-    // a branch off the staircase makes a T: no bend, so the neighbours cannot be diagonal either
-    const branch = world([...stairs, [1, 2, "asphalt"]]);
-    expect(flatFormOf(branch.tile(1, 1), branch.at)).toBe("");
-    expect(flatFormOf(branch.tile(2, 1), branch.at)).toBe(""); // the branch fills the cell between its two roads: no L any more
-    // a staircase of a road two tiles wide stays square
-    const wide = world([...stairs, [0, 1, "asphalt"], [1, 2, "asphalt"], [2, 3, "asphalt"], [3, 1, "asphalt"], [4, 2, "asphalt"], [4, 3, "asphalt"]]);
-    expect(flatFormOf(wide.tile(2, 1), wide.at)).toBe("");
+  it("one that nobody saw ends when the view has gone, and comes again soon", () => {
+    let seen = (p: Vector3) => Math.abs(p.x) < 15;
+    const { ship, sail } = voyage(() => seen);
+    sail(3);
+    expect(ship.sailing).toBe(true);
+    seen = () => false;
+    sail(1.5);
+    expect(ship.sailing).toBe(false);
+    expect(ship["wait"]).toBeLessThan(31);
+    // the view comes back over the way it has already gone: it is not kept waiting for that
+    let late = () => false;
+    const other = voyage(() => late);
+    other.ship["wait"] = 0;
+    other.ship.update(0.25, 0, way, 0, () => true);
+    other.ship["voyage"]!.travelled = 41;
+    late = () => false;
+    other.ship.update(0.25, 0, way, 0, (p) => p.x < 15);
+    expect(other.ship.sailing).toBe(false);
   });
 
-  it("draws a diagonal piece as the cell without its far corner and with a bit past the corner its neighbours share: as wide across as a straight road", () => {
-    const area = (id: string) => {
-      const g = flatFormGeometry(blockType(id)!, "diag:1:1");
-      const p = g.getAttribute("position");
-      let total = 0;
-      for (let i = 0; i < p.count; i += 3) {
-        const [a, b, c] = [0, 1, 2].map((k) => [p.getX(i + k), p.getY(i + k), p.getZ(i + k)] as const);
-        if (a[1] < 0.1 || b[1] < 0.1 || c[1] < 0.1) continue;
-        total += Math.abs((b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2])) / 2;
-      }
-      return total;
-    };
-    // the centre line is √2/2 long inside a tile, and the strip is 1 wide
-    expect(area("asphalt")).toBeCloseTo(Math.SQRT1_2, 5);
-    // the marked road has the same outline, dashes included
-    expect(area("asphalt_line")).toBeCloseTo(area("asphalt"), 5);
-    const g = flatFormGeometry(blockType("asphalt")!, "diag:1:1");
-    g.computeBoundingBox();
-    expect(g.boundingBox!.max.x).toBeCloseTo(Math.SQRT1_2, 6);
-    expect(g.boundingBox!.max.z).toBeCloseTo(Math.SQRT1_2, 6);
+  it("one that was seen goes on past the edge and the end of its way while the player follows, and for a minute out of the view", () => {
+    let middle = 0;
+    const { ship, at, sail } = voyage(() => (p) => Math.abs(p.x - middle) < 15);
+    sail(30); // out of the view, on its way
+    expect(at.x).toBeGreaterThan(15);
+    expect(ship.sailing).toBe(true);
+    for (let i = 0; i < 100; i++) { middle = at.x; sail(1); }
+    // far past the end of its way (x = 20), without a jump
+    expect(at.x).toBeGreaterThan(130);
+    expect(ship.sailing).toBe(true);
+    expect(ship["ship"].scale.x).toBe(1);
+    middle = -500;
+    sail(50);
+    expect(ship.sailing).toBe(true);
+    sail(15);
+    expect(ship.sailing).toBe(false);
+    expect(ship["wait"]).toBeGreaterThan(500);
   });
 
-  it("keeps every diagonal tile inside one 45 degree strip, 1 wide, of the whole staircase", () => {
-    const w = world(stairs);
-    for (const [x, z] of [[1, 1], [2, 1], [2, 2]] as const) {
-      const tile = w.tile(x, z);
-      const [, sx, sz] = flatFormOf(tile, w.at).split(":").map((v, i) => (i ? Number(v) : 0)) as [number, number, number];
-      const p = flatFormGeometry(blockType("asphalt")!, `diag:${sx}:${sz}`).getAttribute("position");
-      let low = Infinity, high = -Infinity;
-      for (let i = 0; i < p.count; i++) {
-        const d = (tile.x + p.getX(i)) - (tile.z + p.getZ(i));
-        low = Math.min(low, d);
-        high = Math.max(high, d);
-      }
-      // the staircase's centre line is x - z = 0.5; the strip is 1 wide across (√2 along an axis), and a tile reaches both edges of it
-      expect(low).toBeCloseTo(0.5 - Math.SQRT1_2, 6);
-      expect(high).toBeCloseTo(0.5 + Math.SQRT1_2, 6);
-    }
+  it("a followed ship turns aside gently where the sea ends", () => {
+    // the sea ends at x = 40: the course is changed 14 cells before it
+    const { at, ship, sail } = voyage(() => () => true, (p, heading) => (p.x > 26 ? 0 : heading));
+    const track: Array<[number, number]> = [];
+    for (let i = 0; i < 400; i++) { sail(0.25); track.push([at.x, at.z]); }
+    expect(ship.sailing).toBe(true);
+    expect(Math.max(...track.map(([x]) => x))).toBeLessThan(33);
+    expect(at.z).toBeGreaterThan(40);
+    for (let i = 1; i < track.length; i++) expect(Math.hypot(track[i]![0] - track[i - 1]![0], track[i]![1] - track[i - 1]![1])).toBeLessThan(0.4);
   });
 
-  it("drives a car along one straight 45 degree line through the staircase, heading along it", () => {
-    const w = world(stairs);
-    const T = (x: number, z: number) => w.tile(x, z) as unknown as Block;
-    let lane = { tile: T(0, 0), dx: 1, dz: 0, width: 1, x: 0, z: 0.216 };
-    const lanes = [lane];
-    for (let i = 0; i < 6; i++) {
-      const next = nextLane(lane, w.at as never)!;
-      lanes.push(next);
-      lane = next;
+  it("birds and the saucer fly on while they are seen", () => {
+    const birds = new Birds();
+    birds["wait"] = 0;
+    for (let i = 0; i < 300; i++) birds.update(0.1, i * 0.1, way, () => true);
+    expect(birds.flying).toBe(true);
+    expect(birds["flock"]!.travelled).toBeGreaterThan(160);
+    const ufo = new Ufo();
+    ufo["wait"] = 0;
+    // it is gone only when it has left the view, however wide
+    let last = 0;
+    for (let i = 0; i < 1200 && (i === 0 || ufo["visit"]); i++) {
+      ufo.update(0.05, i * 0.05, () => ({ ...way(), from: new Vector3(-20, 20, 0) }), () => 1, (p) => p.x < 100);
+      if (ufo["visit"]) last = ufo["craft"].position.x;
     }
-    const routes = lanes.slice(0, -1).map((from, i) => routeOf({ from, to: lanes[i + 1]! }, w.at as never)!);
-    expect(routes.every(Boolean)).toBe(true);
-    // the pieces that are straight at 45 degrees (the diagonal tiles' halves) lie on one line x - z = const
-    const line: number[] = [];
-    let diagonals = 0;
-    for (const route of routes) for (const piece of route.pieces) {
-      if (piece.len < 0.1) continue;
-      const [x0, z0, h0] = piece.at(0), [x1, z1, h1] = piece.at(1);
-      if (Math.abs(h0 - Math.PI / 4) > 1e-9 || Math.abs(h1 - h0) > 1e-9) continue;
-      diagonals++;
-      // the nose is the way it moves
-      expect(((x1 - x0) * Math.cos(h0) + (z1 - z0) * Math.sin(h0)) / piece.len).toBeCloseTo(1, 6);
-      line.push(x0 - z0, x1 - z1);
-    }
-    expect(diagonals).toBe(6);
-    for (const v of line) expect(v).toBeCloseTo(line[0]!, 6);
-    // a link between two diagonal tiles has no length: the halves meet
-    expect(routes[2]!.pieces[1]!.len).toBeLessThan(1e-9);
-    expect(routes[3]!.pieces[1]!.len).toBeLessThan(1e-9);
-    // and a car coming back runs the line the other way, on its own side (the other lane)
-    const back = [...stairs].reverse();
-    const wb = world(back);
-    const Tb = (x: number, z: number) => wb.tile(x, z) as unknown as Block;
-    let l = { tile: Tb(3, 3), dx: 0, dz: -1, width: 1, x: 3 + 0.216, z: 3 };
-    const ls = [l];
-    for (let i = 0; i < 6; i++) { l = nextLane(l, wb.at as never)!; ls.push(l); }
-    const rb = ls.slice(0, -1).map((from, i) => routeOf({ from, to: ls[i + 1]! }, wb.at as never)!);
-    const heads = rb.flatMap((r) => r.pieces.filter((p) => p.len > 0.1 && Math.abs(p.at(0)[2] - p.at(1)[2]) < 1e-9).map((p) => p.at(0)[2]));
-    const diagonal = heads.filter((h) => Math.abs(h + 3 * Math.PI / 4) < 1e-6);
-    expect(diagonal).toHaveLength(6);
-    for (const h of diagonal) expect(h).toBeCloseTo(-3 * Math.PI / 4, 6);
+    expect(ufo["visit"]).toBeNull();
+    expect(last).toBeGreaterThan(100);
   });
 });
 
-describe("2026-12-21 staircase built piece by piece (the engine's look cache)", () => {
-  // the engine caches a piece's form and drops the cache of the pieces a change can touch (WorldEngine.touch): this repeats it, placing one
-  // tile at a time and reading every form between placements, as the app does while a road is built
-  const build = (reach: number, sidesOnly = false) => {
-    const map = new Map<string, Cell>();
-    const at = (x: number, y: number, z: number) => map.get(`${x},${y},${z}`);
-    const looks = new Map<Cell, string>();
-    const look = (c: Cell) => {
-      if (!looks.has(c)) looks.set(c, flatFormOf(c as never, at as never));
-      return looks.get(c)!;
-    };
-    let x = 0;
-    let z = 0;
-    for (let i = 0; i < 13; i++) {
-      const c: Cell = { x, y: 1, z, type: "asphalt_line", rot: 0, id: i };
-      map.set(`${x},1,${z}`, c);
-      for (let dx = -reach; dx <= reach; dx++) for (let dz = -reach; dz <= reach; dz++) {
-        if (sidesOnly && Math.abs(dx) + Math.abs(dz) > 1) continue;
-        const n = at(x + dx, 1, z + dz);
-        if (n) looks.delete(n);
-      }
-      for (const n of map.values()) look(n);
-      if (i % 2 === 0) x++;
-      else z++;
-    }
-    return [...map.values()].map(look);
-  };
-  it("shows diagonal pieces once the engine drops the looks FLAT_REACH cells around a change", () => {
-    const forms = build(FLAT_REACH);
-    expect(forms.filter((f) => f.startsWith("diag:")).length).toBeGreaterThanOrEqual(10);
-    expect(forms.filter((f) => f.startsWith("curve:")).length).toBe(0);
-  });
-  it("would leave arcs in the middle of the staircase if only the four sides were dropped (as before)", () => {
-    expect(build(1, true).filter((f) => f.startsWith("diag:")).length).toBeLessThan(10);
-  });
-});
+describe("D229: a road built as a staircase", () => {
+  const stairs: Array<[number, number, string]> = [[0, 0, "asphalt_line"], [1, 0, "asphalt_line"], [1, 1, "asphalt_line"], [2, 1, "asphalt_line"], [2, 2, "asphalt_line"], [3, 2, "asphalt_line"], [3, 3, "asphalt_line"]];
 
-describe("2026-12-21 round 5: where a straight road meets a run of diagonal pieces", () => {
-  // east x5, then south/east steps, then east again: the owner's layout
-  const layout = () => {
-    const cells: Array<[number, number, string]> = [];
-    let x = 0, z = 0;
-    const go = (m: string) => { if (m === "E") x++; else z++; cells.push([x, z, "asphalt_line"]); };
-    cells.push([0, 0, "asphalt_line"]);
-    for (const m of "EEEEESESESESEEEEE") go(m);
-    return world(cells);
-  };
-
-  it("draws the end tile of a run as the diagonal pieces are, its centre line meeting the straight road's in the middle of their side", () => {
-    const w = layout();
-    const form = (x: number, z: number) => flatFormOf(w.tile(x, z), w.at);
-    for (const [x, z] of [[5, 0], [5, 1], [8, 4]] as const) expect(form(x, z)).toMatch(/^diag:/);
-    expect(form(4, 0)).toBe("");
-    expect(form(9, 4)).toBe("");
-    // a dead end after the last step is such an end too
-    const dead = world([[0, 0, "asphalt"], [1, 0, "asphalt"], [1, 1, "asphalt"], [2, 1, "asphalt"], [2, 2, "asphalt"], [3, 2, "asphalt"]]);
-    for (const [x, z] of [[1, 0], [2, 1], [2, 2]] as const) expect(flatFormOf(dead.tile(x, z), dead.at)).toMatch(/^diag:/);
-    // every dash of the centre line lies on one straight 45 degree line from the middle of one side to the middle of the other
-    for (const sx of [1, -1]) for (const sz of [1, -1]) {
-      const g = flatFormGeometry(blockType("asphalt_line")!, `diag:${sx}:${sz}`);
-      const p = g.getAttribute("position");
-      const paint = g.groups.find((group) => group.materialIndex === 0)!;
-      for (let i = paint.start; i < paint.start + paint.count; i++) expect(Math.abs(p.getX(i) * sx + p.getZ(i) * sz - 0.5)).toBeLessThanOrEqual((3 / 64) * Math.SQRT2 + 1e-6);
-    }
+  it("stays a staircase of square turns, and a pavement beside it stays whole", () => {
+    const w = world(stairs);
+    const forms = stairs.map(([x, z]) => flatFormOf(w.tile(x, z), w.at));
+    expect(forms.slice(1, -1).every((f) => f.startsWith("turn:"))).toBe(true);
+    const plain = world(stairs.map(([x, z]) => [x, z, "asphalt"]));
+    for (const [x, z] of stairs) expect(flatFormOf(plain.tile(x, z), plain.at)).toBe("");
+    // one tile a step on each side
+    const paved = world([...stairs, [2, 0, "sidewalk"], [3, 1, "sidewalk"], [0, 1, "sidewalk"], [1, 2, "sidewalk"]]);
+    for (const [x, z] of [[2, 0], [3, 1], [0, 1], [1, 2]] as const) expect(flatFormOf(paved.tile(x, z), paved.at)).toBe("");
   });
 
-  it("drives a car through the ramp with its heading easing from 0 to 45 degrees, with no jump into or out of the diagonal", () => {
-    const w = layout();
+  it("is driven bend by bend, without a jump", () => {
+    const w = world(stairs);
     const at = w.at as never;
-    // a car as the game drives it: lane by lane from the straight, through the ramp at (5, 0), along the stairs
-    const lanes = [laneAt(w.tile(3, 0) as never, 1, 0, at)];
+    const lanes = [laneAt(w.tile(0, 0) as never, 1, 0, at)];
     for (let i = 0; i < 6; i++) lanes.push(nextLane(lanes[i]!, at)!);
-    expect(lanes.map((l) => `${l.tile.x},${l.tile.z}`)).toEqual(["3,0", "4,0", "5,0", "5,1", "6,1", "6,2", "7,2"]);
-    const route = routeOf({ from: lanes[1]!, to: lanes[2]! }, at)!;
-    expect(route).toBeDefined();
-    // the car's path across the ramp and on: no jump, the heading never turns by more than a few degrees per step
-    let pos: readonly [number, number, number] | undefined;
-    for (let k = 2; k < 5; k++) {
+    expect(lanes.map((l) => `${l.tile.x},${l.tile.z}`)).toEqual(stairs.map(([x, z]) => `${x},${z}`));
+    let last: readonly [number, number, number] | undefined;
+    for (let k = 1; k < lanes.length; k++) {
       const r = routeOf({ from: lanes[k - 1]!, to: lanes[k]! }, at)!;
       for (let s = 0; s <= r.length; s += 0.05) {
         const q = onRoute(r, s);
-        if (pos && k > 2 && s === 0) expect(Math.hypot(q[0] - pos[0], q[1] - pos[1])).toBeLessThan(0.3);
-        pos = q;
+        if (last) expect(Math.hypot(q[0] - last[0], q[1] - last[1])).toBeLessThan(0.12);
+        last = q;
       }
     }
-    const headings: number[] = [];
-    let last: readonly [number, number, number] | undefined;
-    const ramp = bendArc(w.tile(5, 0) as never, 1, 0, at)!;
-    for (let t = 0; t <= 1.0001; t += 0.05) {
-      const [x, z, h] = t <= 0.5 ? ramp.first.at(t * 2) : ramp.second.at((t - 0.5) * 2);
-      if (last) expect(Math.hypot(x - last[0], z - last[1])).toBeLessThan(0.12);
-      headings.push(h);
-      last = [x, z, h];
-    }
-    expect(headings[0]).toBeCloseTo(0, 5);
-    expect(headings[headings.length - 1]).toBeCloseTo(Math.PI / 4, 5);
-    // the lane is off the middle and the way short, so the heading may swing a few degrees past 45 and back, never further
-    for (const h of headings) {
-      expect(h).toBeGreaterThanOrEqual(-1e-6);
-      expect(h).toBeLessThanOrEqual(Math.PI / 4 + 0.15);
-    }
-    // it leaves where the diagonal piece beyond picks it up (a lane of the diagonal), and back the other way round
-    const diag = bendArc(w.tile(5, 1) as never, 0, 1, at)!;
-    expect(Math.hypot(ramp.out[0] - diag.entry[0], ramp.out[1] - diag.entry[1])).toBeLessThan(1e-6);
-    expect(ramp.out[2]).toBeCloseTo(diag.out[2], 5);
-    // and from the stairs back to the straight: the heading eases from 45 degrees to 0 and the car leaves square to the side
-    const rev = bendArc(w.tile(5, 0) as never, 0, -1, at)!;
-    expect(rev.exit).toEqual([-1, 0]);
-    expect(rev.first.at(0)[2]).toBeCloseTo(-Math.PI * 3 / 4, 5);
-    expect(rev.out[2]).toBeCloseTo(Math.PI, 5);
   });
 });
 
@@ -495,19 +390,16 @@ describe("2026-12-22 pavement at 45 degrees", () => {
     }
   });
 
-  // a diagonal road on d = x - z in {0, 1}; d = 2 and 3 lie on one side of it, d = -1 on the other
-  const road = steps(0, 0, 10, "asphalt_line");
+  // a road laid corner to corner, x = z
+  const road = Array.from({ length: 6 }, (_, i) => [i, i, "asphalt_line"] as [number, number, string]);
 
   it("cuts nothing off a pavement laid with two tiles per step where the second one stands; that one shows only its corner", () => {
-    const w = world([...road, ...steps(2, 0, 8, "sidewalk")]);
-    expect(formAt(w, 4, 1)).toMatch(/^tip:-?1:-?1$/);
-    // the tile beside the road: a corner given to the road, a flap on both road sides, none over the second tile, its own outer corner cut
-    const inner = formAt(w, 3, 1);
-    expect(inner).toMatch(/^\+\d{16}$/);
-    const part = (k: number) => [...inner.slice(1 + 4 * k, 5 + 4 * k)].filter((c) => c !== "0").length;
-    expect([part(0), part(1), part(2), part(3)]).toEqual([1, 2, 0, 1]);
+    const w = world([...road, ...steps(1, 0, 8, "sidewalk")]);
+    // the second tile: nothing but its outer corner is cut; the tile beside the road gives a corner to it
+    expect(formAt(w, 3, 1)).toMatch(/^\+0000(1000|0100|0010|0001)0{16}$/);
+    expect(formAt(w, 2, 1)).toMatch(/^\+\d{4}0000\d{16}$/);
     // the road itself is drawn as without the pavement
-    expect(formAt(w, 3, 3)).toMatch(/^diag:/);
+    expect(formAt(w, 3, 3)).toMatch(/^x:/);
   });
 
   /** how many top triangles of these tiles, drawn in their place and turn, lie over a point */
@@ -533,19 +425,16 @@ describe("2026-12-22 pavement at 45 degrees", () => {
     }).length;
   };
 
-  it("D221: a road and its pavements are exactly as wide at 45 degrees as straight, with no gap and nothing drawn twice, every way round", () => {
-    // a straight road into a diagonal one into a straight one, with a pavement on each side: one tile per step or two
-    const line: Array<[number, number]> = [[-4, 0], [-3, 0], [-2, 0], [-1, 0], [0, 0], [0, 1], [1, 1], [1, 2], [2, 2], [2, 3], [3, 3], [4, 3], [5, 3], [6, 3]];
+  it("D225: a road laid corner to corner, one tile a step, is one straight 45 degree road, 1 wide, its pavements without a gap or an overlap", () => {
+    const line: Array<[number, number]> = [[-4, 0], [-3, 0], [-2, 0], [-1, 0], [0, 0], [1, 1], [2, 2], [3, 3], [4, 3], [5, 3], [6, 3]];
     const above = { one: [[-4, -1], [-3, -1], [-2, -1], [-1, -1], [0, -1], [1, 0], [2, 1], [3, 2], [4, 2], [5, 2], [6, 2]], two: [[1, -1], [2, 0], [3, 1]] };
-    const below = { one: [[-4, 1], [-3, 1], [-2, 1], [-1, 1], [0, 2], [1, 3], [2, 4], [3, 4], [4, 4], [5, 4], [6, 4]], two: [[-1, 2], [0, 3], [1, 4]] };
-    // its centre line: the two turns are in the middle of the sides between the straight and the diagonal tiles
-    const P = [-0.5, 0] as const, Q = [2.5, 3] as const;
-    const offset = (x: number, z: number): number => {
-      const k = Math.SQRT1_2;
-      const beforeP = (x - P[0]) * (1 + k) + (z - P[1]) * k < 0, afterQ = (x - Q[0]) * (1 + k) + (z - Q[1]) * k > 0;
-      return beforeP ? z : afterQ ? z - 3 : (z - P[1] - (x - P[0])) * k;
-    };
-    let random = 7;
+    const below = { one: [[-4, 1], [-3, 1], [-2, 1], [-1, 1], [0, 1], [1, 2], [2, 3], [3, 4], [4, 4], [5, 4], [6, 4]], two: [[0, 2], [1, 3], [2, 4]] };
+    // the centre line turns in the middles of (0, 0) and (3, 3); half the diagonal road's width along an axis
+    const h = Math.SQRT1_2, t = Math.tan(Math.PI / 8) / 2;
+    // the edges of the road and of the pavements, above (the smaller z) and below, at x
+    const roadTop = (x: number) => (x < t ? -0.5 : x < 3 + t ? x - h : 2.5), roadLow = (x: number) => (x < -t ? 0.5 : x < 3 - t ? x + h : 3.5);
+    const top = (x: number) => (x < 0.5 ? -1.5 : x < 3.5 ? x - 2 : 1.5), low = (x: number) => (x < -0.5 ? 1.5 : x < 2.5 ? x + 2 : 4.5);
+    let random = 11;
     const rnd = () => ((random = (random * 48271) % 2147483647) / 2147483647);
     for (let turn = 0; turn < 4; turn++) for (const mirror of [false, true]) for (const two of [false, true]) {
       const map = (x: number, z: number): [number, number] => {
@@ -553,38 +442,62 @@ describe("2026-12-22 pavement at 45 degrees", () => {
         for (let i = 0; i < turn; i++) [a, b] = [-b, a];
         return [a + 0, b + 0];
       };
-      const pavement = [...above.one, ...below.one, ...(two ? [...above.two, ...below.two] : [])];
       const w = world([
         ...line.map(([x, z]) => [...map(x, z), "asphalt_line", Math.floor(rnd() * 4)] as [number, number, string, number]),
-        ...pavement.map(([x, z]) => [...map(x!, z!), "sidewalk", Math.floor(rnd() * 4)] as [number, number, string, number]),
+        ...[...above.one, ...below.one, ...(two ? [...above.two, ...below.two] : [])].map(([x, z]) => [...map(x!, z!), "sidewalk", Math.floor(rnd() * 4)] as [number, number, string, number]),
       ]);
       const count = over(w);
       for (let i = 0; i < 700; i++) {
         const x = -4 + rnd() * 10, z = -2.5 + rnd() * 8;
-        const o = Math.abs(offset(x, z));
-        if (Math.abs(o - 0.5) < 0.004 || Math.abs(o - 1.5) < 0.004) continue;
+        const edges = [top(x), roadTop(x), roadLow(x), low(x)];
+        if (edges.some((e) => Math.abs(z - e) < 0.006)) continue;
         const [a, b] = map(x, z);
         const where = `turn ${turn} mirror ${mirror} two ${two} at ${x.toFixed(2)},${z.toFixed(2)}`;
-        expect(count(a, b, true), `road, ${where}`).toBe(o < 0.5 ? 1 : 0);
-        expect(count(a, b, false), `pavement, ${where}`).toBe(o > 0.5 && o < 1.5 ? 1 : 0);
+        const onRoad = z > edges[1]! && z < edges[2]!;
+        expect(count(a, b, true), `road, ${where}`).toBe(onRoad ? 1 : 0);
+        expect(count(a, b, false), `pavement, ${where}`).toBe(!onRoad && z > edges[0]! && z < edges[3]! ? 1 : 0);
       }
     }
   });
 
-  it("reaches as far as FLAT_REACH: a road laid after the pavement still changes it", () => {
-    const map = new Map<string, Cell>();
-    const at = (x: number, y: number, z: number) => map.get(`${x},${y},${z}`);
-    const looks = new Map<Cell, string>();
-    const all = [...steps(2, 0, 8, "sidewalk"), ...road];
-    all.forEach(([x, z, type], id) => {
-      const c = { x, y: 1, z, type, rot: 0, id };
-      map.set(`${x},1,${z}`, c);
-      for (let dx = -FLAT_REACH; dx <= FLAT_REACH; dx++) for (let dz = -FLAT_REACH; dz <= FLAT_REACH; dz++) {
-        const n = at(x + dx, 1, z + dz);
-        if (n) looks.delete(n);
+  it("D225: tiles that touch by a corner are joined only over open ground or pavement, and never beside another road", () => {
+    const pair: Array<[number, number, string]> = [[0, 0, "asphalt"], [1, 1, "asphalt"]];
+    expect(formAt(world(pair), 0, 0)).toMatch(/^x:1000:0110:0000$/);
+    expect(formAt(world([...pair, [1, 0, "sidewalk"]]), 0, 0)).toMatch(/^x:1000:/);
+    for (const thing of ["red_brick", "fence_wood", "oak_parquet", "crosswalk", "asphalt"]) expect(formAt(world([...pair, [1, 0, thing]]), 0, 0), thing).not.toMatch(/^x:/);
+    // a crossing, a bike lane and pavement do not go on over a corner
+    for (const other of ["crosswalk", "bike_lane", "sidewalk"]) expect(formAt(world([[0, 0, "asphalt"], [1, 1, other]]), 0, 0)).toBe("");
+    // a wall beside the road keeps that corner of its tile whole
+    expect(formAt(world([...pair, [-1, 1, "asphalt"], [0, -1, "red_brick"]]), 0, 0)).not.toMatch(/^x:\d{4}:1/);
+    // a V keeps its pavement in one piece, cut on both sides
+    const v = world([[-1, 0, "asphalt"], [0, 1, "asphalt"], [1, 0, "asphalt"], [0, 0, "sidewalk"]]);
+    const p = flatFormGeometry(blockType("sidewalk")!, formAt(v, 0, 0)).getAttribute("position");
+    let lowest = -1;
+    for (let i = 0; i < p.count; i++) if (Math.abs(p.getX(i)) < 0.01) lowest = Math.max(lowest, p.getZ(i));
+    expect(lowest).toBeCloseTo(1 - Math.SQRT1_2, 5);
+  });
+
+  it("reads no farther than FLAT_REACH, so the engine's kept looks are right after any change", () => {
+    let random = 5;
+    const rnd = () => ((random = (random * 48271) % 2147483647) / 2147483647);
+    const kinds = ["asphalt", "asphalt_line", "sidewalk", "paving_grey", "crosswalk", "oak_parquet", "red_brick"];
+    let far = 0;
+    for (let round = 0; round < 1200; round++) {
+      const size = 9, mid = 4, cells: Array<[number, number, string, number]> = [];
+      // half of the rounds: a staircase of pavement or a corner to corner road through the middle, with noise round it
+      const lay = new Map<string, string>();
+      for (let x = 0; x < size; x++) for (let z = 0; z < size; z++) if (rnd() < (round % 2 ? 0.12 : 0.5)) lay.set(`${x},${z}`, kinds[Math.floor(rnd() * kinds.length)]!);
+      if (round % 2) for (const [x, z] of round % 4 === 1 ? steps(0, 0, 16, "sidewalk") : road) lay.set(`${x},${z}`, round % 4 === 1 ? "sidewalk" : "asphalt");
+      for (const [k, type] of lay) { const [x, z] = k.split(",").map(Number) as [number, number]; cells.push([x, z, type, Math.floor(rnd() * 4)]); }
+      const before = world(cells);
+      const without = world(cells.filter(([x, z]) => x !== mid || z !== mid));
+      for (const [x, z] of cells) {
+        const d = Math.max(Math.abs(x - mid), Math.abs(z - mid));
+        if (!d || flatFormOf(before.tile(x, z), before.at) === flatFormOf(without.tile(x, z), without.at)) continue;
+        far = Math.max(far, d);
+        expect(d).toBeLessThanOrEqual(FLAT_REACH);
       }
-      for (const n of map.values()) if (!looks.has(n)) looks.set(n, flatFormOf(n as never, at as never));
-    });
-    for (const c of map.values()) expect(looks.get(c)).toBe(flatFormOf(c as never, at as never));
+    }
+    expect(far).toBe(FLAT_REACH);
   });
 });

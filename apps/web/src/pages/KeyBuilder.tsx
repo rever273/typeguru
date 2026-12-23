@@ -2,7 +2,7 @@ import { DEFAULT_MIN_ACCURACY, minKeyLessons } from '@typeguru/core';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { DEFAULT_DAILY_GOAL_MINUTES, type TypingLanguage } from '@typeguru/contracts';
-import { TYPING_PROFILES, typingGoal } from "@typeguru/contracts";
+import { TYPING_PROFILES, typingGoal } from '@typeguru/contracts';
 import * as api from '../api';
 import type { TypingKeysStartResponse, TypingKeyState, TypingKeyToken, TypingTestResult } from '../api';
 import { type LessonPosition } from '../components/LessonTimeline';
@@ -13,6 +13,8 @@ import { SpeedUnitSwitch } from '../components/SpeedUnitSwitch';
 import { readTypingTextSize } from '../components/typingTextSize';
 import { readWordStyle, wordStyleVars } from '../components/typingWordStyle';
 import { TypingKeyboard, readKeyboardView, typedWithAltGraph, type KeyPeek } from '../components/TypingKeyboard';
+import { NextLetterBar } from '../components/NextLetterBar';
+import { TestClock } from '../components/TestClock';
 import { LoadingRing } from '../components/PracticeLoading';
 import { playSound } from '../practiceSounds';
 import { isRetryable, keepUnsaved } from '../queue/queueRuntime';
@@ -21,7 +23,16 @@ import { trackPracticeFunnel } from '../analytics';
 import { isLayoutSwitching, markTypingStarted } from '../typingLanguageDefault';
 
 import { cheerLesson } from '../components/cheers';
-import { clearDeadKeyInput, focusDeadKeyInput, focusTouchInput, isTouchDevice, keepCursorVisible, setTouchHandler, typingInputTime, type TypingInputTime } from '../components/touchTyping';
+import {
+    clearDeadKeyInput,
+    focusDeadKeyInput,
+    focusTouchInput,
+    isTouchDevice,
+    keepCursorVisible,
+    setTouchHandler,
+    typingInputTime,
+    type TypingInputTime,
+} from '../components/touchTyping';
 import { KeyChips } from '../components/KeyChips';
 import { barStats, pct, KeysResultView, ShowStatsToggle, type KeyPress, type KeyPresses, type KeysReport } from './KeysResult';
 /** a short, unobtrusive message: `show()` displays it for `ms`, then it disappears by itself */
@@ -123,15 +134,32 @@ export interface TestRun {
 /** a finished lesson the server did not take (`unsaved`, kept for a retry) or one practised offline (never saved, no XP) */
 export type LocalMode = 'unsaved' | 'offline';
 
-const LessonWord = memo(function LessonWord({ token, position, missed, current, last, title }: {
-    token: TypingKeyToken; position: number; missed: string; current: boolean; last: boolean; title?: string;
+const LessonWord = memo(function LessonWord({
+    token,
+    position,
+    missed,
+    current,
+    last,
+    title,
+}: {
+    token: TypingKeyToken;
+    position: number;
+    missed: string;
+    current: boolean;
+    last: boolean;
+    title?: string;
 }) {
-    const cls = (index: number) => `keys-char${index === position ? ' cursor' : ''}${index < position ? (missed[index] === '1' ? ' typed missed' : ' typed') : ''}`;
+    const cls = (index: number) =>
+        `keys-char${index === position ? ' cursor' : ''}${index < position ? (missed[index] === '1' ? ' typed missed' : ' typed') : ''}`;
     return (
         <span className={`keys-token ${token.kind === 'pseudo' ? 'pseudo' : 'real'}${current ? ' current' : ''}`} title={title}>
             <span className="keys-word">
                 <span className="keys-letters">
-                    {[...token.text].map((char, index) => <span key={index} className={cls(index)}>{char}</span>)}
+                    {[...token.text].map((char, index) => (
+                        <span key={index} className={cls(index)}>
+                            {char}
+                        </span>
+                    ))}
                 </span>
                 {!last && <span className={`${cls(token.text.length)} space`}>{'\u00a0'}</span>}
             </span>
@@ -183,10 +211,15 @@ export function KeysGame({
     const test = onTestResult != null;
     const { t } = useTranslation();
     const funnelStarted = useRef(false);
-    useEffect(() => { if (active && !test && !offline && plan.lessonNumber === 1 && funnelOnce(plan.lessonId, 'shown')) trackPracticeFunnel('practice_shown'); }, [active, test, offline, plan.lessonId, plan.lessonNumber]);
+    useEffect(() => {
+        if (active && !test && !offline && plan.lessonNumber === 1 && funnelOnce(plan.lessonId, 'shown')) trackPracticeFunnel('practice_shown');
+    }, [active, test, offline, plan.lessonId, plan.lessonNumber]);
     const [introCompleted] = useState(() => {
-        try { return localStorage.getItem('tg.firstLessonCompleted') === '1' || lastReport !== null; }
-        catch { return lastReport !== null; }
+        try {
+            return localStorage.getItem('tg.firstLessonCompleted') === '1' || lastReport !== null;
+        } catch {
+            return lastReport !== null;
+        }
     });
     const [dailySeconds, setDailySeconds] = useState<number | null>(null);
     // minutes from Settings; 0 = no daily goal, nothing is shown
@@ -319,7 +352,11 @@ export function KeysGame({
             void save(2);
             return;
         }
-        try { localStorage.setItem('tg.firstLessonCompleted', '1'); } catch { /* storage unavailable */ }
+        try {
+            localStorage.setItem('tg.firstLessonCompleted', '1');
+        } catch {
+            /* storage unavailable */
+        }
         // offline practice never reaches the server and never enters the queue
         if (offline) {
             onLocal(localSummary(body), 'offline', plan.tokens);
@@ -363,7 +400,8 @@ export function KeysGame({
             e.charsTyped++;
             const expected = text[e.pos]!;
             const prev = e.pos > 0 ? text[e.pos - 1]! : ' ';
-            const expectedGoal = typingGoal(lang, expected), previousGoal = typingGoal(lang, prev);
+            const expectedGoal = typingGoal(lang, expected),
+                previousGoal = typingGoal(lang, prev);
             const pair = previousGoal && expectedGoal ? previousGoal + expectedGoal : null;
             const pairFacts = (p: string) => e.pairs.get(p) ?? e.pairs.set(p, { count: 0, totalMs: 0, errors: 0 }).get(p)!;
             // a capital must be typed as a capital; a small letter is accepted also with Caps Lock on
@@ -408,7 +446,8 @@ export function KeysGame({
             e.positionErrors = 0;
             e.missedHere = false;
             e.pos++;
-            if (!test && !offline && plan.lessonNumber === 1 && e.pos >= Math.ceil(text.length / 2) && funnelOnce(plan.lessonId, 'halfway')) trackPracticeFunnel('practice_halfway');
+            if (!test && !offline && plan.lessonNumber === 1 && e.pos >= Math.ceil(text.length / 2) && funnelOnce(plan.lessonId, 'halfway'))
+                trackPracticeFunnel('practice_halfway');
             setTick((t) => t + 1);
             if (e.pos >= text.length) finish();
         },
@@ -434,6 +473,12 @@ export function KeysGame({
     // a test's clock runs from its first key to its last, but not while the last test's report is open over it: the time it was open is
     // moved out of the test (its start moves on by as much)
     const reportOpenedAt = useRef<number | null>(null);
+    /** the test's time so far: 0 before its first key, still while the report is open and after the last key */
+    const testTime = useCallback(() => {
+        const e = engine.current;
+        if (e.testFrom == null) return 0;
+        return finishing.current ? e.activeMs : Math.max(0, (reportOpenedAt.current ?? performance.now()) - e.testFrom);
+    }, []);
     const openReport = useCallback(() => {
         onReportOpened?.();
         pausedRef.current = true;
@@ -453,7 +498,9 @@ export function KeysGame({
         setPaused(false);
     }, []);
 
-    useEffect(() => { clearDeadKeyInput(); }, [plan.lessonId]);
+    useEffect(() => {
+        clearDeadKeyInput();
+    }, [plan.lessonId]);
     // the shortcut callbacks change on every render of the parent: read through refs, so the key listener is not set up again each time
     const restartRef = useRef(onRestart);
     const newTextRef = useRef(onNewText);
@@ -516,7 +563,8 @@ export function KeysGame({
             if (!test && !pausedRef.current && !funnelStarted.current) {
                 funnelStarted.current = true;
                 markTypingStarted();
-                if (!offline && plan.lessonNumber <= 2 && funnelOnce(plan.lessonId, 'started')) trackPracticeFunnel(plan.lessonNumber === 2 ? 'practice_second_started' : 'practice_typing_started');
+                if (!offline && plan.lessonNumber <= 2 && funnelOnce(plan.lessonId, 'started'))
+                    trackPracticeFunnel(plan.lessonNumber === 2 ? 'practice_second_started' : 'practice_typing_started');
             }
             if (isForeignLetter(char, lang)) {
                 showLayoutNotice();
@@ -661,8 +709,12 @@ export function KeysGame({
     const next = e.pos < text.length ? text[e.pos]! : null;
     const openKeys = plan.keys.filter((k) => k.included);
     const why = focusReason(focusKey, plan.targetCpm, bar.limit, minKeyLessons(openKeys.length), focusKey ? plan.keys.indexOf(focusKey) : -1);
-    // with every letter open: how many letters have reached the goal speed (plans without a verdict keep the older estimate)
-    const atGoal = bar.nextLetter == null && openKeys.every((k) => k.speedReady !== undefined) ? { ready: openKeys.filter((k) => k.speedReady).length, total: openKeys.length } : null;
+    // with every letter open there is no next letter: its tile goes, and the focus tile takes its height and says how many letters have reached the goal speed
+    const atGoal =
+        bar.nextLetter == null && openKeys.every((k) => k.speedReady !== undefined)
+            ? { ready: openKeys.filter((k) => k.speedReady).length, total: openKeys.length }
+            : null;
+    const focusTip = atGoal ? `${t('game.focusTitle')} ${t('game.goalTitle')}` : t('game.focusTitle');
     let offset = 0;
 
     return (
@@ -752,7 +804,9 @@ export function KeysGame({
                                 {test ? (
                                     <>
                                         {t('test.help')}
-                                        <span className="kbar-help-more"><Trans i18nKey="game.hotkeysTest"components={{ k: <kbd className="hotkey" /> }} /></span>
+                                        <span className="kbar-help-more">
+                                            <Trans i18nKey="game.hotkeysTest" components={{ k: <kbd className="hotkey" /> }} />
+                                        </span>
                                     </>
                                 ) : (
                                     <>
@@ -763,7 +817,9 @@ export function KeysGame({
                                         <span className="kbar-help-more">
                                             <Trans i18nKey="game.helpSettings" components={{ b: <b /> }} />
                                         </span>
-                                        <span className="kbar-help-more"><Trans i18nKey="game.hotkeys" components={{ k: <kbd className="hotkey" /> }} /></span>
+                                        <span className="kbar-help-more">
+                                            <Trans i18nKey="game.hotkeys" components={{ k: <kbd className="hotkey" /> }} />
+                                        </span>
                                     </>
                                 )}
                             </span>
@@ -772,6 +828,10 @@ export function KeysGame({
                 </div>
                 {test ? (
                     <div className="kbar-grid kbar-grid-test">
+                        <div className="kbar-tile" data-tip={t('test.tipTime')} aria-description={t('test.tipTime')} data-testid="kbar-test-time">
+                            <span className="kbar-label">{t('common.time')}</span>
+                            <TestClock read={testTime} />
+                        </div>
                         <div className="kbar-tile kbar-speed" data-testid="kbar-test-speed">
                             <span className="kbar-label">
                                 {t('test.speed')}
@@ -801,48 +861,58 @@ export function KeysGame({
                 ) : plan.lessonNumber === 1 ? null : ( // before the first lesson there are no figures to show
                     <div className="kbar-grid">
                         <div className="kbar-letters">
-                            <div className="kbar-tile kbar-letter kbar-mini" data-tip={t('game.focusTitle')} aria-description={t('game.focusTitle')} data-testid="kbar-focus">
+                            <div
+                                className={`kbar-tile kbar-letter ${bar.nextLetter != null ? 'kbar-mini' : 'kbar-whole'}`}
+                                data-tip={focusTip}
+                                aria-description={focusTip}
+                                data-testid="kbar-focus"
+                            >
                                 <span className="kbar-label">{t('game.focusLabel')}</span>
                                 <b className="kbar-big">{focused ?? '—'}</b>
                                 {why && (
                                     <span className="kbar-sub" data-testid="kbar-focus-why">
                                         {why.newLetter && <span className="kbar-why">{t('game.focusNew')}</span>}
-                                        {why.slowCpm !== null && <span className="kbar-why">{t('game.focusSpeed', { speed: fmtSpeed(why.slowCpm, unit, false), target: sp(plan.targetCpm) })}</span>}
+                                        {why.slowCpm !== null && (
+                                            <span className="kbar-why">
+                                                {t('game.focusSpeed', { speed: fmtSpeed(why.slowCpm, unit, false), target: sp(plan.targetCpm) })}
+                                            </span>
+                                        )}
                                         {why.moreLessons > 0 && <span className="kbar-why">{t('next.moreNeeded', { count: why.moreLessons })}</span>}
                                         {why.errorRate !== null && <span className="kbar-why">{t('game.focusErrors', { rate: pct(why.errorRate) })}</span>}
                                     </span>
                                 )}
+                                {atGoal && (
+                                    <span className="kbar-sub" data-testid="kbar-at-goal">
+                                        {t('game.goalLetters', atGoal)}
+                                    </span>
+                                )}
                             </div>
-                            {bar.nextLetter != null ? (
-                                <div className="kbar-tile kbar-letter kbar-next kbar-mini" data-tip={t('game.nextTitle')} aria-description={t('game.nextTitle')} data-testid="kbar-next">
+                            {bar.nextLetter != null && (
+                                <div
+                                    className="kbar-tile kbar-letter kbar-next kbar-mini"
+                                    data-tip={t('game.nextTitle')}
+                                    aria-description={t('game.nextTitle')}
+                                    data-testid="kbar-next"
+                                >
                                     <span className="kbar-label">{t('game.nextLetter')}</span>
                                     <b className="kbar-big">{bar.nextLetter}</b>
                                     <span className="kbar-sub">
                                         {bar.lessonsToNext != null
-                                            ? t('game.aboutLessons', { count: bar.lessonsToNext })
+                                            ? t('game.aboutLessons', { count: Math.max(1, Math.round(bar.lessonsToNext)) })
                                             : bar.accuracyReached
                                               ? '\u00a0'
                                               : t('game.fewerErrors')}
                                     </span>
-                                </div>
-                            ) : (
-                                <div className="kbar-tile kbar-letter kbar-next kbar-mini" data-tip={t(atGoal ? 'game.goalTitle' : 'game.goalTitleEstimate')} aria-description={t(atGoal ? 'game.goalTitle' : 'game.goalTitleEstimate')} data-testid="kbar-next">
-                                    <span className="kbar-label">{t('game.goalLabel')}</span>
-                                    <b className="kbar-big kbar-big-speed">{fmtSpeed(plan.goalCpm, unit, false)}</b>
-                                    <span className="kbar-sub">
-                                        {unit.toUpperCase()}
-                                        {atGoal
-                                            ? ` · ${t('game.goalLetters', atGoal)}`
-                                            : bar.lessonsToGoal === 0
-                                              ? ` · ${t('game.reached')}`
-                                              : bar.lessonsToGoal != null
-                                                ? ` · ${t('game.aboutLessons', { count: bar.lessonsToGoal })}`
-                                                : ''}
-                                    </span>
+                                    {bar.lessonsToNext != null && <NextLetterBar lessons={bar.lessonsToNext} />}
                                 </div>
                             )}
                         </div>
-                        <div className="kbar-tile kbar-speed" data-tip={t('game.avgSpeedTitle')} aria-description={t('game.avgSpeedTitle')} data-testid="kbar-speed">
+                        <div
+                            className="kbar-tile kbar-speed"
+                            data-tip={t('game.avgSpeedTitle')}
+                            aria-description={t('game.avgSpeedTitle')}
+                            data-testid="kbar-speed"
+                        >
                             <span className="kbar-label">
                                 {t('game.avgSpeed')}
                                 <SpeedUnitSwitch variant="bar" />
@@ -859,26 +929,43 @@ export function KeysGame({
                                 label={t('game.avgSpeed')}
                                 showTarget={bar.nextLetter != null}
                             />
-                            <span className="kbar-sub">
-                                {bar.nextLetter != null && (
-                                    <>
-                                        <i className="kmeter-key target" /> {t('game.targetShort', { speed: sp(plan.targetCpm) })}{' '}
-                                    </>
-                                )}
-                                <i className="kmeter-key goal" /> {t('game.goalShort', { speed: sp(plan.goalCpm) })}
-                            </span>
-                            <span className="kbar-sub typing-live">{t('game.thisLesson', { value: cpm === null ? '—' : sp(cpm) })}</span>
+                            <div className="kbar-foot">
+                                <span className="kbar-sub kbar-now typing-live">
+                                    <Trans i18nKey="game.thisLesson" values={{ value: cpm === null ? '—' : sp(cpm) }} components={{ b: <b /> }} />
+                                </span>
+                                <span className="kbar-hint kbar-marks">
+                                    {bar.nextLetter != null && (
+                                        <span>
+                                            {t('game.targetShort', { speed: sp(plan.targetCpm) })} <i className="kmeter-key target" />
+                                        </span>
+                                    )}
+                                    <span>
+                                        {t('game.goalShort', { speed: sp(plan.goalCpm) })} <i className="kmeter-key goal" />
+                                    </span>
+                                </span>
+                            </div>
                         </div>
-                        <div className="kbar-tile kbar-errors" data-tip={t('game.errorsTitle', { limit: pct(bar.limit) })} aria-description={t('game.errorsTitle', { limit: pct(bar.limit) })} data-testid="kbar-errors">
+                        <div
+                            className="kbar-tile kbar-errors"
+                            data-tip={t('game.errorsTitle', { limit: pct(bar.limit) })}
+                            aria-description={t('game.errorsTitle', { limit: pct(bar.limit) })}
+                            data-testid="kbar-errors"
+                        >
                             <span className="kbar-label">{t('game.errorRate')}</span>
                             <span className={`kbar-value${bar.errorRate == null ? '' : bar.accuracyReached ? ' ok' : ' bad'}`}>
                                 {bar.errorRate == null ? <small>{t('game.noLessonsYet')}</small> : pct(bar.errorRate)}{' '}
                                 <small>{t('game.ofLimit', { limit: pct(bar.limit) })}</small>
                             </span>
                             <ErrorMeter rate={bar.errorRate ?? 0} limit={bar.limit} max={bar.limit * 2} label={t('game.errorRate')} />
-                            <span className="kbar-sub typing-live">
-                                {t('game.thisLesson', { value: e.charsTyped > 0 ? pct(e.errors / e.charsTyped) : '—' })}
-                            </span>
+                            <div className="kbar-foot">
+                                <span className="kbar-sub kbar-now typing-live">
+                                    <Trans
+                                        i18nKey="game.thisLesson"
+                                        values={{ value: e.charsTyped > 0 ? pct(e.errors / e.charsTyped) : '—' }}
+                                        components={{ b: <b /> }}
+                                    />
+                                </span>
+                            </div>
                         </div>
                         <div className={`kbar-tile kbar-report${highlightReport && lastReport ? ' keys-report-hint' : ''}`}>
                             <button
@@ -897,7 +984,16 @@ export function KeysGame({
                     </div>
                 )}
             </div>
-            {!test && <KeyChips keys={plan.keys} previousKeys={previousKeys} targetCpm={plan.targetCpm} goalCpm={plan.goalCpm} unit={unit} onPick={keyboardView !== 'none' && !touch ? pickLetter : undefined} />}
+            {!test && (
+                <KeyChips
+                    keys={plan.keys}
+                    previousKeys={previousKeys}
+                    targetCpm={plan.targetCpm}
+                    goalCpm={plan.goalCpm}
+                    unit={unit}
+                    onPick={keyboardView !== 'none' && !touch ? pickLetter : undefined}
+                />
+            )}
             <div className={`typing-stage${!test && finishing.current ? ' practice-finishing' : ''}`}>
                 <div
                     className={`keys-text${wrongFlash ? ' wrong' : ''}${!test && !introCompleted && plan.lessonNumber === 1 && e.pos === 0 && e.errors === 0 ? ' keys-text-intro' : ''}`}
@@ -917,8 +1013,17 @@ export function KeysGame({
                         const position = Math.max(-1, Math.min(length, e.pos - start));
                         let missed = '';
                         for (let k = 0; k < length; k++) missed += e.missed.has(start + k) ? '1' : '0';
-                        return <LessonWord key={i} token={tok} position={position} missed={missed} current={i === currentIndex} last={last}
-                            title={tok.kind === 'pseudo' && wordStyle.markPseudo ? t('game.pseudoTitle') : undefined} />;
+                        return (
+                            <LessonWord
+                                key={i}
+                                token={tok}
+                                position={position}
+                                missed={missed}
+                                current={i === currentIndex}
+                                last={last}
+                                title={tok.kind === 'pseudo' && wordStyle.markPseudo ? t('game.pseudoTitle') : undefined}
+                            />
+                        );
                     })}
                 </div>
                 <LessonProgress position={e.pos} total={text.length} />
@@ -957,7 +1062,9 @@ export function KeysGame({
                 )}
             </div>
             {!test && !introCompleted && plan.lessonNumber === 1 && e.pos === 0 && e.errors === 0 && <p className="keys-intro">{t('game.firstLessonHint')}</p>}
-            {keyboardView !== 'none' && <TypingKeyboard position={e.pos} next={paused ? null : next} prev={text[e.pos - 1] ?? null} lang={lang} geometry={keyboardView} peek={peek} />}
+            {keyboardView !== 'none' && (
+                <TypingKeyboard position={e.pos} next={paused ? null : next} prev={text[e.pos - 1] ?? null} lang={lang} geometry={keyboardView} peek={peek} />
+            )}
             {reportOpen && test && testReport && (
                 <div className="keys-report-backdrop" role="dialog" aria-modal="true" aria-label={t('game.previousReport')}>
                     {testReport(closeReport)}

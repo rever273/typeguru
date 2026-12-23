@@ -1,6 +1,6 @@
 import type { Context, Hono } from "hono";
 import { CommunityOptOutRequestSchema, type CommunityIdeaState } from "@typeguru/contracts";
-import { communityBuild, communityArea, communityIslandRuns, communityBlueprint, communityColumns, communityPlaced, communityVerdict, communityWant, inCommunityArea, chunkOf, type CommunityBlueprint, type CommunityOrigin } from "@typeguru/core";
+import { communityBuild, communityArea, communityIslandRuns, communityBlueprint, communityColumns, communityPlaced, communityWant, inCommunityArea, chunkOf, type CommunityBlueprint, type CommunityOrigin } from "@typeguru/core";
 import type { ZodType } from "zod";
 import { ApiError } from "./errors.js";
 import { hit, LIMITS } from "./limits.js";
@@ -126,7 +126,7 @@ async function recountOnce(s: Store, idea: ActiveIdea, nowIso: string, a: { x0: 
   const placed = communityPlaced(idea.blueprint, idea.origin, (x, y, z) => standing.get(`${x},${y},${z}`));
   const total = idea.blueprint.blocks.length;
   // a finished building is locked like a finished monument: the columns of its blocks are reserved for good (the trigger refuses any change
-  // there, an administrator's too); the land round it is ordinary again
+  // there but an administrator's, D228); the land round it is ordinary again
   // the finish is written only while no block of the area went after the revision the blocks were read at: a removal in between would lock a
   // hole. Only removals inside the area count (a build cannot empty a cell, and changes elsewhere in the world must not hold the finish off:
   // a busy world would leave a complete idea active for good); the actions after the read are a short range of the primary key

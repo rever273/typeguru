@@ -27,8 +27,8 @@ export function usePracticeGoal(tag?: string | null) {
     };
     useEffect(() => {
         if (!tag) return;
-        refresh(tag);
-        const sync = (e: StorageEvent) => { if (e.key === goalKey(tag)) refresh(tag); };
+        void refresh(tag);
+        const sync = (e: StorageEvent) => { if (e.key === goalKey(tag)) void refresh(tag); };
         window.addEventListener('storage', sync);
         return () => { request.current++; window.removeEventListener('storage', sync); };
     }, [tag]);

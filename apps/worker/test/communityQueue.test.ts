@@ -83,7 +83,7 @@ describe("D215: the queue of community buildings", () => {
     for (const bp of islanders) expect(await reserved(bp.id), bp.id).toBe(bp.island.length);
     const islands = islanders.reduce((n, b) => n + b.island.length, 0);
     expect((await db.prepare("SELECT COUNT(*) AS c FROM world_blocks WHERE id <= -21000").first<{ c: number }>())!.c).toBe(islands);
-    // the migration is a generated file: its places and its land are the registry's of today (else run scripts/community-queue-sql.ts again)
+    // the migration is a generated file: its places and its land are the registry's of today (0063 moved the galleon; a further change needs a migration of its own)
     const places = (await db.prepare("SELECT id, x, z FROM community_ideas").all<{ id: string; x: number; z: number }>()).results;
     for (const p of places) expect({ x: p.x, z: p.z }, p.id).toEqual(COMMUNITY_HOME[p.id]);
     const land = (await db.prepare("SELECT x, z, cx, cz, type FROM world_blocks WHERE id <= -21000 AND y = 0").all<{ x: number; z: number; cx: number; cz: number; type: string }>()).results;
@@ -236,9 +236,40 @@ describe("D215: the queue of community buildings", () => {
     expect((await statuses()).find((r) => r.id === "tower_bridge")!.status).toBe("blocked");
   });
 
+  it("0063 moves the waiting galleon whole, or not at all when the new place or the island is taken", { timeout: 30_000 }, async () => {
+    const at = COMMUNITY_HOME.galleon!;
+    const island = communityBlueprint("galleon")!.island;
+    const outcome = async (arrange?: () => Promise<unknown>) => {
+      await resetDb("0063");
+      // as on production: chunks are no longer at the revision 0062 gave them
+      await db.prepare("UPDATE world_meta SET revision = 77 WHERE id = 1").run();
+      const total = (await db.prepare("SELECT blocks FROM world_meta").first<{ blocks: number }>())!.blocks;
+      await arrange?.();
+      await applyRest();
+      const place = (await db.prepare("SELECT x, z FROM community_ideas WHERE id = 'galleon'").first<{ x: number; z: number }>())!;
+      const cells = (await db.prepare("SELECT b.x, b.z, b.type FROM world_blocks b JOIN community_reserved r ON r.x = b.x AND r.z = b.z AND r.slug = 'galleon' WHERE b.y = 0").all<{ x: number; z: number; type: string }>()).results;
+      expect(cells.map((c) => `${c.x},${c.z},${c.type}`).sort()).toEqual(island.map((l) => `${place.x + l.x},${place.z + l.z},${l.type}`).sort());
+      expect(await reserved("galleon")).toBe(island.length);
+      expect((await db.prepare("SELECT blocks FROM world_meta").first<{ blocks: number }>())!.blocks).toBe(total);
+      // every chunk's figures are its own (blocks a test puts in by hand are not counted by the world)
+      const wrong = await db.prepare(
+        "SELECT COUNT(*) AS c FROM world_chunks k WHERE k.blocks <> (SELECT COUNT(*) FROM world_blocks b WHERE b.cx = k.cx AND b.cz = k.cz AND b.id < 600000) OR k.land > k.blocks OR k.blocks = 0",
+      ).first<{ c: number }>();
+      expect(wrong!.c).toBe(0);
+      return place;
+    };
+    expect(await outcome()).toEqual(at);
+    expect((await db.prepare("SELECT DISTINCT revision FROM world_chunks WHERE cx BETWEEN -14 AND -12 AND cz BETWEEN 4 AND 5").all()).results).toEqual([{ revision: 77 }]);
+    expect((await db.prepare("SELECT COUNT(*) AS c FROM world_chunks WHERE cx BETWEEN -11 AND -9 AND cz BETWEEN 4 AND 5").first<{ c: number }>())!.c).toBe(0);
+    const old = { x: -156, z: 82 };
+    expect(await outcome(() => insertBlocks([{ x: at.x, y: 0, z: at.z, type: "grass", rot: 0 }], 600_000))).toEqual(old);
+    expect(await outcome(() => db.prepare("UPDATE community_ideas SET status = 'active' WHERE id = 'galleon'").run())).toEqual(old);
+  });
+
   it("an island whose zone was taken meanwhile is 'blocked': nothing of it is written and the queue passes it by", async () => {
     await resetDb("0062");
-    const o = COMMUNITY_HOME.galleon!;
+    // where 0062 puts it
+    const o = { x: -156, z: 82 };
     // the hall lies beside the Great Wall, whose columns are written (as on production); before that its whole rectangle would be taken
     await db.prepare("UPDATE community_builds SET reserved_at = 'x' WHERE slug = 'great_wall'").run();
     await insertBlocks([{ x: o.x, y: 0, z: o.z, type: "grass", rot: 0 }], 600_000);

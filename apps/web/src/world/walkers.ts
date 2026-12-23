@@ -47,6 +47,15 @@ export function walkways(tiles: Iterable<Tile>, occupied: (x: number, y: number,
       if ((node.axis && node.axis !== axis) || (other?.axis && other.axis !== axis)) continue;
       join(node, other);
     }
+    // D225: a pavement along a 45 degree road may be laid one tile a step: its tiles meet at a corner between the road and open ground, and
+    // are drawn as one strip (flatForms.ts), so people walk on over that corner
+    for (const side of [1, -1]) {
+      const other = nodes.get(cellKey(x + side, y, z + 1));
+      if (!other || node.axis || other.axis || node.bypass || other.bypass) continue;
+      const beside = [[x + side, z], [x, z + 1]].map(([a, b]) => [occupied(a!, y, b!), occupied(a!, y + 1, b!)] as const);
+      const road = beside.map(([floor, above]) => !above && !!floor && typeof floor === "object" && "type" in floor && isRoadway(String(floor.type)));
+      if ((road[0] && !beside[1]![0]) || (road[1] && !beside[0]![0])) join(node, other);
+    }
   }
   // a door is a way through its wall (D202): it joins the floor in front of it to the floor behind it, and nothing at its sides
   for (const { x, y, z, rot } of doorways) {
@@ -82,8 +91,8 @@ export const HOME_WALK_RADIUS = 100;
 const inArea = (node: Tile, area?: WalkArea) =>
   !area || (Math.abs(node.x - area.x) <= area.radius && Math.abs(node.z - area.z) <= area.radius);
 
-/** Plan only on connected, loaded pavement. Return the steps in pop order. */
-export function planWalk(start: Path, previous: Path, recent: readonly string[], area?: WalkArea): Path[] {
+/** Plan only on connected, loaded pavement, to a place `seen` when there is one. Return the steps in pop order. */
+export function planWalk(start: Path, previous: Path, recent: readonly string[], area?: WalkArea, seen?: (node: Tile) => boolean): Path[] {
   const first = start.neighbours.filter(node => inArea(node, area));
   const forward = first.filter(node => node !== previous);
   const queue: { node: Path; depth: number }[] = (forward.length ? forward : first).map(node => ({ node, depth: 1 }));
@@ -99,8 +108,10 @@ export function planWalk(start: Path, previous: Path, recent: readonly string[],
       queue.push({ node: next, depth: depth + 1 });
     }
   }
-  const unexplored = queue.filter(({ node, depth }) => depth >= 4 && !recent.includes(keyOf(node)));
-  const distant = queue.filter(({ depth }) => depth >= 4);
+  const far = queue.filter(({ depth }) => depth >= 4);
+  const shown = seen ? far.filter(({ node }) => seen(node)) : far;
+  const distant = shown.length ? shown : far;
+  const unexplored = distant.filter(({ node }) => !recent.includes(keyOf(node)));
   const choices = unexplored.length ? unexplored : distant.length ? distant : queue.slice(-1);
   if (!choices.length) return [];
   const route: Path[] = [];
@@ -206,6 +217,14 @@ export const MAX_WALKERS = 40;
 /** TG_013 stage 9: at most this many of them are anchored to a home (they count inside MAX_WALKERS) */
 const MAX_RESIDENTS = 12;
 const accessories = 8;
+/** D225: from this zoom on people gather in the view (farther out they are specks); how long one is out of it first, and the pavement each needs */
+const nowhere = new THREE.Matrix4().makeScale(0, 0, 0);
+const GATHER_ZOOM = 0.35;
+const AWAY_S = 2;
+/** D229: somebody just beyond the edge (so far from the middle, 1 being the edge) is left alone longer: the player may be going after them */
+const NEAR_EDGE = 1.6;
+const NEAR_EDGE_S = 15;
+const TILES_PER_PERSON = 6;
 function spawn(from: Path, code: number) {
   const outfit = outfits[code % 10]!;
   const palette = Math.floor(code / 10);
@@ -233,6 +252,11 @@ type Person = ReturnType<typeof spawn> & {
   visit?: Visit;
   /** a U-turn at a dead end: the walker circles the end of the path on its lane instead of side-stepping across it */
   turn?: { lx: number; lz: number; s: number; a: number };
+  /** D225: seconds out of the view (somebody without a home then comes back into it), and seconds since such a return (it grows in) */
+  away?: number;
+  age?: number;
+  /** out of the view and not drawn */
+  unseen?: boolean;
   /** home key -> UTC day of this walker's last visit there */
   visited?: Map<string, number>;
 };
@@ -342,9 +366,69 @@ export class Walkers {
       const door = block as Tile & { type: string; rot?: number };
       if (added) this.doorways.add({ x: door.x, y: door.y, z: door.z, rot: door.rot ?? 0 });
       else for (const d of this.doorways) if (d.x === door.x && d.y === door.y && d.z === door.z) this.doorways.delete(d);
-    } else if (block.type !== "bench" && !doors.has(block.type) &&
+    } else if (block.type !== "bench" && !isRoadway(block.type) &&
       (this.dirty || !this.tiles.size || !walkable.has(at(block.x, block.y - 1, block.z)?.type ?? ""))) return;
     this.dirty = true;
+  }
+
+  private camera?: THREE.OrthographicCamera;
+  private gather = 0;
+  private readonly spot = new THREE.Vector3();
+  /** D225: the view: the people without a home walk where it is, and whoever is out of it is not drawn */
+  setView(camera: THREE.OrthographicCamera) {
+    this.camera = camera;
+  }
+  /** how far a place is from the middle of the view: 1 at its edge */
+  private reach(x: number, y: number, z: number): number {
+    const p = this.spot.set(x, y + 0.4, z).project(this.camera!);
+    return Math.max(Math.abs(p.x), Math.abs(p.y));
+  }
+  private readonly shown = (t: Tile): boolean => this.reach(t.x, t.y, t.z) < 0.95;
+
+  /**
+   * D225: people without a home who have been out of the view for a while come back into it: from a pavement just beyond its edge, so they walk
+   * in; where no pavement leads into the view, on one inside it. Never more of them than the pavement in view has room for. Their number in
+   * the world does not change: before, they walked about the whole loaded map, mostly where nobody was looking.
+   */
+  private bring(dt: number): void {
+    if (!this.camera || this.camera.zoom < GATHER_ZOOM) return;
+    let inside = 0;
+    const lost: Person[] = [];
+    for (const p of this.people) {
+      const reach = this.reach(worldX(p), p.from.y, worldZ(p));
+      if (reach < 1.05) {
+        p.away = 0;
+        inside++;
+      } else if (!p.home && !p.gesture && (p.away = (p.away ?? 0) + dt) > (reach < NEAR_EDGE ? NEAR_EDGE_S : AWAY_S)) lost.push(p);
+    }
+    this.gather -= dt;
+    if (!lost.length || this.gather > 0) return;
+    this.gather = 0.5;
+    const edge: Path[] = [], middle: Path[] = [];
+    for (const t of this.paths.values()) {
+      if (!t.neighbours.length || t.bypass) continue;
+      const r = this.reach(t.x, t.y, t.z);
+      if (r < 0.95) middle.push(t);
+      else if (r > 1.05 && r < 1.3) edge.push(t);
+    }
+    const inward = (t: Path) => t.neighbours.reduce((a, b) => (this.reach(b.x, b.y, b.z) < this.reach(a.x, a.y, a.z) ? b : a));
+    const ways = edge.filter((t) => { const n = inward(t); return this.reach(n.x, n.y, n.z) < this.reach(t.x, t.y, t.z) - 0.005; });
+    const room = Math.max(2, Math.floor(middle.length / TILES_PER_PERSON)) - inside;
+    // a few at a time, so a crowd does not march in as one
+    for (const p of lost.slice(0, Math.min(3, room))) {
+      if (!middle.length) return;
+      const free = (ways.length ? ways : middle).filter((t) => !this.people.some((o) => o.from === t));
+      if (!free.length) return;
+      const from = pick(free);
+      p.from = from;
+      p.to = ways.length ? inward(from) : pick(from.neighbours);
+      p.route = p.turn = undefined;
+      p.progress = p.away = 0;
+      p.age = ways.length ? undefined : 0;
+      p.heading = NaN;
+      p.offsetX = laneX(p);
+      p.offsetZ = laneZ(p);
+    }
   }
 
   /** the finished homes in view that passing walkers may visit */
@@ -599,6 +683,7 @@ export class Walkers {
   step(dt: number, paint = false) {
     const mesh = this.mesh;
     if (!mesh?.count || !this.group.visible && !paint) return;
+    if (dt > 0) this.bring(dt);
     const pose = this.pose;
     let index = 0;
     let glyphCount = 0;
@@ -638,14 +723,15 @@ export class Walkers {
             p.turn = undefined;
             p.progress = 0;
           }
-        } else p.progress += dt * p.speed;
+        } else p.progress += dt * p.speed / Math.hypot(p.to.x - p.from.x, p.to.z - p.from.z);
+        if (p.age !== undefined && (p.age += dt) > 0.5) p.age = undefined;
       }
       if (p.progress >= 1) {
         p.progress--;
         const recent = (p.recent ??= []);
         recent.push(keyOf(p.to));
         if (recent.length > 14) recent.shift();
-        if (!p.route?.length) p.route = planWalk(p.to, p.from, recent, p.home);
+        if (!p.route?.length) p.route = planWalk(p.to, p.from, recent, p.home, this.camera && !p.home ? this.shown : undefined);
         const next = p.route.pop() ?? p.from;
         p.offsetX = arriveX(p);
         p.offsetZ = arriveZ(p);
@@ -667,6 +753,14 @@ export class Walkers {
       }
     }
     for (const p of this.people) {
+      // out of the view: the walk goes on, the picture of about twenty boxes is put away once and not made again until it is needed
+      if (!paint && this.camera && this.reach(worldX(p), p.from.y, worldZ(p)) > 1.25) {
+        if (!p.unseen) for (let i = 0; i < parts; i++) mesh.setMatrixAt(index + i, nowhere);
+        p.unseen = true;
+        index += parts;
+        continue;
+      }
+      p.unseen = false;
       const dx = p.to.x - p.from.x, dz = p.to.z - p.from.z;
       const remaining = p.duration - p.elapsed;
       const edge = Math.min(p.elapsed, remaining);
@@ -698,6 +792,7 @@ export class Walkers {
         visit ? visit.z : THREE.MathUtils.lerp(worldZ(p), p.targetZ, reach));
       // inside the home: nothing of the walker is seen until it steps out again
       if (visit?.hidden) this.root.scale(this.size.setScalar(0.001));
+      else if (p.age !== undefined) this.root.scale(this.size.setScalar(Math.max(0.01, Math.min(1, p.age * 2))));
       const phase = p.gesture ? p.elapsed / p.duration : 0;
       if (p.gesture === "letter") {
         let glyph = this.glyphs[glyphCount];

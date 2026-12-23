@@ -186,9 +186,9 @@ describe("what a bulk removal leaves alone (D209)", () => {
     // somebody's building two wide and three high; the guest puts a block on each top, and one more on top of that
     for (const x of [5, 6]) for (const y of [1, 2, 3, 4]) if (x === 6 || y < 4) expect((await build(app, clock, other, x, y, 5, "red_brick")).status).toBe(201);
     // building on somebody else's block costs twice the price
-    const twice = { price: 2 * (blockType("grass")?.cost ?? 10) };
-    expect((await build(app, clock, g, 5, 4, 5, "grass", twice)).status).toBe(201);
-    expect((await build(app, clock, g, 5, 5, 5, "grass")).status).toBe(201);
+    const twice = { price: 2 * (blockType("yellow_brick")?.cost ?? 10) };
+    expect((await build(app, clock, g, 5, 4, 5, "yellow_brick", twice)).status).toBe(201);
+    expect((await build(app, clock, g, 5, 5, 5, "yellow_brick")).status).toBe(201);
     // the block under it and the wall beside it (which stands on its own) never keep it
     expect((await raw(app, "POST", "/api/v1/world/admin/clear-blocks", { jar: boss.jar, body: { userId: g.id } })).body).toMatchObject({ removed: 2, kept: 0 });
     expect((await db.prepare("SELECT COUNT(*) AS c FROM world_blocks WHERE x IN (5, 6) AND z = 5 AND y > 0").first<{ c: number }>())!.c).toBe(7);
@@ -413,14 +413,17 @@ describe("community ideas (D211)", () => {
     // the page learns of the locked building (it keeps sketches and plans off it)
     expect(listed.finished).toEqual([{ id: "lighthouse", x: O.x, z: O.z }]);
     expect(await blockAt(last.x, last.y, last.z)).not.toBeNull();
-    // the finished building is locked like a finished monument: no change of its blocks, an administrator's included
+    // the finished building is locked like a finished monument: only an administrator in admin mode changes it (D228)
     expect((await build(app, clock, a, O.x + 2, 1, O.z + 1, "stone_bricks")).body.error.code).toBe("ZONE_RESERVED");
     const first = blocks[blocks.length - 2]!;
     const target = (await db.prepare("SELECT id FROM world_blocks WHERE x = ?1 AND y = ?2 AND z = ?3").bind(first.x, first.y, first.z).first<{ id: number }>())!;
     const boss = await player(app, clock, "boss@example.test");
     await makeAdmin(boss.id);
     const gone = await raw(app, "POST", "/api/v1/world/destroy", { jar: boss.jar, body: { requestId: nextId(), blockId: target.id, x: first.x, y: first.y, z: first.z, price: 50, admin: true } });
-    expect(gone.body.error.code).toBe("ZONE_RESERVED");
+    expect(gone.status).toBe(201);
+    expect((await build(app, clock, a, first.x, first.y, first.z, first.type)).body.error.code).toBe("ZONE_RESERVED");
+    // the mode is asked for, not assumed: without it the administrator is refused like anybody
+    expect((await build(app, clock, boss, O.x + 2, 1, O.z + 1, "stone_bricks")).body.error.code).toBe("ZONE_RESERVED");
     // the land round it is ordinary again: built on, and shore added beside it
     const columns = new Set(LIGHTHOUSE.blocks.map((b) => `${b.x},${b.z}`));
     const free = LIGHTHOUSE.island.find((l) => !columns.has(`${l.x},${l.z}`) && Math.abs(l.x) > 9)!;
