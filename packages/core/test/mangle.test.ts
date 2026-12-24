@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { issuedTrainingTargets, isKeyLetter, lessonText, mangleTokens, numberText, trainingConfiguration, validateCompletion, xpWordErrors, type KeyToken } from "../src/index.js";
+import { issuedTrainingTargets, isKeyLetter, lessonMarks, lessonText, mangleTokens, numberText, trainingConfiguration, validateCompletion, xpWordErrors, type KeyToken } from "../src/index.js";
 
 const words: KeyToken[] = ["alpha", "bravo", "delta", "gamma"].map((text) => ({ text, kind: "word" }));
 const seeded = (seed: number) => () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
@@ -27,9 +27,34 @@ describe("capital letters and punctuation", () => {
     for (let round = 0; round < 200; round++) {
       for (const t of mangleTokens(words, 0, 1, random)) {
         // a hyphen takes the next word; the last word has none to take
-        expect(t.text).toMatch(/^([a-z]+[,.!?;:]|'[a-z]+'|"[a-z]+"|[a-z]+-[a-z]+|gamma)$/);
+        expect(t.text).toMatch(/^([a-z]+[,.!?;:%*]|[@#$~^][a-z]+|'[a-z]+'|"[a-z]+"|`[a-z]+`|\([a-z]+\)|\[[a-z]+\]|\{[a-z]+\}|<[a-z]+>|[a-z]+[-/\\|_+=&][a-z]+|gamma)$/);
       }
     }
+  });
+
+  it("asks for every mark of the language's keyboard and for no other", () => {
+    const seen = { en: new Set<string>(), ru: new Set<string>(), es: new Set<string>() };
+    for (const [lang, text] of [["en", "alpha"], ["ru", "слово"], ["es", "señal"]] as const) {
+      const tokens: KeyToken[] = Array.from({ length: 40 }, () => ({ text, kind: "word" }));
+      const random = seeded(17);
+      for (let round = 0; round < 200; round++) for (const t of mangleTokens(tokens, 0, 1, random, 0, lang)) for (const ch of t.text) if (!text.includes(ch)) seen[lang].add(ch);
+      expect([...seen[lang]].sort()).toEqual(lessonMarks(lang).sort());
+    }
+    // all 32 symbols of the US keyboard; the hyphen and the quotes everywhere, but no apostrophe in Russian
+    expect(seen.en.size).toBe(32);
+    expect(["-", '"', "(", ")", "№", "%", "*", "/", "\\", "_", "+", "="].filter((ch) => !seen.ru.has(ch))).toEqual([]);
+    expect(seen.ru.has("'") || seen.ru.has("@")).toBe(false);
+    expect(["¿", "¡", "'", '"', "-", "@", "{"].filter((ch) => !seen.es.has(ch))).toEqual([]);
+  });
+
+  it("asks for a mark about as often as ordinary writing does", () => {
+    const random = seeded(23);
+    const counts = new Map<string, number>();
+    for (let round = 0; round < 5000; round++) for (const t of mangleTokens(words, 0, 1, random)) for (const ch of new Set(t.text.replace(/[a-z]/g, ""))) counts.set(ch, (counts.get(ch) ?? 0) + 1);
+    const n = (ch: string) => counts.get(ch) ?? 0;
+    expect(n(",")).toBeGreaterThan(2 * n("?"));
+    for (const common of ["!", "?"]) for (const rare of ["^", "#", "~", "|"]) expect(n(common)).toBeGreaterThan(5 * n(rare));
+    expect(n("^")).toBeGreaterThan(0);
   });
 
   it("accepts an honest result of a mangled text and refuses a capital or a mark reported as a key or a pair", () => {

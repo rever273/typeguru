@@ -98,10 +98,12 @@ export function RecommendationDialog({ offer, continuePractice, customize }: { o
 const levelIcons = { starting: "pi-play", learning: "pi-book", intermediate: "pi-chart-line", experienced: "pi-star", advanced: "pi-trophy" } as const;
 
 /** a WPM range of the guide, in the chosen unit */
-const range = ([from, to]: readonly [number, number | null], unit: SpeedUnit) => {
+const range = ([from, to]: readonly [number, number], unit: SpeedUnit) => {
   const v = (wpm: number) => fmtSpeed(wpm * 5, unit, false);
-  return to === null ? `${v(from)}+` : `${v(from)}–${v(to)}`;
+  return `${v(from)}–${v(to)}`;
 };
+/** the last row, to show where the scale ends: above the highest target a person can set, so it has none and advises nothing */
+const FASTEST_WPM = [150, 200] as const;
 
 export function TrainingHelp({ complete, close }: { complete: boolean; close: () => void }) {
   const { t } = useTranslation();
@@ -122,7 +124,27 @@ export function TrainingHelp({ complete, close }: { complete: boolean; close: ()
         <th scope="col"><i className="pi pi-flag" aria-hidden="true" /> {t("settings.goal")}<small>{U}</small></th></tr></thead>
         <tbody>{TRAINING_SPEED_GUIDE.map((example) => <tr key={example.label}>
           <th scope="row" className="training-level"><i className={`pi ${levelIcons[example.label]}`} aria-hidden="true" /> {t(`training.${example.label}`)}</th>
-          <td className="c">{range(example.speed, unit)}</td>{!complete && <td className="c">{range(example.unlock, unit)}</td>}<td className="c">{range(example.goal, unit)}</td></tr>)}</tbody></table>
+          <td className="c">{range(example.speed, unit)}</td>{!complete && <td className="c">{range(example.unlock, unit)}</td>}<td className="c">{range(example.goal, unit)}</td></tr>)}
+          <tr>
+            <th scope="row" className="training-level"><i className="pi pi-crown" aria-hidden="true" /> {t("training.fastest")}</th>
+            <td className="c">{range(FASTEST_WPM, unit)}</td>{!complete && <td className="c">—</td>}<td className="c">—</td>
+          </tr></tbody></table>
     </div>
+  </TrainingDialog>;
+}
+
+/** what the sliders of the lesson text do, and that the test does not use them (D245) */
+export function LessonTextHelp({ close }: { close: () => void }) {
+  const { t } = useTranslation();
+  const row = (icon: string, name: string, text: string) => <li><i className={`pi ${icon}`} aria-hidden="true" /><span><b>{name}.</b> {text}</span></li>;
+  return <TrainingDialog title={t("settings.textHelpTitle")} close={close}>
+    <p>{t("settings.textHelpPractice")}</p>
+    <ul className="training-help-list">
+      {row("pi-plus-circle", t("settings.words"), t("settings.textHelpWords"))}
+      {row("pi-arrow-up", t("settings.capitals"), t("settings.textHelpCapitals"))}
+      {row("pi-exclamation-circle", t("settings.punctuation"), t("settings.textHelpPunctuation"))}
+      {row("pi-hashtag", t("settings.numbers"), t("settings.textHelpNumbers"))}
+    </ul>
+    <p className="muted small">{t("settings.textHelpCounts")}</p>
   </TrainingDialog>;
 }

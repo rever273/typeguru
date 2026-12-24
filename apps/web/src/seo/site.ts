@@ -120,6 +120,15 @@ export function homePage(template: string, lang: SiteLanguage, texts: PageTexts,
   return put(html, /<div id="root"><\/div>/, `<div id="root">${headerSpace}<main class="shell">${practiceMarkup}</main><footer class="site-footer">${aboutHtml(texts.about)}<div class="footer-links">${blog ? `<a href="${blogLink}">${escape(texts.footer.blog)}</a>` : ""}</div></footer></div>`);
 }
 
+/**
+ * a personal page (PERSONAL_PAGES), which search engines must not keep: "noindex" in place of the canonical link to the home page, as the two
+ * together contradict each other. robots.txt must leave these addresses open, or the crawler never sees the tag.
+ */
+export const PERSONAL_PAGES: readonly string[] = ["/stats", "/settings", "/login"];
+export function personalPage(template: string): string {
+  return put(template, /<link rel="canonical" href="[^"]*" \/>/, '<meta name="robots" content="noindex" />');
+}
+
 /** a page with its own title and address but no prerendered text (privacy, terms, licences) */
 export function plainPage(template: string, path: string, title: string, description: string): string {
   return head(template, title, description, path);

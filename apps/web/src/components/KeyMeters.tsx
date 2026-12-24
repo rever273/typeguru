@@ -115,6 +115,20 @@ export function SpeedMeter({ cpm, targetCpm, goalCpm, max, unit, label, showTarg
   );
 }
 
+/** a test under way against the personal best: the tick is the best, the fill turns green once it is passed; without a best the bar is empty */
+export function BestMeter({ cpm, bestCpm, unit, label }: { cpm: number; bestCpm: number | null; unit: SpeedUnit; label: string }) {
+  if (bestCpm === null) return <Meter max={1} fills={[]} marks={[]} label={`${label}: ${fmtSpeed(cpm, unit)}`} />;
+  const best = `${i18n.t("test.best")} ${fmtSpeed(bestCpm, unit)}`;
+  return (
+    <Meter
+      max={Math.max(bestCpm * 1.25, cpm)}
+      fills={[{ from: 0, to: cpm, color: cpm > bestCpm ? "hsl(125 60% 42%)" : "hsl(48 90% 50%)" }]}
+      marks={[{ at: bestCpm, kind: "goal", title: best }]}
+      label={`${label}: ${fmtSpeed(cpm, unit)}. ${best}`}
+    />
+  );
+}
+
 /** `rate`, `limit` and `max` are shares (0.05 = 5%); the bar starts at 0% wrong (the aim) and the tick is the limit from Settings */
 export function ErrorMeter({ rate, limit, max, label }: { rate: number; limit: number; max: number; label: string }) {
   const scale = Math.max(max, limit, rate, 1e-9);

@@ -148,6 +148,8 @@ describe("TG_013 stage 11: the practice figures", () => {
     await db.prepare("INSERT OR REPLACE INTO site_stats(day, chars, lessons) VALUES ('total', 9007199254, 123456789)").run();
     const s = (await tower(app)).body.summary;
     expect(s).toMatchObject({ charsToday: 0, charsTotal: 9007199254, lessonsToday: 0 });
+    // the bar above the world shows the same number (D235)
+    expect((await raw(app, "GET", "/api/v1/world/state")).body.figures.typed).toBe(9007199254);
   });
 
   it("the read costs two primary-key rows once the site is chosen", async () => {

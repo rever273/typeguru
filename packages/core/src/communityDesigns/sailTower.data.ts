@@ -1,7 +1,7 @@
 /**
  * The abandoned building round (-13, -36): what stood there on 2026-12-22, read from the public world (columns x -21..-6, z -43..-29), relative
  * to the centre column. Each entry: [x, y, z, type index, turn]; y = 0 is its land. The blueprint keeps every block above the ground as it
- * is, so they count as placed from the start.
+ * is, so they count as placed from the start. The paving at (-8, 1, 4) was taken away by the owner on 2026-12-24 for the foot of the outer stair (D240).
  */
 export const SAIL_TYPES = ["sand","grass","concrete","concrete_panel","birch_tree","sidewalk","glass_pane","slate_floor","paving_grey","oak_tree","cherry_tree"] as const;
 export const SAIL_STANDING: ReadonlyArray<readonly [number, number, number, number, number]> = [
@@ -21,7 +21,7 @@ export const SAIL_STANDING: ReadonlyArray<readonly [number, number, number, numb
   [-7,1,2,2,0],[-6,1,2,5,2],[-5,1,2,7,0],[-4,1,2,7,0],[-3,1,2,7,0],[-2,1,2,7,0],[-1,1,2,7,0],[0,1,2,7,0],[1,1,2,7,0],
   [2,1,2,7,0],[3,1,2,5,2],[4,1,2,3,0],[5,1,2,3,0],[6,1,2,2,0],[7,1,2,10,0],[-8,1,3,8,1],[-7,1,3,2,0],[-6,1,3,5,2],
   [-5,1,3,5,2],[-4,1,3,5,2],[-3,1,3,5,2],[-2,1,3,5,2],[-1,1,3,5,2],[0,1,3,5,2],[1,1,3,5,2],[2,1,3,5,2],[3,1,3,5,2],
-  [4,1,3,3,0],[5,1,3,3,0],[6,1,3,2,0],[7,1,3,10,0],[-8,1,4,8,1],[-6,1,4,2,0],[-5,1,4,5,2],[-4,1,4,3,0],[-3,1,4,3,0],
+  [4,1,3,3,0],[5,1,3,3,0],[6,1,3,2,0],[7,1,3,10,0],[-6,1,4,2,0],[-5,1,4,5,2],[-4,1,4,3,0],[-3,1,4,3,0],
   [-2,1,4,3,0],[-1,1,4,3,0],[0,1,4,3,0],[1,1,4,3,0],[2,1,4,3,0],[3,1,4,3,0],[4,1,4,3,0],[5,1,4,3,0],[6,1,4,2,0],
   [7,1,4,9,0],[-8,1,5,8,1],[-6,1,5,2,0],[-5,1,5,3,0],[-4,1,5,3,0],[-3,1,5,3,0],[-2,1,5,3,0],[-1,1,5,3,0],[0,1,5,3,0],
   [1,1,5,3,0],[2,1,5,3,0],[3,1,5,3,0],[4,1,5,3,0],[5,1,5,3,0],[6,1,5,2,0],[7,1,5,9,0],[-8,1,6,8,1],[-6,1,6,3,0],

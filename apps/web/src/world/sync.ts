@@ -99,6 +99,8 @@ export class WorldSync {
    * this build fail); a snapshot keeps them.
    */
   private readonly pending = new Map<number, SyncBlock>();
+  /** blocks that came back (a refused removal) while an own build is shown in their place: drawn again if that build is refused */
+  private readonly covered = new Map<number, SyncBlock>();
   /** the key each tile was last read under (what `warm` is given on the next visit) */
   private readonly tileKeys = new Map<string, string>();
   /** chunks drawn from the browser's own copy of a tile (its key), not known to be current yet: the next `ensure` settles them */
@@ -187,7 +189,15 @@ export class WorldSync {
   }
   /** the server answered (either way): the shown-early block goes; a confirmed build is then applied with its real id */
   dropPending(id: number): void {
-    if (this.pending.delete(id)) this.sink.remove(id);
+    const at = this.pending.get(id);
+    if (!at) return;
+    this.pending.delete(id);
+    this.sink.remove(id);
+    for (const b of this.covered.values()) {
+      if (b.x !== at.x || b.y !== at.y || b.z !== at.z || !slotsClash(b, at)) continue;
+      this.covered.delete(b.id);
+      this.reveal(b);
+    }
   }
   /** D154: only a pending block in the same place of the cell (decor on another wall stays) */
   private dropPendingAt(at: SyncBlock): void {
@@ -202,7 +212,11 @@ export class WorldSync {
   /** brings a hidden block back, unless it was removed meanwhile or its chunk is no longer loaded */
   unhide(b: SyncBlock): void {
     if (!this.hidden.delete(b.id)) return;
-    if (!this.removed.has(b.id) && this.isLoaded(chunkOf(b.x), chunkOf(b.z))) this.sink.add(b);
+    for (const p of this.pending.values()) if (p.x === b.x && p.y === b.y && p.z === b.z && slotsClash(p, b)) return void this.covered.set(b.id, b);
+    this.reveal(b);
+  }
+  private reveal(b: SyncBlock): void {
+    if (!this.removed.has(b.id) && !this.hidden.has(b.id) && this.isLoaded(chunkOf(b.x), chunkOf(b.z))) this.sink.add(b);
   }
   /** the removal went through: the block is gone for good */
   forget(id: number): void {

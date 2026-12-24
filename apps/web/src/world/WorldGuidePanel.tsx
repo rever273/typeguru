@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { GUIDE_MODES, paletteChoices, type GuideMode, type GuideView } from './guide';
+import { GUIDE_MODES, paletteChoices, type GuideMode, type GuideView, type NextStep } from './guide';
 import type { TryPlan } from './homeFit';
 import { wheelLayer } from './wheelGuard';
+import { NextStepLine } from './nextBlocks';
 
 /**
  * TG_013 stage 5: the building guide's panel. One collapsible, dismissible box: progress by phase, what to place next and why something
@@ -12,6 +13,9 @@ export function WorldGuidePanel({
     plan,
     basePlan,
     view,
+    next,
+    turn,
+    onAnother,
     mode,
     collapsed,
     home,
@@ -35,6 +39,10 @@ export function WorldGuidePanel({
     /** the plan before the palette: its materials are the choices (a swapped one keeps its original row) */
     basePlan?: TryPlan;
     view: GuideView;
+    /** the step shown: one of the view's choices, the `turn`-th of them, or its only step */
+    next: NextStep;
+    turn: number;
+    onAnother: () => void;
     mode: GuideMode;
     collapsed: boolean;
     /** the guide of the account's own home: it cannot be closed (it is hidden instead) and the server holds the count */
@@ -60,7 +68,7 @@ export function WorldGuidePanel({
 }) {
     const { t } = useTranslation();
     const n = (v: number) => v.toLocaleString();
-    const { phases, report, next } = view;
+    const { phases, report } = view;
     /** a material name that searches the palette for itself on a click */
     const copyMaterial = (label: string) => <button type="button" className="world-guide-material" title={t('world.guide.findMaterial')} onClick={() => onMaterial(label)} />;
     const phaseRow = (key: 'land' | 'structure' | 'planting') => {
@@ -121,17 +129,17 @@ export function WorldGuidePanel({
                     {home && phases.planting.total > 0 && phases.structure.done < phases.structure.total && (
                         <p className="muted world-guide-note">{t('world.guide.plantLocked', { n: phases.structure.total - phases.structure.done })}</p>
                     )}
-                    <p className="world-guide-next" role="status" aria-live="polite">
-                        <strong>{t('world.guide.next')}</strong>{' '}
+                    <NextStepLine
+                        at={turn}
+                        count={next.kind === 'block' ? view.choices.length : 0}
+                        onNext={onAnother}
+                        onShow={'x' in next && next.kind !== 'loading' ? onShow : undefined}
+                        material={next.kind === 'block' ? name(next.type) : undefined}
+                        onMaterial={onMaterial}
+                    >
                         {next.kind === 'land' && t('world.guide.nextLand', { x: next.x, z: next.z })}
                         {next.kind === 'reach' && t('world.guide.nextReach')}
-                        {next.kind === 'block' && (
-                            <Trans
-                                i18nKey="world.guide.nextBlock"
-                                values={{ name: name(next.type), x: next.x, y: next.y, z: next.z }}
-                                components={{ material: copyMaterial(name(next.type)) }}
-                            />
-                        )}
+                        {next.kind === 'block' && t('world.guide.nextPlace', { x: next.x, y: next.y, z: next.z })}
                         {next.kind === 'loading' && '…'}
                         {next.kind === 'blocked' && <>
                             <Trans
@@ -143,15 +151,7 @@ export function WorldGuidePanel({
                         </>}
                         {next.kind === 'tree' && t('world.guide.nextTree')}
                         {next.kind === 'done' && t('world.guide.nextDone')}
-                        {('x' in next) && next.kind !== 'loading' && (
-                            <>
-                                {' '}
-                                <button type="button" className="btn" onClick={onShow}>
-                                    {t('world.guide.show')}
-                                </button>
-                            </>
-                        )}
-                    </p>
+                    </NextStepLine>
                     {next.kind === 'tree' && extra}
                     {next.kind === 'block' && next.options.length > 1 && (
                         <p className="muted world-guide-note">{t('world.guide.options', { list: next.options.slice(0, 6).map(name).join(', ') })}</p>

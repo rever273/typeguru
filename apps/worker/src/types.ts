@@ -1,3 +1,4 @@
+import type { BookFiles } from "./books.js";
 import type { Auth } from "./auth.js";
 import type { Env } from "./env.js";
 import type { MergeTuning } from "./merge.js";
@@ -33,6 +34,10 @@ export interface Deps {
   topCache?: TopCache;
   /** the cache of TypeWorld tiles (default: the Cache API) */
   tileCache?: TileCache;
+  /** waits between the changes of a page that was closed (tests move their clock on instead) */
+  pause: (ms: number) => Promise<void>;
+  /** the books of the Test mode (default: the site's static files) */
+  books: BookFiles;
 }
 
 export type AppEnv = { Bindings: Env; Variables: { store: Store; auth: () => Auth; deps: Deps; mergeBusy?: boolean; lessonSaveStage?: "body" | "timezone" | "lookup" | "rebuild" | "validation" | "report" | "write" | "write-readback" | "replay" } };

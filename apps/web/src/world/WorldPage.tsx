@@ -54,7 +54,7 @@ import { centreOf, evaluateFit, homeTry, ideaTry, liftOf, standLevel, type FitRe
 import { WorldTryPanel } from './WorldTryPanel';
 import { WorldGuidePanel } from './WorldGuidePanel';
 import { CommunityCard, WorldCommunityPanel, useCommunityIdea } from './WorldCommunity';
-import { inClosedZone, inCommunityNoGo, setClosedZones } from './communityView';
+import { inShared, setSharedLand } from './communityView';
 import { OFFER_HOME } from '../components/worldInvites';
 import { useIdeasNotice, previewIdeas } from './worldNotices';
 import { WorldLostNotice } from './WorldLostNotice';
@@ -73,10 +73,12 @@ import type { DropHome } from './letterDrops';
 import { TREE_CLEAR_HEIGHT, type TreeSpecies } from '@typeguru/core';
 import { applyPalette, guideView, type GuideMode, type GuideProject, type GuideView } from './guide';
 import { WorldMiniMap } from './WorldMiniMap';
+import { useNextChoice } from './nextBlocks';
 import { buildReport, RequestLog } from './perfReport';
 import { WorldReport } from './WorldReport';
 import { visitDay } from './walkers';
 import { PreviewHome, type HoverLine, type LiveView, type Mode, type Target, type Notice, CAMERA_KEY, TILES_KEY, HOME_AT_KEY, HOME_TILES_KEY, OPENING_MS, RECENT_KEY, DESTROY_KEY, DRAG_KEY, SOUND_KEY, QUALITY_KEY, DEBUG_PANEL, sameValue, ADMIN_KEY, ALBUM_HINT_PREFIX, ALBUM_HINT_MS, INVITE_KEY, DRAFT_KEY, TRY_KEY, GUIDE_KEY, GUIDE_HOME_KEY, GUIDE_BACK_KEY, ENTRY_KEY, type TryTarget, MAP_KEY, store, requestId, seedOf, SUB_ORDER, HELP_MOUSE, HELP_TOUCH, EMPTY_WALLET, NO_PROGRESS } from './worldPageConfig';
+import { nextIcon, type IconWish } from './iconOrder';
 import { centreOfPlot, earlyOpening, goCoast, goHome, homeAnswer, openingView, savedTurn } from './worldCamera';
 import { toolOf, toolPress, worldKey } from './worldKeys';
 import { WorldBar } from './WorldBar';
@@ -211,7 +213,10 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const [touch] = useState(isTouchDevice);
     const [warnDestroy, setWarnDestroy] = useState(false);
     const [paletteOpen, setPaletteOpen] = useState(true);
-    const iconPriority = useRef<string[]>([]);
+    const iconWish = useRef<IconWish>({ first: [], list: [] });
+    /** the block cards on the screen now: their pictures are drawn first */
+    const cardsInView = useRef(new Set<string>());
+    const gridRef = useRef<HTMLDivElement>(null);
     const wakeIcons = useRef<() => void>(() => {});
     // the main button moves the view; while this is on, it turns the view (D127)
     const [dragRotate, setDragRotate] = useState(() => store.get<boolean>(DRAG_KEY, false));
@@ -397,6 +402,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const completedProjects = useRef(new Map<number, { project: GuideProject; expires: number }>());
     const restoreProject = useRef<(id: number) => void>(() => {});
     const [guideSeen, setGuideSeen] = useState<GuideView | null>(null);
+    const guideChoice = useNextChoice(guideSeen?.choices ?? []);
     const [milestone, setMilestone] = useState(false);
     const ordinaryGuide = projects.active === null ? null : projects.items[projects.active] ?? null;
     const guidedHome = home && (home.status === 'pending' || home.status === 'building') && home.recipe && !home.expired && !ordinaryGuide && !homeGuide.hidden ? home : null;
@@ -1052,7 +1058,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 iconTimer = setTimeout(next, 120);
                 return;
             }
-            const id = iconPriority.current.find((candidate) => remaining.has(candidate));
+            const wanted = () => nextIcon(iconWish.current, cardsInView.current, remaining);
+            const id = wanted();
             if (!id) {
                 if (madeCount) {
                     const batch = made;
@@ -1065,13 +1072,15 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             remaining.delete(id);
             made[id] = engine.icon(id);
             madeCount++;
-            if (madeCount === 4 || !iconPriority.current.some((candidate) => remaining.has(candidate))) {
+            const more = wanted();
+            // four at a time, and at once when the screen has all of its own
+            if (madeCount === 4 || !more || (cardsInView.current.has(id) && !cardsInView.current.has(more))) {
                 const batch = made;
                 made = {};
                 madeCount = 0;
                 setIcons((m) => ({ ...m, ...batch }));
             }
-            if (iconPriority.current.some((candidate) => remaining.has(candidate))) iconTimer = setTimeout(next, 0);
+            if (more) iconTimer = setTimeout(next, 0);
         };
         const wake = () => { if (!closed && !iconTimer) iconTimer = setTimeout(next, 0); };
         wakeIcons.current = wake;
@@ -1161,7 +1170,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const lastHover = useRef<Hover>(null);
     const shiftRef = useRef(false);
     const onHover = useRef<(h: Hover, at?: { x: number; y: number }, tree?: {x: number; z: number}) => void>(() => {});
-    const { act, isMine, pendingDestroy, placeTag, preview, takeBack, takeBackRef, targetOf, undo } = useWorldChanges({
+    const { act, isMine, placeTag, preview, takeBack, takeBackRef, targetOf, undo } = useWorldChanges({
         albumHaveRef, applyServer, cursor, daily, dismissInvite, engineRef, fmt, guidePlan, home, inFlight, infosRef, inviteDismissed, lastHover, live, lockOf, mine, onHover, ordinaryGuide, owed, plotTrees, projectBuild, rareShort, refreshOwnLetters, refreshPlots, restoreProject, seq, serverWallet, setAlbumHave, setEditedWorld, setFirstBlock, setHome, setHoverLine, setPriceTag, setRecent, setState, setWarnDestroy, shiftRef, show, showBalance, soundRef, syncRef, tryTarget,
     });
 
@@ -1274,7 +1283,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 if (off) return;
                 outlined = active;
                 reservedRuns.current = land.runs;
-                setClosedZones(land.zones ?? []);
+                setSharedLand(land);
                 engineRef.current?.setReserved(land.runs);
                 engineRef.current?.constructionFromNewest();
             } catch { /* retry on the next refresh */ }
@@ -1456,8 +1465,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         return () => clearTimeout(timer);
     }, [tipId, infos]);
 
-    // D211: no home, building or sketch goes on a monument's land or zone, the island of a community idea being built, or a finished one's columns
-    const noGo = (x: number, z: number) => Boolean(engineRef.current?.isReserved(x, z)) || inCommunityNoGo(x, z) || inClosedZone(x, z);
+    // D211, D237: no home, building or sketch goes on what the shared buildings keep
+    const noGo = inShared;
     const fitAt = (anchor: PlanAnchor) => {
         const engine = engineRef.current;
         if (!engine || !tryPlan) return null;
@@ -1507,7 +1516,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         },
         decorRots: engine.decorRots,
         ground: (x, z) => Boolean(blockType(engine.blockAt(x, 0, z)?.type ?? '')?.terrain),
-        reserved: (x, z) => engine.isReserved(x, z) || inCommunityNoGo(x, z) || inClosedZone(x, z),
+        reserved: inShared,
         known: (x, z) => syncRef.current?.isLoaded(chunkOf(x), chunkOf(z)) ?? false,
     });
     useEffect(() => {
@@ -1515,7 +1524,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         const reconcile = () => {
             const engine = engineRef.current;
             const book = projectsNow.current;
-            if (!engine || inFlight.current.size || pendingDestroy.current) return;
+            if (!engine || inFlight.current.size) return;
             const world = guideWorld(engine);
             const active = book.active === null ? null : book.items[book.active];
             const items = book.items.filter((project, index) => {
@@ -1561,7 +1570,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             const world = guideWorld(engine);
             const view = guideView(guidePlan, guideAnchor, world, balanceNow, guideMode, guideLayer);
             const next = view.next;
-            if (next.kind === 'done' && ordinaryGuide && projects.active !== null && !inFlight.current.size && !pendingDestroy.current) {
+            if (next.kind === 'done' && ordinaryGuide && projects.active !== null && !inFlight.current.size) {
                 finished = true;
                 const last = projectBuild.current;
                 projectBuild.current = null;
@@ -1590,7 +1599,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                 : view;
             previousBlocked = next.kind === 'blocked' ? next : null;
             setGuideSeen((prev) => (sameValue(prev, display) ? prev : display));
-            engine.setPlanGhost({ blocks: view.ghost, marks: [], tone: 'ok' });
+            // one layer may be shown alone: the tile under its furniture is then found in the whole plan
+            const planned = new Map(view.report.ghost.map((b) => [`${b.x},${b.y},${b.z}`, b.type]));
+            engine.setPlanGhost({ blocks: view.ghost, marks: [], tone: 'ok', wants: (x, y, z) => planned.get(`${x},${y},${z}`) });
             engine.setWrongBlocks(view.report.wrong);
             // the yard cells a tree could stand in: ground, nothing in the reserved column (read from the loaded chunks)
             if (!ordinaryGuide && guidePlan.treeCells.length) {
@@ -1682,8 +1693,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         engine?.setView({ x: w.x, z: w.z });
         engine?.flash({ x: w.x, y: w.y, z: w.z });
     };
+    const guideNext = guideSeen?.next.kind === 'block' ? (guideChoice.chosen ?? guideSeen.next) : guideSeen?.next;
     const showNext = () => {
-        const nx = guideSeen?.next;
+        const nx = guideNext;
         if (!nx || !('x' in nx)) return;
         const engine = engineRef.current;
         engine?.setView({ x: nx.x, z: nx.z });
@@ -1872,12 +1884,30 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
             .sort((x, y) => tabs.indexOf(x[0].tab) - tabs.indexOf(y[0].tab) || sub(x[0]) - sub(y[0]) || x[1] - y[1]).map(([b]) => b);
     }, [search, category, name, group]);
     useEffect(() => {
-        iconPriority.current = [
-            ...(typeId ? [typeId] : []),
-            ...(paletteOpen ? [...recent, ...shown.map((block) => block.id)] : []),
-        ];
+        iconWish.current = {
+            first: [...(typeId ? [typeId] : []), ...(paletteOpen ? recent : [])],
+            list: paletteOpen ? shown.map((block) => block.id) : [],
+        };
         wakeIcons.current();
     }, [typeId, paletteOpen, recent, shown]);
+    // which cards are on the screen, for the order their pictures are drawn in (the cards change only with the list)
+    useEffect(() => {
+        const cards = gridRef.current?.querySelectorAll<HTMLElement>('[data-block]');
+        if (!cards?.length) return;
+        const inView = cardsInView.current;
+        const watch = new IntersectionObserver((entries) => {
+            for (const card of entries) {
+                const id = (card.target as HTMLElement).dataset.block!;
+                if (card.isIntersecting) inView.add(id);
+                else inView.delete(id);
+            }
+        });
+        for (const card of cards) watch.observe(card);
+        return () => {
+            watch.disconnect();
+            inView.clear();
+        };
+    }, [shown, paletteOpen]);
     const selected = typeId ? blockType(typeId) : undefined;
     const wallet = state?.wallet ?? EMPTY_WALLET;
     // the block cards change only with the list, the choice, the pictures or the balance: not on every move of the pointer over the map
@@ -1886,7 +1916,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const progress = state?.progress ?? NO_PROGRESS;
     const grid = useMemo(
         () => (
-            <div className="world-grid" role="listbox" aria-label={t('world.blocksLabel')}>
+            <div className="world-grid" ref={gridRef} role="listbox" aria-label={t('world.blocksLabel')}>
                 {shown.map((b, i) => (
                     <Fragment key={b.id}>
                         {/* D199: the headings inside a tab (a plant for a room or for outside, wall pieces and furniture) */}
@@ -1902,6 +1932,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             className={`world-card${b.theme ? ` world-card-theme-${b.theme}` : ''}${b.id === typeId && mode === 'build' ? ' on' : ''}${!adminOn && ((isSpecial(b) && !isUnlocked(b, progress)) || (b.letters && !letterPayment(albumHave, b.letters))) ? ' locked' : ''}`}
                             onClick={() => chooseRef.current(b.id)}
                             data-testid={`block-${b.id}`}
+                            data-block={b.id}
                         >
                             {icons[b.id] ? <img src={icons[b.id]} alt="" /> : <span className="world-icon-empty" />}
                             {b.theme && <span className="world-card-theme" title={t(`world.theme.${b.theme}`)} aria-label={t(`world.theme.${b.theme}`)} />}
@@ -2101,6 +2132,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             aria-checked={mode === 'build'}
                             className={`world-mode${mode === 'build' ? ' on' : ''}`}
                             onClick={() => setMode('build')}
+                            title={`${t('world.build')} (B)`}
                         >
                             <i className="pi pi-hammer" aria-hidden="true" /> {t('world.build')}
                         </button>
@@ -2110,6 +2142,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             aria-checked={mode === 'destroy'}
                             className={`world-mode world-mode-destroy${mode === 'destroy' ? ' on' : ''}`}
                             onClick={toDestroy}
+                            title={`${t('world.destroy')} (X)`}
                         >
                             <i className="pi pi-pickaxe" aria-hidden="true" /> {t('world.destroy')}
                         </button>
@@ -2338,8 +2371,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             <button type="button" className="btn" onClick={() => void takeBack()} title="Ctrl+Z">
                                 <i className="pi pi-undo" aria-hidden="true" />{' '}
                                 {undo.kind === 'destroy'
-                                    ? t('world.undoDestroy', { seconds: undo.left })
-                                    : (undo.count ?? 1) > 1
+                                    ? t(undo.count > 1 ? 'world.undoDestroyMany' : 'world.undoDestroy', { seconds: undo.left, count: undo.count })
+                                    : undo.count > 1
                                       ? t('world.undoMany', { seconds: undo.left, count: undo.count })
                                       : t('world.undo', { seconds: undo.left })}
                             </button>
@@ -2359,7 +2392,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         )}
                         {mode === 'build' && selected?.rotatable && (
                             <button type="button" className="btn" onClick={() => setRot((v) => (v + 1) % 4)} title={t('world.rotateHint')}>
-                                <i className="pi pi-replay" aria-hidden="true" /> <span className="world-tool-label">{t('world.rotate')}</span>
+                                <i className="pi pi-turn-block" aria-hidden="true" /> <span className="world-tool-label">{t('world.rotate')}</span>
                             </button>
                         )}
                     </div>
@@ -2552,6 +2585,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             plan={guidePlan}
                             basePlan={guideBasePlan ?? undefined}
                             view={guideSeen}
+                            next={guideNext ?? guideSeen.next}
+                            turn={guideChoice.at}
+                            onAnother={guideChoice.another}
                             mode={guideSettings.mode}
                             collapsed={guideSettings.collapsed}
                             home={!ordinaryGuide}

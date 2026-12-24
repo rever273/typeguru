@@ -25,6 +25,10 @@ describe("adaptive training", () => {
     expect(manual.status).toBe(200);
     const stale = await call(app, "PUT", "/api/v1/settings/practice", { cookie, body: { revision: provisional.body.revision, values: { typingLanguage: "en", typingLanguageAuto: true } } });
     expect(stale.status).toBe(409);
+    // a closing page: its newest values are taken whatever it knew of the revision, and only they
+    const closing = await call(app, "PUT", "/api/v1/settings/practice", { cookie, body: { revision: null, values: { typingKeysWords: 50 }, last: true } });
+    expect(closing.status).toBe(200);
+    expect(closing.body.values).toMatchObject({ typingLanguage: "es", typingKeysWords: 50 });
     expect((await call(app, "POST", "/api/v1/keys/start", { cookie, body: {} })).body.lang).toBe("es");
   });
   it("keeps manual thresholds separate, validates the new floor and rejects a stale save", async () => {

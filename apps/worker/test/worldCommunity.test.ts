@@ -1,8 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { blockType, COMMUNITY_HOME, communityBlocks, communityBlueprint, defaultRecipe } from "@typeguru/core";
+import { blockType, COMMUNITY_HOME, communityBlocks, communityBlueprint, communityBuilding, defaultRecipe, touchesShared } from "@typeguru/core";
 import { guestOwnerId } from "../src/guest.js";
-import { overlapsIdea } from "../src/worldCommunityIdeas.js";
 import { Jar, raw, signInByEmail } from "./authHelpers.js";
 import { makeApp, resetDb, typed, type App, type Clock } from "./helpers.js";
 
@@ -283,10 +282,10 @@ describe("more rules around the community build (D209, D211)", () => {
     const corner = [[bp.area.x0, bp.area.z0], [bp.area.x1, bp.area.z0], [bp.area.x0, bp.area.z1], [bp.area.x1, bp.area.z1]].find(([x, z]) => !island.has(`${x},${z}`))!;
     expect(corner).toBeDefined();
     const [cx, cz] = [corner[0]! + O.x, corner[1]! + O.z];
-    expect(overlapsIdea("lighthouse", O.x, O.z, cx, cz, cx, cz)).toBe(false);
+    expect(touchesShared([communityBuilding("lighthouse", O, "active")!], { x0: cx, z0: cz, x1: cx, z1: cz })).toBe(false);
     const land = bp.island[0]!;
-    expect(overlapsIdea("lighthouse", O.x, O.z, land.x + O.x, land.z + O.z, land.x + O.x, land.z + O.z)).toBe(true);
-    expect(overlapsIdea("lighthouse", O.x, O.z, bp.area.x1 + O.x + 1, O.z, bp.area.x1 + O.x + 5, O.z)).toBe(false);
+    expect(touchesShared([communityBuilding("lighthouse", O, "active")!], { x0: land.x + O.x, z0: land.z + O.z, x1: land.x + O.x, z1: land.z + O.z })).toBe(true);
+    expect(touchesShared([communityBuilding("lighthouse", O, "active")!], { x0: bp.area.x1 + O.x + 1, z0: O.z, x1: bp.area.x1 + O.x + 5, z1: O.z })).toBe(false);
   });
 });
 
@@ -425,8 +424,10 @@ describe("community ideas (D211)", () => {
     // the mode is asked for, not assumed: without it the administrator is refused like anybody
     expect((await build(app, clock, boss, O.x + 2, 1, O.z + 1, "stone_bricks")).body.error.code).toBe("ZONE_RESERVED");
     // the land round it is ordinary again: built on, and shore added beside it
-    const columns = new Set(LIGHTHOUSE.blocks.map((b) => `${b.x},${b.z}`));
-    const free = LIGHTHOUSE.island.find((l) => !columns.has(`${l.x},${l.z}`) && Math.abs(l.x) > 9)!;
+    const finished = communityBuilding("lighthouse", O, "done")!;
+    const free = LIGHTHOUSE.island.find((l) => !touchesShared([finished], { x0: l.x + O.x, x1: l.x + O.x, z0: l.z + O.z, z1: l.z + O.z }))!;
+    // D237: but nothing beside its walls, at any height
+    for (const y of [1, 14]) expect((await build(app, clock, a, -100, y, 102, "stone_bricks")).body.error.code).toBe("ZONE_RESERVED");
     expect((await build(app, clock, a, O.x + free.x, 1, O.z + free.z, "stone_bricks")).status).toBe(201);
   });
 

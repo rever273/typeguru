@@ -395,7 +395,7 @@ describe("capital letters and punctuation", () => {
     expect(saved.status).toBe(200);
     expect((await call(app, "PUT", "/api/v1/settings", { cookie: saved.cookie, body: { typingKeysCapitals: 101 } })).status).toBe(400);
     const lesson = (await call<TypingKeysStartResponse>(app, "POST", "/api/v1/keys/start", { cookie: saved.cookie, body: {} })).body;
-    expect(lesson.tokens.every((t) => /^["']?[A-Z]/.test(t.text))).toBe(true);
+    expect(lesson.tokens.every((t) => /^[^\p{L}\p{N}]?[A-Z]/u.test(t.text))).toBe(true);
     expect(lesson.tokens.some((t) => /[,.!?;:'"-]/.test(t.text))).toBe(true);
     const done = await call(app, "POST", `/api/v1/keys/${lesson.lessonId}/complete`, { cookie: saved.cookie, body: typed(clock, lesson, 300) });
     expect(done.status).toBe(200);

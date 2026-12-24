@@ -1,6 +1,6 @@
 import type { Context, Hono } from "hono";
 import { CommunityOptOutRequestSchema, type CommunityIdeaState } from "@typeguru/contracts";
-import { communityBuild, communityArea, communityIslandRuns, communityBlueprint, communityColumns, communityPlaced, communityWant, inCommunityArea, chunkOf, type CommunityBlueprint, type CommunityOrigin } from "@typeguru/core";
+import { communityArea, communityBlueprint, communityPlaced, communityWant, inCommunityArea, chunkOf, wallColumns, type CommunityBlueprint, type CommunityOrigin } from "@typeguru/core";
 import type { ZodType } from "zod";
 import { ApiError } from "./errors.js";
 import { hit, LIMITS } from "./limits.js";
@@ -32,17 +32,15 @@ export interface ActiveIdea {
 
 /** the blueprints being built now (active ones that the registry knows): one read of a table of a few rows */
 export async function activeIdeas(s: Store): Promise<ActiveIdea[]> {
-  return (await allIdeas(s)).filter((i) => i.active);
+  return ideasOf((await s.prepare("SELECT id, x, z, status FROM community_ideas WHERE status = 'active'").all<Record<string, unknown>>()).results);
 }
 
-/** every blueprint with a place, finished ones too (a retry of a build must be recognised after the idea is done): one read of a few rows */
-export async function allIdeas(s: Store): Promise<Array<ActiveIdea & { active: boolean }>> {
-  const rows = (await s.prepare("SELECT id, x, z, status FROM community_ideas WHERE status IN ('active', 'done')").all<Record<string, unknown>>()).results;
-  return rows.flatMap((r) => {
-    const blueprint = communityBlueprint(String(r.id));
+/** the blueprints among rows of community_ideas that are built or finished (a retry of a build must be recognised after the idea is done) */
+export const ideasOf = (rows: ReadonlyArray<Record<string, unknown>>): Array<ActiveIdea & { active: boolean }> =>
+  rows.flatMap((r) => {
+    const blueprint = r.status === "active" || r.status === "done" ? communityBlueprint(String(r.id)) : undefined;
     return blueprint ? [{ blueprint, origin: { x: n(r.x), z: n(r.z) }, active: r.status === "active" }] : [];
   });
-}
 
 /**
  * D215: activates the first waiting blueprint when none is active, and frees its island. Both statements decide from the table itself, so
@@ -81,7 +79,6 @@ export async function advanceIdeas(s: Store, nowIso: string): Promise<void> {
 /** the blueprints whose area holds a column */
 export const ideasAt = (ideas: readonly ActiveIdea[], x: number, z: number): ActiveIdea[] => ideas.filter((i) => inCommunityArea(i.blueprint, i.origin, x, z));
 
-export { communityBuild };
 
 /**
  * Counts the blocks of a blueprint that stand (one indexed read of the few chunks of its area) and stores the number with the world revision
@@ -125,8 +122,8 @@ async function recountOnce(s: Store, idea: ActiveIdea, nowIso: string, a: { x0: 
   const standing = new Map(rows!.results.map((r) => [`${n(r.x)},${n(r.y)},${n(r.z)}`, { type: String(r.type), rot: n(r.rot) }]));
   const placed = communityPlaced(idea.blueprint, idea.origin, (x, y, z) => standing.get(`${x},${y},${z}`));
   const total = idea.blueprint.blocks.length;
-  // a finished building is locked like a finished monument: the columns of its blocks are reserved for good (the trigger refuses any change
-  // there but an administrator's, D228); the land round it is ordinary again
+  // D237: the walls of a finished building are reserved for good (the trigger refuses any change there but an administrator's, D228); the row
+  // round them is the shared rule's, and the rest of the island is ordinary land again, like a finished wonder's
   // the finish is written only while no block of the area went after the revision the blocks were read at: a removal in between would lock a
   // hole. Only removals inside the area count (a build cannot empty a cell, and changes elsewhere in the world must not hold the finish off:
   // a busy world would leave a complete idea active for good); the actions after the read are a short range of the primary key
@@ -149,7 +146,7 @@ async function recountOnce(s: Store, idea: ActiveIdea, nowIso: string, a: { x0: 
     s.prepare(
       "INSERT OR IGNORE INTO community_reserved(x, z, slug) SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), ?1 FROM json_each(?2) WHERE EXISTS (SELECT 1 FROM community_ideas WHERE id = ?1 AND status = 'done')",
       idea.blueprint.id,
-      JSON.stringify(communityColumns(idea.blueprint, idea.origin)),
+      JSON.stringify(wallColumns(idea.blueprint.blocks).map(([x, z]) => [x + idea.origin.x, z + idea.origin.z])),
     ),
     ...(placed >= total ? activationStatements(s) : []),
   ]);
@@ -299,16 +296,3 @@ export function communityIdeaRoutes(app: Hono<AppEnv>, deps: Deps, smallBody: <T
   });
 }
 
-/**
- * does a rectangle (a home's plot) take a column of an idea's island: the island is what the idea keeps, the same rule as the page's
- * (inCommunityNoGo); the sea in the corners of the island's bounding rectangle stays free (owner's decision, 2026-12-22)
- */
-export function overlapsIdea(id: string, ox: number, oz: number, x0: number, z0: number, x1: number, z1: number): boolean {
-  const bp = communityBlueprint(id);
-  if (!bp) return false;
-  const o = { x: ox, z: oz };
-  const a = communityArea(bp, o);
-  if (a.x0 > x1 || a.x1 < x0 || a.z0 > z1 || a.z1 < z0) return false;
-  // from the island runs: the blueprint is not drawn for this
-  return communityIslandRuns(id, o).some(([z, left, right]) => z >= z0 && z <= z1 && left <= x1 && right >= x0);
-}

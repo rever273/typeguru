@@ -1,10 +1,11 @@
 import type { Hono } from "hono";
 import type { CommunityLand, CommunityStatus } from "@typeguru/contracts";
-import { chunkOf, communityIslandRuns } from "@typeguru/core";
+import { chunkOf, communityBuilding, type Runs, type SharedBuilding } from "@typeguru/core";
 // the monuments' data stays out of the web bundle: a subpath of its own
-import { KEPT_BUILDS, monument, monumentCells, monumentFootprint, monumentOpening, monumentPrice, MONUMENT_RUNS, MONUMENTS } from "@typeguru/core/community";
+import { KEPT_BUILDS, WONDER_PARTS, monument, monumentCells, monumentFootprint, monumentOpening, monumentPrice, MONUMENTS } from "@typeguru/core/community";
 import { readBatch } from "./owner.js";
 import type { Store } from "./store.js";
+import { ideasOf } from "./worldCommunityIdeas.js";
 import type { AppEnv } from "./types.js";
 
 /**
@@ -249,40 +250,46 @@ export async function runCommunity(s: Store, now: Date, ready: (slug: string) =>
   return out;
 }
 
+/** the two small tables that say how far every shared building is ('blocked': its place was taken, it is nowhere; for a batch, `sharedFrom` reads the answers) */
+export const SHARED_SQL = ["SELECT slug, reserved_at, finished_at, x0, z0, x1, z1 FROM community_builds", "SELECT id, x, z, status FROM community_ideas WHERE status IN ('waiting', 'active', 'done')"] as const;
+type Rows = ReadonlyArray<Record<string, unknown>>;
 /**
- * The columns of every approved monument as runs along x: generated with the designs (core land.data.ts), no drawing and no database read;
- * with the hand-made buildings kept like finished monuments (core kept.ts, reserved by migration 0061). `campaign`: the monuments that have
- * their row; one that a migration left out (its place was taken) keeps no land
+ * D237: every building that everybody shares, for the one rule of core (sharedBuildings.ts). A wonder the campaign has no row for keeps nothing; one
+ * not reserved yet keeps its whole rectangle, as the world trigger does.
  */
-export const communityLand = (finished: ReadonlySet<string> = new Set(), campaign?: ReadonlySet<string>): CommunityLand["runs"] =>
-  [
-    ...MONUMENTS.filter((m) => m.ready && (!campaign || campaign.has(m.slug))).flatMap((m) => {
-      const runs = MONUMENT_RUNS[m.slug];
-      return (runs ? (finished.has(m.slug) ? runs.kept : runs.all) : []) as CommunityLand["runs"];
-    }),
-    ...(Object.values(KEPT_BUILDS).flat() as CommunityLand["runs"]),
-  ].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+export function sharedFrom(builds: Rows, ideas: Rows): SharedBuilding[] {
+  const wonders = builds.flatMap((r): SharedBuilding[] => {
+    const id = String(r.slug);
+    const parts = WONDER_PARTS[id] ?? { island: [], walls: [], ring: [] };
+    const zone = (): Runs => Array.from({ length: n(r.z1) - n(r.z0) + 1 }, (_, i) => [n(r.z0) + i, n(r.x0), n(r.x1)] as const);
+    return [{ id, done: r.finished_at != null, ...parts, ...(r.reserved_at == null && r.finished_at == null ? { island: zone() } : {}) }];
+  });
+  const kept = Object.keys(KEPT_BUILDS).map((id): SharedBuilding => ({ id, done: true, ...WONDER_PARTS[id]! }));
+  return [...wonders, ...kept, ...ideas.flatMap((r) => communityBuilding(String(r.id), { x: n(r.x), z: n(r.z) }, r.status as "waiting" | "active" | "done") ?? [])];
+}
+/** all of them now, with the blueprints among them that are built or finished (one round trip, a dozen rows) */
+export async function sharedWorld(s: Store): Promise<{ buildings: SharedBuilding[]; ideas: ReturnType<typeof ideasOf> }> {
+  const [builds, ideas] = await s.batch(SHARED_SQL.map((sql) => s.prepare(sql)));
+  return { buildings: sharedFrom(builds!.results, ideas!.results), ideas: ideasOf(ideas!.results) };
+}
 
 /** the current monument, how far it is and this person's share; null when none is being built (the campaign is over or not started) */
 export function communityRoutes(app: Hono<AppEnv>): void {
-  // the land kept for the monuments, outlined in the world so nobody plans a build there; it changes only with a release
+  // the shared buildings: what the page needs for the rule and the outline drawn in the world
   app.get("/api/v1/community/land", async (c) => {
-    // a finished monument keeps only the columns of its structure (D188); one tiny read of the campaign table
     const s = c.get("store");
-    const [builds, open, queued] = await s.batch([
-      s.prepare("SELECT slug, finished_at FROM community_builds"),
-      s.prepare("SELECT slug, x0, z0, x1, z1 FROM community_builds WHERE reserved_at IS NULL"),
-      // D215: the islands of the community buildings waiting their turn are closed and outlined like a monument's land
-      s.prepare("SELECT id, x, z FROM community_ideas WHERE status = 'waiting'"),
-    ]);
+    const [builds, ideas] = await s.batch(SHARED_SQL.map((sql) => s.prepare(sql)));
     c.header("Cache-Control", "public, max-age=600");
-    const slugs = (rows: ReadonlyArray<Record<string, unknown>>) => new Set(rows.map((r) => String(r.slug)));
-    const zones = open!.results.map((r) => ({ x0: n(r.x0), z0: n(r.z0), x1: n(r.x1), z1: n(r.z1) }));
-    const waiting = queued!.results.flatMap((r) => communityIslandRuns(String(r.id), { x: n(r.x), z: n(r.z) }));
-    // D215: a design not approved yet keeps its whole rectangle (when the campaign has its row), outlined like the others
-    const closed = open!.results.filter((r) => !monument(String(r.slug))?.ready).flatMap((r) => Array.from({ length: n(r.z1) - n(r.z0) + 1 }, (_, i): [number, number, number] => [n(r.z0) + i, n(r.x0), n(r.x1)]));
-    const runs = [...communityLand(slugs(builds!.results.filter((r) => r.finished_at !== null)), slugs(builds!.results)), ...closed, ...waiting].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    return c.json({ runs, zones } satisfies CommunityLand);
+    const list = ideas!.results.map((r) => ({ id: String(r.id), x: n(r.x), z: n(r.z), status: r.status as CommunityLand["ideas"][number]["status"] }));
+    const copy = (runs: Runs) => runs.map(([z, x0, x1]): [number, number, number] => [z, x0, x1]);
+    const wonders = sharedFrom(builds!.results, []).map((b) => ({ id: b.id, done: b.done, island: copy(b.done ? [] : b.island), walls: copy(b.walls), ring: copy(b.ring) }));
+    // D215: the islands waiting their turn are outlined like a wonder's land; the one being built has its own drawing
+    const waiting = sharedFrom([], ideas!.results).filter((b) => !b.done && !b.wants && b.at);
+    const runs = [
+      ...wonders.flatMap((w) => (w.done ? w.walls : copy(WONDER_PARTS[w.id]?.island ?? w.island))),
+      ...waiting.flatMap((b) => b.island.map(([z, x0, x1]): [number, number, number] => [z + b.at!.z, x0 + b.at!.x, x1 + b.at!.x])),
+    ].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    return c.json({ runs, wonders, ideas: list } satisfies CommunityLand);
   });
   app.get("/api/v1/community", async (c) => {
     const s = c.get("store");

@@ -681,8 +681,13 @@ details summary {
 .activity-metric span { overflow-wrap: anywhere; }
 .activity-metric { border: 1px solid var(--border, #bbb); border-radius: .5rem; padding: .7rem; display: flex; flex-direction: column; }
 .activity-metric strong { font-size: 1.6rem; }
-.activity-chart { height: 130px; display: flex; align-items: end; gap: 3px; border-bottom: 1px solid currentColor; }
+.activity-chart { position: relative; height: 130px; display: flex; align-items: end; gap: 3px; border-bottom: 1px solid currentColor; }
 .activity-bar-wrap { flex: 1; height: 100%; display: flex; align-items: end; min-width: 3px; }
 .activity-bar { width: 100%; background: #6384d9; border-radius: 3px 3px 0 0; }
+.activity-lessons { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.activity-lessons polyline { fill: none; stroke: #eb6834; stroke-width: 2px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.activity-legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
+.activity-legend i { display: inline-block; width: .8rem; height: .7rem; border-radius: 2px; background: #6384d9; }
+.activity-legend .activity-key-lessons { height: 2px; vertical-align: middle; background: #eb6834; }
 .activity-line-chart { width: 100%; height: auto; overflow: visible; }
 .activity-line-chart text { fill: currentColor; font-size: 11px; }

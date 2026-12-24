@@ -74,8 +74,8 @@ export function WorldTryPanel({
             )}
             <p className="muted world-try-hint">{report?.missingLand ? t('world.try.warnText', { n: report.missingLand }) : t(pinned ? 'world.try.pinned' : 'world.try.hint')}</p>
             <div className="world-try-actions">
-                <button type="button" className="btn" onClick={onRotate} disabled={starting}>
-                    <i className="pi pi-sync" aria-hidden="true" /> {t('world.try.rotate')} <kbd>R</kbd>
+                <button type="button" className="btn" onClick={onRotate} disabled={starting} title={t('world.rotateHint')}>
+                    <i className="pi pi-turn-block" aria-hidden="true" /> {t('world.try.rotate')}
                 </button>
                 <span className="world-try-nudge" role="group">
                     <button type="button" className="btn" onClick={() => onNudge(-1, 0)} aria-label={t('world.try.nudge.left')} title={t('world.try.nudge.left')}>
@@ -93,7 +93,7 @@ export function WorldTryPanel({
                 </span>
             </div>
             <div className="world-try-confirm">
-                <button type="button" className="btn" onClick={onCancel} disabled={starting}>
+                <button type="button" className="btn" onClick={onCancel} disabled={starting} title={`${t('world.try.cancel')} (Esc)`}>
                     <i className="pi pi-times" aria-hidden="true" /> {t('world.try.cancel')}
                 </button>
                 {!signedIn && (

@@ -95,8 +95,8 @@ export function sailTower(): CommunityDesign {
     }
     for (const s of [1, 2]) d.del(dir * (s - 1), y + 4, z);
   });
-  // the front door: a stair up the west wall to a landing at the first floor
-  for (let k = 0; k < 5; k++) d.put(-8, 2 + k, 3 - k, "stairs_stone", riseRot(0, -1));
+  // the front door: a stair from the pavement up the west wall to a landing at the first floor
+  for (let k = -1; k < 5; k++) d.put(-8, 2 + k, 3 - k, "stairs_stone", riseRot(0, -1));
   d.put(-8, 6, -2, "color_white");
   d.put(-8, 7, -2, "wall_lantern", riseRot(1, 0));
   d.put(-7, 7, -2, "door_wood", 1);

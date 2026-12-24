@@ -60,7 +60,7 @@ export const TRAINING_SPEED_GUIDE = [
   { label: "learning", speed: [20, 35], unlock: [23, 40], goal: [35, 55] },
   { label: "intermediate", speed: [35, 55], unlock: [40, 63], goal: [55, 80] },
   { label: "experienced", speed: [55, 80], unlock: [63, 92], goal: [80, 110] },
-  { label: "advanced", speed: [80, null], unlock: [90, MAX_TRAINING_WPM], goal: [105, MAX_TRAINING_WPM] },
+  { label: "advanced", speed: [80, MAX_TRAINING_WPM], unlock: [90, MAX_TRAINING_WPM], goal: [105, MAX_TRAINING_WPM] },
 ] as const;
 
 /** the typing layouts: what is typed, independent of the interface language */
@@ -112,7 +112,8 @@ export type TypingSettings = z.infer<typeof TypingSettingsSchema>;
 export const SettingsViewSchema = z.object({ values: TypingSettingsSchema, revision: z.string().nullable().optional(), alphabetComplete: z.partialRecord(TypingLanguageSchema, z.boolean()).optional() }).strict();
 export type SettingsView = z.infer<typeof SettingsViewSchema>;
 
-export const PracticeSettingsUpdateSchema = z.object({ revision: z.string().nullable(), values: TypingSettingsSchema }).strict();
+/** `last`: a closing page sends its newest values, they are put on top of whatever revision is there */
+export const PracticeSettingsUpdateSchema = z.object({ revision: z.string().nullable(), values: TypingSettingsSchema, last: z.literal(true).optional() }).strict();
 export const RecommendationActionSchema = z.object({
   lessonId: z.string().min(1).max(64),
   action: z.enum(["apply", "dismiss", "disable"]),
@@ -423,11 +424,44 @@ export type Stats = z.infer<typeof StatsSchema>;
 
 // ---------- Test mode (D134) ----------
 
-/** a one-minute test: every letter allowed, common real words; nothing of it touches the practice progress */
-export const TypingTestStartResponseSchema = z.object({ testId: z.string(), lang: TypingLanguageSchema, tokens: z.array(TypingKeyTokenSchema) }).strict();
+/**
+ * A test of about 1, 2 or 3 minutes at the person's usual speed: every letter allowed; nothing of it touches the practice progress. A start gives all of its
+ * texts, common real words and passages of a book (D236, D245), so that the person switches between them without a request; only one of them is typed.
+ */
+export const TEST_MINUTES = [1, 2, 3] as const;
+export type TestMinutes = (typeof TEST_MINUTES)[number];
+/** one word of the Words kind with what each switch of the test adds to it */
+export const TestWordSchema = z
+  .object({ text: z.string(), capital: z.literal(true).optional(), before: z.string().optional(), after: z.string().optional(), /** stands in the place of the word */ number: z.string().optional() })
+  .strict();
+export type TestWord = z.infer<typeof TestWordSchema>;
+const TestPassageSchema = z.object({ text: z.string(), title: z.string(), author: z.string(), chapter: z.string().optional() }).strict();
+export const TestBookSchema = TestPassageSchema.extend({ /** in its place when the numbers are switched off; absent when `text` has none */ numberless: TestPassageSchema.optional() }).strict();
+export type TestBook = z.infer<typeof TestBookSchema>;
+export const TypingTestStartResponseSchema = z
+  .object({
+    testId: z.string(),
+    lang: TypingLanguageSchema,
+    /** three blocks of about a minute each: a test of two minutes is the first two */
+    words: z.array(z.array(TestWordSchema)),
+    /** passages as printed, for one, two and three minutes; absent when the layout has no books */
+    books: z.array(TestBookSchema).optional(),
+    /** the personal bests of this layout: of plain texts (small letters alone), and of texts with anything added: capitals, marks or numbers */
+    best: z.object({ plain: z.number().nullable(), extra: z.number().nullable() }).strict(),
+    /** the first block without anything added, for pages loaded before `words` existed (2026-12-24) */
+    tokens: z.array(TypingKeyTokenSchema),
+  })
+  .strict();
 export type TypingTestStartResponse = z.infer<typeof TypingTestStartResponseSchema>;
 
-/** the server's figures of a finished test (the same request body as a lesson: TypingKeysCompleteRequest) */
+/** which of the issued texts was typed */
+export const TestTypedSchema = z.object({ kind: z.enum(["words", "books"]), minutes: z.union([z.literal(1), z.literal(2), z.literal(3)]), capitals: z.boolean(), punctuation: z.boolean(), numbers: z.boolean() }).strict();
+export type TestTyped = z.infer<typeof TestTypedSchema>;
+/** without `typed` (an older page) it is `tokens` of the start */
+export const TypingTestCompleteRequestSchema = TypingKeysCompleteRequestSchema.extend({ typed: TestTypedSchema.optional() });
+export type TypingTestCompleteRequest = z.infer<typeof TypingTestCompleteRequestSchema>;
+
+/** the server's figures of a finished test */
 export const TypingTestResultSchema = z
   .object({
     testId: z.string(),
@@ -439,6 +473,8 @@ export const TypingTestResultSchema = z
     activeMs: z.number().int(),
     charsTyped: z.number().int(),
     bestCharStreak: z.number().int().nullable(),
+    /** false: typed faster than a person does, so it is no personal best and not in Top */
+    plausible: z.boolean(),
   })
   .strict();
 export type TypingTestResult = z.infer<typeof TypingTestResultSchema>;
@@ -485,8 +521,8 @@ export const DeleteAccountResponseSchema = z.object({ done: z.boolean() }).stric
 // ---------- Top (TG_006) ----------
 
 export const TopBoardSchema = z.enum(["level", "speed", "accuracy", "test"]);
-/** the Test board (D135): an account's best single test per layout, counted only at this accuracy or more (percent) */
-export const TEST_TOP_MIN_ACCURACY = 90;
+/** the Test board (D135) and the personal best (D236): a test counts only at this accuracy or more (percent) */
+export const TEST_TOP_MIN_ACCURACY = 85;
 export type TopBoard = z.infer<typeof TopBoardSchema>;
 /** rows of a board; the caller outside them gets only its own row and the value of the last row (TG_006b, D93: no rank is counted) */
 export const TOP_ROWS = 100;
@@ -832,6 +868,18 @@ export interface WorldHomePlots {
 /** takes back one's own build of the last seconds (D127), refunded; actionId is the build's revision (= its block id) */
 export const WorldUndoRequestSchema = z.object({ requestId: RequestId, actionId: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER) }).strict();
 export type WorldUndoRequest = z.infer<typeof WorldUndoRequestSchema>;
+/** the changes a closing page still had to send, in their order: the server applies them one by one, each as its own route would */
+export const WORLD_LEAVE_MAX = 40;
+export const WorldChangeRequestSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("build"), body: WorldBuildRequestSchema }).strict(),
+  z.object({ kind: z.literal("destroy"), body: WorldDestroyRequestSchema }).strict(),
+  z.object({ kind: z.literal("undo"), body: WorldUndoRequestSchema }).strict(),
+  // a build whose answer the page has not seen is named by its request
+  z.object({ kind: z.literal("undo-of"), body: z.object({ requestId: RequestId, build: RequestId }).strict() }).strict(),
+]);
+export type WorldChangeRequest = z.infer<typeof WorldChangeRequestSchema>;
+export const WorldLeaveRequestSchema = z.object({ changes: z.array(WorldChangeRequestSchema).min(1).max(WORLD_LEAVE_MAX) }).strict();
+export type WorldLeaveRequest = z.infer<typeof WorldLeaveRequestSchema>;
 /** D151: an administrator stops (or lets again) an account's edits of the world */
 /**
  * D196: the text of a name board. `text` is what the board says (null: nobody has written on it), `author` the writer's public display name
@@ -1170,11 +1218,16 @@ export interface WorldBlockInfo {
   community?: boolean;
 }
 /** D168: the shared monument being built now, or null (the campaign is over or has not started) */
-/** D168: the land of every approved monument, where nobody builds: runs of columns [z, x0, x1] (inclusive) */
+/** columns as runs along x: [z, x0, x1], inclusive */
+export type ColumnRuns = Array<[number, number, number]>;
+/** the buildings everybody shares and what the page needs for the one rule about them (core sharedBuildings.ts, D237) */
 export interface CommunityLand {
-  runs: Array<[number, number, number]>;
-  /** the rectangles of the monuments not reserved yet: the database closes them whole (the active monument's rectangle is not one: only its own columns are) */
-  zones: Array<{ x0: number; z0: number; x1: number; z1: number }>;
+  /** the outline drawn in the world: the wonders, the buildings kept by hand, the waiting community buildings */
+  runs: ColumnRuns;
+  /** the wonders and the buildings kept by hand; `done`: the island is open, only the walls and the row round them stay closed */
+  wonders: Array<{ id: string; done: boolean; island: ColumnRuns; walls: ColumnRuns; ring: ColumnRuns }>;
+  /** the community buildings: their parts are in core, by id */
+  ideas: Array<{ id: string; x: number; z: number; status: "waiting" | "active" | "done" }>;
 }
 
 export interface CommunityStatus {

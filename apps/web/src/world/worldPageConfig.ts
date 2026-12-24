@@ -65,11 +65,14 @@ export const ENTRY_KEY = 'tg_world_entry_home';
 export type TryTarget = { kind: 'home' } | { kind: 'idea'; id: string };
 /** D153: whether the small map is shown */
 export const MAP_KEY = 'tg_world_map';
-export const UNDO_SECONDS = 5;
-/** D152: the last own builds that the Undo button takes back, newest first, one per press */
-export const UNDO_BUILDS = 5;
-/** D152: how long the button stays after the last build or undo (each entry must also be under a minute old: the server's limit) */
-export const BUILD_UNDO_SECONDS = 8;
+/** D243: how long Undo stays after the last change; a removal is sent when it goes */
+export const UNDO_SECONDS = 8;
+/** the last own changes, builds and removals, that Undo takes back, newest first, one a press (a build also within a minute: the server's limit) */
+export const UNDO_STEPS = 10;
+/** a removal is not kept from the others longer than this, however long the person goes on */
+export const REMOVAL_WAIT_MS = 20_000;
+/** the shortest time between two changes sent (the server takes 8 in 2 s) */
+export const SEND_GAP_MS = 260;
 export const store = {
     get<T>(key: string, fallback: T): T {
         try {

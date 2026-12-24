@@ -1,4 +1,5 @@
 import { placementError, type MapView, blockType, compatibleTypes, isFloorShape, type PlanElement } from "@typeguru/core";
+import { nextChoices } from "./nextBlocks";
 import { centreOf, evaluateFit, liftOf, type FitReport, type FitWorld, type PlanAnchor, type TryPlan } from "./homeFit";
 
 /**
@@ -24,10 +25,11 @@ export interface GuideProject {
   collapsed: boolean;
 }
 
+export type BlockStep = { kind: "block"; x: number; y: number; z: number; type: string; rot: number; options: string[] };
 export type NextStep =
   | { kind: "land"; x: number; z: number }
   | { kind: "reach" }
-  | { kind: "block"; x: number; y: number; z: number; type: string; rot: number; options: string[] }
+  | BlockStep
   | { kind: "loading"; x: number; z: number }
   | { kind: "blocked"; x: number; y: number; z: number; type: string; reason: string }
   | { kind: "tree" }
@@ -47,6 +49,8 @@ export interface GuideView {
   layers: number[];
   layer: number | null;
   next: NextStep;
+  /** D240: the blocks to offer in turn when `next` is a block (`next` is the first) */
+  choices: BlockStep[];
   /** the blocks to draw as the picture, for the chosen mode */
   ghost: FitReport["ghost"];
 }
@@ -96,10 +100,12 @@ export function guideView(plan: TryPlan, anchor: PlanAnchor, world: FitWorld, ba
 
   // in layer mode "next" follows the layer shown: the material and the place to put it are those of that layer (2026-12-16, owner)
   const pointAt = mode === "layer" && shownLayer !== null ? missingRequired.filter((g) => g.y === shownLayer) : missingRequired;
-  return { report, phases, layers, layer: shownLayer, next: nextStep(plan, anchor, world, report, phases, pointAt), ghost };
+  const steps = nextStep(plan, anchor, world, report, phases, pointAt);
+  const next = Array.isArray(steps) ? steps[0]! : steps;
+  return { report, phases, layers, layer: shownLayer, next, choices: Array.isArray(steps) ? steps : [], ghost };
 }
 
-function nextStep(plan: TryPlan, anchor: PlanAnchor, world: FitWorld, report: FitReport, phases: GuidePhases, missing: FitReport["ghost"]): NextStep {
+function nextStep(plan: TryPlan, anchor: PlanAnchor, world: FitWorld, report: FitReport, phases: GuidePhases, missing: FitReport["ghost"]): NextStep | BlockStep[] {
   const [cx, cz] = [anchor.x, anchor.z];
   const lift = liftOf(plan, anchor);
   const dist = (x: number, z: number) => Math.abs(x - cx) + Math.abs(z - cz);
@@ -125,17 +131,17 @@ function nextStep(plan: TryPlan, anchor: PlanAnchor, world: FitWorld, report: Fi
   const flat = (type: string) => (isFloorShape(type) ? 1 : 0);
   const ordered = [...missing].sort((a, b) => a.y - b.y || flat(a.type) - flat(b.type) || dist(a.x, a.z) - dist(b.x, b.z));
   let blocked: NextStep | undefined;
-  for (const pick of ordered) {
-    const { type, x, y, z, rot } = pick;
-    const reason = placementError(map, type, x, y, z, rot);
-    if (reason) {
-      blocked ??= { kind: "blocked", type, x, y, z, reason };
-      continue;
-    }
+  const step = ({ type, x, y, z, rot }: FitReport["ghost"][number]): BlockStep => {
     const el = plan.elements.find(e => e.x === x - cx + mx && e.z === z - cz + mz && e.y + lift === y && e.type === type && e.rot === rot);
     const options = el ? compatibleTypes(el).filter(t => !!blockType(t)) : [type];
     return { kind: "block", x, y, z, type, rot, options };
-  }
+  };
+  const first = ordered.findIndex(({ type, x, y, z, rot }) => {
+    const reason = placementError(map, type, x, y, z, rot);
+    if (reason) blocked ??= { kind: "blocked", type, x, y, z, reason };
+    return !reason;
+  });
+  if (first >= 0) return nextChoices(ordered.slice(first), (b) => !placementError(map, b.type, b.x, b.y, b.z, b.rot)).map(step);
   if (report.unknownColumns) return { kind: "loading", x: cx, z: cz };
   if (phases.structure.done < phases.structure.total) {
     for (const o of report.obstructions) {

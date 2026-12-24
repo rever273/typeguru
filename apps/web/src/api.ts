@@ -2,7 +2,7 @@ import { rememberKeys } from "./offline/lastKeys";
 import type { ChatSurveyQuestion, ChatSurveySummary } from "@typeguru/contracts";
 import { sendFirstArrival } from "./arrival";
 import type { RecommendationAction, SocialProvider } from "@typeguru/contracts";
-import type { BuildersResponse, CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldHomePlots, WorldHomePlant, WorldHomePlaque, WorldTower, WorldRecap, WorldLastBuild, WorldHomeSettings, WorldHomeStart, WorldHomeState, WorldChunks, WorldDestroyRequest, WorldTile, WorldTileIndex, WorldState, WorldUndoRequest, WorldAdminRemover, WorldAdminUser, WorldLost, WorldPlaceRestoreRequest, WorldRestoreResult, WorldClearBlocksResult, CommunityIdeaState, WorldPerfReport, WorldPerfReportRow, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, TopBoard, TopProfile, TopResponse, TypingLanguage, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
+import type { BuildersResponse, CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldHomePlots, WorldHomePlant, WorldHomePlaque, WorldTower, WorldRecap, WorldLastBuild, WorldHomeSettings, WorldHomeStart, WorldHomeState, WorldChunks, WorldDestroyRequest, WorldTile, WorldTileIndex, WorldState, WorldUndoRequest, WorldLeaveRequest, WorldAdminRemover, WorldAdminUser, WorldLost, WorldPlaceRestoreRequest, WorldRestoreResult, WorldClearBlocksResult, CommunityIdeaState, WorldPerfReport, WorldPerfReportRow, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, TopBoard, TopProfile, TopResponse, TypingLanguage, TypingTestResult, TypingTestCompleteRequest, TypingTestStartResponse } from "@typeguru/contracts";
 
 /** The API client: same-origin JSON calls; the guest cookie is sent by the browser and never touched here. */
 
@@ -66,14 +66,37 @@ export const fetchMe = () =>
     meListener?.(me);
     return me;
   });
-export const fetchSettings = () => send<SettingsView>("GET", "/api/v1/settings");
+/** the settings changes on their way to the server, one after another; what reads the settings (a lesson, a test, the page itself) waits for them */
+let settingsWrites: Promise<unknown> = Promise.resolve();
+const settled = <T>(request: () => Promise<T>): Promise<T> => settingsWrites.then(request);
+export const fetchSettings = () => settled(() => send<SettingsView>("GET", "/api/v1/settings"));
 export const saveSettings = (values: TypingSettings) => send<SettingsView>("PUT", "/api/v1/settings", values);
-export const fetchPracticeSettings = () => send<SettingsView>("GET", "/api/v1/settings/practice");
-export const savePracticeSettings = (revision: string | null, values: TypingSettings) => send<SettingsView>("PUT", "/api/v1/settings/practice", { revision, values });
+/** every settings change made so far has its answer */
+export const settingsSaved = () => settled(() => Promise.resolve());
+const readPracticeSettings = () => send<SettingsView>("GET", "/api/v1/settings/practice");
+export const fetchPracticeSettings = () => settled(readPracticeSettings);
+/** keepalive: a change made just before the page closes still arrives */
+export const savePracticeSettings = (revision: string | null, values: TypingSettings) => send<SettingsView>("PUT", "/api/v1/settings/practice", { revision, values }, {}, true);
+/** the page is closing: no waiting for the change before this one (its answer would never come here), and no refusal for an old revision */
+export const saveLastPracticeSettings = (values: TypingSettings) => send<SettingsView>("PUT", "/api/v1/settings/practice", { revision: null, values, last: true }, {}, true);
+/**
+ * Saves only the fields the person has just changed, after any earlier change. When the settings have a newer revision by then (the change
+ * before this one, another tab), the same fields are put on top of it: the last thing a person set is what stays.
+ */
+export function changePracticeSettings(revision: string | null, values: TypingSettings): Promise<SettingsView> {
+  const write = settled(() =>
+    savePracticeSettings(revision, values).catch(async (e: unknown) => {
+      if (!(e instanceof ApiRequestError) || e.status !== 409) throw e;
+      return savePracticeSettings((await readPracticeSettings()).revision ?? null, values);
+    }),
+  );
+  settingsWrites = write.catch(() => undefined);
+  return write;
+}
 export const answerTrainingRecommendation = (action: RecommendationAction) => send<{ applied: boolean }>("POST", "/api/v1/settings/recommendation", action);
 
 export const startTypingKeys = () =>
-  sendFirstArrival().then(() => send<TypingKeysStartResponse>("POST", "/api/v1/keys/start", {})).then((plan) => {
+  settled(sendFirstArrival).then(() => send<TypingKeysStartResponse>("POST", "/api/v1/keys/start", {})).then((plan) => {
     rememberKeys(plan);
     return plan;
   });
@@ -104,8 +127,8 @@ export const announceAuth = (): void => {
   window.dispatchEvent(new Event("tg:xp"));
 };
 
-export const startTest = () => send<TypingTestStartResponse>("POST", "/api/v1/tests/start", {});
-export const sendTestComplete = (testId: string, body: TypingKeysCompleteRequest) => send<TypingTestResult>("POST", `/api/v1/tests/${encodeURIComponent(testId)}/complete`, body);
+export const startTest = () => settled(() => send<TypingTestStartResponse>("POST", "/api/v1/tests/start", {}));
+export const sendTestComplete = (testId: string, body: TypingTestCompleteRequest) => send<TypingTestResult>("POST", `/api/v1/tests/${encodeURIComponent(testId)}/complete`, body);
 export const fetchTopProfile = (seed: string, lang?: TypingLanguage) => send<TopProfile>("GET", `/api/v1/top/profile?seed=${encodeURIComponent(seed)}${lang ? `&lang=${lang}` : ""}`);
 export const fetchTop = (board: TopBoard, hideGuests = false, lang?: TypingLanguage) => send<TopResponse>("GET", `/api/v1/top?board=${board}${hideGuests ? "&hideGuests=1" : ""}${lang && board !== "level" ? "&lang=" + lang : ""}`);
 export const fetchBuilders = () => send<BuildersResponse>("GET", "/api/v1/top/builders");
@@ -164,10 +187,11 @@ export const reportHomeVisit = (key: string, viewer: string) => send<import("@ty
 export const fetchWorldRecap = (since: number) => send<WorldRecap>("GET", `/api/v1/world/recap?since=${since}`);
 export const fetchWorldTower = () => send<WorldTower>("GET", "/api/v1/world/tower");
 export const saveWorldHomeSettings = (body: WorldHomeSettings) => send<WorldHomeState>("PUT", "/api/v1/world/home/settings", body);
-export const worldBuild = (body: WorldBuildRequest) => send<WorldActionResult>("POST", "/api/v1/world/build", body);
-// D144: a removal may be sent as the page closes
+// D144, D243: a change may be sent as the page closes
+export const worldBuild = (body: WorldBuildRequest) => send<WorldActionResult>("POST", "/api/v1/world/build", body, {}, true);
 export const worldDestroy = (body: WorldDestroyRequest) => send<WorldActionResult>("POST", "/api/v1/world/destroy", body, {}, true);
-export const worldUndo = (body: WorldUndoRequest) => send<WorldActionResult>("POST", "/api/v1/world/undo", body);
+export const worldUndo = (body: WorldUndoRequest) => send<WorldActionResult>("POST", "/api/v1/world/undo", body, {}, true);
+export const worldLeave = (body: WorldLeaveRequest) => send<{ accepted: number }>("POST", "/api/v1/world/leave", body, {}, true);
 // D151: administrators only (anybody else gets the unknown-route 404)
 export const worldAdminUsers = (q: string) => send<{ users: WorldAdminUser[] }>("GET", `/api/v1/world/admin/users?q=${encodeURIComponent(q)}`);
 export const worldAdminBans = () => send<{ users: WorldAdminUser[] }>("GET", "/api/v1/world/admin/bans");

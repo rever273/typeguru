@@ -1,11 +1,11 @@
 import type { Context, Hono } from "hono";
-import { WorldBanRequestSchema, WorldClearBlocksRequestSchema, WorldBuildCelebrationSchema, type WorldBuildCelebration, type WorldLastBuild, WorldPresenceSchema, WorldPerfReportSchema, type WorldPerfReport, type WorldPerfReportRow, WorldBuildRequestSchema, WorldDestroyRequestSchema, WorldUndoRequestSchema, type WorldActionResult, type WorldAdminUser, type WorldBlockInfo, type WorldChangeTuple, type WorldChanges, type WorldChunks, type WorldFigures, type WorldMode, type WorldState, type WorldTile, type WorldTileIndex, type WorldWallet, WORLD_TILE_CHUNKS } from "@typeguru/contracts";
-import { ACHIEVEMENTS, blockType, letterPayment, buildFactor, isSpecial, isUnlocked, unlockNeed, type UnlockProgress, buildPrice, buildShapeError, CATALOG_VERSION, CARE, cellKey, chunkOf, flatError, isProtectedType, mayTakeOffBuilding, holdsDecor, isWallDecor, packChunk, isLandBump, removalAllowance, removalKind, removalPrice, restrictionAt, slotOf, wallBehind, wallError, floatingTypeIds, isFloating, SEA_PIECE_REACH, wouldFloat, WORLD, type Neighbour, type NeighbourAt, type PlacedBlock } from "@typeguru/core";
+import { WorldBanRequestSchema, WorldClearBlocksRequestSchema, WorldBuildCelebrationSchema, type WorldBuildCelebration, type WorldLastBuild, WorldPresenceSchema, WorldPerfReportSchema, type WorldPerfReport, type WorldPerfReportRow, WorldBuildRequestSchema, WorldDestroyRequestSchema, WorldUndoRequestSchema, WorldLeaveRequestSchema, type WorldActionResult, type WorldAdminUser, type WorldBlockInfo, type WorldChangeTuple, type WorldChanges, type WorldChunks, type WorldFigures, type WorldMode, type WorldState, type WorldTile, type WorldTileIndex, type WorldWallet, WORLD_TILE_CHUNKS } from "@typeguru/contracts";
+import { ACHIEVEMENTS, communityRot, sharedRule, blockType, letterPayment, buildFactor, isSpecial, isUnlocked, unlockNeed, type UnlockProgress, buildPrice, buildShapeError, CATALOG_VERSION, CARE, cellKey, chunkOf, flatError, isProtectedType, mayTakeOffBuilding, holdsDecor, isWallDecor, packChunk, isLandBump, removalAllowance, removalKind, removalPrice, slotOf, wallBehind, wallError, floatingTypeIds, isFloating, SEA_PIECE_REACH, wouldFloat, WORLD, type Neighbour, type NeighbourAt, type PlacedBlock } from "@typeguru/core";
 import type { ZodType } from "zod";
 import { isAdmin } from "./admin.js";
-import { communityForgetStatements, communityMergeStatements } from "./community.js";
+import { communityForgetStatements, communityMergeStatements, sharedWorld } from "./community.js";
 import { clearBlocksOf } from "./worldAdminClear.js";
-import { activeIdeas, allIdeas, afterAnswer, communityBuild, bumpAround, bumpIdeas, communityIdeaRoutes, ideasAt } from "./worldCommunityIdeas.js";
+import { afterAnswer, bumpAround, bumpIdeas, communityIdeaRoutes, ideasAt } from "./worldCommunityIdeas.js";
 import { careRoutes, isOpenAuthor, marksSince, MATURE_SQL, matureBefore, removalRight } from "./worldCare.js";
 import { homeRoutes } from "./worldHomes.js";
 import { letterRoutes } from "./worldLetters.js";
@@ -69,6 +69,10 @@ const LAST_BUILD_SQL = `SELECT b.x, b.z FROM (SELECT id FROM world_actions WHERE
     WHERE o.x IN (${around("b.x")}) AND o.z BETWEEN b.z - ${LAST_BUILD.reach} AND b.z + ${LAST_BUILD.reach} LIMIT ${LAST_BUILD.together})) >= ${LAST_BUILD.together}
   ORDER BY c.id DESC LIMIT 1`;
 const MAX_BODY_BYTES = 2048;
+/** the changes of a closing page: up to WORLD_LEAVE_MAX of them, and the pause between two (the trigger takes 8 in 2 s) */
+const LEAVE_BODY_BYTES = 24 * 1024;
+const LEAVE_GAP_MS = 260;
+const LEAVE_RETRY_MS = 2100;
 /** a page counts as online for 150 s after its heartbeat; its row is kept 10 minutes; at most this many fresh rows are accepted */
 const PRESENCE_ONLINE_MS = 150_000;
 const PRESENCE_KEEP_MS = 600_000;
@@ -145,7 +149,8 @@ export function worldForgetStatements(s: Store, owner: string): D1PreparedStatem
   ];
 }
 
-const META_SQL = "SELECT revision, land, blocks, typed, builders, built_total, destroyed_total, mode, foreign_destroy_limit FROM world_meta WHERE id = 1";
+/** `typed` is the all-time total of the typing tower (site_stats, wrong keys included), so both show one number (D235); world_meta.typed counts points */
+const META_SQL = "SELECT revision, land, blocks, (SELECT chars FROM site_stats WHERE day = 'total') AS typed, builders, built_total, destroyed_total, mode, foreign_destroy_limit FROM world_meta WHERE id = 1";
 const WALLET_SQL = "SELECT balance, earned, build_spent, destroy_spent, built, destroyed FROM world_wallet WHERE owner_id = ?1";
 
 const n = (v: unknown): number => Number(v ?? 0);
@@ -211,7 +216,7 @@ const RULE_TEXT: Record<string, string> = {
   BLOCK_LOCKED: "This piece is not open for this account yet",
   NOT_ENOUGH_LETTERS: "Not enough letters in the album for this piece",
   TOO_FAR_FROM_LAND: "A boat or a buoy floats at most 4 cells from land",
-  ZONE_RESERVED: "This place is kept for a shared monument",
+  ZONE_RESERVED: "This place belongs to a shared building: build at least one cell away from it",
   HOME_PROTECTED: "This is somebody's protected home plot",
   HOME_FIXTURE: "A home's tree and name plaque are permanent",
   TOWER_SITE: "The typing tower stands here",
@@ -818,9 +823,9 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     // D191: the letters a rare piece takes from the album (worked out from the album read in the check; none in admin mode)
     let paid: Record<string, number> | null = null;
     // D211: the blueprints being built are read beside the other reads of the change (an administrator in admin mode builds anywhere)
-    const allRead = allIdeas(s);
-    allRead.catch(() => undefined);
-    const ideasRead = allRead.then((list) => list.filter((i) => i.active));
+    const sharedRead = sharedWorld(s);
+    sharedRead.catch(() => undefined);
+    const ideasRead = sharedRead.then((w) => w.ideas.filter((i) => i.active));
     // ... and a block of the blueprint is never "on top of somebody else's building": everybody builds it together at the plain price
     let toBlueprint = false;
     // D226: a block added to a building whose author left costs the plain price; the page may still have named the double one
@@ -829,7 +834,7 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
       c,
       owner,
       body.requestId,
-      async (r) => r.kind === "build" && n(r.x) === body.x && n(r.y) === body.y && n(r.z) === body.z && r.type === body.type && (n(r.rot) === body.rot || (!admin && communityBuild(await allRead, body.x, body.y, body.z, body.type).rot === n(r.rot))),
+      async (r) => r.kind === "build" && n(r.x) === body.x && n(r.y) === body.y && n(r.z) === body.z && r.type === body.type && (n(r.rot) === body.rot || (!admin && communityRot((await sharedRead).ideas, body.x, body.y, body.z, body.type) === n(r.rot))),
       () =>
         s.prepare(
           "INSERT INTO world_actions(owner_id, request_id, kind, x, y, z, cx, cz, type, rot, price, created_at, created_ms, rule, slot) VALUES (?1, ?2, 'build', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
@@ -850,12 +855,13 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
           slotOf(body.type, body.rot),
         ),
       async () => {
-        // D211: inside the area of a community build only its own block of the cell goes (the trigger is not changed: the deploy check pins it)
         const ideas = await ideasRead;
-        // (a wrong turn is no reason to refuse: the blueprint's turn is set; a wrong block is refused with the one that is wanted)
-        const rule = communityBuild(ideas, body.x, body.y, body.z, body.type);
-        if (!admin && rule.refused) throw ruleError("COMMUNITY_BLUEPRINT", { type: rule.refused.type, x: body.x, y: body.y, z: body.z });
-        if (!admin && rule.rot !== null) body.rot = rule.rot;
+        // D237: the one rule of the shared buildings (core sharedBuildings.ts), the page's too; the trigger knows a part of it only
+        const why = admin ? null : sharedRule((await sharedRead).buildings, { kind: "build", x: body.x, y: body.y, z: body.z, type: body.type });
+        if (why) throw ruleError(why.code, why.code === "COMMUNITY_BLUEPRINT" ? { type: why.wanted, x: body.x, y: body.y, z: body.z } : undefined);
+        // (a wrong turn is no reason to refuse: the blueprint's turn is set)
+        const rot = admin ? null : communityRot(ideas, body.x, body.y, body.z, body.type);
+        if (rot !== null) body.rot = rot;
         toBlueprint = ideasAt(ideas, body.x, body.z).length > 0;
         // D226: a newcomer's land on top of land is nearly always a bump left by mistake
         if (!admin && !toBlueprint && type.terrain && body.y >= 1 && isLandBump(body.type, body.y, n((await s.prepare("SELECT built FROM world_wallet WHERE owner_id = ?1", owner).first<Record<string, unknown>>())?.built))) throw ruleError("LAND_ON_LAND");
@@ -952,6 +958,9 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const owner = await actor(c, true);
     const s = c.get("store");
     const admin = body.admin === true;
+    // D237: read beside the block, so the rule costs no wait
+    const sharedRead = admin ? null : sharedWorld(s);
+    sharedRead?.catch(() => undefined);
     // the block as stored (its type sets the price, its creator decides whether it counts against the daily limit) and, in the same round
     // trip, the blocks below it and on its sides (D151: who built them decides whether a removal restores one's own building)
     const [targetRows, aroundRows, roleRows] = await s.batch([
@@ -1044,12 +1053,9 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
           right?.cap ?? 0,
         ),
       async () => {
-        // D211: the island under a community build is not taken down while the idea is active (nobody could put it back: the blueprint has no land to place)
-        if (!admin && body.y === 0) {
-          // (the monuments are the trigger's: the same rule as the page's `restrictionAt`, whose community part is this)
-          const why = restrictionAt({ reserved: () => false, zones: [], ideas: await activeIdeas(s) }, { kind: "destroy", x: body.x, y: body.y, z: body.z });
-          if (why) throw ruleError(why.code);
-        }
+        // D237: the one rule of the shared buildings, the page's too
+        const why = sharedRule((await sharedRead)?.buildings ?? [], { kind: "destroy", x: body.x, y: body.y, z: body.z, type: String(target?.type ?? ""), rot: n(target?.rot) });
+        if (why) throw ruleError(why.code);
         if (right?.paused) throw ruleError("REMOVAL_PAUSED");
         if (!admin && price !== body.price) throw new ApiError(409, "PRICE_CHANGED", "The price has changed", { price, catalogVersion: CATALOG_VERSION });
         if (body.y >= 1) {
@@ -1070,6 +1076,49 @@ export function worldRoutes(app: Hono<AppEnv>, deps: Deps): void {
     return c.json(result, result.replayed ? 200 : 201);
     }),
   );
+
+  /**
+   * D243: what a closing page still had to send, in one request. Each change goes through its own route, in order (a refused one does not stop the
+   * rest), at the pace the rate rule allows; the request ids make a change that also came the usual way count once. The page is not there to read answers.
+   */
+  app.post("/api/v1/world/leave", async (c) => {
+    const { changes } = await smallBody(c, WorldLeaveRequestSchema, LEAVE_BODY_BYTES);
+    const owner = await actor(c, true);
+    await gate(c);
+    const s = c.get("store");
+    const headers = new Headers(c.req.raw.headers);
+    headers.delete("Content-Length");
+    let ctx: ExecutionContext | undefined;
+    try {
+      ctx = c.executionCtx as ExecutionContext;
+    } catch {
+      /* no execution context (tests) */
+    }
+    const all = (async () => {
+      const send = async (kind: string, body: unknown): Promise<number> => {
+        const res = await app.fetch(new Request(new URL(`/api/v1/world/${kind}`, c.req.url), { method: "POST", headers, body: JSON.stringify(body) }), c.env, ctx);
+        await res.body?.cancel();
+        return res.status;
+      };
+      for (const change of changes) {
+        await deps.pause(LEAVE_GAP_MS);
+        let { kind, body }: { kind: string; body: unknown } = change;
+        if (change.kind === "undo-of") {
+          const build = await s.prepare("SELECT id FROM world_actions WHERE owner_id = ?1 AND request_id = ?2 AND kind = 'build'", owner, change.body.build).first<{ id: number }>();
+          if (!build) continue;
+          kind = "undo";
+          body = { requestId: change.body.requestId, actionId: n(build.id) };
+        }
+        if ((await send(kind, body)) !== 429) continue;
+        // changes of another tab beside these: once more after the 2 s of the rate rule; still refused, the request limit is reached
+        await deps.pause(LEAVE_RETRY_MS);
+        if ((await send(kind, body)) === 429) break;
+      }
+    })().catch((e: unknown) => console.error(JSON.stringify({ world: "leave", error: String(e).slice(0, 200) })));
+    if (ctx) ctx.waitUntil(all);
+    else await all;
+    return c.json({ accepted: changes.length }, 202);
+  });
 
   // takes back one's own build of the last seconds (D127): the block goes and its price comes back; checked again by the trigger
   app.post("/api/v1/world/undo", (c) =>

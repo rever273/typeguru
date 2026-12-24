@@ -13,9 +13,9 @@ describe("settings in a link", () => {
   });
   it("makes a link that reads back the same", () => {
     const text = { words: 100, capitals: 25, punctuation: 0, numbers: 5 };
-    const path = sharedSettingsPath("/test", text);
-    expect(path.startsWith("/test?")).toBe(true);
-    expect(parseSharedSettings(path.slice(5))).toEqual({ words: 100, capitals: 25, punctuation: 0, numbers: 5 });
+    const path = sharedSettingsPath(text);
+    expect(path.startsWith("/?")).toBe(true);
+    expect(parseSharedSettings(path.slice(1))).toEqual({ words: 100, capitals: 25, punctuation: 0, numbers: 5 });
   });
   it("puts speed targets under the layout of the link, or the current one", () => {
     expect(sharedSettingsPatch({ goal: 60 }, "en")).toEqual({ trainingTargets: { en: { typingKeysGoalWpm: 60 } } });

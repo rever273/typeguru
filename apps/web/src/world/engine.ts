@@ -26,6 +26,7 @@ import { CoastMask, isCoastLand } from "./coast";
 import { coastalWater } from "./water";
 import { SeaLife, type SeaPlaces } from "./sealife";
 import { Kraken } from "./kraken";
+import { planDrop } from "./planGhost";
 import { SignLabels } from "./signLabels";
 import { animalOn, GroundLife, wildlifePatch, type GroundLifeSpot } from "./groundLife";
 import { chooseViews, disposeOverview, OVERVIEW_ZOOM, OVERVIEW_ZOOM_OUT, overviewMesh, viewSwitch } from "./overview";
@@ -1584,11 +1585,6 @@ export class WorldEngine {
     if (this.flashes.length > 0) this.flashTimer = setTimeout(this.fadeFlashes, 100);
   };
 
-  /** whether a column is a monument's land */
-  isReserved(x: number, z: number): boolean {
-    return this.reservedCells.has(`${x},${z}`);
-  }
-
   setGhost(g: Ghost | null): void {
     if (!g) {
       if (this.ghost.visible) {
@@ -1650,7 +1646,7 @@ export class WorldEngine {
    * never picked, never counts as occupied and is never synced; `null` (or a new design) frees it. Block shapes and ghost materials
    * are the shared cached ones: only the instance buffers belong to the ghost.
    */
-  setPlanGhost(spec: { blocks: ReadonlyArray<{ x: number; y: number; z: number; type: string; rot: number }>; marks: ReadonlyArray<{ x: number; z: number; tone: keyof typeof WorldEngine.PLAN_TONES }>; tone: keyof typeof WorldEngine.PLAN_TONES } | null, slot: "plan" | "community" = "plan"): void {
+  setPlanGhost(spec: { blocks: ReadonlyArray<{ x: number; y: number; z: number; type: string; rot: number }>; marks: ReadonlyArray<{ x: number; z: number; tone: keyof typeof WorldEngine.PLAN_TONES }>; tone: keyof typeof WorldEngine.PLAN_TONES; /** the type the whole plan has in a cell, when `blocks` is only a part of it */ wants?: (x: number, y: number, z: number) => string | null | undefined } | null, slot: "plan" | "community" = "plan"): void {
     const old = this.planGhosts.get(slot);
     if (old) {
       this.scene.remove(old.group);
@@ -1672,6 +1668,7 @@ export class WorldEngine {
       if (list) list.push(b);
       else byType.set(b.type, [b]);
     }
+    const drop = planDrop(spec.blocks, (x, y, z) => this.cells.get(cellKey(x, y, z))?.type, spec.wants);
     for (const [typeId, list] of byType) {
       const t = blockType(typeId);
       if (!t) continue;
@@ -1695,7 +1692,7 @@ export class WorldEngine {
       const mesh = new THREE.InstancedMesh(shapeGeometry(t), mats, list.length);
       list.forEach((b, i) => {
         quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (b.rot * Math.PI) / 2);
-        matrix.compose(new THREE.Vector3(b.x, b.y, b.z), quat, new THREE.Vector3(1, 1, 1));
+        matrix.compose(new THREE.Vector3(b.x, b.y + drop({ ...b, type: typeId }), b.z), quat, new THREE.Vector3(1, 1, 1));
         mesh.setMatrixAt(i, matrix);
         mesh.setColorAt(i, tint);
       });

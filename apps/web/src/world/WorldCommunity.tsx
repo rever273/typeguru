@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Trans, useTranslation } from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 import type { CommunityIdeaState } from '@typeguru/contracts';
 import { communityOptIn, communityOptOut, fetchCommunityCells, fetchCommunityIdeas } from '../api';
 import { currentLocale } from '../i18n';
 import type { WorldEngine } from './engine';
 import { GUIDE_MODES, type GuideMode } from './guide';
-import { communityView, setActiveCommunity, setFinishedCommunity, type CommunityView } from './communityView';
+import { communityView, communityWanted, setActiveCommunity, setFinishedCommunity, type CommunityView } from './communityView';
 import { seedOf, store } from './worldPageConfig';
 import { wheelLayer } from './wheelGuard';
+import { cellOf, NextStepLine, useNextChoice } from './nextBlocks';
 
 const SETTINGS_KEY = 'tg_world_community';
 const REFRESH_MS = 60_000;
@@ -92,10 +93,10 @@ export function useCommunityIdea(engineRef: { current: WorldEngine | null }, kno
         const look = () => {
             const v = communityView(idea, (x, y, z) => engine.blockAt(x, y, z), (x, z) => knownRef.current(x, z), settings.mode, settings.layer, cellsRef.current?.id === idea.id ? cellsRef.current.missing : null, seedOf());
             if (!v) return;
-            const key = `${v.have}|${v.ghost.length}|${v.next ? `${v.next.x},${v.next.y},${v.next.z}` : ''}|${v.layer}|${v.loading}`;
+            const key = `${v.have}|${v.ghost.length}|${v.choices.map(cellOf).join(' ')}|${v.layer}|${v.loading}`;
             if (key === last) return;
             last = key;
-            engine.setPlanGhost({ blocks: v.ghost, marks: [], tone: 'ok' }, 'community');
+            engine.setPlanGhost({ blocks: v.ghost, marks: [], tone: 'ok', wants: communityWanted }, 'community');
             setView(v);
         };
         look();
@@ -124,13 +125,13 @@ type Community = ReturnType<typeof useCommunityIdea>;
 export function WorldCommunityPanel({ community, engine, onPick, onMaterial }: { community: Community; engine: WorldEngine | null; onPick: (type: string, rot: number) => void; onMaterial: (label: string) => void }) {
     const { t } = useTranslation();
     const { idea, view, settings, setSettings } = community;
+    const { chosen: next, at, another } = useNextChoice(view?.choices ?? []);
     if (!idea || !view) return null;
     const n = (v: number) => v.toLocaleString();
     const name = t(`world.community.items.${idea.id}.name`);
     const total = idea.total || view.total;
     const placed = Math.min(total, Math.max(idea.placed, view.have));
     const pct = percent(placed, total);
-    const next = view.next;
     const show = () => {
         if (!next) return;
         engine?.setView({ x: next.x, z: next.z });
@@ -164,21 +165,9 @@ export function WorldCommunityPanel({ community, engine, onPick, onMaterial }: {
                             </span>
                         </li>
                     </ul>
-                    <p className="world-guide-next" role="status" aria-live="polite">
-                        <strong>{t('world.guide.next')}</strong>{' '}
-                        {next ? (
-                            <>
-                                <Trans i18nKey="world.guide.nextBlock" values={{ name: material, x: next.x, y: next.y, z: next.z }} components={{ material: <button type="button" className="world-guide-material" title={t('world.guide.findMaterial')} onClick={() => onMaterial(material)} /> }} />{' '}
-                                <button type="button" className="btn" onClick={show}>
-                                    {t('world.guide.show')}
-                                </button>
-                            </>
-                        ) : view.loading ? (
-                            '…'
-                        ) : (
-                            t('world.guide.nextDone')
-                        )}
-                    </p>
+                    <NextStepLine at={at} count={view.choices.length} onNext={another} onShow={next ? show : undefined} material={next ? material : undefined} onMaterial={onMaterial}>
+                        {next ? t('world.guide.nextPlace', { x: next.x, y: next.y, z: next.z }) : view.loading ? '…' : t('world.guide.nextDone')}
+                    </NextStepLine>
                     <p className="muted world-guide-note">{t('world.community.exact')}</p>
                     <div className="world-guide-modes" role="group" aria-label={t('world.guide.modes')}>
                         {GUIDE_MODES.map((m) => (

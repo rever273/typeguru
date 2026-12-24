@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { resources } from "../src/i18n/allResources";
-import { canonicalAddress, HOME_PATHS, homePage, isHomePath, pathLanguage, PLAIN_PAGES, plainPage, type SiteLanguage } from "../src/seo/site";
+import { canonicalAddress, HOME_PATHS, homePage, isHomePath, pathLanguage, PERSONAL_PAGES, personalPage, PLAIN_PAGES, plainPage, type SiteLanguage } from "../src/seo/site";
 import { blogContent } from "../src/blog/allContent";
 import { blogPath, grossWpm, hasBlog, parseBlogPath } from "../src/pages/Blog";
 
@@ -41,6 +41,14 @@ describe("search pages", () => {
     // what a search result can show whole
     expect([...texts.meta.title].length).toBeLessThanOrEqual(65);
     expect([...texts.meta.description].length).toBeLessThanOrEqual(165);
+  });
+
+  it("keeps personal pages out of search: noindex without a canonical link, and open to the crawler that has to read it", () => {
+    const html = personalPage(template);
+    expect(html).toContain('<meta name="robots" content="noindex" />');
+    expect(html).not.toContain('rel="canonical"');
+    const robots = readFileSync(path.join(web, "public", "robots.txt"), "utf8");
+    for (const page of PERSONAL_PAGES) expect(robots).not.toContain(`Disallow: ${page}`);
   });
 
   it.skipIf(!hasSitemap)("builds the plain pages and lists every address in the sitemap", () => {

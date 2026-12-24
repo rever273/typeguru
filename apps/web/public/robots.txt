@@ -1,8 +1,5 @@
 User-agent: *
 Allow: /
 Disallow: /api/
-Disallow: /settings
-Disallow: /stats
-Disallow: /login
 
 Sitemap: https://typeguru.org/sitemap.xml

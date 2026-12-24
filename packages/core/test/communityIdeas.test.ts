@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockType, buildShapeError, COMMUNITY_BLUEPRINTS, COMMUNITY_HOME, communityArea, communityBlueprint, communityIslandRuns, communityBlocks, communityPlaced, communityVerdict, communityWant, placementError, type MapView } from "../src/index.js";
+import { blockType, buildShapeError, COMMUNITY_BLUEPRINTS, COMMUNITY_HOME, communityArea, communityBlueprint, communityIslandRuns, communityBlocks, communityBuilding, communityPlaced, communityRot, communityWant, isFlat, placementError, restsOnFloor, sharedRule, type MapView } from "../src/index.js";
 
 describe("community blueprints (D211)", () => {
   for (const bp of COMMUNITY_BLUEPRINTS) {
@@ -67,6 +67,15 @@ describe("community blueprints (D211)", () => {
       for (const k of bp.blocks) if (!ATTACHED.has(k.type)) expect(below(k), `${k.type} ${k.x},${k.y},${k.z}`).toBe(true);
     });
 
+    it(`${bp.id}: furniture stands on something: a floor tile (it rests on its top) or a block without a gap`, () => {
+      const at = new Map([...bp.island.map((l) => [`${l.x},0,${l.z}`, l.type] as const), ...bp.blocks.map((b) => [`${b.x},${b.y},${b.z}`, b.type] as const)]);
+      for (const b of bp.blocks) {
+        if (!blockType(b.type)!.onFloor) continue;
+        const under = at.get(`${b.x},${b.y - 1},${b.z}`);
+        expect(under && (!isFlat(under) || restsOnFloor(b.type, under)), `${b.type} at ${b.x},${b.y},${b.z} on ${under}`).toBe(true);
+      }
+    });
+
     it(`${bp.id}: can be built layer by layer under the placement rules of the world`, () => {
       const placed = new Map<string, { type: string; rot: number }>();
       for (const l of bp.island) placed.set(`${l.x + o.x},0,${l.z + o.z}`, { type: l.type, rot: 0 });
@@ -92,17 +101,19 @@ describe("community blueprints (D211)", () => {
 
     it(`${bp.id}: the verdict accepts exactly the blueprint's block in its cell and nothing else inside the area`, () => {
       const first = communityBlocks(bp, o)[0]!;
-      expect(communityVerdict(bp, o, first.x, first.y, first.z, first.type, first.rot)).toBe("ok");
-      expect(communityVerdict(bp, o, first.x, first.y, first.z, first.type === "limestone" ? "marble" : "limestone", first.rot)).toBe("wrong");
-      // the turn is the blueprint's to set: the right block with another turn is accepted
-      expect(communityVerdict(bp, o, first.x, first.y, first.z, first.type, (first.rot + 1) & 3)).toBe("ok");
+      const why = (x: number, y: number, z: number, type: string) => sharedRule([communityBuilding(bp.id, o, "active")!], { kind: "build", x, y, z, type })?.code ?? "ok";
+      expect(why(first.x, first.y, first.z, first.type)).toBe("ok");
+      expect(why(first.x, first.y, first.z, first.type === "limestone" ? "marble" : "limestone")).toBe("COMMUNITY_BLUEPRINT");
+      // the turn is the blueprint's to set
+      expect(communityRot([{ blueprint: bp, origin: o }], first.x, first.y, first.z, first.type)).toBe(first.rot);
+      expect(communityRot([{ blueprint: bp, origin: o }], first.x, first.y, first.z, "red_brick")).toBeNull();
       // a cell of the island that the blueprint leaves empty, and its land level
       const free = bp.island.find((l) => !bp.blocks.some((b) => b.x === l.x && b.z === l.z))!;
-      expect(communityVerdict(bp, o, o.x + free.x, 1, o.z + free.z, "grass", 0)).toBe("wrong");
-      expect(communityVerdict(bp, o, o.x + bp.island[0]!.x, 0, o.z + bp.island[0]!.z, "grass", 0)).toBe("wrong");
-      // the sea round the island is free to build on, like the land beside a monument's zone
-      expect(communityVerdict(bp, o, o.x + bp.area.x1 + 1, 1, o.z, "limestone", 0)).toBe("outside");
-      expect(communityVerdict(bp, o, o.x, 1, o.z + bp.area.z0 - 1, "limestone", 0)).toBe("outside");
+      expect(why(o.x + free.x, 1, o.z + free.z, "grass")).toBe("COMMUNITY_BLUEPRINT");
+      expect(why(o.x + bp.island[0]!.x, 0, o.z + bp.island[0]!.z, "grass")).toBe("COMMUNITY_BLUEPRINT");
+      // land may be added in the sea round the island, everywhere
+      for (let x = bp.area.x0 - 1; x <= bp.area.x1 + 1; x++) expect(why(o.x + x, 0, o.z + bp.area.z0 - 1, "grass")).toBe("ok");
+      expect(why(o.x + bp.area.x1 + 3, 1, o.z, "limestone")).toBe("ok");
       expect(communityWant(bp, o, first.x, first.y, first.z)).toMatchObject({ type: first.type, rot: first.rot });
     });
 
@@ -125,6 +136,11 @@ describe("community blueprints (D211)", () => {
       expect(bp.total).toBe(bp.blocks.length);
       expect(cells.sort()).toEqual(bp.island.map((l) => `${l.x},${l.z}`).sort());
     }
+  });
+
+  it("D240: the outer stair of the unfinished tower starts on the ground and goes up step by step", () => {
+    const tower = communityBlueprint("sail_tower")!;
+    for (let k = 0; k < 6; k++) expect(tower.blocks.find((b) => b.x === -8 && b.y === 1 + k && b.z === 4 - k)).toMatchObject({ type: "stairs_stone", rot: 0 });
   });
 
   it("is a registry: ids are unique and every blueprint has its first place", () => {

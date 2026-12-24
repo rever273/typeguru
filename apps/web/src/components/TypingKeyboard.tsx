@@ -1,13 +1,15 @@
-import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { nextHandSkin, useHandSkin, type HandSkin } from './handSkin';
 import { pressVoxel, VoxelHand } from './handSkins';
 import { readKeyboardHands, readKeyboardHighlight, readKeyboardSize } from './keyboardSize';
 import { type TypingLanguage } from '@typeguru/contracts';
 import {
     defaultAngleMod,
+    digitKeyMarks,
     drawn,
     fingersFor,
     firstGeometry,
+    isMark,
     KEY,
     keyFor,
     keyOn,
@@ -286,6 +288,7 @@ export interface KeyPeek {
 export function TypingKeyboard({
     position,
     next,
+    text = '',
     prev = null,
     lang = 'en',
     geometry = 'ansi',
@@ -299,6 +302,8 @@ export function TypingKeyboard({
 }: {
     position?: number;
     next: string | null;
+    /** the whole text: when it has marks of the digit keys and no digits, those keys show the marks */
+    text?: string;
     prev?: string | null;
     lang?: TypingLanguage;
     geometry?: KeyboardGeometry;
@@ -328,6 +333,9 @@ export function TypingKeyboard({
             if (stroke.shift) lit.add(keyOn(keys, stroke.key)?.finger?.startsWith('l') ? 'shift-r' : 'shift-l');
             if (stroke.altGraph) lit.add('alt-r');
         }
+    const digitMarks = useMemo(() => digitKeyMarks(text, lang, layoutId), [text, lang, layoutId]);
+    // the lit key shows the very mark to type (Shift and AltGr included), whatever else is on it
+    const labelOf = (k: KeyDef) => (shown && isMark(shown) && k.id === hit?.key ? shown : (digitMarks?.get(k.id) ?? k.label));
     const fingers = peek || !highlight ? [] : fingersFor(next, lang, layoutId, actualGeometry, zones, angle);
     const thumb = thumbFor(prev, lang, layoutId);
     // the ergonomic view has a space key under each thumb: both light, as one key
@@ -380,7 +388,7 @@ export function TypingKeyboard({
                                 )}
                                 {k.label && (
                                     <text x={k.x + k.w / 2} y={k.y + KEY / 2 + 4} textAnchor="middle" className={textClass}>
-                                        {k.label}
+                                        {labelOf(k)}
                                     </text>
                                 )}
                                 {k.alt && (

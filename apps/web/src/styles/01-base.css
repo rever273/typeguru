@@ -20,6 +20,7 @@
     --err-bg: #3a1618;
     --err-fg: #f6a9a6;
     --err: #e5534b;
+    --slip: #ff9f43;
     --info-bg: #172741;
     --con-bg: #2a5b6f;
     --info-fg: #b6d1ff;
@@ -152,6 +153,7 @@
     --err-bg: #fde8e7;
     --err-fg: #a8271f;
     --err: #d8413a;
+    --slip: #b85c00;
     --info-bg: #e5eefc;
     --con-bg: #cfe5ee;
     --info-fg: #1d4f99;

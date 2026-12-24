@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { communityBlocks, communityBlueprint } from "@typeguru/core";
-import { communityHint, communityTurn, communityView, inActiveCommunity, inClosedZone, pickNext, restrictionOf, setActiveCommunity, setClosedZones } from "../src/world/communityView";
+import { communityHint, communityTurn, communityView, inActiveCommunity, inShared, pickNext, restrictionOf, setActiveCommunity, setFinishedCommunity, setSharedLand } from "../src/world/communityView";
 
 describe("communityView", () => {
   const idea = { id: "lighthouse", x: -98, z: 96, total: 0, placed: 0 };
@@ -89,24 +89,31 @@ describe("a person who left the idea", () => {
     setActiveCommunity(idea);
     try {
       expect(inActiveCommunity(idea.x, idea.z)).toBe(true);
-      expect(restrictionOf(() => false, false, { kind: "destroy", x: idea.x, y: 0, z: idea.z })).toEqual({ code: "COMMUNITY_LAND" });
+      expect(restrictionOf(false, { kind: "destroy", x: idea.x, y: 0, z: idea.z, type: "grass" })).toEqual({ code: "COMMUNITY_LAND" });
       expect(communityHint(idea.x, 1, idea.z, (k) => k).key).toBe("world.errors.COMMUNITY_OPTED");
     } finally {
       setActiveCommunity(null);
     }
   });
 
-  it("closes only the rectangles of monuments not reserved yet", () => {
-    setClosedZones([{ x0: 10, z0: 10, x1: 20, z1: 20 }]);
+  it("D237: asks the one rule with the land route's list and the newer state of the community buildings; an administrator is not asked", () => {
+    setSharedLand({ wonders: [{ id: "w", done: false, island: [[10, 10, 20]], walls: [[10, 12, 12]], ring: [] }], ideas: [{ id: "sail_tower", x: 200, z: 200, status: "waiting" }] });
+    const why = (x: number, z: number, admin = false) => restrictionOf(admin, { kind: "build", x, y: 1, z, type: "red_brick" })?.code ?? null;
     try {
-      expect(restrictionOf(() => false, false, { kind: "build", x: 15, y: 1, z: 15, type: "red_brick" })).toEqual({ code: "ZONE_RESERVED" });
-      // D228: an administrator edits it, the wonders and the kept buildings too
-      expect(restrictionOf(() => true, true, { kind: "build", x: 15, y: 1, z: 15, type: "red_brick" })).toBeNull();
-      expect(restrictionOf(() => true, true, { kind: "destroy", x: 25, y: 0, z: 15 })).toBeNull();
-      expect(restrictionOf(() => false, false, { kind: "build", x: 25, y: 1, z: 15, type: "red_brick" })).toBeNull();
-      expect(inClosedZone(15, 15)).toBe(true);
+      expect([why(15, 10), why(15, 10, true), why(25, 10)]).toEqual(["ZONE_RESERVED", null, null]);
+      expect(inShared(15, 10)).toBe(true);
+      // waiting, then built, then finished, without reading the list again
+      const shore = 200 + 7;
+      expect(why(shore, 200)).toBe("ZONE_RESERVED");
+      setActiveCommunity({ id: "sail_tower", x: 200, z: 200, total: 0, placed: 0 });
+      expect(why(shore, 200)).toBe("COMMUNITY_BLUEPRINT");
+      setActiveCommunity(null);
+      setFinishedCommunity([{ id: "sail_tower", x: 200, z: 200 }]);
+      expect(why(200, 200)).toBe("ZONE_RESERVED");
     } finally {
-      setClosedZones([]);
+      setSharedLand({});
+      setFinishedCommunity([]);
+      setActiveCommunity(null);
     }
   });
 });

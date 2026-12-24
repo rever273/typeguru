@@ -9,7 +9,7 @@ import es from "./src/i18n/locales/es.ts";
 import ru from "./src/i18n/locales/ru.ts";
 import zh from "./src/i18n/locales/zh.ts";
 import hi from "./src/i18n/locales/hi.ts";
-import { HOME_PATHS, homePage, PLAIN_PAGES, plainPage, type SiteLanguage } from "./src/seo/site.ts";
+import { HOME_PATHS, homePage, PERSONAL_PAGES, personalPage, PLAIN_PAGES, plainPage, type SiteLanguage } from "./src/seo/site.ts";
 import { SearchPageInfo } from "./src/components/SearchPageInfo.tsx";
 import { PracticeLoading } from "./src/components/PracticeLoading.tsx";
 import devConfig, { spaRoutes } from "./vite.dev.config.ts";
@@ -41,6 +41,13 @@ function syncPrivateFiles(): void {
   const shown = existsSync(pictures) ? readdirSync(pictures).filter((name) => name.endsWith(".webp")) : [];
   for (const name of shown) put(path.join(pictures, name), path.join(media, name));
   if (existsSync(media)) for (const name of readdirSync(media)) if (!shown.includes(name)) rmSync(path.join(media, name));
+  // the books of the Test mode (private/books, made by private/scripts/books.ts): index.json and <lang>/<book>-<part>.json
+  const books = path.join(privateDir, "books");
+  const shelf = path.join(web, "public", "books");
+  const jsonIn = (dir: string) => (existsSync(dir) ? (readdirSync(dir, { recursive: true }) as string[]).filter((name) => name.endsWith(".json")) : []);
+  const parts = jsonIn(books);
+  for (const name of parts) put(path.join(books, name), path.join(shelf, name));
+  for (const name of jsonIn(shelf)) if (!parts.includes(name)) rmSync(path.join(shelf, name));
   for (const name of ["llms.txt", "sitemap.xml"]) {
     const from = path.join(privateDir, "public", name);
     if (existsSync(from)) put(from, path.join(web, "public", name));
@@ -105,7 +112,7 @@ const searchPages = (): Plugin => ({
     for (const route of spaRoutes) {
       const file = path.join(out, `${route.slice(1)}.html`);
       mkdirSync(path.dirname(file), { recursive: true });
-      writeFileSync(file, template);
+      writeFileSync(file, PERSONAL_PAGES.includes(route) ? personalPage(template) : template);
     }
     writeFileSync(path.join(out, "404.html"), template);
     for (const lang of Object.keys(HOME_PATHS) as SiteLanguage[]) {

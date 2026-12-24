@@ -1,7 +1,8 @@
 import type { Context, Hono } from "hono";
 import { type WorldAdminRemover, WorldAllowRequestSchema, type WorldLost, WorldLostRestoreRequestSchema, WorldPlaceRestoreRequestSchema, type WorldRestoreResult } from "@typeguru/contracts";
-import { blockType, CARE, chunkOf, BLOCK_TYPES, inCommunityArea, isAbandoned, isFloating, isPassing, isSolid, isWallDecor, placementError, removalAllowance, SEA_PIECE_REACH, slotOf, wallBehind } from "@typeguru/core";
+import { blockType, CARE, chunkOf, BLOCK_TYPES, inCommunityArea, isAbandoned, isFloating, isPassing, isSolid, isWallDecor, placeIn, placementError, removalAllowance, SEA_PIECE_REACH, slotOf, wallBehind } from "@typeguru/core";
 import type { ZodType } from "zod";
+import { sharedWorld } from "./community.js";
 import { ApiError } from "./errors.js";
 import { hit, LIMITS } from "./limits.js";
 import { accountOf } from "./owner.js";
@@ -132,7 +133,7 @@ async function putBackOnce(s: Store, holes: Array<Record<string, unknown>>, now:
   }
   const revision = n((await s.prepare("SELECT revision FROM world_meta WHERE id = 1").first<Record<string, unknown>>())?.revision);
   const cells = JSON.stringify(holes.map((h) => [n(h.id), n(h.x), n(h.z), n(h.y), h.block_creator ?? null]));
-  const [standing, closed, ideas] = await Promise.all([
+  const [standing, closed, ideas, shared] = await Promise.all([
     s.prepare("SELECT x, y, z, type, rot FROM world_blocks WHERE (x, z) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?1))", JSON.stringify([...columns.values()])).all<Record<string, unknown>>(),
     s
       .prepare(
@@ -150,6 +151,8 @@ async function putBackOnce(s: Store, holes: Array<Record<string, unknown>>, now:
       )
       .all<Record<string, unknown>>(),
     activeIdeas(s),
+    // D237: an author's block does not come back beside a shared building either
+    by === "admin" ? null : sharedWorld(s),
   ]);
   const shut = new Set(closed.results.map((r) => n(r.id)));
   const whole = new Map<string, { type: string; rot: number }>();
@@ -168,7 +171,7 @@ async function putBackOnce(s: Store, holes: Array<Record<string, unknown>>, now:
     land: 1,
   };
   // the lowest first; a block may need one that is put back after it (a beam held at its far end, decor on its wall), so until nothing more fits
-  let left = holes.filter((h) => !shut.has(n(h.id)) && blockType(String(h.type)) && !ideas.some((i) => inCommunityArea(i.blueprint, i.origin, n(h.x), n(h.z)))).sort((a, b) => n(a.y) - n(b.y) || n(a.id) - n(b.id));
+  let left = holes.filter((h) => !shut.has(n(h.id)) && blockType(String(h.type)) && !ideas.some((i) => inCommunityArea(i.blueprint, i.origin, n(h.x), n(h.z))) && !shared?.buildings.some((b) => placeIn(b, n(h.x), n(h.z)))).sort((a, b) => n(a.y) - n(b.y) || n(a.id) - n(b.id));
   const fit: typeof left = [];
   for (let more = true; more; ) {
     more = false;

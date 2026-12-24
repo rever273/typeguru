@@ -1263,10 +1263,6 @@
     display: inline-flex;
     gap: 0.2rem;
 }
-.world-try kbd {
-    font-size: 0.75em;
-    opacity: 0.7;
-}
 @media (max-width: 640px) {
     .world-try {
         bottom: 2.8rem;
@@ -1776,9 +1772,6 @@
         width: 100%;
         max-height: 10rem;
     }
-    .world-try kbd {
-        display: none;
-    }
 }
 
 .world-home-actions {
@@ -1898,11 +1891,34 @@
 .world-guide-head-actions .btn {
     min-height: 1.5rem;
 }
+/* the buttons first and always room for a name of two lines, so nothing moves under the pointer when another block is offered */
 .world-guide-next {
+    display: grid;
+    gap: 0.3rem;
+}
+.world-guide-next-row {
     display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.25rem 0.75rem;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    /* room for a name of two lines */
+    min-height: 2.5em;
+}
+.world-guide-next-row > :not(.world-guide-material) {
+    flex: none;
+}
+.world-guide-next-row > .world-guide-material {
+    display: -webkit-box;
+    min-width: 0;
+    overflow: hidden;
+    line-height: 1.25;
+    text-align: left;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+.world-guide-next-hint {
+    font-variant-numeric: tabular-nums;
 }
 .world-guide .world-plant .muted {
     color: var(--muted-strong);
@@ -2081,6 +2097,28 @@
     padding: 0.2rem 0.35rem;
     min-width: 1.75rem;
     min-height: 1.75rem;
+}
+.world-guide-another {
+    padding: 0.1rem 0.45rem;
+    font: inherit;
+    font-weight: 700;
+    color: inherit;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 0.45rem;
+    cursor: pointer;
+}
+.world-guide-another:hover,
+.world-guide-another:focus-visible {
+    border-color: var(--accent);
+}
+.world-guide-another .pi {
+    font-size: 0.8em;
+}
+.world-guide-another small {
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted-strong);
 }
 .world-guide-material {
     padding: 0;
@@ -2853,8 +2891,17 @@ body:has(.shell-wide) .topbar {
 .world-stage .world-left-stack {
     max-height: calc(100% - var(--tools-h, 2.8rem) - 4.6rem);
 }
+/* the arc under the cube is light: by eye the picture stands in the middle a little lower */
+.pi-turn-block {
+    position: relative;
+    top: 1px;
+}
+/* D244: at the right side, away from the middle, where the hand goes for the button that turns a block */
 .world-stage .world-tools .world-undo {
     bottom: calc(100% + 0.5rem);
+    left: auto;
+    right: 0;
+    transform: none;
 }
 /* room for both in one row: the panels stand beside the tools, and the tools centre in what is left */
 .world-stage.world-stack-beside .world-left-stack {

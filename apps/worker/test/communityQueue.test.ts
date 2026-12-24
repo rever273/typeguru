@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { blockType, COMMUNITY_BLUEPRINTS, COMMUNITY_HOME, communityBlocks, communityBlueprint, destroyPrice } from "@typeguru/core";
+import { blockType, COMMUNITY_BLUEPRINTS, COMMUNITY_HOME, communityBlocks, communityBlueprint, destroyPrice, wallColumns } from "@typeguru/core";
 import { SAIL_STANDING, SAIL_TYPES } from "../../../packages/core/src/communityDesigns/sailTower.data.js";
 import { advanceIdeas } from "../src/worldCommunityIdeas.js";
 import { guestOwnerId } from "../src/guest.js";
@@ -128,6 +128,21 @@ describe("D215: the queue of community buildings", () => {
     expect(rows.slice(0, 3).map((r) => r.status)).toEqual(["done", "active", "waiting"]);
     expect(rows.filter((r) => r.status === "active")).toHaveLength(1);
     expect(rows[1]!.placed).toBe(SAIL_STANDING.length);
+    // D237: land joins the island of the tower in progress, also where its wall is at the shore; there nothing stands on it and it stays
+    const island = new Set(sail.island.map((l) => `${l.x},${l.z}`));
+    const wall = wallColumns(sail.blocks).find(([x, z]) => !island.has(`${x + 1},${z}`))!;
+    const [rx, rz] = [o.x + wall[0] + 1, o.z + wall[1]];
+    expect((await build(app, clock, a, rx, 0, rz, "grass")).status).toBe(201);
+    expect((await build(app, clock, a, rx, 1, rz, "grass")).body.error.code).toBe("ZONE_RESERVED");
+    // one's own fresh land there still goes as an undo
+    const added = (await db.prepare("SELECT id FROM world_blocks WHERE x = ?1 AND y = 0 AND z = ?2").bind(rx, rz).first<{ id: number }>())!;
+    clock.ms += 300;
+    expect((await raw(app, "POST", "/api/v1/world/undo", { jar: a.jar, body: { requestId: nextId(), actionId: added.id } })).status).toBe(201);
+    // its own blocks are nobody's to take
+    const [sx, sy, sz] = SAIL_STANDING[SAIL_STANDING.length - 1]!;
+    const stood = (await db.prepare("SELECT id, type FROM world_blocks WHERE x = ?1 AND y = ?2 AND z = ?3").bind(o.x + sx, sy, o.z + sz).first<{ id: number; type: string }>())!;
+    const taken = await raw(app, "POST", "/api/v1/world/destroy", { jar: a.jar, body: { requestId: nextId(), blockId: stood.id, x: o.x + sx, y: sy, z: o.z + sz, price: destroyPrice(blockType(stood.type)!) } });
+    expect(taken.body.error.code).toBe("ZONE_RESERVED");
     expect(await reserved("sail_tower")).toBe(0);
     expect(await reserved("galleon")).toBeGreaterThan(0);
     // and it can be built on now
@@ -147,6 +162,19 @@ describe("D215: the queue of community buildings", () => {
     expect(await reserved("sail_tower")).toBe(communityBlueprint("sail_tower")!.island.length);
     await advanceIdeas(new Store(db, env), "2026-12-22T12:01:00.000Z");
     expect((await statuses()).filter((r) => r.status === "active").map((r) => r.id)).toEqual(["sail_tower"]);
+  });
+
+  it("migration 0067 opens the plants and stones of the lighthouse finished before it; the Worker reserves the walls alone", async () => {
+    const at = COMMUNITY_HOME.lighthouse!;
+    const all = [...new Set(LIGHTHOUSE.blocks.map((b) => `${b.x + at.x},${b.z + at.z}`))].map((k) => k.split(",").map(Number));
+    await resetDb("0067");
+    await db.batch([
+      db.prepare("UPDATE community_ideas SET status = 'done' WHERE id = 'lighthouse'"),
+      db.prepare("INSERT INTO community_reserved(x, z, slug) SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), 'lighthouse' FROM json_each(?1)").bind(JSON.stringify(all)),
+    ]);
+    await applyRest();
+    const rows = (await db.prepare("SELECT x, z FROM community_reserved WHERE slug = 'lighthouse'").all<{ x: number; z: number }>()).results;
+    expect(rows.map((r) => `${r.x},${r.z}`).sort()).toEqual(wallColumns(LIGHTHOUSE.blocks).map(([x, z]) => `${x + at.x},${z + at.z}`).sort());
   });
 
   it("a count that fell far behind is put right within the hour", async () => {

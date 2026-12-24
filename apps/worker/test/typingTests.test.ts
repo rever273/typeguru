@@ -28,7 +28,7 @@ describe("Test mode (D134)", () => {
     const done = await raw(app, "POST", `/api/v1/tests/${plan.testId}/complete`, { jar, body });
     expect(done.status).toBe(200);
     const result = TypingTestResultSchema.parse(done.body);
-    expect(result).toMatchObject({ testId: plan.testId, cpm: 300, wpm: 60, accuracy: 1, errors: 0 });
+    expect(result).toMatchObject({ testId: plan.testId, cpm: 300, wpm: 60, accuracy: 1, errors: 0, plausible: true });
     // nothing of the practice: no lesson, no XP, no state, no daily row, no Top row, no world points
     for (const table of ["key_lessons", "xp_events", "owner_state", "owner_daily", "leaderboard", "world_wallet"]) expect(await count(table), table).toBe(0);
     expect(await count("typing_tests", "status = 'completed'")).toBe(1);

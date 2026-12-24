@@ -1132,6 +1132,75 @@ describe("D151: administrators, bans, fair removals, the first view and bridges"
   });
 });
 
+describe("D243: a page closed with changes on their way", () => {
+  it("applies them in order, all of them however many, and each once", async () => {
+    const clock = start();
+    // the pause between two changes is what keeps them under 8 in 2 s
+    const app = makeApp(clock, { pause: async (ms) => void (clock.ms += ms) });
+    const p = await player(app, clock, "leaver@example.test", 5000);
+    expect((await build(app, clock, p, 0, 0, 0)).status).toBe(201);
+    const stack = [];
+    for (let y = 1; y <= 10; y++) {
+      const placed = await build(app, clock, p, 0, y, 0);
+      expect(placed.status).toBe(201);
+      stack.push(placed.body.change[7] as number);
+    }
+    // from the top down: the lower ones can go only after the upper ones
+    const own = destroyPrice(blockType("red_brick")!, true);
+    const changes: unknown[] = stack.map((blockId, i) => ({ kind: "destroy", body: { requestId: nextId(), blockId, x: 0, y: i + 1, z: 0, price: own } })).reverse();
+    const last = await build(app, clock, p, 1, 0, 0);
+    const unseen = nextId();
+    // a refused change does not stop those after it
+    changes.push({ kind: "destroy", body: { requestId: nextId(), blockId: 999_999, x: 5, y: 1, z: 5, price: own } });
+    changes.push({ kind: "undo", body: { requestId: nextId(), actionId: last.body.change[7] } });
+    // two builds whose answers the page never saw, the upper one undone first
+    const under = nextId();
+    changes.push({ kind: "build", body: { requestId: under, x: 0, y: 0, z: 1, type: "grass", rot: 0, price: blockType("grass")!.cost } });
+    changes.push({ kind: "build", body: { requestId: unseen, x: 0, y: 1, z: 1, type: "red_brick", rot: 0, price: blockType("red_brick")!.cost } });
+    changes.push({ kind: "undo-of", body: { requestId: nextId(), build: unseen } }, { kind: "undo-of", body: { requestId: nextId(), build: under } });
+    changes.push({ kind: "undo-of", body: { requestId: nextId(), build: "req-never-sent" } });
+    changes.push({ kind: "build", body: { requestId: nextId(), x: 0, y: 1, z: 0, type: "red_brick", rot: 0, price: blockType("red_brick")!.cost } });
+    const left = await raw(app, "POST", "/api/v1/world/leave", { jar: p.jar, body: { changes } });
+    expect(left.status).toBe(202);
+    expect(left.body).toEqual({ accepted: 18 });
+    expect(await count("world_blocks")).toBe(2);
+    expect(await blockAt(0, 1, 0)).not.toBeNull();
+    expect(await blockAt(1, 0, 0)).toBeNull();
+    const actions = await count("world_actions");
+    const { balance } = (await wallet(p.id))!;
+    // the page lived on and its queue, or a second request, sends the same again
+    expect((await raw(app, "POST", "/api/v1/world/leave", { jar: p.jar, body: { changes } })).status).toBe(202);
+    expect(await count("world_actions")).toBe(actions);
+    expect((await wallet(p.id))!.balance).toBe(balance);
+  });
+
+  it("waits once when the rate rule refuses, and stops when it goes on refusing", async () => {
+    const clock = start();
+    const pauses: number[] = [];
+    const p = await player(makeApp(clock), clock, "fast@example.test", 5000);
+    // the clock moves only with the long pause: the ninth change within 2 s is refused, goes in after it, and so on
+    const app = makeApp(clock, { pause: async (ms) => { pauses.push(ms); if (ms > 1000) clock.ms += ms; } });
+    const changes = Array.from({ length: 12 }, (_, x) => ({ kind: "build", body: { requestId: nextId(), x, y: 0, z: 0, type: "grass", rot: 0, price: blockType("grass")!.cost } }));
+    await raw(app, "POST", "/api/v1/world/leave", { jar: p.jar, body: { changes } });
+    expect(await count("world_blocks")).toBe(12);
+    expect(pauses.filter((ms) => ms > 1000)).toHaveLength(1);
+    const stuck = makeApp(clock, { pause: async () => undefined });
+    const more = Array.from({ length: 12 }, (_, x) => ({ kind: "build", body: { requestId: nextId(), x, y: 0, z: 1, type: "grass", rot: 0, price: blockType("grass")!.cost } }));
+    await raw(stuck, "POST", "/api/v1/world/leave", { jar: p.jar, body: { changes: more } });
+    expect(await count("world_blocks")).toBeLessThan(24);
+  });
+
+  it("does nothing for a visitor without an account or lessons, and refuses other shapes", async () => {
+    const clock = start();
+    const app = makeApp(clock, { pause: async () => undefined });
+    const change = { kind: "build", body: { requestId: nextId(), x: 0, y: 0, z: 0, type: "grass", rot: 0, price: 10 } };
+    expect((await raw(app, "POST", "/api/v1/world/leave", { jar: new Jar(), body: { changes: [change] } })).status).toBe(401);
+    expect(await count("world_blocks")).toBe(0);
+    for (const body of [{ changes: [] }, { changes: [{ ...change, kind: "admin" }] }, { changes: Array.from({ length: 41 }, () => change) }])
+      expect((await raw(app, "POST", "/api/v1/world/leave", { jar: new Jar(), body })).status).toBe(400);
+  });
+});
+
 describe("D157: lag reports", () => {
   const makeAdmin = (id: string) => db.prepare("INSERT INTO user_roles(user_id, role) VALUES (?1, 'admin')").bind(id).run();
   const report = (extra: Record<string, unknown> = {}) => ({

@@ -17,7 +17,7 @@ Practise in English, Russian or Spanish (Spain), with separate progress for each
 | Section                                   | What you can do                                                                                                                         |
 | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | [Practice](https://typeguru.org/)         | Learn one key at a time with adaptive lessons, finger hints and feedback on what to work on next.                                       |
-| [Test](https://typeguru.org/test)         | Measure speed and accuracy using common words and the full alphabet of the chosen layout. Tests have their own results and leaderboard. |
+| [Test](https://typeguru.org/test)         | Measure speed and accuracy with common words or a passage from a classic book, with or without its capitals and punctuation. Tests have their own results and leaderboard. |
 | [World](https://typeguru.org/world)       | Explore a shared 3D world, spend points earned in lessons to build in it, and help raise its monuments.                                 |
 | [Statistics](https://typeguru.org/stats)  | See lesson history, speed, accuracy, per-key progress and letter pairs that need work.                                                  |
 | [Top](https://typeguru.org/top)           | Compare results on the Level, Speed, Accuracy and Test leaderboards.                                                                    |

@@ -205,8 +205,8 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
             <div className="notice notice-warning small sign-in-reminder" role="status" data-testid="guest-risk">
                 <span>
                     <i className="pi pi-exclamation-triangle" aria-hidden="true" /> {risk.xp != null && risk.level != null
-                        ? t('practice.riskReminderXp', { count: risk.lessons, xp: risk.xp.toLocaleString(currentLocale()), level: risk.level })
-                        : t('practice.riskReminder', { count: risk.lessons })}
+                        ? t('practice.riskReminderXp', { xp: risk.xp.toLocaleString(currentLocale()), level: risk.level })
+                        : t('practice.riskReminder')}
                 </span>{' '}
                 <a
                     className="btn btn-primary"

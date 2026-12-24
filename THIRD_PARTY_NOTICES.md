@@ -58,6 +58,13 @@ The word filter `packages/core/src/badWords/words.ts` (TypeWorld name boards, an
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: harmless everyday words were removed and the entries were normalised
 (lower case, ё written as е, apostrophes dropped). The list itself is used only on the server and in tests; the web page gets only a short list of word roots for the generated practice words (`packages/core/src/badWords/roots.ts`).
 
+## Books of the typing test
+
+The books on typeguru.org are in the public domain and are not part of this repository. Each was published before 1931 in the text used, by an
+author who died before 1946, in its original language. The English and Spanish texts were taken from
+[Project Gutenberg](https://www.gutenberg.org), the Russian ones from [Wikisource](https://ru.wikisource.org). TypeGuru changed them: spelling of
+quotes, dashes and accents, and sentences left out.
+
 ## Sounds: `apps/web/public/sounds`
 
 Kenney "Interface Sounds" (https://kenney.nl/assets/interface-sounds), CC0 1.0.

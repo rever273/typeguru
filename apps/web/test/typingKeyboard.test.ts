@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { lessonMarks } from "@typeguru/core";
 import { TYPING_LANGUAGES, TYPING_PROFILES } from "@typeguru/contracts";
-import { defaultAngleMod, drawn, RENAMED_LAYOUTS, fingersFor, keyboardLayouts, keyboardViews, keyFor, readAngleMod, readKeyboardLayout, saveAngleMod, saveKeyZones, thumbFor, typedWithAltGraph, typingKeyboardRows } from "../src/components/TypingKeyboard";
+import { defaultAngleMod, digitKeyMarks, drawn, RENAMED_LAYOUTS, fingersFor, keyboardLayouts, keyboardViews, keyFor, readAngleMod, readKeyboardLayout, saveAngleMod, saveKeyZones, thumbFor, typedWithAltGraph, typedWithModifier, TypingKeyboard, typingKeyboardRows } from "../src/components/TypingKeyboard";
 
 describe("thumb for the space bar", () => {
   it("is on the hand opposite to the previous character", () => {
@@ -160,5 +163,50 @@ describe("letter layouts", () => {
     expect(keyFor("|", "en", "dvorak")).toEqual({ key: "\\", shift: true });
     expect(keyFor("á", "es", "latam")).toEqual({ key: "a", shift: false, prefix: { key: "´", shift: false } });
     expect(keyFor("ñ", "es", "latam")).toEqual({ key: "ñ", shift: false });
+  });
+});
+
+describe("marks", () => {
+  const labels = (props: Partial<Parameters<typeof TypingKeyboard>[0]>) =>
+    [...renderToStaticMarkup(createElement(TypingKeyboard, { next: null, hands: false, highlight: true, layout: "standard", ...props })).matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]!.replaceAll("&amp;", "&").replaceAll("&quot;", '"').replaceAll("&#x27;", "'"));
+
+  it("are on the standard and the default layout of every language", () => {
+    for (const lang of TYPING_LANGUAGES) for (const layout of ["standard", readKeyboardLayout(lang)]) expect(lessonMarks(lang).filter((ch) => !keyFor(ch, lang, layout))).toEqual([]);
+  });
+
+  it("take the place of the digits only in a text that has marks of the digit keys and no digits", () => {
+    expect(digitKeyMarks("tier! air", "en", "standard")?.get("2")).toBe("@");
+    expect(digitKeyMarks("tier! 42", "en", "standard")).toBeNull();
+    expect(digitKeyMarks("tier, air", "en", "standard")).toBeNull();
+    expect(digitKeyMarks("слово; дом", "ru", "standard")?.get("3")).toBe("№");
+    // letters above the digits (the phonetic layout) are not marks
+    expect(digitKeyMarks("слово! дом", "ru", "phonetic")?.has("3")).toBe(false);
+  });
+
+  it("are written on the lit key, also when the other keys keep their digits", () => {
+    expect(labels({ next: "!", text: "tier! air" }).slice(1, 4)).toEqual(["!", "@", "#"]);
+    expect(labels({ next: "!", text: "tier! 42" }).slice(1, 4)).toEqual(["!", "2", "3"]);
+    expect(labels({ next: "4", text: "tier! 42" }).slice(1, 5)).toEqual(["1", "2", "3", "4"]);
+    expect(labels({ next: '"', text: '"air"' })).toContain('"');
+    expect(labels({ next: "@", text: "@air", lang: "es" })).toContain("@"); // AltGr+2
+  });
+
+  it("are pressed with the Shift of the other hand", () => {
+    expect(fingersFor("!", "en", "standard", "ansi", "standard", false)).toEqual(["lp", "rp"]);
+    expect(fingersFor("(", "en", "standard", "ansi", "standard", false)).toEqual(["rr", "lp"]);
+  });
+
+  it("are taken with AltGr from any layout, with Option only when the lesson waits for them", () => {
+    expect(typedWithModifier("@", "@", true, "en")).toBe(true);
+    expect(typedWithModifier("ą", "a", true, "en")).toBe(false);
+    expect(typedWithModifier("@", "@", false, "en")).toBe(true);
+    expect(typedWithModifier("@", "a", false, "en")).toBe(false);
+    expect(typedWithModifier("f", "f", false, "en")).toBe(false);
+    // a dead key begins the mark; anywhere else it is a shortcut or a slip
+    for (const altGraph of [true, false]) {
+      expect(typedWithModifier("Dead", "~", altGraph, "en")).toBe(true);
+      expect(typedWithModifier("Dead", "n", altGraph, "en")).toBe(false);
+      expect(typedWithModifier("Dead", null, altGraph, "en")).toBe(false);
+    }
   });
 });

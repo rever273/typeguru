@@ -1,19 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as api from '../api';
 import { errorNote, note as message, type Note } from '../i18n/errors';
 import type { TypingSettings } from '../api';
-import { DEFAULT_DAILY_GOAL_MINUTES, DEFAULT_GOAL_WPM, TYPING_LANGUAGES, layoutRecord, MAX_TRAINING_WPM, MIN_UNLOCK_WPM, settingsForLayout, TRAINING_TARGET_FIELDS, type TrainingTargets, type TypingLanguage } from '@typeguru/contracts';
+import { DEFAULT_DAILY_GOAL_MINUTES, DEFAULT_GOAL_WPM, layoutRecord, MAX_TRAINING_WPM, MIN_UNLOCK_WPM, settingsForLayout, type TrainingTargets, type TypingLanguage } from '@typeguru/contracts';
 import { TypingSwitch } from '../components/typingLanguages';
 import { Flag } from '../components/Flag';
 import { LANGUAGES, setLanguage } from '../i18n';
 import { THEMES } from '../components/theme';
 import { useTheme } from '../components/useTheme';
 import { sharedSettingsPath } from '../components/sharedSettings';
-import { TrainingHelp } from '../components/TrainingDialog';
+import { LessonTextHelp, TrainingHelp } from '../components/TrainingDialog';
 import { AccountCard } from './settings/AccountCard';
 import { SettingsDisplay } from './settings/SettingsDisplay';
 import { Slider, Title, type Draft } from './settings/controls';
+import { closingPatch, differences } from './settings/patch';
 
 
 const targetsOf = (v: TypingSettings): Required<TrainingTargets> => ({
@@ -36,16 +37,6 @@ const pick = (v: TypingSettings): Draft => ({
     typingSoundsEnabled: v.typingSoundsEnabled ?? true,
 });
 
-const differences = (saved: Draft, draft: Draft): TypingSettings => {
-    const { trainingTargets, ...common } = draft;
-    const out: TypingSettings = Object.fromEntries(Object.entries(common).filter(([field, value]) => saved[field as keyof typeof common] !== value));
-    for (const lang of TYPING_LANGUAGES) {
-        const changed = TRAINING_TARGET_FIELDS.filter((field) => saved.trainingTargets[lang][field] !== trainingTargets[lang][field]);
-        if (changed.length) (out.trainingTargets ??= {})[lang] = Object.fromEntries(changed.map((field) => [field, trainingTargets[lang][field]]));
-    }
-    return out;
-};
-
 /** The typing settings. A guest can change them; every change is saved at once (no Save button). */
 export function Settings({ onNavigate }: { onNavigate: (path: string) => void }) {
     const [saved, setSaved] = useState<Draft | null>(null);
@@ -54,6 +45,7 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
     const [alphabet, setAlphabet] = useState<Partial<Record<TypingLanguage, boolean>>>({});
     const [saving, setSaving] = useState(false);
     const [help, setHelp] = useState(false);
+    const [textHelp, setTextHelp] = useState(false);
     const [msg, setMsg] = useState<Note | null>(null);
     const { t, i18n } = useTranslation();
     const [theme, setTheme] = useTheme();
@@ -70,6 +62,35 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
             .catch((e) => setMsg(errorNote(e)));
     }, []);
 
+    // leaving the page (or closing the tab) within the pause below, or while the last change is being saved, must not lose the newest one
+    const sent = useRef<Draft | null>(null);
+    const latest = useRef({ saved, draft, revision, saving });
+    useLayoutEffect(() => {
+        latest.current = { saved, draft, revision, saving };
+    });
+    useLayoutEffect(() => {
+        const flush = () => {
+            const now = latest.current;
+            if (!now.saved || !now.draft || now.draft === sent.current) return;
+            // a slider moved back while its first move is still being saved: the difference is from what is on its way
+            const patch = differences(now.saving && sent.current ? sent.current : now.saved, now.draft);
+            if (!Object.keys(patch).length) return;
+            sent.current = now.draft;
+            api.changePracticeSettings(now.revision, patch).catch(() => undefined);
+        };
+        const close = () => {
+            const now = latest.current;
+            const patch = now.saved && now.draft ? closingPatch(now.saved, sent.current, now.draft) : {};
+            if (Object.keys(patch).length) api.saveLastPracticeSettings(patch).catch(() => undefined);
+        };
+        window.addEventListener('pagehide', close);
+        return () => {
+            flush();
+            // the last change may still wait for the one before it: until both are saved, a closing tab sends it as above
+            void api.settingsSaved().then(() => window.removeEventListener('pagehide', close));
+        };
+    }, []);
+
     // a short pause lets a dragged slider settle first
     useEffect(() => {
         if (!draft || !saved || saving) return;
@@ -77,7 +98,8 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
         if (!Object.keys(patch).length) return;
         const timer = window.setTimeout(() => {
             setSaving(true);
-            api.savePracticeSettings(revision, patch)
+            sent.current = draft;
+            api.changePracticeSettings(revision, patch)
                 .then((s) => {
                     const values = pick(s.values);
                     setRevision(s.revision ?? null);
@@ -208,14 +230,17 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
             <div className="card settings-card">
                 <div className="training-heading">
                     <Title icon="pi-file-edit" text={t('settings.text')} />
+                    <button type="button" className="btn" aria-label={t('settings.textHelpTitle')} title={t('settings.textHelpTitle')} onClick={() => setTextHelp(true)} data-testid="text-help">
+                        <i className="pi pi-info-circle" aria-hidden="true" />
+                    </button>
                     <button
                         type="button"
                         className="btn"
-                        aria-label={t('settings.shareTest')}
-                        title={t('settings.shareTest')}
+                        aria-label={t('settings.shareText')}
+                        title={t('settings.shareText')}
                         data-testid="share-settings"
                         onClick={() => {
-                            const link = window.location.origin + sharedSettingsPath('/test', { words: draft.typingKeysWords, capitals: draft.typingKeysCapitals, punctuation: draft.typingKeysPunctuation, numbers: draft.typingKeysNumbers });
+                            const link = window.location.origin + sharedSettingsPath({ words: draft.typingKeysWords, capitals: draft.typingKeysCapitals, punctuation: draft.typingKeysPunctuation, numbers: draft.typingKeysNumbers });
                             navigator.clipboard.writeText(link).then(() => setMsg(message('settings.shareCopied')), (e) => setMsg(errorNote(e)));
                         }}
                     >
@@ -273,6 +298,7 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
                     />
                 </div>
             </div>
+            {textHelp && <LessonTextHelp close={() => setTextHelp(false)} />}
             <SettingsDisplay draft={draft} set={set} theme={theme} />
             <AccountCard onNavigate={onNavigate} />
             {msg && (

@@ -165,7 +165,7 @@ const KEYBOARD_LAYOUTS: Record<TypingLanguage, PhysicalLayout> = {
     rows: { digits: "º1234567890\u0027¡", top: "qwertyuiop`+", home: "asdfghjklñ´ç", bottom: "<zxcvbnm,.-" },
     geometries: ["iso", "matrix"],
     home: ["f", "j"],
-    shifted: { "!": "1", '"': "2", "·": "3", "$": "4", "%": "5", "&": "6", "/": "7", "(": "8", ")": "9", "=": "0", "?": "'", "¿": "¡", ";": ",", ":": ".", "_": "-", ">": "<" },
+    shifted: { "!": "1", '"': "2", "·": "3", "$": "4", "%": "5", "&": "6", "/": "7", "(": "8", ")": "9", "=": "0", "?": "'", "¿": "¡", "*": "+", ";": ",", ":": ".", "_": "-", ">": "<" },
     altGraph: { "@": "2", "#": "3", "~": "4", "€": "e", "[": "`", "]": "+", "{": "´", "}": "ç", "|": "1", "\\": "º" },
     deadKeys: { á: { key: "´", shift: false }, é: { key: "´", shift: false }, í: { key: "´", shift: false }, ó: { key: "´", shift: false }, ú: { key: "´", shift: false }, ü: { key: "´", shift: true } },
   },
@@ -355,6 +355,28 @@ export function typedWithAltGraph(ch: string, lang: TypingLanguage): boolean {
   // the layouts a learner is likely to type on: the drawn one, the standard one and the default one (not every enthusiast design)
   const likely = new Set([readKeyboardLayout(lang), STANDARD_LAYOUT, DEFAULT_LAYOUTS[lang]]);
   return [...likely].some((id) => !!keyFor(ch, lang, id)?.altGraph);
+}
+
+/** a punctuation character or a symbol: anything but a letter, a digit or a space */
+export const isMark = (ch: string): boolean => /^[^\p{L}\p{N}\s]$/u.test(ch);
+
+/**
+ * Whether a press with AltGr (Option on a Mac) held is typing. A mark always is: the learner's own layout may keep @ or { there (German,
+ * French, Polish...) whatever keyboard is drawn. With Alt alone, which also opens menus, only the very mark the lesson waits for counts.
+ * A dead key ("Dead": ~ on Spanish and French Windows, ~ on a German Mac) may be the start of the mark the lesson waits for.
+ */
+export const typedWithModifier = (key: string, expected: string | null, altGraph: boolean, lang: TypingLanguage): boolean =>
+  (key === "Dead" && expected !== null && isMark(expected)) || (altGraph ? isMark(key) || typedWithAltGraph(key, lang) : isMark(key) && key === expected);
+
+/**
+ * The marks to show on the digit keys instead of the digits (by key id), as Shift types them: for a text that asks for some of them and has
+ * no digits. Null when the digits stay.
+ */
+export function digitKeyMarks(text: string, lang: TypingLanguage, layoutId: string = readKeyboardLayout(lang)): ReadonlyMap<string, string> | null {
+  if (/\d/.test(text)) return null;
+  const marks = new Map<string, string>();
+  for (const [ch, key] of Object.entries(resolveLayout(lang, layoutId).layout.shifted ?? {})) if (/^\d$/.test(key) && isMark(ch) && !marks.has(key)) marks.set(key, ch);
+  return [...marks.values()].some((mark) => text.includes(mark)) ? marks : null;
 }
 
 export function fingersFor(ch: string | null, lang: TypingLanguage = "en", layoutId: string = readKeyboardLayout(lang), geometry: KeyboardGeometry = firstGeometry(lang, layoutId), zones: KeyZones = readKeyZones(), angleMod: boolean = readAngleMod(lang, layoutId)): Finger[] {

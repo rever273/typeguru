@@ -37,10 +37,10 @@ export function parseSharedSettings(search: string): SharedSettings | null {
     return Object.keys(out).length ? out : null;
 }
 
-/** an address of the page (`/` or `/test`) that carries the lesson text settings of the sender */
-export function sharedSettingsPath(path: '/' | '/test', text: { words: number; capitals: number; punctuation: number; numbers: number }): string {
+/** an address of Practice that carries the lesson text settings of the sender */
+export function sharedSettingsPath(text: { words: number; capitals: number; punctuation: number; numbers: number }): string {
     const params = new URLSearchParams({ words: String(text.words), caps: String(text.capitals), punct: String(text.punctuation), nums: String(text.numbers) });
-    return `${path}?${params}`;
+    return `/?${params}`;
 }
 
 /** the part of the settings to save: the layout and the text settings, and the speed targets of the layout they are meant for */

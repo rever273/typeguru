@@ -4,9 +4,10 @@
  * Each design is drawn in its own file (designs.ts lists them); drawing takes seconds of CPU, so the finished lists are kept in
  * cells.data.ts (`npm run community:land`; a test keeps the two equal) and the Worker never draws. Nobody may build or destroy inside a monument's zone (the zones are reserved by migration 0034).
  */
-import { blockType } from "../world.js";
+import { buildingParts, columnsOf, ringColumns, runsOf, wallColumns, type BuildingParts } from "../sharedBuildings.js";
 import { MONUMENT_CELLS } from "./cells.data.js";
-export { LAND_RUNS, MONUMENT_RUNS } from "./land.data.js";
+import { KEPT_BUILDS } from "./kept.js";
+export { WONDER_PARTS } from "./land.data.js";
 export { KEPT_BUILDS } from "./kept.js";
 
 export interface MonumentCell {
@@ -86,28 +87,11 @@ export function monumentFootprint(slug: string, cells = monumentCells(slug)): Ar
 }
 
 /**
- * D205 (owner, 2026-12-20): plants and stones standing on a monument's land are part of the land, not of the structure: they open with it
- * when the monument is finished (trees and flowers around Babel stayed locked).
- */
-const LAND_SHAPES: ReadonlySet<string> = new Set(["treeOak", "treePine", "treeBirch", "treePalm", "deadTree", "flowers", "bush", "cactus", "boulder", "mushroom"]);
-
-/**
  * D188: the columns that stay kept once a monument is finished: those with a block above the ground (the structure, and the ground under
  * it, which carries it), plants and stones aside (D205). The land around it (columns with only ground and such plants) opens for building
  * and removing.
  */
-export function monumentStructure(slug: string, cells = monumentCells(slug)): Array<[number, number]> {
-  const seen = new Set<string>();
-  const out: Array<[number, number]> = [];
-  for (const c of cells) {
-    const key = `${c.x},${c.z}`;
-    if (c.y >= 1 && !LAND_SHAPES.has(blockType(c.type)?.shape ?? "") && !seen.has(key)) {
-      seen.add(key);
-      out.push([c.x, c.z]);
-    }
-  }
-  return out;
-}
+export const monumentStructure = (slug: string, cells = monumentCells(slug)): Array<[number, number]> => wallColumns(cells);
 
 /** the columns of a monument that open when it is finished (its footprint without the structure's columns) */
 export function monumentOpening(slug: string): Array<[number, number]> {
@@ -178,30 +162,10 @@ export function unpackCells(zone: Zone, packed: PackedCells): MonumentCell[] {
 }
 
 /**
- * The columns of every approved monument as runs along x, [z, x0, x1], sorted by z then x. The Worker serves the
- * copy in land.data.ts (written by `npm run community:land`; a test keeps the two equal).
+ * D237: the parts of every approved monument and of the buildings kept by hand (kept.ts: only their columns are known, and no land of their own).
+ * The Worker serves the copy in land.data.ts (written by `npm run community:land`; a test keeps the two equal).
  */
-export function landRuns(cellsOf: (slug: string) => readonly MonumentCell[] = monumentCells): Array<[number, number, number]> {
-  return runsOf(MONUMENTS.filter((m) => m.ready).flatMap((m) => monumentFootprint(m.slug, cellsOf(m.slug))));
-}
-
-/** D188: per approved monument, its whole footprint and the columns kept after it is finished, as runs (generated into land.data.ts) */
-export function monumentRuns(cellsOf: (slug: string) => readonly MonumentCell[] = monumentCells): Record<string, { all: Array<[number, number, number]>; kept: Array<[number, number, number]> }> {
-  return Object.fromEntries(MONUMENTS.filter((m) => m.ready).map((m) => [m.slug, { all: runsOf(monumentFootprint(m.slug, cellsOf(m.slug))), kept: runsOf(monumentStructure(m.slug, cellsOf(m.slug))) }]));
-}
-
-function runsOf(columns: Array<[number, number]>): Array<[number, number, number]> {
-  const rows = new Map<number, number[]>();
-  for (const [x, z] of columns) (rows.get(z) ?? rows.set(z, []).get(z)!).push(x);
-  const runs: Array<[number, number, number]> = [];
-  for (const [z, xs] of [...rows].sort((a, b) => a[0] - b[0])) {
-    xs.sort((a, b) => a - b);
-    let start = xs[0]!;
-    for (let i = 1; i <= xs.length; i++)
-      if (i === xs.length || xs[i]! > xs[i - 1]! + 1) {
-        runs.push([z, start, xs[i - 1]!]);
-        start = xs[i]!;
-      }
-  }
-  return runs;
-}
+export const wonderParts = (cellsOf: (slug: string) => readonly MonumentCell[] = monumentCells): Record<string, BuildingParts> => ({
+  ...Object.fromEntries(MONUMENTS.filter((m) => m.ready).map((m) => [m.slug, buildingParts(monumentFootprint(m.slug, cellsOf(m.slug)), cellsOf(m.slug))])),
+  ...Object.fromEntries(Object.entries(KEPT_BUILDS).map(([slug, walls]) => [slug, { island: [], walls: walls.map(([z, x0, x1]): [number, number, number] => [z, x0, x1]), ring: runsOf(ringColumns(columnsOf(walls))) }])),
+});

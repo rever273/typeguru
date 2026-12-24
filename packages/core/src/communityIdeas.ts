@@ -1,4 +1,4 @@
-import { COMMUNITY_ISLAND_RUNS, COMMUNITY_TOTALS } from "./communityDesigns/islands.data.js";
+import { COMMUNITY_PARTS, COMMUNITY_TOTALS } from "./communityDesigns/islands.data.js";
 import { castleKeep } from "./communityDesigns/castleKeep.js";
 import type { CommunityDesign } from "./communityDesigns/draw.js";
 import { galleon } from "./communityDesigns/galleon.js";
@@ -7,13 +7,14 @@ import { opera } from "./communityDesigns/opera.js";
 import { sailTower } from "./communityDesigns/sailTower.js";
 import { station } from "./communityDesigns/station.js";
 import { towerBridge } from "./communityDesigns/towerBridge.js";
+import { columnsOf, type SharedBuilding } from "./sharedBuildings.js";
 /**
  * D211: community ideas. One shared blueprint that everybody sees as an extra idea in TypeWorld and builds together, layer by layer, until it
  * is complete. A blueprint is data: an id, its blocks (relative to the centre column of its place, y = 1 is the first level above the
  * ground) and the land it stands on (the island: placed once by a migration, not part of the idea). The place itself (the origin) and the
  * state of a blueprint (active, done) live in the database table community_ideas, so a blueprint can be put somewhere else for a test.
  *
- * The server decides what may be built inside the area of an active blueprint (`communityVerdict`): a cell of the blueprint takes exactly
+ * The server decides what may be built inside the area of an active blueprint (the one rule of sharedBuildings.ts): a cell of the blueprint takes exactly
  * its type and turn, any other cell of the area takes nothing. Progress is counted by the server from the blocks that really stand.
  *
  * D215: the blueprints form a queue (the order of this registry, stored as community_ideas.ord): the one being built is 'active', the next
@@ -289,11 +290,11 @@ function lighthouse(): CommunityDesign {
 
 /** the island's land of a blueprint at a place, as runs along x (z, x0, x1) from the generated data: no drawing */
 export const communityIslandRuns = (id: string, o: CommunityOrigin): Array<[number, number, number]> =>
-  (COMMUNITY_ISLAND_RUNS[id] ?? []).map(([z, x0, x1]) => [z + o.z, x0 + o.x, x1 + o.x]);
+  (COMMUNITY_PARTS[id]?.island ?? []).map(([z, x0, x1]) => [z + o.z, x0 + o.x, x1 + o.x]);
 
 /** the rectangle round the island's land (the blueprint's area for reading the world; what is kept is the land's columns) */
 function islandArea(id: string): CommunityBlueprint["area"] {
-  const runs = COMMUNITY_ISLAND_RUNS[id] ?? [];
+  const runs = COMMUNITY_PARTS[id]?.island ?? [];
   return { x0: Math.min(...runs.map((r) => r[1])), z0: Math.min(...runs.map((r) => r[0])), x1: Math.max(...runs.map((r) => r[2])), z1: Math.max(...runs.map((r) => r[0])) };
 }
 
@@ -342,9 +343,9 @@ function cellsOf(bp: CommunityBlueprint): Map<string, CommunityBlock> {
   return i;
 }
 const columnIndexes = new Map<string, Set<string>>();
-function columnsOf(bp: CommunityBlueprint): Set<string> {
+function islandOf(bp: CommunityBlueprint): Set<string> {
   let i = columnIndexes.get(bp.id);
-  if (!i) columnIndexes.set(bp.id, (i = new Set((COMMUNITY_ISLAND_RUNS[bp.id] ?? []).flatMap(([z, x0, x1]) => Array.from({ length: x1 - x0 + 1 }, (_, k) => `${x0 + k},${z}`)))));
+  if (!i) columnIndexes.set(bp.id, (i = new Set(columnsOf(COMMUNITY_PARTS[bp.id]?.island ?? []).map(String))));
   return i;
 }
 
@@ -366,7 +367,7 @@ export const communityArea = (bp: CommunityBlueprint, o: CommunityOrigin): { x0:
 });
 
 /** is the world column one of the blueprint's island (the land the blueprint keeps for itself while it is being built) */
-export const inCommunityArea = (bp: CommunityBlueprint, o: CommunityOrigin, x: number, z: number): boolean => columnsOf(bp).has(`${x - o.x},${z - o.z}`);
+export const inCommunityArea = (bp: CommunityBlueprint, o: CommunityOrigin, x: number, z: number): boolean => islandOf(bp).has(`${x - o.x},${z - o.z}`);
 
 /** the block the blueprint wants in a world cell (type and turn), if it has one there */
 export const communityWant = (bp: CommunityBlueprint, o: CommunityOrigin, x: number, y: number, z: number): CommunityBlock | undefined => {
@@ -375,29 +376,21 @@ export const communityWant = (bp: CommunityBlueprint, o: CommunityOrigin, x: num
   return b && { ...b, x, z };
 };
 
-/** the world columns of the blueprint's own blocks (kept for good once it is finished) */
-export const communityColumns = (bp: CommunityBlueprint, o: CommunityOrigin): Array<[number, number]> => {
-  const seen = new Set<string>();
-  const out: Array<[number, number]> = [];
-  for (const b of bp.blocks) {
-    const k = `${b.x},${b.z}`;
-    if (!seen.has(k)) {
-      seen.add(k);
-      out.push([b.x + o.x, b.z + o.z]);
-    }
-  }
-  return out;
-};
+/** a blueprint at its place as one of the shared buildings (sharedBuildings.ts has the rule); nothing is drawn until a cell of its island is asked */
+export function communityBuilding(id: string, o: CommunityOrigin, status: "waiting" | "active" | "done"): SharedBuilding | undefined {
+  const bp = communityBlueprint(id);
+  const parts = COMMUNITY_PARTS[id];
+  if (!bp || !parts) return undefined;
+  return { id, done: status === "done", at: { x: o.x, z: o.z }, ...parts, ...(status === "active" ? { wants: (x: number, y: number, z: number) => communityWant(bp, o, x, y, z) } : {}) };
+}
 
-/**
- * What a build at a world cell may be under an active blueprint: "outside" (not on its island: the blueprint has nothing to say), "ok" (its
- * block of that cell; the turn is set to the blueprint's by the server and by the page, so a wrong turn is not a reason to refuse) or "wrong"
- * (on its island, but not that block: another material, or a cell that is not in the blueprint).
- */
-export function communityVerdict(bp: CommunityBlueprint, o: CommunityOrigin, x: number, y: number, z: number, type: string, _rot?: number): "outside" | "ok" | "wrong" {
-  if (!inCommunityArea(bp, o, x, z)) return "outside";
-  const want = cellsOf(bp).get(cellKey(x - o.x, y, z - o.z));
-  return want && want.type === type ? "ok" : "wrong";
+/** the turn a blueprint wants for this block in this cell (null: not its block, or no blueprint's cell) */
+export function communityRot(ideas: ReadonlyArray<{ blueprint: CommunityBlueprint; origin: CommunityOrigin }>, x: number, y: number, z: number, type: string): number | null {
+  for (const i of ideas) {
+    const want = communityWant(i.blueprint, i.origin, x, y, z);
+    if (want?.type === type) return want.rot;
+  }
+  return null;
 }
 
 /** how many blocks of the blueprint stand, given what the world holds inside its area (`typeAt` gives type and turn of the block in a cell) */

@@ -1,22 +1,24 @@
 import { DEFAULT_MIN_ACCURACY, minKeyLessons } from '@typeguru/core';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { DEFAULT_DAILY_GOAL_MINUTES, type TypingLanguage } from '@typeguru/contracts';
+import { DEFAULT_DAILY_GOAL_MINUTES, TEST_TOP_MIN_ACCURACY, type TestTyped, type TypingLanguage } from '@typeguru/contracts';
 import { TYPING_PROFILES, typingGoal } from '@typeguru/contracts';
 import * as api from '../api';
 import type { TypingKeysStartResponse, TypingKeyState, TypingKeyToken, TypingTestResult } from '../api';
 import { type LessonPosition } from '../components/LessonTimeline';
 import { LessonProgress } from '../components/LessonProgress';
 import { focusReason } from '../components/focusReason';
-import { ErrorMeter, SpeedMeter, fmtSpeed, useSpeedUnit } from '../components/KeyMeters';
+import { BestMeter, ErrorMeter, SpeedMeter, fmtSpeed, useSpeedUnit } from '../components/KeyMeters';
 import { SpeedUnitSwitch } from '../components/SpeedUnitSwitch';
 import { readTypingTextSize } from '../components/typingTextSize';
 import { readWordStyle, wordStyleVars } from '../components/typingWordStyle';
-import { TypingKeyboard, readKeyboardView, typedWithAltGraph, type KeyPeek } from '../components/TypingKeyboard';
+import { TypingKeyboard, readKeyboardView, isMark, keyFor, typedWithModifier, type KeyPeek } from '../components/TypingKeyboard';
+import { judgePress } from '../components/judgePress';
 import { NextLetterBar } from '../components/NextLetterBar';
 import { TestClock } from '../components/TestClock';
+import type { BookSource } from '../components/TestChoice';
 import { LoadingRing } from '../components/PracticeLoading';
-import { playSound } from '../practiceSounds';
+import { playSlip, playSound } from '../practiceSounds';
 import { isRetryable, keepUnsaved } from '../queue/queueRuntime';
 import { localSummary, type LocalSummary } from '../queue/resultQueue';
 import { trackPracticeFunnel } from '../analytics';
@@ -110,9 +112,13 @@ interface Engine {
     testFrom: number | null;
     lastKeyTime: TypingInputTime | null;
     missedHere: boolean;
+    /** the right key with the wrong Shift at this position (judgePress) */
+    slipHere: boolean;
     facts: Map<string, Fact>;
     /** positions typed with at least one miss */
     missed: Set<number>;
+    /** positions with nothing worse than a wrong Shift */
+    slips: Set<number>;
     /** letter pairs inside words, as in Words and Books */
     pairs: Map<string, { count: number; totalMs: number; errors: number }>;
     charStreak: number;
@@ -121,12 +127,38 @@ interface Engine {
     wordErrors: number[];
 }
 
+/** nothing typed yet */
+const newEngine = (): Engine => ({
+    presses: new Map(),
+    timeline: [],
+    positionMs: null,
+    positionErrors: 0,
+    pos: 0,
+    charsTyped: 0,
+    errors: 0,
+    activeMs: 0,
+    testFrom: null,
+    lastKeyTime: null,
+    missedHere: false,
+    slipHere: false,
+    facts: new Map(),
+    missed: new Set(),
+    slips: new Set(),
+    pairs: new Map(),
+    charStreak: 0,
+    bestCharStreak: 0,
+    wordErrors: [],
+});
+
 /** a finished Test (D134): the server's figures and what the browser measured, for its own report */
 export interface TestRun {
     result: TypingTestResult;
     tokens: TypingKeyToken[];
     presses: KeyPresses;
     timeline?: LessonPosition[];
+    /** the personal best before this test (null: none yet) and the book of its text */
+    bestWpm?: number | null;
+    source?: BookSource;
 }
 
 /** every letter of a layout, for the Test mode's chips (all open) */
@@ -144,13 +176,14 @@ const LessonWord = memo(function LessonWord({
 }: {
     token: TypingKeyToken;
     position: number;
+    /** per character: 1 = a wrong key, 2 = only a wrong Shift, 0 = neither */
     missed: string;
     current: boolean;
     last: boolean;
     title?: string;
 }) {
     const cls = (index: number) =>
-        `keys-char${index === position ? ' cursor' : ''}${index < position ? (missed[index] === '1' ? ' typed missed' : ' typed') : ''}`;
+        `keys-char${index === position ? ' cursor' : ''}${index < position ? (missed[index] === '1' ? ' typed missed' : missed[index] === '2' ? ' typed slip' : ' typed') : ''}`;
     return (
         <span className={`keys-token ${token.kind === 'pseudo' ? 'pseudo' : 'real'}${current ? ' current' : ''}`} title={title}>
             <span className="keys-word">
@@ -185,6 +218,10 @@ export function KeysGame({
     testReport,
     onRestart,
     onNewText,
+    testChoice,
+    testBestCpm = null,
+    testTyped,
+    testSource,
 }: {
     plan: TypingKeysStartResponse;
     previousKeys?: TypingKeyState[];
@@ -207,6 +244,14 @@ export function KeysGame({
     onRestart?: () => void;
     /** Ctrl+Right: a new text in place of this one */
     onNewText?: () => void;
+    /** the Test mode: the choice of its text, between the head line and the figures */
+    testChoice?: (finishing: () => boolean) => ReactNode;
+    /** the Test mode: the personal best, characters per minute */
+    testBestCpm?: number | null;
+    /** the Test mode: which of the issued texts this is */
+    testTyped?: TestTyped;
+    /** the Test mode: the line under the progress that names the book */
+    testSource?: ReactNode;
 }) {
     const test = onTestResult != null;
     const { t } = useTranslation();
@@ -230,7 +275,8 @@ export function KeysGame({
     const [unit] = useSpeedUnit();
     useEffect(() => {
         let cancelled = false;
-        if (!offline)
+        // a test does not count for the daily goal and does not show it
+        if (!offline && !test)
             void api
                 .fetchStats('7', plan.lang)
                 .then(async (stats) => {
@@ -244,7 +290,7 @@ export function KeysGame({
         return () => {
             cancelled = true;
         };
-    }, [offline, plan.lang]);
+    }, [offline, test, plan.lang]);
     // the last report is opened over the lesson, which waits (paused) until it is closed
     const lang: TypingLanguage = plan.lang ?? 'en';
     const [keyboardView] = useState(() => readKeyboardView(lang));
@@ -275,29 +321,17 @@ export function KeysGame({
         });
         return out;
     }, [plan.tokens]);
-    const engine = useRef<Engine>({
-        presses: new Map(),
-        timeline: [],
-        positionMs: null,
-        positionErrors: 0,
-        pos: 0,
-        charsTyped: 0,
-        errors: 0,
-        activeMs: 0,
-        testFrom: null,
-        lastKeyTime: null,
-        missedHere: false,
-        facts: new Map(),
-        missed: new Set(),
-        pairs: new Map(),
-        charStreak: 0,
-        bestCharStreak: 0,
-        wordErrors: [],
-    });
+    const engine = useRef<Engine>(null!);
+    // a test switches its text in place (words, a book, its capitals or marks): only the typing begins anew, the page around it stays
+    const typedTokens = useRef<TypingKeyToken[] | null>(null);
+    if (typedTokens.current !== plan.tokens) {
+        typedTokens.current = plan.tokens;
+        engine.current = newEngine();
+    }
     const [, setTick] = useState(0);
     const [paused, setPaused] = useState(autoReport);
     const pausedRef = useRef(autoReport);
-    const [wrongFlash, setWrongFlash] = useState(false);
+    const [wrongFlash, setWrongFlash] = useState<'wrong' | 'slip' | null>(null);
     const [layoutNotice, showLayoutNotice] = useToast();
     const finishing = useRef(false);
     const soundsRef = useRef(true);
@@ -346,7 +380,7 @@ export function KeysGame({
             // the server answers a repeated request with the stored result, so a lost answer is simply asked again
             const save = (tries: number): Promise<void> =>
                 api
-                    .sendTestComplete(plan.lessonId, body)
+                    .sendTestComplete(plan.lessonId, testTyped ? { ...body, typed: testTyped } : body)
                     .then((result) => onTestResult({ result, tokens: plan.tokens, presses: Object.fromEntries(e.presses), timeline: e.timeline }))
                     .catch((err) => (tries > 0 && isRetryable(err) ? new Promise((r) => window.setTimeout(r, 1500)).then(() => save(tries - 1)) : onExit()));
             void save(2);
@@ -378,10 +412,10 @@ export function KeysGame({
                 const kept = await keepUnsaved(plan.lessonId, plan.ownerTag, body);
                 onLocal(kept.summary, 'unsaved', plan.tokens);
             });
-    }, [plan.lessonId, plan.ownerTag, plan.tokens, offline, onResult, onLocal, onExit, onTestResult, dailyGoal, lang]);
+    }, [plan.lessonId, plan.ownerTag, plan.tokens, offline, onResult, onLocal, onExit, onTestResult, testTyped, dailyGoal, lang]);
 
     const press = useCallback(
-        (key: string, time: TypingInputTime) => {
+        (key: string, time: TypingInputTime, shift: boolean) => {
             const e = engine.current;
             if (e.pos >= text.length) return;
             // Queued events can be handled together after a busy frame. Measure when they occurred.
@@ -404,22 +438,29 @@ export function KeysGame({
                 previousGoal = typingGoal(lang, prev);
             const pair = previousGoal && expectedGoal ? previousGoal + expectedGoal : null;
             const pairFacts = (p: string) => e.pairs.get(p) ?? e.pairs.set(p, { count: 0, totalMs: 0, errors: 0 }).get(p)!;
-            // a capital must be typed as a capital; a small letter is accepted also with Caps Lock on
-            if (key !== expected && key.toLowerCase() !== expected) {
+            const verdict = judgePress(key, expected, shift, lang);
+            if (verdict !== 'right') {
                 e.errors++;
                 e.positionErrors++;
                 e.wordErrors[tokenAt[e.pos]!] = (e.wordErrors[tokenAt[e.pos]!] ?? 0) + 1;
                 e.charStreak = 0;
-                if (pair) pairFacts(pair).errors++;
-                if (!e.missedHere && expected !== ' ') {
-                    fact(expectedGoal ?? expected).misses++;
-                    pressesOf(expected).push({ ms: null, miss: true });
+                // a wrong Shift is a mistake of the lesson and its word, not of the letter: the finger found the right key
+                if (verdict === 'slip') {
+                    e.slipHere = true;
+                    e.slips.add(e.pos);
+                } else {
+                    if (pair) pairFacts(pair).errors++;
+                    if (!e.missedHere && expected !== ' ') {
+                        fact(expectedGoal ?? expected).misses++;
+                        pressesOf(expected).push({ ms: null, miss: true });
+                    }
+                    e.missedHere = true;
+                    e.missed.add(e.pos);
                 }
-                e.missedHere = true;
-                e.missed.add(e.pos);
-                playSound('incorrect', soundsRef.current, undefined, time.at);
-                setWrongFlash(true);
-                window.setTimeout(() => setWrongFlash(false), 150);
+                if (verdict === 'slip') playSlip(soundsRef.current, time.at);
+                else playSound('incorrect', soundsRef.current, undefined, time.at);
+                setWrongFlash(verdict);
+                window.setTimeout(() => setWrongFlash(null), 150);
                 setTick((t) => t + 1);
                 return;
             }
@@ -434,7 +475,7 @@ export function KeysGame({
             if (expected !== ' ') {
                 const f = fact(expectedGoal ?? expected);
                 f.hits++;
-                const timed = !e.missedHere && delta != null && e.pos > 0;
+                const timed = !e.missedHere && !e.slipHere && delta != null && e.pos > 0;
                 if (timed) {
                     f.ms += delta;
                     f.timed++;
@@ -445,6 +486,7 @@ export function KeysGame({
             e.positionMs = 0;
             e.positionErrors = 0;
             e.missedHere = false;
+            e.slipHere = false;
             e.pos++;
             if (!test && !offline && plan.lessonNumber === 1 && e.pos >= Math.ceil(text.length / 2) && funnelOnce(plan.lessonId, 'halfway'))
                 trackPracticeFunnel('practice_halfway');
@@ -520,7 +562,9 @@ export function KeysGame({
                 return;
             }
             const altGraph = ev.getModifierState('AltGraph');
-            if (ev.metaKey || ev.isComposing || (altGraph ? !typedWithAltGraph(ev.key, lang) : ev.ctrlKey || ev.altKey)) return;
+            const expected = text[engine.current.pos] ?? null;
+            const modified = altGraph || ev.altKey;
+            if (ev.metaKey || ev.isComposing || (ev.ctrlKey && !altGraph) || (modified && !typedWithModifier(ev.key, expected, altGraph, lang))) return;
             if (reportOpenRef.current) {
                 if (ev.key === 'Escape') {
                     ev.preventDefault();
@@ -545,7 +589,8 @@ export function KeysGame({
                 ev.preventDefault();
                 return;
             } // a wrong key is never accepted: nothing to delete
-            if (ev.key === 'Dead' && Object.keys(TYPING_PROFILES[lang].aliases).length) {
+            // an accent, or a mark that some layouts compose (^, ~, ` and the quotes)
+            if (ev.key === 'Dead' && (Object.keys(TYPING_PROFILES[lang].aliases).length || (expected && isMark(expected)))) {
                 focusDeadKeyInput();
                 return;
             }
@@ -554,10 +599,10 @@ export function KeysGame({
             ev.stopPropagation();
             if (ev.repeat) return;
             clearDeadKeyInput();
-            type(ev.key, typingInputTime(ev.timeStamp));
+            type(ev.key, typingInputTime(ev.timeStamp), ev.shiftKey);
         };
         // one typed character, from a key or from the on-screen keyboard of a phone
-        const type = (char: string, time: TypingInputTime) => {
+        const type = (char: string, time: TypingInputTime, shift = false) => {
             onAnyKey();
             if (reportOpenRef.current || finishing.current || (!test && isLayoutSwitching())) return;
             if (!test && !pausedRef.current && !funnelStarted.current) {
@@ -571,7 +616,10 @@ export function KeysGame({
                 return;
             }
             if (pausedRef.current) return;
-            press(char.normalize('NFC'), time);
+            const typed = char.normalize('NFC');
+            const expected = text[engine.current.pos];
+            // a mark the drawn layout has no key for (№ on the phonetic Russian one): any other mark passes, so the lesson never stops at it
+            press(expected && isMark(expected) && isMark(typed) && !keyFor(expected, lang) ? expected : typed, time, shift);
         };
         setTouchHandler(type);
         // before the first key of the lesson no time runs, so leaving the window does not need a pause
@@ -612,7 +660,7 @@ export function KeysGame({
             window.removeEventListener('blur', onBlur);
             document.removeEventListener('visibilitychange', onHide);
         };
-    }, [press, togglePause, resume, showLayoutNotice, closeReport, lang, test]);
+    }, [press, togglePause, resume, showLayoutNotice, closeReport, lang, test, text]);
 
     const [touch] = useState(isTouchDevice);
     const [focusMode, setFocusMode] = useState(() => focusModeOn && !isTouchDevice());
@@ -750,7 +798,7 @@ export function KeysGame({
                     <span className="kbar-lesson">
                         {test ? t('test.title') : t('game.currentLesson', { number: String(plan.lessonNumber).padStart(2, '0') })}
                     </span>
-                    {dailyGoal > 0 && (
+                    {!test && dailyGoal > 0 && (
                         <span className="typing-daily-goal muted small">
                             {dailySeconds === null
                                 ? t('game.dailyUnavailable')
@@ -826,6 +874,7 @@ export function KeysGame({
                         )}
                     </span>
                 </div>
+                {testChoice?.(() => finishing.current)}
                 {test ? (
                     <div className="kbar-grid kbar-grid-test">
                         <div className="kbar-tile" data-tip={t('test.tipTime')} aria-description={t('test.tipTime')} data-testid="kbar-test-time">
@@ -837,7 +886,17 @@ export function KeysGame({
                                 {t('test.speed')}
                                 <SpeedUnitSwitch variant="bar" />
                             </span>
-                            <span className="kbar-value">{cpm === null ? '—' : sp(cpm)}</span>
+                            <span className={`kbar-value${testBestCpm !== null && cpm !== null && cpm > testBestCpm ? ' ok' : ''}`}>
+                                {cpm === null ? '—' : sp(cpm)}
+                            </span>
+                            {/* also before the first best, empty: the tiles keep their height when the text is switched */}
+                            <BestMeter cpm={cpm ?? 0} bestCpm={testBestCpm} unit={unit} label={t('test.speed')} />
+                            <div className="kbar-foot" title={t('test.bestTip', { accuracy: TEST_TOP_MIN_ACCURACY })} data-testid="kbar-test-best">
+                                <span className="kbar-sub kbar-now">
+                                    {t('test.best')} <b>{testBestCpm === null ? '—' : sp(testBestCpm)}</b>
+                                    {testBestCpm !== null && <i className="kmeter-key goal" />}
+                                </span>
+                            </div>
                         </div>
                         <div className="kbar-tile kbar-errors" data-testid="kbar-test-accuracy">
                             <span className="kbar-label">{t('common.accuracy')}</span>
@@ -996,7 +1055,7 @@ export function KeysGame({
             )}
             <div className={`typing-stage${!test && finishing.current ? ' practice-finishing' : ''}`}>
                 <div
-                    className={`keys-text${wrongFlash ? ' wrong' : ''}${!test && !introCompleted && plan.lessonNumber === 1 && e.pos === 0 && e.errors === 0 ? ' keys-text-intro' : ''}`}
+                    className={`keys-text${wrongFlash ? ` ${wrongFlash}` : ''}${!test && !introCompleted && plan.lessonNumber === 1 && e.pos === 0 && e.errors === 0 ? ' keys-text-intro' : ''}`}
                     style={{ '--typing-font-scale': textSize / 100, ...wordStyleVars(wordStyle, lang) } as CSSProperties}
                     aria-label={t('game.textLabel')}
                     data-cursor={wordStyle.cursor}
@@ -1012,7 +1071,7 @@ export function KeysGame({
                         const length = tok.text.length + (last ? 0 : 1);
                         const position = Math.max(-1, Math.min(length, e.pos - start));
                         let missed = '';
-                        for (let k = 0; k < length; k++) missed += e.missed.has(start + k) ? '1' : '0';
+                        for (let k = 0; k < length; k++) missed += e.missed.has(start + k) ? '1' : e.slips.has(start + k) ? '2' : '0';
                         return (
                             <LessonWord
                                 key={i}
@@ -1027,6 +1086,7 @@ export function KeysGame({
                     })}
                 </div>
                 <LessonProgress position={e.pos} total={text.length} />
+                {testSource}
                 {!test && finishing.current && (
                     <div className="practice-transition" role="status">
                         <LoadingRing />
@@ -1063,7 +1123,7 @@ export function KeysGame({
             </div>
             {!test && !introCompleted && plan.lessonNumber === 1 && e.pos === 0 && e.errors === 0 && <p className="keys-intro">{t('game.firstLessonHint')}</p>}
             {keyboardView !== 'none' && (
-                <TypingKeyboard position={e.pos} next={paused ? null : next} prev={text[e.pos - 1] ?? null} lang={lang} geometry={keyboardView} peek={peek} />
+                <TypingKeyboard position={e.pos} next={paused ? null : next} text={text} prev={text[e.pos - 1] ?? null} lang={lang} geometry={keyboardView} peek={peek} />
             )}
             {reportOpen && test && testReport && (
                 <div className="keys-report-backdrop" role="dialog" aria-modal="true" aria-label={t('game.previousReport')}>

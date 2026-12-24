@@ -1,9 +1,9 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { blockType, isFlat, isTopless, lessonText, restrictionAt, restsOnFloor, WORLD } from "@typeguru/core";
-import { COMMUNITY, KEPT_BUILDS, landRuns, MONUMENTS, monumentCells, monumentFootprint, monumentOpening, monumentPrice, monumentStructure } from "@typeguru/core/community";
+import { blockType, isFlat, isTopless, lessonText, sharedRule, type SharedBuilding, restsOnFloor, WORLD } from "@typeguru/core";
+import { COMMUNITY, KEPT_BUILDS, MONUMENTS, WONDER_PARTS, wonderParts, monumentCells, monumentFootprint, monumentOpening, monumentPrice, monumentStructure } from "@typeguru/core/community";
 import { guestOwnerId } from "../src/guest.js";
-import { communityForgetStatements, communityLand, runCommunity } from "../src/community.js";
+import { communityForgetStatements, runCommunity, sharedWorld } from "../src/community.js";
 import { Store } from "../src/store.js";
 import { Jar, raw, signInByEmail } from "./authHelpers.js";
 import { makeApp, resetDb, typed, type App, type Clock } from "./helpers.js";
@@ -81,13 +81,10 @@ describe("shared monuments (D168)", () => {
     }
     expect(cells.filter((c) => !joined.has(`${c.x},${c.y},${c.z}`)).slice(0, 3), m.slug).toEqual([]);
     }
-    // the outline served to the world covers every approved monument's columns exactly once, and the generated copy is current
+    // the parts served to the world and asked by the rule are the designs' own: the generated copy is current
+    expect(WONDER_PARTS, "run npm run community:land").toEqual(wonderParts());
+    for (const m of MONUMENTS) expect(WONDER_PARTS[m.slug]!.island.reduce((sum, [, x0, x1]) => sum + x1 - x0 + 1, 0), m.slug).toBe(monumentFootprint(m.slug).length);
     const kept = Object.values(KEPT_BUILDS).flat();
-    const runs = communityLand();
-    expect(runs, "run npm run community:land").toEqual([...landRuns(), ...kept].sort((a, b) => a[0] - b[0] || a[1] - b[1]));
-    const covered = runs.reduce((sum, [, x0, x1]) => sum + x1 - x0 + 1, 0);
-    const keptCells = kept.reduce((sum, [, x0, x1]) => sum + x1 - x0 + 1, 0);
-    expect(covered).toBe(MONUMENTS.filter((m) => m.ready).reduce((sum, m) => sum + monumentFootprint(m.slug).length, 0) + keptCells);
     // migration 0061 reserved exactly the kept buildings' columns, and they meet no monument
     for (const [slug, list] of Object.entries(KEPT_BUILDS)) {
       const rows = (await db.prepare("SELECT x, z FROM community_reserved WHERE slug = ?1").bind(slug).all<{ x: number; z: number }>()).results;
@@ -199,7 +196,7 @@ describe("shared monuments (D168)", () => {
     // D215: the waiting community islands are outlined too; they have their own tests
     await db.prepare("UPDATE community_ideas SET status = 'done' WHERE status = 'waiting'").run();
     const outline = (await raw(app, "GET", "/api/v1/community/land")).body.runs;
-    expect(outline).toEqual(communityLand());
+    expect(outline).toEqual([...MONUMENTS.flatMap((m) => WONDER_PARTS[m.slug]!.island), ...Object.values(KEPT_BUILDS).flat()].sort((p, q) => p[0] - q[0] || p[1] - q[1]));
     // a monument the migration left out (somebody had built there) keeps no land
     const last = await db.prepare("SELECT * FROM community_builds WHERE slug = 'sagrada_familia'").first<Record<string, unknown>>();
     await db.prepare("DELETE FROM community_builds WHERE slug = 'sagrada_familia'").run();
@@ -213,11 +210,14 @@ describe("shared monuments (D168)", () => {
     expect(await reserved()).toBe(kept.length);
     expect((await build(2, kept[0]!)).body.error?.code).toBe("ZONE_RESERVED");
     expect((await build(3, opening[0]!, true)).status).toBe(201);
+    const width = (runs: number[][]) => runs.reduce((sum, [, x0, x1]) => sum + x1! - x0! + 1, 0);
     // the outline served to the world follows: only the structure's columns are drawn for it now
     const after = (await raw(app, "GET", "/api/v1/community/land")).body.runs;
-    expect(after).toEqual(communityLand(new Set(["babel"])));
-    const width = (runs: number[][]) => runs.reduce((sum, [, x0, x1]) => sum + x1! - x0! + 1, 0);
     expect(width(after)).toBe(width(outline) - opening.length);
+    // D237: the row round its walls stays closed though the land there is open for the trigger; an administrator is not asked
+    const inland = new Set(opening.map(String));
+    const [rx, rz] = WONDER_PARTS.babel!.ring.flatMap(([z, x0, x1]) => Array.from({ length: x1 - x0 + 1 }, (_, i): [number, number] => [x0 + i, z])).find((c) => inland.has(String(c)))!;
+    expect((await raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: "req-ring-1", x: rx, y: 1, z: rz, type: "red_brick", rot: 0, price: 15 } })).body.error?.code).toBe("ZONE_RESERVED");
   });
 
   it("a repeated completion queues once; a guest's queue and share move to the account on sign-in; deleting the account removes them", async () => {
@@ -267,10 +267,10 @@ describe("shared monuments (D168)", () => {
     expect(r.body.error.code).toBe("ZONE_RESERVED");
     const repair = await raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: "req-zone-1a", x: m.zone.x0 + 1, y: 0, z: m.zone.z0, type: "grass", rot: 0, price: 10, admin: true } });
     expect(repair.status).toBe(201);
-    // the page learns the closed rectangles from the land route: this one now, and it asks the same shared rule as the database
-    const closed = (await raw(app, "GET", "/api/v1/community/land")).body.zones as Array<{ x0: number; z0: number; x1: number; z1: number }>;
-    expect(closed).toContainEqual(m.zone);
-    expect(restrictionAt({ reserved: () => false, zones: closed, ideas: [] }, { kind: "build", x: m.zone.x0, y: 0, z: m.zone.z0, type: "grass" })).toEqual({ code: "ZONE_RESERVED" });
+    // the page asks the same rule with what the land route tells it
+    const page = async (x: number, z: number) => sharedRule((await raw(app, "GET", "/api/v1/community/land")).body.wonders as SharedBuilding[], { kind: "build", x, y: 0, z, type: "grass" });
+    expect(await page(m.zone.x0, m.zone.z0)).toEqual({ code: "ZONE_RESERVED" });
+    expect((await sharedWorld(store())).buildings.filter((k) => !k.done).length).toBeGreaterThan(MONUMENTS.length);
     // just outside the zone an administrator still starts an island
     const outside = await raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: "req-zone-2", x: m.zone.x0 - 1, y: 0, z: m.zone.z0, type: "grass", rot: 0, price: 10, admin: true } });
     expect(outside.status).toBe(201);
@@ -279,15 +279,9 @@ describe("shared monuments (D168)", () => {
     expect((await runCommunity(store(), new Date(clock.ms), babelOnly)).reserved).toEqual(["babel"]);
     const corner = await raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: "req-zone-3", x: m.zone.x0, y: 0, z: m.zone.z0, type: "grass", rot: 0, price: 10, admin: true } });
     expect(corner.status).toBe(201);
-    // the same on the page's side: the reserved monument's rectangle is no longer a closed zone, only its own columns are
-    const landRoute = (await raw(app, "GET", "/api/v1/community/land")).body;
-    expect(landRoute.zones).not.toContainEqual(m.zone);
-    const columns = new Set<string>();
-    for (const [z, x0, x1] of landRoute.runs as number[][]) for (let x = x0!; x <= x1!; x++) columns.add(`${x},${z}`);
-    const page = { reserved: (x: number, z: number) => columns.has(`${x},${z}`), zones: landRoute.zones, ideas: [] };
-    expect(restrictionAt(page, { kind: "build", x: m.zone.x0, y: 0, z: m.zone.z0, type: "grass" })).toBeNull();
+    expect(await page(m.zone.x0, m.zone.z0)).toBeNull();
     const land = monumentCells("babel")[0]!;
-    expect(restrictionAt(page, { kind: "build", x: land.x, y: 0, z: land.z, type: "grass" })).toEqual({ code: "ZONE_RESERVED" });
+    expect(await page(land.x, land.z)).toEqual({ code: "ZONE_RESERVED" });
     const onLand = await raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: "req-zone-4", x: land.x, y: 0, z: land.z, type: "grass", rot: 0, price: 10 } });
     expect(onLand.status).toBe(403);
     expect(onLand.body.error.code).toBe("ZONE_RESERVED");
