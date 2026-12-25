@@ -155,9 +155,11 @@ describe("rows per operation", () => {
     await env.DB.prepare("INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at) VALUES (?1, 'seedzzzz', 1, ?2, 0, ?2)").bind(id, nowIso).run();
     await env.DB.prepare("INSERT INTO leaderboard_practice(user_id, lang, seed, xp, at, lessons, active_ms, wpm, acc, hidden) VALUES (?1, '', 'seedzzzz', 1, ?2, 12, 1000, 5, 50, 0)").bind(id, nowIso).run();
     await raw(warm, "GET", "/api/v1/top/practice", { vars });
+    // the first of them reads the figures of everybody once, the next ones find them kept
+    note("account: Top (own row, places counted)", await cost(meter, async () => raw(warm, "GET", "/api/v1/top/practice", { jar, vars })));
     note("account: Top (cached public part, own row)", await cost(meter, async () => raw(warm, "GET", "/api/v1/top/practice", { jar, vars })));
     note("account: Top (cold, own row)", await cost(meter, async () => raw(makeApp(clk, { topCache: noCache }), "GET", "/api/v1/top/practice", { jar, vars })));
-    for (const [label, max] of [["guest: Top (cold, one board)", 1400], ["guest: Top (cached, one board)", 2], ["account: Top (cached public part, own row)", 700]] as const) {
+    for (const [label, max] of [["guest: Top (cold, one board)", 1400], ["guest: Top (cached, one board)", 2], ["account: Top (own row, places counted)", 170], ["account: Top (cached public part, own row)", 10]] as const) {
       expect(table[label]!.read, label).toBeLessThanOrEqual(max);
       expect(table[label]!.written, label).toBe(0);
       console.log(`${label}: ${table[label]!.read} rows read, ${table[label]!.written} written`);
@@ -286,7 +288,8 @@ const BOUNDS: Record<string, [number, number]> = {
   "account: first request with a session (me)": [14, 4],
   "guest: Top (cold, one board)": [1400, 0],
   "guest: Top (cached, one board)": [2, 0],
-  "account: Top (cached public part, own row)": [700, 0],
+  "account: Top (own row, places counted)": [170, 0],
+  "account: Top (cached public part, own row)": [10, 0],
   "guest: first start of a new guest (owner row, state, per-IP limit)": [12, 12],
   "account: sign-in by e-mail code, new person (total)": [36, 30],
   "account: sign-in with Google, new person (total)": [40, 28], // keeping the Google picture adds a session read, a link check and two writes (D112)

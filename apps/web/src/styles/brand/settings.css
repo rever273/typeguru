@@ -277,3 +277,100 @@
 .word-style .cursor-styles .pi {
     font-size: 1.15rem;
 }
+/* the keyboard shortcuts: the button in the main settings and the rows of its window, the name on the left and the keys on the right */
+.settings-main-field .settings-hotkeys {
+    margin: 0.1rem 0 0.4rem;
+}
+.hotkey-group {
+    margin-top: 0.8rem;
+    padding: 0.7rem 0.9rem 0.4rem;
+    border: 1px solid color-mix(in srgb, var(--tone) 35%, var(--border));
+    border-radius: 0.8rem;
+    background: linear-gradient(160deg, color-mix(in srgb, var(--tone) 14%, transparent), transparent 55%);
+}
+.training-dialog .hotkey-group h4 {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0 0 0.3rem;
+    color: var(--tone);
+    font-size: 1rem;
+}
+.hotkey-group h4 .pi {
+    font-size: 1.2rem;
+}
+.hotkey-group ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+/* every action has its own colour: the tile of its icon and, while the new keys are awaited, its button */
+.hotkey-group li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.2rem 0.7rem;
+    padding: 0.2rem 0.3rem;
+    border-radius: 0.5rem;
+}
+.hotkey-group li:hover {
+    background: color-mix(in srgb, var(--tone) 10%, transparent);
+}
+.hotkey-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.5rem;
+    background: color-mix(in srgb, var(--tone) 20%, transparent);
+    color: var(--tone);
+}
+.hotkey-name {
+    flex: 1;
+    min-width: 0;
+}
+.training-dialog .hotkey-group .hotkey-key.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.3rem;
+    min-width: 8.5rem;
+    min-height: 2.4rem;
+    padding: 0.2rem 0.6rem;
+    border: 1px solid transparent;
+    border-radius: 0.5rem;
+    background: none;
+    box-shadow: none;
+    color: var(--tone);
+    font-weight: 600;
+}
+.training-dialog .hotkey-group .hotkey-key.btn:hover,
+.training-dialog .hotkey-group .hotkey-key.btn.on {
+    border-color: var(--tone);
+    background: color-mix(in srgb, var(--tone) 14%, transparent);
+}
+.training-dialog .hotkey-group .hotkey-key.btn.on {
+    border-style: dashed;
+}
+/* a drawn key: the darker lower edge makes it stand up */
+.hotkey-key kbd {
+    min-width: 1.9rem;
+    padding: 0.1rem 0.5rem 0.15rem;
+    border: 1px solid color-mix(in srgb, var(--tone) 60%, var(--border));
+    border-bottom-width: 3px;
+    border-radius: 0.4rem;
+    background: color-mix(in srgb, var(--tone) 18%, var(--surface));
+    color: var(--text);
+    font: inherit;
+    font-size: 0.9rem;
+    text-align: center;
+}
+.hotkey-plus {
+    color: var(--muted);
+}
+.hotkey-refused {
+    flex-basis: 100%;
+    color: var(--bad-fg);
+    font-size: 0.85rem;
+}

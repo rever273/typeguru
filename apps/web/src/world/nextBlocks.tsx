@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { blockType } from '@typeguru/core';
+import { blockColor } from '../components/blockColor';
 
 /** D240: how many next blocks a plan offers in turn */
 export const NEXT_CHOICES = 5;
@@ -48,7 +50,7 @@ export function useNextChoice<T extends Cell>(choices: readonly T[]): { chosen: 
  * The next step of a plan's panel. The buttons come first, so they keep their places when the block changes: "Show me", "Next:", the material's
  * name (a click finds it in the palette); the line below says where it goes, or what else is to be done.
  */
-export function NextStepLine({ at, count, onNext, onShow, material, onMaterial, children }: { at: number; count: number; onNext: () => void; onShow?: () => void; material?: string; onMaterial: (label: string) => void; children: ReactNode }) {
+export function NextStepLine({ at, count, onNext, onShow, material, type, onMaterial, children }: { at: number; count: number; onNext: () => void; onShow?: () => void; material?: string; /** the material's block, for the colour of its name */ type?: string; onMaterial: (label: string) => void; children: ReactNode }) {
     const { t } = useTranslation();
     return (
         <div className="world-guide-next">
@@ -60,7 +62,7 @@ export function NextStepLine({ at, count, onNext, onShow, material, onMaterial, 
                 )}
                 <NextLabel at={at} count={count} onNext={onNext} />
                 {material && (
-                    <button type="button" className="world-guide-material" title={`${material}: ${t('world.guide.findMaterial')}`} onClick={() => onMaterial(material)}>
+                    <button type="button" className="world-guide-material block-name" style={blockColor(type && blockType(type)?.color)} title={`${material}: ${t('world.guide.findMaterial')}`} onClick={() => onMaterial(material)}>
                         {material}
                     </button>
                 )}

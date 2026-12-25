@@ -35,6 +35,15 @@ export function packCells(zone: Zone, cells: readonly MonumentCell[]): PackedCel
   return { types, levels, places: text(places), kinds: text(kinds) };
 }
 
+/** the type of one cell of the list, read without unpacking the rest (four base64 characters hold three cells) */
+export function packedTypeAt(packed: PackedCells, i: number): string | undefined {
+  if (!Number.isInteger(i) || i < 0) return undefined;
+  const at = Math.floor(i / 3) * 4;
+  const kind = atob(packed.kinds.slice(at, at + 4)).charCodeAt(i % 3);
+  // past the end there is no character, and NaN >> 2 would be the first type
+  return Number.isNaN(kind) ? undefined : packed.types[kind >> 2];
+}
+
 export function unpackCells(zone: Zone, packed: PackedCells): MonumentCell[] {
   const width = zone.x1 - zone.x0 + 1;
   const places = atob(packed.places);

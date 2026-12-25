@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Trans, useTranslation } from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 import type { Theme } from '../../components/theme';
 import { readShowStats, saveShowStats, ShowStatsToggle } from '../KeysResult';
 import { readTypingTextSize, saveTypingTextSize, MIN_TEXT_SIZE, MAX_TEXT_SIZE } from '../../components/typingTextSize';
@@ -16,18 +16,7 @@ export function SettingsDisplay({ draft, set, theme }: { draft: Draft; set: (cha
     const [textSize, setTextSize] = useState(readTypingTextSize);
     return (
         <div className="card settings-card">
-            <div className="training-heading">
-                <Title icon="pi-desktop" text={t('settings.display')} />
-                {/* the shortcuts in a tooltip: on hover, and on focus for the keyboard */}
-                <span className="hotkeys-tip">
-                    <button type="button" className="btn" aria-label={t('settings.hotkeys')} aria-describedby="settings-hotkeys" data-testid="settings-hotkeys">
-                        <i className="pi pi-keyboard" aria-hidden="true" />
-                    </button>
-                    <span className="hotkeys-tip-text" role="tooltip" id="settings-hotkeys">
-                        <Trans i18nKey="game.hotkeys" components={{ k: <kbd className="hotkey" /> }} />
-                    </span>
-                </span>
-            </div>
+            <Title icon="pi-desktop" text={t('settings.display')} />
             <div className="settings-fields settings-fields-display">
                 <div className="settings-col">
                     <Slider

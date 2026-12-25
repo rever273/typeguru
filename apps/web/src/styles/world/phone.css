@@ -52,6 +52,17 @@
         min-height: 0;
         max-height: min(60vh, 28rem);
     }
+    /* the note for a guest without points: the button Practice already stands in the bar above the map */
+    .world-guest .world-guest-practice {
+        display: none;
+    }
+    .world-guest:has(.world-guest-practice) {
+        padding-right: 0.6rem;
+    }
+    /* the welcome needs the place of the shared building's bar: that one waits until it is closed */
+    .world-stage:has(.world-welcome) .world-community {
+        display: none;
+    }
     /* the blocks' list hands the scroll on to the page at its ends */
     .world .world-grid {
         overscroll-behavior-y: auto;

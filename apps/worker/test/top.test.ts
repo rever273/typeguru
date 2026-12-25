@@ -1,10 +1,10 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { emptyState } from "@typeguru/core";
-import { PracticeBoardSchema, PRACTICE_ORDERS, TEST_FILTERS, TEST_KINDS, TestBoardSchema, TopProfileSchema, TYPING_KEYS_XP_VERSION } from "@typeguru/contracts";
+import { PracticeBoardSchema, PRACTICE_ORDERS, TestBoardSchema, TopProfileSchema, TYPING_KEYS_XP_VERSION } from "@typeguru/contracts";
 import { sha256Hex } from "../src/guest.js";
 import { TOP_CACHE_SECONDS } from "../src/topRoutes.js";
-import { practiceAheadSql, practiceSql, Store, testAheadSql, testBoardSql, upsertLeaderboardStatements } from "../src/store.js";
+import { practiceFiguresSql, practiceSql, Store, testCellsSql, upsertLeaderboardStatements } from "../src/store.js";
 import { publicSeed } from "../src/seed.js";
 import type { TopCache } from "../src/types.js";
 import { Jar, raw, signInByEmail } from "./authHelpers.js";
@@ -649,6 +649,26 @@ await env.DB.batch(practice(id, seed, { xp: 500 }));
     expect(r3.body.me).toBeNull();
   });
 
+  it("gives no place inside the first hundred to a caller behind all of them, also when the kept figures are older than the list", async () => {
+    const clock = start();
+    const cache = memoryCache();
+    const app = makeApp(clock, { topCache: cache, ...BIG });
+    const jar = await signInByEmail(app, clock, "ada@example.test");
+    const me = await userIdOf("ada@example.test");
+    const mine = (await publicSeed(env as never, me))!;
+    for (let i = 0; i < 110; i++) await account(i, { xp_total: 1000 + i });
+    await env.DB.prepare("INSERT INTO owners(id, kind, created_at, last_seen_at) VALUES (?1, 'user', 't', 't') ON CONFLICT(id) DO NOTHING").bind(me).run();
+    await env.DB.prepare("INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at) VALUES (?1, ?2, 500, '2026-02-01T00:00:00.000Z', 0, 't')").bind(me, mine).run();
+    await env.DB.batch(practice(me, mine, { xp: 500 }));
+    const place = async () => (await raw(app, "GET", "/api/v1/top/practice", { jar })).body.me.ranks.xp;
+    expect(await place()).toBe(111);
+    // the same list with figures from before twenty of the people came past the caller
+    const key = [...cache.store.keys()].find((k) => k.endsWith("/places"))!;
+    const kept = JSON.parse(cache.store.get(key)!) as Array<{ xp: number }>;
+    cache.store.set(key, JSON.stringify(kept.map((r) => (r.xp >= 1090 ? { ...r, xp: 10 } : r))));
+    expect(await place()).toBe(101);
+  });
+
   it("reads the shared epoch and caches the board for a caller outside the top", async () => {
     const clock = start();
     const cache = memoryCache();
@@ -663,13 +683,14 @@ await env.DB.batch(practice(id, seed, { xp: 500 }));
     const cold = await raw(app, "GET", "/api/v1/top/practice", { jar, vars });
     expect(cold.body.me.xp).toBe(5);
     const coldRows = /read=(\d+);written=(\d+);queries=(\d+)/.exec(cold.res.headers.get("X-Db-Rows") ?? "")!;
-    // two round trips: four index walks of 100, the rows of the people in them, and the people ahead of the caller in four orders
-    expect(Number(coldRows[3])).toBe(2);
+    // the caller, the board (four index walks of 100 and the people in them), and everybody's figures for the places of the caller
+    expect(Number(coldRows[3])).toBe(3);
     expect(Number(coldRows[1])).toBeLessThanOrEqual(2000);
     const warm = await raw(app, "GET", "/api/v1/top/practice", { jar, vars });
     const warmRows = /read=(\d+);written=(\d+);queries=(\d+)/.exec(warm.res.headers.get("X-Db-Rows") ?? "")!;
-    expect(Number(warmRows[3])).toBe(2);
-    expect(Number(warmRows[1])).toBeLessThanOrEqual(4 * 111 + 10);
+    // the figures are kept: the place costs nothing more, however many are ahead
+    expect(Number(warmRows[3])).toBe(1);
+    expect(Number(warmRows[1])).toBeLessThanOrEqual(10);
     expect(warm.body.me).toEqual(cold.body.me);
   });
 });
@@ -803,27 +824,20 @@ describe("query plans of the boards", () => {
   // the lists of at most 100 ids are sorted to be put together; no list itself may need a sort
   const sortedLists = (lines: string[]) => lines.filter((l, i) => /TEMP B-TREE/.test(l) && !(lines[i - 1] ?? "").startsWith("SCAN (subquery"));
 
-  it("walk the index of each order, and count the people ahead inside its range", async () => {
+  it("walk the index of each order; the figures for the places and the tests are read once, by layout when one is asked for", async () => {
     const scan = /^SCAN leaderboard\w*\b(?! USING)/;
     for (const hideGuests of [false, true]) {
       const lines = await plan(practiceSql(hideGuests), "", 100);
       for (const order of PRACTICE_ORDERS) {
         expect(lines.join("\n"), order).toMatch(new RegExp(`INDEX leaderboard_practice_${order} \\(lang=\\?`));
-        const ahead = await plan(practiceAheadSql(order, hideGuests), "", 1, ...(order === "time" ? [] : [1]), "x");
-        expect(ahead.join("\n"), order).toMatch(new RegExp(`COVERING INDEX leaderboard_practice_${order} \\(lang=\\? AND \\w+>\\?\\)`));
       }
       expect([...lines.filter((l) => scan.test(l)), ...sortedLists(lines)]).toEqual([]);
+      const figures = await plan(practiceFiguresSql(hideGuests), "", 100);
+      expect(figures).toEqual([expect.stringContaining("INDEX leaderboard_practice_xp (lang=?")]);
     }
-    for (const byLayout of [false, true]) {
-      const index = byLayout ? "leaderboard_tests_layout (lang=? AND kind=? AND has_extra=?" : "leaderboard_tests_rank (kind=? AND has_extra=?";
-      const lines = await plan(testBoardSql(byLayout), 100, ...(byLayout ? ["en"] : []));
-      expect(lines.filter((l) => l.includes(index))).toHaveLength(4);
-      // the averages alone read the whole board, once per filter
-      expect(lines.filter((l) => /^(SCAN|SEARCH) leaderboard_tests/.test(l) && !l.includes(index)).length).toBeLessThanOrEqual(3);
-      for (const kind of TEST_KINDS) for (const filter of TEST_FILTERS) {
-        expect((await plan(testAheadSql(kind, filter, byLayout), 1, 1, "x", ...(byLayout ? ["en"] : []))).join("\n")).toContain(`${index} AND wpm>?`);
-      }
-    }
+    const tests = (lines: string[]) => lines.filter((l) => /^(SCAN|SEARCH) leaderboard_tests/.test(l));
+    expect(tests(await plan(testCellsSql(false)))).toHaveLength(1);
+    expect(tests(await plan(testCellsSql(true), "en"))).toEqual([expect.stringContaining("leaderboard_tests_layout (lang=?")]);
   });
 });
 
@@ -898,6 +912,22 @@ describe("GET /api/v1/top/test", () => {
     // a Worker that does not know the table deletes the owner alone: the rows go with it
     await env.DB.prepare("DELETE FROM owners WHERE id = ?1").bind(ids[1]).run();
     expect(await count("leaderboard_tests")).toBe(5);
+  });
+
+  it("keeps the results longer than the board: who people are and who is hidden is read again with every board", async () => {
+    const cache = memoryCache();
+    const app = makeApp(start(), { topCache: cache });
+    const ids = [await account(1), await account(2)];
+    const seeds = await Promise.all(ids.map(async (id) => (await publicSeed(env as never, id))!));
+    await env.DB.batch(ids.map((id, i) => cell(id, seeds[i]!, "en", "words", 0, 50 - i)));
+    const board = async () => TestBoardSchema.parse((await raw(app, "GET", "/api/v1/top/test")).body).rows;
+    expect((await board()).map((r) => r.seed)).toEqual(seeds);
+    await env.DB.prepare("UPDATE leaderboard SET hidden = 1 WHERE user_id = ?1").bind(ids[0]).run();
+    // the minute of the board is over, the results are still kept
+    for (const key of [...cache.store.keys()].filter((k) => k.endsWith("/test/all"))) cache.store.delete(key);
+    const rows = await board();
+    expect([...cache.store.keys()].filter((k) => k.endsWith("/results"))).toHaveLength(1);
+    expect(rows.map((r) => [r.seed, r.ranks["words-plain"]])).toEqual([[seeds[1], 1]]);
   });
 
   it("weighs the best words and the best books by the number of tests, in the list and in the own place", async () => {

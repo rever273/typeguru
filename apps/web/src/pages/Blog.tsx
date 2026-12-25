@@ -53,7 +53,10 @@ export function blogGroups(text: BlogLanguage): { id: string; title: string; int
 function Block({ block, lang, icon }: { block: GuideBlock; lang: SiteLanguage; icon?: string }) {
   if ("h" in block) return <h2>{icon && <i aria-hidden="true" className={`pi ${icon}`} />}{block.h}</h2>;
   if ("p" in block) return <p>{richText(block.p)}</p>;
-  if ("code" in block) return <pre className="blog-type-line"><code>{block.code}</code></pre>;
+  if ("code" in block) return <>
+    <pre className="blog-type-line"><code>{block.code}</code></pre>
+    {block.exercise && <TypePad lang={lang} sample={block.exercise === "copy" ? block.code : undefined} />}
+  </>;
   if ("visual" in block) return <BlogFigure visual={block.visual} captions={block.captions} lang={lang} />;
   if ("source" in block) return <p className="blog-source"><i className="pi pi-library" aria-hidden="true" /> <a href={block.source.href}>{block.source.label}</a></p>;
   return (
@@ -69,7 +72,7 @@ function Block({ block, lang, icon }: { block: GuideBlock; lang: SiteLanguage; i
 /** the blocks of a guide: a heading gets the article's next section icon, and the first figure is followed by a field to type in */
 function GuideBody({ article, lang }: { article: BlogArticle; lang: SiteLanguage }) {
   const blocks = article.blocks!;
-  const firstFigure = blocks.findIndex((block) => "visual" in block);
+  const firstFigure = hasExercise(article) ? -1 : blocks.findIndex((block) => "visual" in block);
   // the headings of the blocks follow the article's sections
   let heading = article.sections.length;
   return (
@@ -83,6 +86,8 @@ function GuideBody({ article, lang }: { article: BlogArticle; lang: SiteLanguage
     </div>
   );
 }
+
+const hasExercise = (article: BlogArticle) => article.blocks?.some((block) => "code" in block && block.exercise);
 
 /** a practice link to the home page of a language (a lesson), not to the test */
 const isHome = (href: string) => /^\/(?:(?:ru|es|zh|hi)\/)?$/.test(href);
@@ -174,7 +179,7 @@ export function Blog({ lang, slug, content, onNavigate }: { lang: SiteLanguage; 
         <h2><i className="pi pi-keyboard" aria-hidden="true" />{article.practiceBox.title}</h2>
         {article.practiceBox.text.map((line) => <p key={line}>{richText(line)}</p>)}
         <details><summary>{article.practiceBox.setupTitle}</summary>{article.practiceBox.setup.map((line) => <p key={line}>{richText(line)}</p>)}</details>
-        {article.pad !== false && <TypePad lang={lang} />}
+        {article.pad !== false && !hasExercise(article) && <TypePad lang={lang} />}
         {isHome(article.practiceBox.cta.href) ? <>
           {article.pad !== false && <p className="blog-practice-note">{blogUi(lang).toLessonNote}</p>}
           <p><a className="btn btn-primary" href={article.practiceBox.cta.href}>{blogUi(lang).toLesson}</a></p>

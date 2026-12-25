@@ -1,10 +1,11 @@
-/** The main choices: the typing layout, the language of the interface and the theme. */
+/** The main choices: the typing layout, the language of the interface, the theme and the keyboard shortcuts. */
 import { useTranslation } from 'react-i18next';
 import { TypingSwitch } from '../../components/typingLanguages';
 import { Flag } from '../../components/Flag';
 import { LANGUAGES, setLanguage } from '../../i18n';
 import { THEMES } from '../../components/theme';
 import { Title, type Draft } from './controls';
+import { HotkeySettings } from './HotkeySettings';
 import type { Theme } from '../../components/theme';
 
 export function MainSettings({
@@ -55,6 +56,7 @@ export function MainSettings({
                         ))}
                     </div>
                 </div>
+                <HotkeySettings />
             </div>
         </div>
     );

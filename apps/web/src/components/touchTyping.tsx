@@ -4,6 +4,7 @@
  * stays open when the next lesson comes. Nothing typed is kept.
  */
 import { useEffect, useRef } from "react";
+import { matches, TOUCH_QUERY } from "./phone";
 
 const FIELD_ID = "keys-touch-input";
 /** more at once is a paste, a word suggestion or swipe typing, not typing */
@@ -28,7 +29,7 @@ export const setTouchHandler = (next: Handler | null): void => {
   handler = next;
 };
 
-export const isTouchDevice = (): boolean => typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)").matches);
+export const isTouchDevice = (): boolean => matches(TOUCH_QUERY);
 export const focusTouchInput = (): void => document.getElementById(FIELD_ID)?.focus({ preventScroll: true });
 export const focusDeadKeyInput = (): void => {
   deadKeyPending = true;
@@ -43,8 +44,16 @@ export function appended(before: string, after: string): string {
   return after.slice(Math.max(same, Math.min(before.length, after.length)));
 }
 
-/** keeps the current letter in the part of the screen the on-screen keyboard leaves visible */
+/** keeps the current letter in sight: in the box of a long text on a phone, and in the part of the screen the on-screen keyboard leaves visible */
 export function keepCursorVisible(): void {
+  const letter = document.querySelector<HTMLElement>(".keys-char.cursor");
+  const box = letter?.closest<HTMLElement>(".keys-text");
+  // only a phone gives the box a limited height: there the line being typed stays the second one from the top
+  if (letter && box && box.scrollHeight - box.clientHeight > 1) {
+    const line = letter.getBoundingClientRect();
+    const top = line.top - box.getBoundingClientRect().top;
+    if (top < 0 || top > line.height * 2.2) box.scrollTop += top - line.height * 1.6;
+  }
   if (document.activeElement?.id !== FIELD_ID) return;
   const cursor = document.querySelector(".keys-char.cursor")?.getBoundingClientRect();
   const view = window.visualViewport;

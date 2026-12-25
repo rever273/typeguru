@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { useHotkeys } from '../hotkeys';
 import type { FitReport, TryPlan } from './homeFit';
 
 const SYMBOL = { ok: '✓', warn: '!', bad: '✕', unknown: '?' } as const;
@@ -41,6 +42,7 @@ export function WorldTryPanel({
     onGuide?: () => void;
 }) {
     const { t } = useTranslation();
+    const { name: keyName } = useHotkeys();
     const n = (v: number) => v.toLocaleString();
     const tone = report?.tone ?? 'unknown';
     return (
@@ -72,9 +74,9 @@ export function WorldTryPanel({
                     {report.tree !== 'none' && <li>{t(`world.try.tree.${report.tree}`)}</li>}
                 </ul>
             )}
-            <p className="muted world-try-hint">{report?.missingLand ? t('world.try.warnText', { n: report.missingLand }) : t(pinned ? 'world.try.pinned' : 'world.try.hint')}</p>
+            <p className="muted world-try-hint">{report?.missingLand ? t('world.try.warnText', { n: report.missingLand }) : t(pinned ? 'world.try.pinned' : 'world.try.hint', { rotate: keyName('world', 'rotate'), cancel: keyName('world', 'cancel') })}</p>
             <div className="world-try-actions">
-                <button type="button" className="btn" onClick={onRotate} disabled={starting} title={t('world.rotateHint')}>
+                <button type="button" className="btn" onClick={onRotate} disabled={starting} title={t('world.rotateHint', { key: keyName('world', 'rotate') })}>
                     <i className="pi pi-turn-block" aria-hidden="true" /> {t('world.try.rotate')}
                 </button>
                 <span className="world-try-nudge" role="group">
@@ -93,7 +95,7 @@ export function WorldTryPanel({
                 </span>
             </div>
             <div className="world-try-confirm">
-                <button type="button" className="btn" onClick={onCancel} disabled={starting} title={`${t('world.try.cancel')} (Esc)`}>
+                <button type="button" className="btn" onClick={onCancel} disabled={starting} title={`${t('world.try.cancel')} (${keyName('world', 'cancel')})`}>
                     <i className="pi pi-times" aria-hidden="true" /> {t('world.try.cancel')}
                 </button>
                 {!signedIn && (

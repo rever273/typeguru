@@ -11,6 +11,9 @@ import { isHomePath, PLAIN_PAGES } from "./src/seo/site.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
+// Miniflare writes a trace of every request into .wrangler/state/v3/observability, a file that only grows (741 MB in a month). On a hard
+// disk that made the next lesson wait about twice as long; X_LOCAL_OBSERVABILITY=true turns the traces on when they are needed
+process.env.X_LOCAL_OBSERVABILITY ??= "false";
 // the blog's addresses exist only with the private articles (src/blog/content.ts); the app itself answers an unknown article
 const blogAddress = existsSync(path.join(root, "private", "blog", "index.ts")) ? /^\/(?:(?:ru|es|zh|hi)\/)?blog(?:\/[a-z-]+)?\/?$/ : null;
 export const spaRoutes = ["/stats", "/top", "/chat", "/settings", "/login"];

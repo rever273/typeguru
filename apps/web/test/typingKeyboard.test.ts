@@ -1,9 +1,40 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { lessonMarks } from "@typeguru/core";
 import { TYPING_LANGUAGES, TYPING_PROFILES } from "@typeguru/contracts";
 import { defaultAngleMod, digitKeyMarks, drawn, RENAMED_LAYOUTS, fingersFor, keyboardLayouts, keyboardViews, keyFor, readAngleMod, readKeyboardLayout, saveAngleMod, saveKeyZones, thumbFor, typedWithAltGraph, typedWithModifier, TypingKeyboard, typingKeyboardRows } from "../src/components/TypingKeyboard";
+import { readKeyboardView, saveKeyboardView, toggleKeyboardView } from "../src/components/keyboardGeometry";
+
+describe("the shortcut that hides and shows the drawn keyboard", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it("brings back the hidden one, also in another language that shares the choice", () => {
+    const map = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) });
+    saveKeyboardView("matrix", "en");
+    expect(toggleKeyboardView("en")).toBe("none");
+    expect(readKeyboardView("ru")).toBe("none");
+    expect(toggleKeyboardView("ru")).toBe("matrix");
+    expect(readKeyboardView("en")).toBe("matrix");
+    // Spanish has a choice of its own
+    expect(toggleKeyboardView("es")).toBe("none");
+    expect(readKeyboardView("en")).toBe("matrix");
+  });
+  it("brings back the one that was hidden in the settings", () => {
+    const map = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) });
+    saveKeyboardView("matrix", "en");
+    saveKeyboardView("none", "en");
+    expect(toggleKeyboardView("en")).toBe("matrix");
+  });
+  it("works both ways without storage: the page says what it shows", () => {
+    const refuse = () => { throw new Error("blocked"); };
+    vi.stubGlobal("localStorage", { getItem: refuse, setItem: refuse });
+    const hidden = toggleKeyboardView("en", readKeyboardView("en"));
+    expect(hidden).toBe("none");
+    expect(toggleKeyboardView("en", hidden)).toBe("ansi");
+  });
+});
 
 describe("thumb for the space bar", () => {
   it("is on the hand opposite to the previous character", () => {

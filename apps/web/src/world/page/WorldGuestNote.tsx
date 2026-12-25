@@ -14,7 +14,7 @@ export function WorldGuestNote({ remaining, wallet, fmt, onNavigate }: { remaini
             {remaining && wallet.balance < GUEST_PRACTICE_BELOW ? (
                 <>
                     <span>{t('world.guestPractice')}</span>
-                    <button type="button" className="btn btn-primary" onClick={() => onNavigate('/')}>
+                    <button type="button" className="btn btn-primary world-guest-practice" onClick={() => onNavigate('/')}>
                         <i className="pi pi-keyboard" aria-hidden="true" /> {t('world.practice')}
                     </button>
                 </>

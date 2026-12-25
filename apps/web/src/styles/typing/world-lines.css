@@ -133,17 +133,27 @@
     color: var(--muted);
 }
 
-/* D168: the shared monument on the practice page: one quiet line */
+/* the name of a block in its own colour: hue and strength are the block's, the lightness is what the theme can show (contrast 4.5 and more on
+   the page, checked in blockColor.test.ts). A browser without relative colours shows the colour of the text around it */
+.block-name {
+    color: oklch(from var(--block-color) clamp(0.74, l, 0.93) c h);
+}
+:root[data-theme='light'] .block-name {
+    color: oklch(from var(--block-color) clamp(0.32, l, 0.51) c h);
+}
+/* D168: the shared monument on the practice page */
 .community-strip {
+    /* the title and the figures: stronger than the text around them, softer than the words of the lesson */
+    --strip-strong: color-mix(in oklab, var(--text) 55%, var(--muted));
     display: flex;
     align-items: center;
     gap: 0.5rem;
     margin: 1.5rem auto 0;
-    max-width: 52rem;
-    padding: 0.35rem 0.5rem 0.35rem 0.8rem;
+    max-width: 58rem;
+    padding: 0.8rem 0.9rem 0.8rem 1rem;
     border: 1px solid var(--border);
-    border-radius: 0.7rem;
-    font-size: 0.82rem;
+    border-radius: 0.8rem;
+    font-size: 0.9rem;
     color: var(--muted);
     transition: opacity 0.2s ease-out;
 }
@@ -154,20 +164,138 @@
     transition: none;
 }
 .community-strip-hint {
+    font-size: 0.85rem;
+}
+.community-strip-hint b {
+    color: var(--strip-strong);
+}
+/* what is being built, then its figures, each apart from the other */
+.community-strip-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.1rem 0.9rem;
+}
+.community-strip-head > strong {
+    font-size: 1rem;
+    color: var(--strip-strong);
+}
+/* a line between the figures; one that would begin a row lies outside the box and is cut off */
+.community-strip-figures {
+    display: flex;
+    flex-wrap: wrap;
+    overflow: hidden;
+}
+.community-strip-figure {
+    position: relative;
+    left: calc(-0.9rem - 1px);
+    padding-inline: 0.9rem;
+    border-left: 1px solid var(--border);
     font-size: 0.8rem;
+    white-space: nowrap;
+}
+/* the latest round number of one's own blocks or share */
+.community-strip-mark {
+    color: var(--amber);
+    animation: community-news 0.6s ease-out;
+}
+.community-strip-mark > .pi {
+    font-size: 0.75em;
+}
+.community-strip-figure > b {
+    margin-left: 0.15rem;
+    color: var(--strip-strong);
+    font-variant-numeric: tabular-nums;
 }
 /* one icon for both lines, at their left and in the middle of their height */
 .community-strip-text > .pi-building {
     grid-row: 1 / -1;
-    font-size: 1.25rem;
+    font-size: 1.6rem;
     color: var(--amber);
+}
+/* the next block of this person: dim, and in full colour from below as far as it is paid for */
+.community-block {
+    position: relative;
+    grid-row: 1 / -1;
+    width: 3.25rem;
+    height: 3.25rem;
+}
+.community-block img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+.community-block > img:first-child {
+    opacity: 0.4;
+    filter: grayscale(0.7);
+}
+.community-block-paid {
+    transition: clip-path 0.25s ease-out;
+}
+/* an earned block drops onto its place once; the first key fades it out while it still falls, so nothing stops short */
+.community-block-drop {
+    position: absolute;
+    inset: 0;
+    transition: opacity 0.35s ease-out;
+}
+.community-block-drop > img {
+    animation: community-block-drop 1.1s 0.5s cubic-bezier(0.3, 0, 0.6, 1) both;
+}
+.is-calm > .community-block-drop {
+    opacity: 0;
+}
+@keyframes community-block-drop {
+    0% {
+        opacity: 0;
+        transform: translateY(-1.1rem);
+    }
+    30% {
+        opacity: 1;
+        transform: translateY(-1.1rem);
+        filter: drop-shadow(0 0 0.4rem var(--amber));
+    }
+    65% {
+        transform: translateY(0);
+    }
+    80% {
+        transform: translateY(-0.2rem);
+        filter: drop-shadow(0 0 0.4rem var(--amber));
+    }
+    100% {
+        transform: translateY(0);
+    }
+}
+.community-strip-news {
+    font-variant-numeric: tabular-nums;
+    animation: community-news 0.3s ease-out;
+}
+@keyframes community-news {
+    from {
+        opacity: 0;
+    }
+}
+.community-strip-earned {
+    color: var(--tone-green);
+}
+.community-strip-offer {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+.community-strip-offer:hover {
+    text-decoration: underline;
 }
 .community-strip-text {
     display: grid;
     grid-template: auto auto / auto minmax(0, 1fr);
     align-items: center;
-    gap: 0.3rem 0.7rem;
-    line-height: 1.3;
+    gap: 0.35rem 1rem;
+    line-height: 1.35;
     flex: 1;
     min-width: 0;
 }
@@ -177,9 +305,23 @@
     flex-shrink: 0;
     gap: 0.25rem;
 }
-.community-strip-share {
-    margin-left: 0.6rem;
-    opacity: 0.8;
+/* a narrow screen: the texts take the whole width, the buttons a line of their own under them */
+@media (max-width: 540px) {
+    .community-strip {
+        flex-wrap: wrap;
+        gap: 0.7rem;
+        padding: 0.75rem;
+    }
+    .community-strip-text {
+        flex-basis: 100%;
+    }
+    .community-strip-actions {
+        flex: 1;
+    }
+    .community-strip-look {
+        flex: 1;
+        justify-content: center;
+    }
 }
 /* folding: the strip shrinks towards the lower left corner, where the small button takes its place */
 .community-strip-leaving {
@@ -242,8 +384,16 @@ body:has(.consent) .community-pin {
     }
     .community-strip-unfold,
     .community-strip-leaving,
+    .community-strip-news,
+    .community-strip-mark,
     .community-pin {
         animation: none;
+    }
+    .community-block-drop {
+        display: none;
+    }
+    .community-block-paid {
+        transition: none;
     }
 }
 .community-strip-hide {

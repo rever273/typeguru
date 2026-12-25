@@ -8,7 +8,7 @@ export const COST: Record<BlockCategory, number> = { terrain: 10, roads: 10, col
 export const list: BlockType[] = [];
 // every block may be turned (D128): sides, grain, markings and decorations differ by direction
 export const add = (id: string, cat: BlockCategory, shape: BlockShape, faces: Face[]): void => {
-  list.push({ id, cat, shape, cost: COST[cat], terrain: cat === "terrain", rotatable: true, faces, tab: "terrain" });
+  list.push({ id, cat, shape, cost: COST[cat], terrain: cat === "terrain", rotatable: true, faces, color: faces[0]!.c, tab: "terrain" });
 };
 /** a cube-like block: top, sides, bottom */
 export const box = (id: string, cat: BlockCategory, side: Face, top: Face = side, bottom: Face = side, shape: BlockShape = "cube") => add(id, cat, shape, [top, side, bottom]);

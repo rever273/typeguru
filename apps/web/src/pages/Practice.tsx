@@ -351,7 +351,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
             {/* D168: the shared monument, under the keyboard */}
             {/* only once the keyboard stands (or the start failed): while it loads the strip would sit at the top and jump down when the keyboard appears */}
             {showWorldStrips && <>
-                <CommunityStrip onNavigate={onNavigate} />
+                <CommunityStrip lessonId={screen.kind === 'keys' ? screen.plan.lessonId : undefined} goalTag={goalOwner} onNavigate={onNavigate} />
                 <WorldGoalStrip model={worldGoal} onNavigate={onNavigate} />
             </>}
         </section>

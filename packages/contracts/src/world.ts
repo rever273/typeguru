@@ -536,7 +536,19 @@ export interface CommunityStatus {
     total: number;
     /** the blocks this person's lessons placed in it */
     mine: number;
+    /** 0: the next block is paid for and waits for the server's run (once a minute) */
     charsToNext: number;
+    /** the characters one block costs now */
+    price: number;
+    /** this person's characters not turned into blocks yet: the remainder and the lessons that wait for the server's run */
+    paid: number;
+    /**
+     * the blocks that are placed next (type and the colour of its name), in their order (a few, for the blocks a lesson may pay for); a forecast: somebody
+     * else's characters may pay for them first. Empty when none is left
+     */
+    next: Array<{ type: string; color: string }>;
+    /** the points of a person who has built nothing by hand yet; null for nobody, and for somebody who knows the way already */
+    unspent: number | null;
     /** the cell at the middle of its zone, where "Look" opens the world for someone with no block in it yet */
     centre: [number, number];
     /** the bounds of its zone, inclusive: the building machines work there only (absent from an older server) */

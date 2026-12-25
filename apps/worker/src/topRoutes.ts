@@ -5,12 +5,23 @@ import { ApiError } from "./errors.js";
 import { accountOf, mergedGuard } from "./owner.js";
 import { guestOwner } from "./guest.js";
 import { guestDisplayName } from "./seed.js";
-import { buildersAheadStatement, buildersStatement, cardLessonsStatement, parseSettings, peopleStatement, practiceAheadStatement, practiceOwnStatement, practiceStatement, recordOf, saveShowCountryStatement, settingsStatement, stateOfRow, stateStatement, testAheadStatement, testBoardStatement, testOwnStatement, type Store } from "./store.js";
+import { buildersAheadStatement, buildersStatement, cardLessonsStatement, parseSettings, peopleStatement, practiceFiguresStatement, practiceOwnStatement, practiceStatement, recordOf, saveShowCountryStatement, settingsStatement, stateOfRow, stateStatement, testCellsStatement, testPeopleStatement, testOwnStatement, type Store } from "./store.js";
 import { keyData } from "./keyData.js";
 import type { AppEnv, Deps, TopCache } from "./types.js";
 
 /** Per-data-centre cache. The D1 epoch in its key invalidates it across all data centres. */
 export const TOP_CACHE_SECONDS = 60;
+/**
+ * How long the figures are kept that the place of a person outside the first hundred is counted from, and the most people read for it (those with
+ * the most XP: with more people than that, the places by speed, accuracy and time leave the others out).
+ */
+export const PLACES_CACHE_SECONDS = 600;
+const PLACES_ROWS = 20_000;
+/**
+ * The Test board reads its whole table: the larger it is, the longer the results are kept (a minute up to 1200, ten from 12,000). Only the results:
+ * who the people are, and whether they are hidden, is read again every TOP_CACHE_SECONDS.
+ */
+const testCacheSeconds = (cells: number): number => Math.round(Math.min(PLACES_CACHE_SECONDS, Math.max(TOP_CACHE_SECONDS, cells / 20)));
 const cloudflareTopCache: TopCache = {
   async get(key) {
     try { return (await caches.default.match(new Request(key)))?.text() ?? null; } catch { return null; }
@@ -61,6 +72,9 @@ const PRACTICE_COMPARE: Record<PracticeOrder, (a: Raw, b: Raw) => number> = {
 /** a place by speed or accuracy needs PRACTICE_MIN_LESSONS */
 const hasPlace = (order: PracticeOrder, r: Raw): boolean => order === "xp" || order === "time" || Number(r.lessons) >= PRACTICE_MIN_LESSONS;
 
+/** the figure an order goes by first, as the rows show it */
+const PRACTICE_FIGURE: Record<PracticeOrder, (r: PracticeRow) => number> = { xp: (r) => r.xp, time: (r) => r.activeMs, speed: (r) => r.wpm ?? 0, accuracy: (r) => r.accuracy ?? 0 };
+
 const practiceRowOf = (r: Raw, lang: TypingLanguage | undefined): PracticeRow => ({
   ...personOf(r), langs: lang ? [lang] : (String(r.langs ?? "en").split(",") as TypingLanguage[]), xp: Number(r.xp), activeMs: Number(r.active_ms), lessons: Number(r.lessons),
   wpm: round1(r.wpm == null ? null : Number(r.wpm)), accuracy: round1(r.acc == null ? null : Number(r.acc)), ranks: {},
@@ -75,7 +89,8 @@ function practiceRows(found: Raw[], lang: TypingLanguage | undefined): PracticeR
 }
 
 const TEST_ORDERS = TEST_SCORES.flatMap((score) => TEST_FILTERS.map((filter) => ({ score, filter, order: `${score}-${filter}` as const })));
-const testKey = (c: Raw): string => `${String(c.user_id)}|${String(c.lang)}`;
+/** a row of the board: the person (by the public seed) and the layout */
+const testKey = (c: Raw): string => `${String(c.seed)}|${String(c.lang)}`;
 interface Result { key: string; seed: string; wpm: number; acc: number; tests: number }
 const byResult = (a: Result, b: Result): number => b.wpm - a.wpm || b.acc - a.acc || up(a.seed, b.seed) || up(a.key, b.key);
 /** the results of an order, the best first, one per row (person and layout) */
@@ -99,6 +114,18 @@ function resultsOf(cells: Raw[], score: TestScore, filter: TestFilter): Result[]
     else best.set(r.key, { ...r });
   }
   return [...best.values()];
+}
+
+/** the board from every result: the first hundred of each order, then who they are */
+async function testBoardRows(s: Store, cells: Raw[]): Promise<TestRow[]> {
+  const firsts = TEST_ORDERS.map(({ score, filter, order }) => ({ order, keys: resultsOf(cells, score, filter).slice(0, TOP_ROWS).map((r) => r.key) }));
+  const listed = new Set(firsts.flatMap(({ keys }) => keys));
+  if (!listed.size) return [];
+  const shown = cells.filter((c) => listed.has(testKey(c)));
+  const people = new Map((await s.batch([testPeopleStatement(s, [...new Set(shown.map((c) => String(c.user_id)))])]))[0]!.results.map((p) => [String(p.seed), p]));
+  const rows = testRowsOf(shown.flatMap((c) => { const person = people.get(String(c.seed)); return person ? [{ ...person, ...c }] : []; }));
+  for (const { order, keys } of firsts) keys.filter((key) => rows.has(key)).forEach((key, i) => { rows.get(key)!.ranks[order] = i + 1; });
+  return [...rows.values()];
 }
 
 /** the cells of the statement as rows, without places */
@@ -137,7 +164,16 @@ export function topRoutes(app: Hono<AppEnv>, deps: Deps): void {
   const keyOf = (epoch: { results: Raw[] } | undefined, path: string): string => {
     const version = epoch?.results[0];
     if (!version) throw new ApiError(503, "TOP_UNAVAILABLE", "The leaderboard is temporarily unavailable.");
-    return `https://top.typeguru.invalid/v11/${String(version.epoch)}/${path}`;
+    return `https://top.typeguru.invalid/v12/${String(version.epoch)}/${path}`;
+  };
+
+  /** rows from the cache, or read now and kept */
+  const kept = async (key: string, seconds: (rows: Raw[]) => number, read: () => Promise<Raw[]>): Promise<Raw[]> => {
+    const found = await cache.get(key);
+    if (found) return JSON.parse(found) as Raw[];
+    const rows = await read();
+    await cache.put(key, JSON.stringify(rows), seconds(rows));
+    return rows;
   };
 
   // All orders of the board in one answer: the page sorts and numbers without another request.
@@ -157,13 +193,8 @@ export function topRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const cacheKey = keyOf(first[0], `practice/${hideGuests ? "accounts" : "all"}/${lang ?? "all"}`);
     const cached = await cache.get(cacheKey);
     let rows = cached ? (JSON.parse(cached) as PracticeRow[]) : null;
-    // the places of the caller that the cached rows do not have (all of them when the rows are read now, in the same round trip)
-    const listed = rows?.find((r) => r.seed === mySeed);
-    const missing = own ? PRACTICE_ORDERS.filter((order) => hasPlace(order, own) && listed?.ranks[order] === undefined) : [];
-    const statements = [...missing.map((order) => practiceAheadStatement(s, order, lang, hideGuests, own!)), ...(rows ? [] : [practiceStatement(s, lang, hideGuests, TOP_ROWS)])];
-    const second = statements.length ? await s.batch(statements) : [];
     if (!rows) {
-      rows = practiceRows(second.at(-1)!.results, lang);
+      rows = practiceRows((await s.batch([practiceStatement(s, lang, hideGuests, TOP_ROWS)]))[0]!.results, lang);
       await cache.put(cacheKey, JSON.stringify(rows), TOP_CACHE_SECONDS);
     }
     let me: PracticeRow | null = null;
@@ -172,7 +203,16 @@ export function topRoutes(app: Hono<AppEnv>, deps: Deps): void {
       if (!inRows || PRACTICE_ORDERS.some((order) => inRows.ranks[order] === undefined)) {
         me = practiceRowOf(own, lang);
         me.ranks = { ...inRows?.ranks };
-        missing.forEach((order, i) => { me!.ranks[order] ??= Number(second[i]!.results[0]!.n) + 1; });
+        const missing = PRACTICE_ORDERS.filter((order) => hasPlace(order, own) && me!.ranks[order] === undefined);
+        if (missing.length) {
+          const others = (await kept(`${cacheKey}/places`, () => PLACES_CACHE_SECONDS, async () => (await s.batch([practiceFiguresStatement(s, lang, hideGuests, PLACES_ROWS)]))[0]!.results)).filter((r) => r.seed !== mySeed);
+          for (const order of missing) {
+            const place = others.filter((r) => hasPlace(order, r) && PRACTICE_COMPARE[order](r, own) < 0).length + 1;
+            // the kept figures may be older than the list: whoever is behind its last row is not inside the first hundred
+            const last = rows.find((r) => r.ranks[order] === TOP_ROWS);
+            me.ranks[order] = last && PRACTICE_FIGURE[order](me) < PRACTICE_FIGURE[order](last) ? Math.max(place, TOP_ROWS + 1) : place;
+          }
+        }
       }
     }
     const body: PracticeBoard = { rows, me, mySeed };
@@ -191,21 +231,19 @@ export function topRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const cached = await cache.get(cacheKey);
     let rows = cached ? (JSON.parse(cached) as TestRow[]) : null;
     const placed = (order: TestOrder) => rows?.some((r) => r.seed === mySeed && r.ranks[order] !== undefined) ?? false;
-    const missing = TEST_ORDERS.flatMap((o) => { const best = resultsOf(own, o.score, o.filter)[0]; return best && !placed(o.order) ? [{ ...o, best }] : []; });
-    const statements = [
-      ...missing.map(({ score, filter, best }) => testAheadStatement(s, score, filter, lang, best)),
-      ...(rows ? [] : [testBoardStatement(s, lang, TOP_ROWS)]),
-    ];
-    const second = statements.length ? await s.batch(statements) : [];
+    const wanted = TEST_ORDERS.flatMap((o) => { const best = resultsOf(own, o.score, o.filter)[0]; return best ? [{ ...o, best }] : []; });
+    let read: Promise<Raw[]> | null = null;
+    const cells = (): Promise<Raw[]> => (read ??= kept(`${cacheKey}/results`, (found) => testCacheSeconds(found.length), async () => (await s.batch([testCellsStatement(s, lang)]))[0]!.results));
     if (!rows) {
-      const cells = second.at(-1)!.results;
-      const found = testRowsOf(cells);
-      for (const { score, filter, order } of TEST_ORDERS) resultsOf(cells, score, filter).slice(0, TOP_ROWS).forEach((r, i) => { found.get(r.key)!.ranks[order] = i + 1; });
-      rows = [...found.values()];
+      rows = await testBoardRows(s, await cells());
       await cache.put(cacheKey, JSON.stringify(rows), TOP_CACHE_SECONDS);
     }
+    const missing = wanted.filter(({ order }) => !placed(order));
     const mine = testRowsOf(own);
-    missing.forEach(({ order, best }, i) => { if (!placed(order)) mine.get(best.key)!.ranks[order] = Number(second[i]!.results[0]!.n) + 1; });
+    if (missing.length) {
+      const all = await cells();
+      for (const { score, filter, order, best } of missing) mine.get(best.key)!.ranks[order] = resultsOf(all, score, filter).filter((r) => r.seed !== best.seed && byResult(r, best) < 0).length + 1;
+    }
     const body: TestBoard = { rows, me: [...mine.values()].filter((r) => Object.keys(r.ranks).length > 0), mySeed };
     return c.json(body, 200, { "Cache-Control": "no-store" });
   });

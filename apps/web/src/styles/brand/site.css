@@ -20,7 +20,7 @@ a.tab {
     flex-wrap: wrap;
     justify-content: center;
     gap: 0.4rem 1.2rem;
-    padding: 1.5rem 1rem 2rem;
+    padding: 1rem 1rem 1rem;
     border-top: 1px solid var(--border);
     color: var(--muted);
     font-size: 0.85rem;
@@ -55,6 +55,16 @@ a.tab {
 }
 .footer-social .pi {
     font-size: 1.25rem;
+}
+/* the author's own Telegram: a small plate with the name, so it is not taken for the channel beside it */
+.footer-social .footer-author {
+    gap: 0.35rem;
+    padding: 0 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 0.6rem;
+}
+.footer-social .footer-author:hover {
+    border-color: var(--accent);
 }
 /* the page's own text sits closed at the left of the footer; the links go to the right */
 .site-footer:has(> .about) {

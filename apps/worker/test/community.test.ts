@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { blockType, isFlat, isTopless, lessonText, sharedRule, type SharedBuilding, restsOnFloor, WORLD } from "@typeguru/core";
-import { COMMUNITY, KEPT_BUILDS, MONUMENTS, WONDER_PARTS, wonderParts, monumentCells, monumentFootprint, monumentOpening, monumentPrice, monumentStructure } from "@typeguru/core/community";
+import { COMMUNITY, KEPT_BUILDS, MONUMENTS, WONDER_PARTS, wonderParts, monumentCells, monumentFootprint, monumentOpening, monumentPrice, monumentStructure, monumentTypeAt } from "@typeguru/core/community";
 import { guestOwnerId } from "../src/guest.js";
 import { communityForgetStatements, runCommunity, sharedWorld } from "../src/community.js";
 import { Store } from "../src/store.js";
@@ -148,6 +148,10 @@ describe("shared monuments (D168)", () => {
     const status = (await raw(app, "GET", "/api/v1/community", { jar: user })).body.active;
     expect(status).toMatchObject({ slug: "babel", ord: 1, count: MONUMENTS.length, placed: userBlocks + guestBlocks, total: b.total, mine: userBlocks, last: [last.x, last.y, last.z] });
     expect(status.charsToNext).toBe(price - (userChars % price));
+    // the strip's block and the offer of a first bench: the next cell's type, the price, the points of somebody who has built nothing by hand
+    expect(status).toMatchObject({ price, paid: userChars % price, next: cells.slice(userBlocks + guestBlocks, userBlocks + guestBlocks + 6).map((cell) => ({ type: cell.type, color: blockType(cell.type)!.color })), unspent: walletBefore!.balance });
+    await db.prepare("UPDATE world_wallet SET built = 1 WHERE owner_id = ?1").bind(userId).run();
+    expect((await raw(app, "GET", "/api/v1/community", { jar: user })).body.active.unspent).toBeNull();
     expect((await raw(app, "GET", "/api/v1/community")).body.active).toMatchObject({ ord: 1, mine: 0, last: null, charsToNext: price });
     const info = (await raw(app, "GET", `/api/v1/world/block/${(await db.prepare("SELECT id FROM world_blocks WHERE creator_id = ?1 LIMIT 1").bind(userId).first<{ id: number }>())!.id}`)).body;
     expect(info.community).toBe(true);
@@ -196,7 +200,10 @@ describe("shared monuments (D168)", () => {
     // D215: the waiting community islands are outlined too; they have their own tests
     await db.prepare("UPDATE community_ideas SET status = 'done' WHERE status = 'waiting'").run();
     const outline = (await raw(app, "GET", "/api/v1/community/land")).body.runs;
-    expect(outline).toEqual([...MONUMENTS.flatMap((m) => WONDER_PARTS[m.slug]!.island), ...Object.values(KEPT_BUILDS).flat()].sort((p, q) => p[0] - q[0] || p[1] - q[1]));
+    // D259: a place kept for a future wonder is outlined whole
+    const places = (await db.prepare("SELECT x0, z0, x1, z1 FROM community_builds WHERE slug LIKE 'site_%'").all<{ x0: number; z0: number; x1: number; z1: number }>()).results;
+    const kept5 = places.flatMap((s) => Array.from({ length: s.z1 - s.z0 + 1 }, (_, i): [number, number, number] => [s.z0 + i, s.x0, s.x1]));
+    expect(outline).toEqual([...MONUMENTS.flatMap((m) => WONDER_PARTS[m.slug]!.island), ...Object.values(KEPT_BUILDS).flat(), ...kept5].sort((p, q) => p[0] - q[0] || p[1] - q[1]));
     // a monument the migration left out (somebody had built there) keeps no land
     const last = await db.prepare("SELECT * FROM community_builds WHERE slug = 'sagrada_familia'").first<Record<string, unknown>>();
     await db.prepare("DELETE FROM community_builds WHERE slug = 'sagrada_familia'").run();
@@ -327,6 +334,38 @@ describe("shared monuments (D168)", () => {
     expect((await runCommunity(store(), new Date(clock.ms), babelOnly)).placed).toBe(Math.floor((before * 5) / price));
     expect((await builds("babel"))!.price).toBe(price);
     expect(await db.prepare("SELECT carry FROM community_shares WHERE owner_id = ?1").bind(id).first<{ carry: number }>()).toEqual({ carry: (before * 5) % price });
+  });
+
+  it("the type of the next block is read without unpacking the list", () => {
+    for (const m of MONUMENTS) {
+      const cells = monumentCells(m.slug);
+      for (const i of [0, 1, 2, 3, 1000, cells.length - 2, cells.length - 1]) expect(monumentTypeAt(m.slug, i)).toBe(cells[i]!.type);
+      expect(monumentTypeAt(m.slug, cells.length)).toBeUndefined();
+    }
+  });
+
+  it("when every wonder stands there is no community build: the practice page shows neither the strip nor its corner button", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const user = await signInByEmail(app, clock, "last@example.test");
+    // every design is reserved, the last one is being built and wants one more block
+    await runCommunity(store(), new Date(clock.ms));
+    const last = MONUMENTS.at(-1)!;
+    const total = monumentCells(last.slug).length;
+    const iso = new Date(clock.ms).toISOString();
+    await db.prepare("UPDATE community_builds SET started_at = ?1, finished_at = ?1 WHERE slug <> ?2 AND ord <= 6").bind(iso, last.slug).run();
+    await db.prepare("UPDATE community_builds SET started_at = ?1, total = ?3, placed = ?3 - 1, price = 1 WHERE slug = ?2").bind(iso, last.slug, total).run();
+    await db.prepare("UPDATE world_meta SET community = ?1 WHERE id = 1").bind(last.slug).run();
+    expect((await raw(app, "GET", "/api/v1/community", { jar: user })).body.active).toMatchObject({ slug: last.slug, placed: total - 1 });
+    const price = monumentPrice(last, total);
+    for (let chars = 0; chars < price; ) chars += await lesson(app, clock, user);
+    expect((await runCommunity(store(), new Date(clock.ms))).finished).toBe(last.slug);
+    expect((await raw(app, "GET", "/api/v1/community", { jar: user })).body).toEqual({ active: null });
+    // the next runs start nothing, and lessons no longer queue
+    await lesson(app, clock, user);
+    expect((await runCommunity(store(), new Date(clock.ms))).started).toBeUndefined();
+    expect((await db.prepare("SELECT COUNT(*) AS c FROM community_queue").first<{ c: number }>())!.c).toBe(0);
+    expect((await raw(app, "GET", "/api/v1/community", { jar: user })).body).toEqual({ active: null });
   });
 
   it("two runs that read the same state cannot both commit", async () => {

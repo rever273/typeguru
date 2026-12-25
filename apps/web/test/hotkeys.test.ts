@@ -1,0 +1,90 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { comboOf, HOTKEY_SCOPES, hotkeyAction, hotkeyActions, hotkeyName, hotkeyOf, keysRefused, parseHotkeys, resetHotkeys, setHotkey } from "../src/hotkeys";
+
+const press = (key: string, code: string, mods: { ctrl?: boolean; alt?: boolean; shift?: boolean; meta?: boolean; altGraph?: boolean } = {}) => ({
+  key, code, ctrlKey: !!mods.ctrl, altKey: !!mods.alt, shiftKey: !!mods.shift, metaKey: !!mods.meta, getModifierState: () => !!mods.altGraph,
+});
+
+// the module tells the page about a change; the unit tests have no window
+globalThis.window ??= new EventTarget() as Window & typeof globalThis;
+afterEach(resetHotkeys);
+
+describe("which shortcut a press is", () => {
+  it("goes by the letter of a Latin layout, and by the key's place in any other", () => {
+    expect(comboOf(press("b", "KeyB"))).toBe("KeyB");
+    // Dvorak: the letter b is on the N key, and the W key types a comma
+    expect(comboOf(press("b", "KeyN"))).toBe("KeyB");
+    expect(comboOf(press(",", "KeyW"))).toBe(",");
+    // Russian and Hindi
+    expect(comboOf(press("\u0438", "KeyB"))).toBe("KeyB");
+    expect(comboOf(press("\u0935", "KeyB"))).toBe("KeyB");
+    expect(comboOf(press("\u044f", "KeyZ", { ctrl: true }))).toBe("Ctrl+KeyZ");
+    expect(comboOf(press("!", "Digit1", { shift: true }))).toBe("Shift+Digit1");
+  });
+
+  it("is nothing for a modifier alone, for AltGr and for the Windows key; Cmd is Ctrl on a Mac", () => {
+    expect(comboOf(press("Control", "ControlLeft", { ctrl: true }))).toBeNull();
+    expect(comboOf(press("@", "KeyQ", { ctrl: true, alt: true, altGraph: true }))).toBeNull();
+    expect(comboOf(press("ArrowLeft", "ArrowLeft", { meta: true }), false)).toBeNull();
+    expect(comboOf(press("z", "KeyZ", { meta: true }), true)).toBe("Ctrl+KeyZ");
+  });
+
+  it("is shown in a short form", () => {
+    expect(["Ctrl+ArrowLeft", "KeyR", "Escape", "Ctrl+Shift+Digit1", "F2", "Numpad4"].map((c) => hotkeyName(c, false))).toEqual(["Ctrl+←", "R", "Esc", "Ctrl+Shift+1", "F2", "Num 4"]);
+    expect(hotkeyName("Ctrl+KeyZ", true)).toBe("⌘+Z");
+  });
+});
+
+describe("which keys may be chosen", () => {
+  it("every default is allowed and belongs to one action", () => {
+    for (const scope of HOTKEY_SCOPES) {
+      const combos = hotkeyActions(scope).map((a) => hotkeyOf(scope, a));
+      expect(new Set(combos).size).toBe(combos.length);
+      expect(hotkeyActions(scope).filter((a) => keysRefused(scope, a, hotkeyOf(scope, a)))).toEqual([]);
+    }
+  });
+
+  it("no typing key in the practice without Ctrl, also with Shift, Alt or AltGr", () => {
+    for (const key of ["KeyA", "Digit1", "Space", "Semicolon", "BracketLeft", "IntlBackslash", "Numpad4", "NumpadDecimal", "Enter", "Backspace", ","])
+      for (const mods of ["", "Shift+", "Alt+", "Ctrl+Alt+"]) expect([mods + key, keysRefused("practice", "restart", mods + key)]).toEqual([mods + key, "typing"]);
+    expect(["F2", "Shift+F2", "Ctrl+KeyJ", "Ctrl+Shift+KeyE", "Tab", "Home"].map((c) => keysRefused("practice", "restart", c))).toEqual([null, null, null, null, null, null]);
+    expect(keysRefused("world", "rotate", "KeyQ")).toBeNull();
+  });
+
+  it("nothing the browser needs, and Esc only where it is the default", () => {
+    for (const c of ["Ctrl+KeyW", "Ctrl+Shift+KeyT", "F5", "Alt+ArrowLeft", "Ctrl+Digit1", "Escape"]) expect([c, keysRefused("practice", "restart", c)]).toEqual([c, "reserved"]);
+    for (const c of ["Enter", "Space", "Tab"]) expect(keysRefused("world", "build", c)).toBe("reserved");
+    expect(keysRefused("practice", "pause", "Escape")).toBeNull();
+  });
+});
+
+describe("the choice", () => {
+  it("replaces the default until it is restored", () => {
+    expect(setHotkey("practice", "keyboard", "F2")).toBeNull();
+    expect(hotkeyAction("practice", press("F2", "F2"))).toBe("keyboard");
+    expect(hotkeyAction("practice", press("ArrowDown", "ArrowDown", { ctrl: true }))).toBeUndefined();
+    resetHotkeys();
+    expect(hotkeyAction("practice", press("ArrowDown", "ArrowDown", { ctrl: true }))).toBe("keyboard");
+  });
+
+  it("refuses the keys of another action of the same place, not of the other one", () => {
+    expect(setHotkey("world", "build", "KeyX")).toEqual({ why: "taken", by: "destroy" });
+    expect(hotkeyOf("world", "build")).toBe("KeyB");
+    expect(setHotkey("practice", "restart", "Ctrl+ArrowLeft")).toBeNull();
+    expect(setHotkey("world", "up", "Ctrl+ArrowLeft")).toBeNull();
+  });
+
+  it("the keys of the world work with Shift held (it only moves the target), the ones of the practice do not", () => {
+    expect(hotkeyAction("world", press("B", "KeyB", { shift: true }))).toBe("build");
+    // Ctrl+Shift+Z is "redo" elsewhere: it must not undo one more change
+    expect(hotkeyAction("world", press("z", "KeyZ", { ctrl: true }))).toBe("undo");
+    expect(hotkeyAction("world", press("Z", "KeyZ", { ctrl: true, shift: true }))).toBeUndefined();
+    expect(hotkeyAction("practice", press("ArrowLeft", "ArrowLeft", { ctrl: true, shift: true }))).toBeUndefined();
+  });
+
+  it("a stored choice is checked again", () => {
+    expect(parseHotkeys('{"practice":{"restart":"KeyA","newText":"F4","x":"F6"},"world":{"build":5,"rotate":"KeyQ"}}')).toEqual({ practice: { newText: "F4" }, world: { rotate: "KeyQ" } });
+    expect(parseHotkeys("{")).toEqual({ practice: {}, world: {} });
+    expect(parseHotkeys(null)).toEqual({ practice: {}, world: {} });
+  });
+});

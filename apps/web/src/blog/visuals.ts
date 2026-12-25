@@ -40,6 +40,17 @@ export type BlogVisual =
 
 export const BACKSPACE = "Backspace";
 
+/** The first different character, counting from one. A correct prefix is still in progress. */
+export function copyProgress(sample: string, text: string): number | "complete" | "partial" {
+  const expected = [...sample.normalize("NFC")];
+  let index = 0;
+  for (const ch of text.normalize("NFC")) {
+    if (ch !== expected[index]) return index + 1;
+    index++;
+  }
+  return index === expected.length ? "complete" : "partial";
+}
+
 /** one press of an accuracy walk-through and the state after it */
 interface AttemptStep {
   key: string;

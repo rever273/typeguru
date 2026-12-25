@@ -7,7 +7,7 @@
 import { buildingParts, columnsOf, ringColumns, runsOf, wallColumns, type BuildingParts } from "../sharedBuildings.js";
 import { MONUMENT_CELLS } from "./cells.data.js";
 import { KEPT_BUILDS } from "./kept.js";
-import { unpackCells } from "./packed.js";
+import { packedTypeAt, unpackCells } from "./packed.js";
 export { WONDER_PARTS } from "./land.data.js";
 export { KEPT_BUILDS } from "./kept.js";
 export { packCells, unpackCells, type PackedCells } from "./packed.js";
@@ -112,6 +112,12 @@ export function monumentCells(slug: string): readonly MonumentCell[] {
   }
   return list;
 }
+
+/** the type of the block placed when `placed` blocks stand; undefined when none is left (cheap: the list is not unpacked) */
+export const monumentTypeAt = (slug: string, placed: number): string | undefined => {
+  const kept = MONUMENT_CELLS[slug];
+  return kept && packedTypeAt(kept, placed);
+};
 
 /**
  * D237: the parts of every approved monument and of the buildings kept by hand (kept.ts: only their columns are known, and no land of their own).

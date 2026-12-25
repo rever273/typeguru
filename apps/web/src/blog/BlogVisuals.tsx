@@ -7,6 +7,7 @@ import {
   accuracyOf,
   attemptSteps,
   BACKSPACE,
+  copyProgress,
   FINGERS,
   handChanges,
   RECALL_ROWS,
@@ -291,17 +292,19 @@ export function BlogFigure({ visual, captions, lang }: { visual: BlogVisual; cap
  * A plain field to type an article's examples in, where it says "type this in an editor": what is typed stays in the page's memory
  * (never stored or sent, D202 allows no other free text) and a button clears it.
  */
-export function TypePad({ lang }: { lang: SiteLanguage }) {
+export function TypePad({ lang, sample }: { lang: SiteLanguage; sample?: string }) {
   const ui = blogUi(lang);
   const id = useId();
   const [text, setText] = useState("");
+  const status = sample ? copyProgress(sample, text) : "partial";
   return (
     <div className="blog-pad">
       <label htmlFor={id}><i className="pi pi-keyboard" aria-hidden="true" /> {ui.padLabel}</label>
-      <textarea id={id} rows={3} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} autoCorrect="off" autoCapitalize="off" autoComplete="off" />
+      <textarea id={id} rows={sample && sample.length > 90 ? 5 : 3} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} autoCorrect="off" autoCapitalize="off" autoComplete="off" />
+      {sample && <output htmlFor={id}>{status === "complete" ? ui.padMatch : typeof status === "number" ? fill(ui.padDiff, { n: status }) : ""}</output>}
       <div className="blog-pad-bar">
         <span>{ui.padHint}</span>
-        <span className="blog-pad-count" aria-live="polite">{fill(ui.padCount, { count: [...text].length })}</span>
+        <span className="blog-pad-count" aria-live="polite">{fill(ui.padCount, { count: [...text.normalize("NFC")].length })}</span>
         <button type="button" className="btn" onClick={() => setText("")} disabled={!text}>
           <i className="pi pi-eraser" aria-hidden="true" /> {ui.padClear}
         </button>

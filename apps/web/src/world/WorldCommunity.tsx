@@ -155,7 +155,7 @@ export function WorldCommunityPanel({ community, engine, onPick, onMaterial }: {
                     <ul className="world-guide-phases">
                         <GuideProgress label={t('world.community.progress')} done={placed} total={total} width={`${share(placed, total)}%`} format={n} />
                     </ul>
-                    <NextStepLine at={at} count={view.choices.length} onNext={another} onShow={next ? show : undefined} material={next ? material : undefined} onMaterial={onMaterial}>
+                    <NextStepLine at={at} count={view.choices.length} onNext={another} onShow={next ? show : undefined} material={next ? material : undefined} type={next?.type} onMaterial={onMaterial}>
                         {next ? t('world.guide.nextPlace', { x: next.x, y: next.y, z: next.z }) : view.loading ? '…' : t('world.guide.nextDone')}
                     </NextStepLine>
                     <p className="muted world-guide-note">{t('world.community.exact')}</p>

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import type { TypingLanguage } from '@typeguru/contracts';
+import { useHotkeys } from '../../hotkeys';
 import { wordStyleVars, type WordStyle } from '../../components/typingWordStyle';
 
 /** the buttons at the end of the line: "?" with the help of the lesson, and the pause (a test has none) */
@@ -19,6 +20,7 @@ function LessonTools({
     onTogglePause: () => void;
 }) {
     const { t } = useTranslation();
+    const { name } = useHotkeys();
     // the help of the lesson, behind the "?" of the bar: a click elsewhere closes it
     const [helpOpen, setHelpOpen] = useState(false);
     const toolsRef = useRef<HTMLSpanElement>(null);
@@ -55,7 +57,7 @@ function LessonTools({
                         ev.currentTarget.blur(); // Enter or Space typed next must not press it again
                     }}
                     aria-label={paused ? t('game.resume') : t('game.pause')}
-                    title={`${paused ? t('game.resume') : t('game.pause')} (Esc)`}
+                    title={`${paused ? t('game.resume') : t('game.pause')} (${name('practice', 'pause')})`}
                     data-testid="keys-pause"
                 >
                     <i className={`pi ${paused ? 'pi-play' : 'pi-pause'}`} aria-hidden="true" />
@@ -64,12 +66,7 @@ function LessonTools({
             {helpOpen && (
                 <span className="kbar-help" role="note" style={wordStyleVars(wordStyle, lang) as CSSProperties} data-testid="keys-help-text">
                     {test ? (
-                        <>
-                            {t('test.help')}
-                            <span className="kbar-help-more">
-                                <Trans i18nKey="game.hotkeysTest" components={{ k: <kbd className="hotkey" /> }} />
-                            </span>
-                        </>
+                        t('test.help')
                     ) : (
                         <>
                             <Trans
@@ -79,11 +76,11 @@ function LessonTools({
                             <span className="kbar-help-more">
                                 <Trans i18nKey="game.helpSettings" components={{ b: <b /> }} />
                             </span>
-                            <span className="kbar-help-more">
-                                <Trans i18nKey="game.hotkeys" components={{ k: <kbd className="hotkey" /> }} />
-                            </span>
                         </>
                     )}
+                    <span className="kbar-help-more" data-testid="keys-help-training">
+                        <Trans i18nKey="game.helpTraining" components={{ b: <b /> }} />
+                    </span>
                 </span>
             )}
         </span>

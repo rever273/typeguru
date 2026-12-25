@@ -180,7 +180,7 @@ const world = {
     "empty": "The world is still an empty ocean. The first block of land goes to the centre, and the world grows from there.",
     "guest": "Points from practice: {{points}}. Log in and you can build right away: your points come with you.",
     "rotate": "Turn block",
-    "rotateHint": "Turn the block (R)",
+    "rotateHint": "Turn the block ({{key}})",
     "centre": "World centre",
     "lastBuild": "Latest build",
     "lastBuildHint": "Go to the newest building of the world",
@@ -347,7 +347,7 @@ const world = {
       "drag": "Drag — move the view (turn it with Rotate on)",
       "pan": "Right-drag — the other of the two",
       "zoom": "Wheel — zoom",
-      "keys": "R turn · B build and X destroy at the pointer (from the other tool, the first press switches) · Esc cancel · Ctrl+Z undo",
+      "keys": "{{rotate}} turn · {{build}} build and {{destroy}} destroy at the pointer (from the other tool, the first press switches) · {{cancel}} cancel · {{undo}} undo",
       "touch": "Phone: 1 finger moves, 2 zoom and turn; tap a cell, then confirm",
       "rules": "Land grows from land; other blocks need land below"
     },
@@ -763,7 +763,7 @@ const world = {
     },
     "try": {
       "label": "Trying a design on the map",
-      "hint": "Click to pin the design. Click again to move it. Arrows adjust, R rotates, Esc returns to Ideas.",
+      "hint": "Click to pin the design. Click again to move it. Arrows adjust, {{rotate}} rotates, {{cancel}} returns to Ideas.",
       "pinned": "Position pinned. Click elsewhere to move, or confirm below.",
       "status": {
         "ok": "Fits here",

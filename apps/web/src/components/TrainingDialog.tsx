@@ -5,7 +5,7 @@ import { TRAINING_SPEED_GUIDE } from "@typeguru/contracts";
 import { answerTrainingRecommendation, ApiRequestError } from "../api";
 import { fmtSpeed, useSpeedUnit, type SpeedUnit } from "./KeyMeters";
 
-function TrainingDialog({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
+export function SettingsDialog({ title, icon = "pi-lightbulb", children, close }: { title: string; icon?: string; children: ReactNode; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { t } = useTranslation();
   useEffect(() => {
@@ -19,7 +19,7 @@ function TrainingDialog({ title, children, close }: { title: string; children: R
   }, []);
   return <dialog ref={dialog} className="card training-dialog" aria-label={title} onCancel={(event) => { event.preventDefault(); close(); }}>
     <button type="button" className="keys-report-x" onClick={close} aria-label={t("report.close")} autoFocus><i className="pi pi-times" aria-hidden="true" /></button>
-    <h3><i className="pi pi-lightbulb training-title-icon" aria-hidden="true" /> {title}</h3>
+    <h3><i className={`pi ${icon} training-title-icon`} aria-hidden="true" /> {title}</h3>
     {children}
   </dialog>;
 }
@@ -61,7 +61,7 @@ export function RecommendationDialog({ offer, continuePractice, customize }: { o
       setBusy(false);
     }
   }
-  return <TrainingDialog title={t("training.title")} close={() => void respond("dismiss")}>
+  return <SettingsDialog title={t("training.title")} close={() => void respond("dismiss")}>
     <p className="training-reason">{t(reason)}</p>
     <p className="training-observed">{t("training.observed", { speed: fmtSpeed(offer.wpm * 5, speedUnit), accuracy: num.format(offer.accuracy) })}</p>
     {unlock?.practiceLetters?.length ? <p>{t("training.practiceLetters", { letters: unlock.practiceLetters.map((letter) => letter.toUpperCase()).join(", ") })}</p> : null}
@@ -92,7 +92,7 @@ export function RecommendationDialog({ offer, continuePractice, customize }: { o
       <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void respond("dismiss", customize)}><i className="pi pi-cog" aria-hidden="true" /> {t("training.customize")}</button>
     </div>
     <button type="button" className="training-off" disabled={busy} onClick={() => void respond("disable")}><i className="pi pi-bell-slash" aria-hidden="true" /> {t("training.disable")}</button>
-  </TrainingDialog>;
+  </SettingsDialog>;
 }
 
 const levelIcons = { starting: "pi-play", learning: "pi-book", intermediate: "pi-chart-line", experienced: "pi-star", advanced: "pi-trophy" } as const;
@@ -109,7 +109,7 @@ export function TrainingHelp({ complete, close }: { complete: boolean; close: ()
   const { t } = useTranslation();
   const [unit] = useSpeedUnit();
   const U = unit.toUpperCase();
-  return <TrainingDialog title={t("training.helpTitle")} close={close}>
+  return <SettingsDialog title={t("training.helpTitle")} close={close}>
     <ul className="training-help-list">
       <li><i className={`pi ${complete ? "pi-check-circle" : "pi-gauge"}`} aria-hidden="true" /><span>{t(complete ? "training.fullHelp" : "training.unlockHelp")}</span></li>
       <li><i className="pi pi-flag" aria-hidden="true" /><span>{t("training.goalHelp")}</span></li>
@@ -130,14 +130,14 @@ export function TrainingHelp({ complete, close }: { complete: boolean; close: ()
             <td className="c">{range(FASTEST_WPM, unit)}</td>{!complete && <td className="c">—</td>}<td className="c">—</td>
           </tr></tbody></table>
     </div>
-  </TrainingDialog>;
+  </SettingsDialog>;
 }
 
 /** what the sliders of the lesson text do, and that the test does not use them (D245) */
 export function LessonTextHelp({ close }: { close: () => void }) {
   const { t } = useTranslation();
   const row = (icon: string, name: string, text: string) => <li><i className={`pi ${icon}`} aria-hidden="true" /><span><b>{name}.</b> {text}</span></li>;
-  return <TrainingDialog title={t("settings.textHelpTitle")} close={close}>
+  return <SettingsDialog title={t("settings.textHelpTitle")} close={close}>
     <p>{t("settings.textHelpPractice")}</p>
     <ul className="training-help-list">
       {row("pi-plus-circle", t("settings.words"), t("settings.textHelpWords"))}
@@ -146,5 +146,5 @@ export function LessonTextHelp({ close }: { close: () => void }) {
       {row("pi-hashtag", t("settings.numbers"), t("settings.textHelpNumbers"))}
     </ul>
     <p className="muted small">{t("settings.textHelpCounts")}</p>
-  </TrainingDialog>;
+  </SettingsDialog>;
 }

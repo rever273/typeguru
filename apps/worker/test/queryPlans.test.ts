@@ -23,8 +23,7 @@ afterEach(() => mailSink.clear());
 const GROWING = ["key_lessons", "xp_events", "owner_daily", "owner_state", "owner_settings", "leaderboard", "leaderboard_lang", "leaderboard_practice", "leaderboard_tests", "user_profile", "user_roles", "session", "account", '"user"', "user", "verification", "rate_limits", "merges", "typing_tests", "leaderboard_test"];
 /** statements that are allowed to scan or sort, with the reason (none of them is a request of a person's practice) */
 const ALLOWED: Array<[RegExp, string]> = [
-  [/^WITH kinds AS \(/, "the Test board by the average of both kinds, which no index can hold: the small table of best tests, for a list kept for a minute (D246)"],
-  [/^SELECT COUNT\(\*\) AS n FROM \(SELECT user_id, lang, MIN\(seed\)/, "the place by that average of a person outside the first hundred (D246)"],
+  [/^SELECT user_id, lang, kind, has_extra, seed, wpm, acc, tests FROM leaderboard_tests WHERE NOT EXISTS/, "the Test board: the averages have no index, so the small table of best tests is read once for all orders and places and kept, the longer the larger it is (D254)"],
   [/^SELECT id FROM owners WHERE kind = 'guest' AND merged_into IS NULL AND \(last_seen_at/, "the daily clean-up looks for idle guests: one bounded scan of owners per run (stops at 500 matches)"],
 ];
 /** a temp b-tree is allowed only where the sort covers a handful of rows chosen by an index */
@@ -36,10 +35,9 @@ const SORT_ALLOWED: RegExp[] = [
   // a guest merge recomputes the Test board row from the completed tests of ONE account, once per merge (D135)
   /^INSERT INTO leaderboard_tests\(user_id, lang, kind, has_extra, seed, wpm, acc, at, tests\)\s+SELECT \?1, lang, kind, has_extra, \?2, wpm, acc, ended_at, tests FROM \(/,
   // Top: the ids of four index walks of TOP_ROWS each are put together once (D246)
-  /^WITH (ids|kinds) AS \(SELECT user_id/,
-  // Top: a person with tests of both groups counts once among those ahead (an index range)
-  /^SELECT COUNT\(DISTINCT user_id/,
-  /^SELECT COUNT\(\*\) AS n FROM \(SELECT user_id, lang, MIN\(seed\)/,
+  /^WITH ids AS \(SELECT user_id/,
+  // Top: the accounts of the Test board, at most the first hundreds of its orders, each once (D254)
+  /^SELECT r\.user_id, r\.seed, COALESCE\(l\.xp_total, 0\) AS xp_total/,
 ];
 
 const placeholders = (sql: string): number => {

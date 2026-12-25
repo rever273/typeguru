@@ -180,7 +180,7 @@ const world = {
     "empty": "El mundo aún es un océano vacío. El primer bloque de tierra va en el centro, y el mundo crece desde allí.",
     "guest": "Puntos de práctica: {{points}}. Inicia sesión y podrás construir enseguida: tus puntos vienen contigo.",
     "rotate": "Girar bloque",
-    "rotateHint": "Girar el bloque (R)",
+    "rotateHint": "Girar el bloque ({{key}})",
     "centre": "Centro del mundo",
     "lastBuild": "Última construcción",
     "lastBuildHint": "Ir a la construcción más reciente del mundo",
@@ -347,7 +347,7 @@ const world = {
       "drag": "Arrastrar: mover la vista (girarla con Girar activado)",
       "pan": "Arrastrar con botón derecho: lo contrario",
       "zoom": "Rueda: zoom",
-      "keys": "R girar · B construir y X destruir donde está el puntero (desde la otra herramienta, la primera pulsación cambia) · Esc cancelar · Ctrl+Z deshacer",
+      "keys": "{{rotate}} girar · {{build}} construir y {{destroy}} destruir donde está el puntero (desde la otra herramienta, la primera pulsación cambia) · {{cancel}} cancelar · {{undo}} deshacer",
       "touch": "Móvil: 1 dedo mueve, 2 hacen zoom y giran; toca una celda y confirma",
       "rules": "La tierra crece desde la tierra; los demás bloques necesitan tierra debajo"
     },
@@ -763,7 +763,7 @@ const world = {
     },
     "try": {
       "label": "Probando un diseño en el mapa",
-      "hint": "Pulsa para fijar el diseño. Usa las flechas para moverlo, R para girar y Esc para volver a Ideas.",
+      "hint": "Pulsa para fijar el diseño. Usa las flechas para moverlo, {{rotate}} para girar y {{cancel}} para volver a Ideas.",
       "pinned": "Posición fijada. Pulsa en otro lugar o confirma abajo.",
       "status": {
         "ok": "Cabe aquí",

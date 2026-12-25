@@ -16,7 +16,7 @@ export type BlogSource = { readonly href: string; readonly label: string };
 export type GuideBlock =
   | { readonly p: string }
   | { readonly h: string }
-  | { readonly code: string }
+  | { readonly code: string; readonly exercise?: "copy" | "free" }
   | { readonly visual: BlogVisual; readonly captions: readonly string[] }
   | { readonly source: BlogSource }
   | { readonly table: { readonly head: readonly string[]; readonly rows: readonly (readonly string[])[] } };

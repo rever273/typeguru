@@ -1,4 +1,4 @@
-import { KEY_FACTS_VERSION, PRACTICE_MIN_LESSONS, PRACTICE_ORDERS, TEST_FILTERS, TEST_KINDS, TEST_TOP_MIN_ACCURACY, TYPING_KEYS_RULES_VERSION, TYPING_LANGUAGES, TYPING_KEYS_STATE_RULES_VERSION, TypingSettingsSchema, type PracticeOrder, type TestFilter, type TestScore, type TypingLanguage, type TypingSettings } from "@typeguru/contracts";
+import { KEY_FACTS_VERSION, PRACTICE_MIN_LESSONS, PRACTICE_ORDERS, TEST_TOP_MIN_ACCURACY, TYPING_KEYS_RULES_VERSION, TYPING_LANGUAGES, TYPING_KEYS_STATE_RULES_VERSION, TypingSettingsSchema, type PracticeOrder, type TypingLanguage, type TypingSettings } from "@typeguru/contracts";
 import { deserializeState, emptyState, scalarsOf, serializeState, STATE_FORMAT_VERSION, type ActiveLesson, type DailyRow, type LessonRecord, type LetterFact, type OwnerState, type PairFact } from "@typeguru/core";
 import type { Env } from "./env.js";
 import { decodeKeys, decodeLetters, decodePairs, encodeKeys, encodeLetters, encodePairs } from "./factsCodec.js";
@@ -635,14 +635,13 @@ const PERSON_KNOWN = `(u.id IS NOT NULL OR substr(r.seed, 1, 1) = 'g')`;
 const NO_GUESTS = " AND substr(seed, 1, 1) <> 'g'";
 
 /**
- * The orders of the Practice board: the condition and the order of the partial index each one walks, and who is ahead of given figures
- * (`>=` on the first column keeps the count inside the index range). `lang` is '' for all layouts together.
+ * The orders of the Practice board: the condition and the order of the partial index each one walks. `lang` is '' for all layouts together.
  */
-const PRACTICE: Record<PracticeOrder, { where: string; order: string; ahead: string }> = {
-  xp: { where: "", order: "xp DESC, at ASC, seed ASC", ahead: "xp >= ?2 AND (xp > ?2 OR at < ?3 OR (at = ?3 AND seed < ?4))" },
-  time: { where: "", order: "active_ms DESC, seed ASC", ahead: "active_ms >= ?2 AND (active_ms > ?2 OR seed < ?3)" },
-  speed: { where: ` AND lessons >= ${PRACTICE_MIN_LESSONS}`, order: "wpm DESC, acc DESC, seed ASC", ahead: "wpm >= ?2 AND (wpm > ?2 OR acc > ?3 OR (acc = ?3 AND seed < ?4))" },
-  accuracy: { where: ` AND lessons >= ${PRACTICE_MIN_LESSONS}`, order: "acc DESC, wpm DESC, seed ASC", ahead: "acc >= ?2 AND (acc > ?2 OR wpm > ?3 OR (wpm = ?3 AND seed < ?4))" },
+const PRACTICE: Record<PracticeOrder, { where: string; order: string }> = {
+  xp: { where: "", order: "xp DESC, at ASC, seed ASC" },
+  time: { where: "", order: "active_ms DESC, seed ASC" },
+  speed: { where: ` AND lessons >= ${PRACTICE_MIN_LESSONS}`, order: "wpm DESC, acc DESC, seed ASC" },
+  accuracy: { where: ` AND lessons >= ${PRACTICE_MIN_LESSONS}`, order: "acc DESC, wpm DESC, seed ASC" },
 };
 const PRACTICE_SHOWN = "lang = ?1 AND hidden = 0 AND xp > 0";
 /** the index is named: `xp > 0` would draw the planner to the XP one for every order */
@@ -658,13 +657,13 @@ export const practiceStatement = (s: Store, lang: TypingLanguage | undefined, hi
 export const practiceOwnStatement = (s: Store, owner: string, lang: TypingLanguage | undefined): D1PreparedStatement =>
   s.prepare(`SELECT ${PRACTICE_COLUMNS}, ${PERSON_COLUMNS} FROM leaderboard_practice r JOIN leaderboard l ON l.user_id = r.user_id ${PERSON_JOIN} WHERE r.user_id = ?2 AND r.lang = ?1 AND r.hidden = 0 AND r.xp > 0`, lang ?? "", owner);
 
-/** how many are ahead of a person in an order: `row` is what practiceOwnStatement gave. Reads one index entry per person ahead. */
-export const practiceAheadSql = (order: PracticeOrder, hideGuests: boolean): string =>
-  `SELECT COUNT(*) AS n FROM ${practiceBy(order)} WHERE ${PRACTICE_SHOWN}${PRACTICE[order].where} AND ${PRACTICE[order].ahead}${hideGuests ? NO_GUESTS : ""}`;
-export function practiceAheadStatement(s: Store, order: PracticeOrder, lang: TypingLanguage | undefined, hideGuests: boolean, row: Record<string, unknown>): D1PreparedStatement {
-  const figures = order === "xp" ? [row.xp, row.at] : order === "time" ? [row.active_ms] : order === "speed" ? [row.wpm, row.acc] : [row.acc, row.wpm];
-  return s.prepare(practiceAheadSql(order, hideGuests), lang ?? "", ...figures, row.seed);
-}
+/**
+ * The figures of everybody on the Practice board, in no order: where a person outside the first hundred stands is counted from them (topRoutes.ts).
+ * About two rows a person, read once for all orders and kept, not one per person ahead, order and request.
+ */
+export const practiceFiguresSql = (hideGuests: boolean): string =>
+  `SELECT seed, xp, at, active_ms, lessons, wpm, acc FROM ${practiceBy("xp")} WHERE ${PRACTICE_SHOWN}${hideGuests ? NO_GUESTS : ""} LIMIT ?2`;
+export const practiceFiguresStatement = (s: Store, lang: TypingLanguage | undefined, hideGuests: boolean, limit: number): D1PreparedStatement => s.prepare(practiceFiguresSql(hideGuests), lang ?? "", limit);
 
 /** the figures of everybody a person is compared with on a layout, the fastest `limit` */
 export const peopleStatement = (s: Store, lang: TypingLanguage, limit: number): D1PreparedStatement =>
@@ -674,37 +673,19 @@ export const peopleStatement = (s: Store, lang: TypingLanguage, limit: number): 
 const TEST_SHOWN = "NOT EXISTS (SELECT 1 FROM leaderboard h WHERE h.user_id = leaderboard_tests.user_id AND h.hidden = 1)";
 const TEST_COLUMNS = `r.user_id, r.lang, r.kind, r.has_extra, r.seed, r.wpm, r.acc, r.tests, COALESCE(l.xp_total, 0) AS xp_total, ${PERSON_COLUMNS}`;
 
-/** the tests of a filter */
-const testGroup = (filter: TestFilter): string => (filter === "all" ? "" : ` AND has_extra = ${filter === "plain" ? 0 : 1}`);
 /**
- * The best words and the best books of every row, weighed by the number of tests of each kind, or the one there is. No index can hold it, so it reads the whole board: one row per
- * account, layout, kind and group, a small table, for a list that is kept for a minute and for the place of a person outside the first hundred.
+ * Every result of the Test board (a small table: per account and layout at most four). The averages of words and books have no index, so somebody
+ * has to read them all: once, here; the Worker makes every order and every place from this one reading.
  */
-const testAverages = (filter: TestFilter, lang: string | null): string =>
-  `SELECT user_id, lang, MIN(seed) AS seed, SUM(wpm * tests) / SUM(tests) AS wpm, SUM(acc * tests) / SUM(tests) AS acc FROM (SELECT user_id, lang, seed, MAX(wpm) AS wpm, acc, SUM(tests) AS tests FROM leaderboard_tests
-    WHERE ${lang ? `lang = ${lang} AND ` : ""}${TEST_SHOWN}${testGroup(filter)} GROUP BY user_id, lang, kind) GROUP BY user_id, lang`;
-
-/**
- * Every test cell of the rows (person and layout) that are among the first `limit` of any order. The best of both groups of a kind needs no walk of
- * its own: whoever is among the first by it is among the first of the group that test belongs to. In two parts: D1 takes five terms in a UNION.
- */
-export const testBoardSql = (byLayout: boolean): string =>
-  `WITH kinds AS (${TEST_KINDS.flatMap((kind) => [0, 1].map((extra) => `SELECT user_id, lang FROM (SELECT user_id, lang FROM leaderboard_tests WHERE ${byLayout ? "lang = ?2 AND " : ""}kind = '${kind}' AND has_extra = ${extra} AND ${TEST_SHOWN} ORDER BY wpm DESC, acc DESC, seed ASC LIMIT ?1)`)).join(" UNION ")}),
-  averages AS (${TEST_FILTERS.map((filter) => `SELECT user_id, lang FROM (SELECT user_id, lang FROM (${testAverages(filter, byLayout ? "?2" : null)}) ORDER BY wpm DESC, acc DESC, seed ASC LIMIT ?1)`).join(" UNION ")}),
-  ids AS (SELECT user_id, lang FROM kinds UNION SELECT user_id, lang FROM averages)
-  SELECT ${TEST_COLUMNS} FROM ids JOIN leaderboard_tests r ON r.user_id = ids.user_id AND r.lang = ids.lang LEFT JOIN leaderboard l ON l.user_id = r.user_id ${PERSON_JOIN} WHERE u.id IS NOT NULL`;
-export const testBoardStatement = (s: Store, lang: TypingLanguage | undefined, limit: number): D1PreparedStatement => s.prepare(testBoardSql(lang !== undefined), limit, ...(lang ? [lang] : []));
+export const testCellsSql = (byLayout: boolean): string => `SELECT user_id, lang, kind, has_extra, seed, wpm, acc, tests FROM leaderboard_tests WHERE ${byLayout ? "lang = ?1 AND " : ""}${TEST_SHOWN}`;
+export const testCellsStatement = (s: Store, lang: TypingLanguage | undefined): D1PreparedStatement => s.prepare(testCellsSql(lang !== undefined), ...(lang ? [lang] : []));
+/** who the accounts of a list are; the list may be minutes old, so the hidden ones are left out here again */
+export const testPeopleStatement = (s: Store, users: readonly string[]): D1PreparedStatement =>
+  s.prepare(`SELECT r.user_id, r.seed, COALESCE(l.xp_total, 0) AS xp_total, ${PERSON_COLUMNS} FROM (SELECT DISTINCT t.user_id, t.seed FROM json_each(?1) j JOIN leaderboard_tests t ON t.user_id = j.value) r
+    LEFT JOIN leaderboard l ON l.user_id = r.user_id ${PERSON_JOIN} WHERE u.id IS NOT NULL AND COALESCE(l.hidden, 0) = 0`, JSON.stringify(users));
 
 export const testOwnStatement = (s: Store, user: string, lang: TypingLanguage | undefined): D1PreparedStatement =>
   s.prepare(`SELECT ${TEST_COLUMNS} FROM leaderboard_tests r LEFT JOIN leaderboard l ON l.user_id = r.user_id ${PERSON_JOIN} WHERE r.user_id = ?1${lang ? " AND r.lang = ?2" : ""} AND COALESCE(l.hidden, 0) = 0 AND u.id IS NOT NULL`, user, ...(lang ? [lang] : []));
-
-/** how many rows (person and layout) are ahead of a result: an index range per group, or the averages of the whole board */
-export const testAheadSql = (score: TestScore, filter: TestFilter, byLayout: boolean): string => score === "average"
-  ? `SELECT COUNT(*) AS n FROM (${testAverages(filter, byLayout ? "?4" : null)}) WHERE seed <> ?3 AND (wpm > ?1 OR (wpm = ?1 AND (acc > ?2 OR (acc = ?2 AND seed < ?3))))`
-  : `SELECT COUNT(DISTINCT user_id || '|' || lang) AS n FROM leaderboard_tests WHERE ${byLayout ? "lang = ?4 AND " : ""}kind = '${score}' AND has_extra ${filter === "all" ? "IN (0, 1)" : filter === "plain" ? "= 0" : "= 1"}
-    AND wpm >= ?1 AND (wpm > ?1 OR acc > ?2 OR (acc = ?2 AND seed < ?3)) AND ${TEST_SHOWN}`;
-export const testAheadStatement = (s: Store, score: TestScore, filter: TestFilter, lang: TypingLanguage | undefined, best: { wpm: number; acc: number; seed: string }): D1PreparedStatement =>
-  s.prepare(testAheadSql(score, filter, lang !== undefined), best.wpm, best.acc, best.seed, ...(lang ? [lang] : []));
 
 /**
  * The builders board (second table of Top): blocks placed, from the wallet's own index (built DESC), joined to the Level row that holds the

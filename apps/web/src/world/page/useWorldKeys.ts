@@ -4,9 +4,12 @@ import type { Hover, WorldEngine } from '../engine';
 import { explorer } from '../explorer';
 import { letterWords, typedWord, WORD_BUFFER, type LetterWord } from '../letterWords';
 import type { WorldListeners } from './useWorldEngine';
-import { toolOf, worldKey } from '../worldKeys';
+import { hotkeyAction } from '../../hotkeys';
 import type { LiveView, Target } from '../worldPageConfig';
 import { playWordSound } from '../worldSounds';
+
+/** the moves of a tried design */
+const NUDGES: Partial<Record<string, [number, number]>> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
 
 /** the keyboard over the world; its listeners stay for the life of the page, so everything they read is a ref or a setter */
 export function useWorldKeys({ engineRef, live, soundRef, tryingRef, tryKeys, keyActRef, takeBackRef, shiftRef, onHover, lastHover, setRot, setPending, setIdeasOpen, release }: {
@@ -53,8 +56,8 @@ export function useWorldKeys({ engineRef, live, soundRef, tryingRef, tryKeys, ke
         return true;
     };
 
-    // keys: R turns the block, B builds and X destroys where the pointer is (from the other tool the first press switches), Escape drops a
-    // chosen cell, Ctrl+Z undoes
+    // the keys are chosen in the settings (hotkeys.ts). By default R turns the block, B builds and X destroys where the pointer is (from the
+    // other tool the first press switches), Escape drops a chosen cell, Ctrl+Z undoes
     useEffect(() => {
         // Shift changes the build target to the cell under the block: the preview follows it at once
         const onShift = (e: KeyboardEvent) => {
@@ -71,34 +74,32 @@ export function useWorldKeys({ engineRef, live, soundRef, tryingRef, tryKeys, ke
                 return;
             }
             if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLElement && e.target.isContentEditable)) return;
-            // by the key's place, so it works in any keyboard layout
-            if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyZ') {
-                if (takeBackRef.current()) e.preventDefault();
-                return;
-            }
-            if (e.ctrlKey || e.metaKey || e.altKey) return;
-            const k = worldKey(e);
+            const action = hotkeyAction('world', e);
+            const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
             // the Easter egg: typing a word spelled with letter blocks in view makes them light up (by the key's place: any layout)
-            if (!tryingRef.current && !live.current.typeId && live.current.mode === 'build' && /^Key[A-Z]$/.test(e.code) && !e.repeat && typeLetter(e.code.slice(3).toLowerCase())) {
+            if (plain && !tryingRef.current && !live.current.typeId && live.current.mode === 'build' && /^Key[A-Z]$/.test(e.code) && !e.repeat && typeLetter(e.code.slice(3).toLowerCase())) {
                 e.preventDefault();
                 return;
             }
+            if (!action) return;
+            if (action === 'undo') {
+                if (takeBackRef.current()) e.preventDefault();
+                return;
+            }
             if (tryingRef.current) {
-                const arrows: Record<string, [number, number]> = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
-                if (k === 'r') tryKeys.current.rotate();
-                else if (k === 'escape') tryKeys.current.cancel();
-                else if (arrows[k]) tryKeys.current.nudge(...arrows[k]!);
+                const nudge = NUDGES[action];
+                if (action === 'rotate') tryKeys.current.rotate();
+                else if (action === 'cancel') tryKeys.current.cancel();
+                else if (nudge) tryKeys.current.nudge(...nudge);
                 else return;
                 e.preventDefault();
                 return;
             }
-            if (k === 'r' && live.current.typeId && blockType(live.current.typeId)?.rotatable) setRot((v) => (v + 1) % 4);
-            else if (k === 'b' || k === 'x') {
-                const tool = toolOf(k, e.repeat);
-                if (tool) keyActRef.current(tool);
-            }
-            else if (k === 'escape') {
-                // Esc lets go of everything: back to the looking cursor
+            if (action === 'rotate' && live.current.typeId && blockType(live.current.typeId)?.rotatable) setRot((v) => (v + 1) % 4);
+            else if (action === 'build' || action === 'destroy') {
+                if (!e.repeat) keyActRef.current(action); // a held key acts once
+            } else if (action === 'cancel') {
+                // lets go of everything: back to the looking cursor
                 setPending(null);
                 engineRef.current?.setGhost(null);
                 release();

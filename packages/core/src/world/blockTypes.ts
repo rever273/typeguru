@@ -256,6 +256,11 @@ export interface BlockType {
   rotatable: boolean;
   /** the surfaces in the order the shape uses them (see apps/web/src/world/shapes.ts) */
   faces: Face[];
+  /**
+   * the colour a person would call this block by (#rrggbb), for its name in a text. It is the block's own colour: the page moves its
+   * lightness to what can be read on the dark or on the light theme (.block-name)
+   */
+  color: string;
   /** A letter on a 5 by 5 grid, in half-cell units from bottom left. Outer contour, then holes. */
   glyph?: readonly (readonly number[])[];
   /** not in the palette: found by typing its secret word in the search (an Easter egg) */

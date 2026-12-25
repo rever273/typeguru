@@ -7,7 +7,9 @@ import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction }
 import { trackPracticeFunnel } from '../../analytics';
 import type { TypingKeysStartResponse } from '../../api';
 import { clearDeadKeyInput, focusDeadKeyInput, isTouchDevice, setTouchHandler, typingInputTime, type TypingInputTime } from '../../components/touchTyping';
+import { noticeKeyboard } from '../../components/phone';
 import { isMark, keyFor, typedWithModifier } from '../../components/TypingKeyboard';
+import { hotkeyAction } from '../../hotkeys';
 import { isLayoutSwitching, markTypingStarted } from '../../typingLanguageDefault';
 import { funnelOnce } from './practiceFunnel';
 import type { Engine } from './typingEngine';
@@ -61,6 +63,7 @@ export function useLessonKeys({
     press,
     showLayoutNotice,
     setFocusMode,
+    onToggleKeyboard,
     onRestart,
     onNewText,
 }: {
@@ -76,7 +79,8 @@ export function useLessonKeys({
     /** a letter of another alphabet was typed */
     showLayoutNotice: () => void;
     setFocusMode: Dispatch<SetStateAction<boolean>>;
-    /** Ctrl+Left and Ctrl+Right */
+    /** the shortcuts: the drawn keyboard shown or hidden, the same text again, a new text */
+    onToggleKeyboard: () => void;
     onRestart?: () => void;
     onNewText?: () => void;
 }): void {
@@ -88,19 +92,25 @@ export function useLessonKeys({
     // the shortcut callbacks change on every render of the parent: read through refs, so the key listener is not set up again each time
     const restartRef = useRef(onRestart);
     const newTextRef = useRef(onNewText);
+    const toggleKeyboardRef = useRef(onToggleKeyboard);
     restartRef.current = onRestart;
     newTextRef.current = onNewText;
+    toggleKeyboardRef.current = onToggleKeyboard;
     useEffect(() => {
         const onKey = (ev: KeyboardEvent) => {
-            // Ctrl+Left starts the text again, Ctrl+Right gives a new one, Ctrl+Up opens or closes the typing mode (the text alone)
-            if (ev.ctrlKey && !ev.altKey && !ev.shiftKey && !ev.metaKey && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight' || ev.key === 'ArrowUp')) {
+            // the shortcuts of the practice (hotkeys.ts); Esc is below, since it also closes the report and leaves the typing mode
+            const action = hotkeyAction('practice', ev);
+            if (action && ev.key !== 'Escape') {
                 const field = (ev.target as Element | null)?.closest?.('input, textarea, select, [contenteditable="true"]');
                 if (reportOpenRef.current || finishing.current || (field && !field.classList.contains('keys-touch-input'))) return;
                 ev.preventDefault();
                 if (ev.repeat) return;
-                if (ev.key === 'ArrowLeft') restartRef.current?.();
-                else if (ev.key === 'ArrowRight') newTextRef.current?.();
-                else if (!isTouchDevice()) setFocusMode((on) => !on);
+                if (action === 'restart') restartRef.current?.();
+                else if (action === 'newText') newTextRef.current?.();
+                else if (action === 'keyboard') toggleKeyboardRef.current();
+                else if (action === 'pause') {
+                    if (!test) togglePause(); // a test has no pause: its time runs from the first key to the last
+                } else if (!isTouchDevice()) setFocusMode((on) => !on);
                 return;
             }
             const altGraph = ev.getModifierState('AltGraph');
@@ -119,7 +129,8 @@ export function useLessonKeys({
                 if (ev.repeat) return;
                 // the text opened to the whole screen: Esc leaves that mode (a pause would only hide it); in the normal page it pauses
                 if (document.body.classList.contains(FOCUS_CLASS) && !pausedRef.current) setFocusMode(false);
-                else if (!test) togglePause(); // a test has no pause: its time runs from the first key to the last
+                // a paused lesson goes on with Esc whatever key pauses it, as the text over it says
+                else if (!test && (action === 'pause' || pausedRef.current)) togglePause();
                 return;
             }
             if (ev.key === 'Enter' && pausedRef.current) {
@@ -146,6 +157,7 @@ export function useLessonKeys({
         // one typed character, from a key or from the on-screen keyboard of a phone
         const type = (char: string, time: TypingInputTime, shift = false) => {
             leaving.onAnyKey();
+            noticeKeyboard();
             if (reportOpenRef.current || finishing.current || (!test && isLayoutSwitching())) return;
             if (!test && !pausedRef.current && !funnelStarted.current) {
                 funnelStarted.current = true;

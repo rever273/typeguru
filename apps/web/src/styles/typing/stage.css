@@ -70,7 +70,7 @@
 .practice-loading .practice-loading-tap {
     display: none;
 }
-@media (pointer: coarse) {
+@media (pointer: coarse), (max-width: 480px) {
     .practice-loading .practice-loading-tap {
         display: block;
     }

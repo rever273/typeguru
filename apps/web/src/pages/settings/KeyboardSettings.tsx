@@ -3,10 +3,33 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { defaultKeyboardLayout, KEY_ZONES, readAngleMod, saveAngleMod, readKeyZones, saveKeyZones, keyboardLayoutGroups, keyboardLayouts, keyboardViews, readKeyboardLayout, readKeyboardView, saveKeyboardLayout, saveKeyboardView, HandSample, STANDARD_LAYOUT, TypingKeyboard, type KeyboardGeometry, type KeyboardView } from '../../components/TypingKeyboard';
 import { KEYBOARD_SIZE_STEP, MAX_KEYBOARD_SIZE, MIN_KEYBOARD_SIZE, readKeyboardHands, readKeyboardHighlight, readKeyboardSize, saveKeyboardHands, saveKeyboardHighlight, saveKeyboardSize } from '../../components/keyboardSize';
+import { NO_DRAWN_QUERY, setRealKeys, TOUCH_QUERY, useMedia, useRealKeys } from '../../components/phone';
 import { keyboardViewIcons } from './controls';
 import type { TypingLanguage } from '@typeguru/contracts';
 
+/** a phone has its own keyboard, so all it asks is whether real keys are connected: with them the choices of a computer are back */
 export function KeyboardSettings({ lang }: { lang: TypingLanguage }) {
+    const { t } = useTranslation();
+    const touch = useMedia(TOUCH_QUERY);
+    const noDrawn = useMedia(NO_DRAWN_QUERY);
+    const realKeys = useRealKeys();
+    return (
+        <>
+            {touch && (noDrawn || realKeys) && (
+                <>
+                    <label className="check">
+                        <input type="checkbox" checked={realKeys} onChange={(e) => setRealKeys(e.target.checked)} data-testid="set-real-keys" />{' '}
+                        <i className="pi pi-keyboard" aria-hidden="true" /> {t('settings.realKeys')}
+                    </label>
+                    <p className="muted small">{t('settings.realKeysHelp')}</p>
+                </>
+            )}
+            {(!noDrawn || realKeys) && <DrawnKeyboardSettings lang={lang} />}
+        </>
+    );
+}
+
+function DrawnKeyboardSettings({ lang }: { lang: TypingLanguage }) {
     const { t } = useTranslation();
     const [, refreshKeyboardView] = useState(0);
     const layoutName = (id: string) => t(id === STANDARD_LAYOUT ? `settings.layout_standard_${lang}` : `settings.layout_${id.replace(/-/g, '_')}`);

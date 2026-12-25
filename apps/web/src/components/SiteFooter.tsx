@@ -39,6 +39,16 @@ export function SiteFooter({ page, link }: { page: string; link: (path: string) 
                     </button>
                 )}
                 <span className="footer-social">
+                    <a
+                        className="footer-author"
+                        href="https://t.me/stasosoff1984"
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        aria-label="Roman, Telegram: @stasosoff1984"
+                        title="Telegram: @stasosoff1984"
+                    >
+                        <i className="pi pi-telegram" aria-hidden="true" /> Roman
+                    </a>
                     <a href="https://t.me/typing_trainer" target="_blank" rel="noreferrer noopener" aria-label="Telegram" title="Telegram">
                         <i className="pi pi-telegram" aria-hidden="true" />
                     </a>

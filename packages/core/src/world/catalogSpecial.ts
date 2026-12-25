@@ -107,10 +107,10 @@ export function addSpecialBlocks(): void {
 
   // ---- letters (26): marble monuments of the letters we type, on a stone pedestal ----
   for (const [ch, glyph] of Object.entries(GLYPHS)) {
-    list.push({ id: `letter_${ch.toLowerCase()}`, cat: "letters", shape: "letter", cost: COST.letters, terrain: false, rotatable: true, tab: "letters", glyph,
+    list.push({ id: `letter_${ch.toLowerCase()}`, cat: "letters", shape: "letter", color: "#e6e0d4", cost: COST.letters, terrain: false, rotatable: true, tab: "letters", glyph,
       faces: [f("plain", "#324255"), f("marble", "#fffaf0", "#e4e0d7")] });
   }
 
   // ---- the Easter egg: a marble keyboard monument, shown when the search is exactly "TypeGuru" ----
-  list.push({ id: "keyboard_statue", cat: "letters", shape: "keyboard", cost: 100, terrain: false, rotatable: true, tab: "letters", secret: "typeguru", faces: [f("stoneBricks", "#9e9e98", "#7c7c76"), f("marble", "#f4f2ec", "#c9cad4"), f("marble", "#ffffff", "#d8d8e0")] });
+  list.push({ id: "keyboard_statue", cat: "letters", shape: "keyboard", color: "#e6e0d4", cost: 100, terrain: false, rotatable: true, tab: "letters", secret: "typeguru", faces: [f("stoneBricks", "#9e9e98", "#7c7c76"), f("marble", "#f4f2ec", "#c9cad4"), f("marble", "#ffffff", "#d8d8e0")] });
 }

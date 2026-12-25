@@ -1,8 +1,8 @@
 import type { Hono } from "hono";
 import type { CommunityLand, CommunityStatus } from "@typeguru/contracts";
-import { chunkOf, communityBuilding, type Runs, type SharedBuilding } from "@typeguru/core";
+import { blockType, chunkOf, communityBuilding, type Runs, type SharedBuilding } from "@typeguru/core";
 // the monuments' data stays out of the web bundle: a subpath of its own
-import { KEPT_BUILDS, WONDER_PARTS, monument, monumentCells, monumentFootprint, monumentOpening, monumentPrice, MONUMENTS } from "@typeguru/core/community";
+import { KEPT_BUILDS, WONDER_PARTS, monument, monumentCells, monumentFootprint, monumentOpening, monumentPrice, monumentTypeAt, MONUMENTS } from "@typeguru/core/community";
 import { readBatch } from "./owner.js";
 import { n, type Row } from "./routes/rows.js";
 import type { Store } from "./store.js";
@@ -17,6 +17,9 @@ import type { AppEnv } from "./types.js";
 
 /** a run takes at most this many queued lessons and places at most this many blocks (the rest waits for the next minute) */
 const COMMUNITY_LIMITS = { lessonsPerRun: 400, blocksPerRun: 1500 } as const;
+
+/** the practice page counts a lesson's characters itself: how many of the coming blocks it gets to know beyond those already paid for */
+const NEXT_TYPES = 6;
 
 /** columns per statement when a design's columns are reserved */
 const RESERVE_CHUNK = 2000;
@@ -318,6 +321,7 @@ export function communityRoutes(app: Hono<AppEnv>): void {
       s.prepare(active),
       s.prepare("SELECT blocks, carry, last_x, last_y, last_z FROM community_shares WHERE owner_id = ?1 AND slug = (SELECT slug FROM community_builds WHERE started_at IS NOT NULL AND finished_at IS NULL ORDER BY ord LIMIT 1)", o),
       s.prepare("SELECT SUM(chars) AS chars FROM community_queue WHERE owner_id = ?1", o),
+      s.prepare("SELECT balance, built FROM world_wallet WHERE owner_id = ?1", o),
     ]);
     const row = owner ? results[0]!.results[0] : (await s.prepare(active).first<Row>()) ?? undefined;
     if (!row) return c.json({ active: null } satisfies CommunityStatus);
@@ -330,6 +334,10 @@ export function communityRoutes(app: Hono<AppEnv>): void {
     const pending = owner ? n(results[2]!.results[0]?.chars) : 0;
     const charsToNext = Math.max(0, price - n(share?.carry) - pending);
     const last: [number, number, number] | null = share?.last_x != null ? [n(share.last_x), n(share.last_y), n(share.last_z)] : null;
-    return c.json({ active: { slug: String(row.slug), ord: n(row.ord), count: MONUMENTS.length, placed: n(row.placed), total, mine, charsToNext, centre, zone: def ? { ...def.zone } : undefined, last } } satisfies CommunityStatus);
+    const paid = n(share?.carry) + pending;
+    const next = Array.from({ length: Math.floor(paid / price) + NEXT_TYPES }, (_, i) => monumentTypeAt(String(row.slug), n(row.placed) + i)).flatMap((type) => (type === undefined ? [] : [{ type, color: blockType(type)?.color ?? "" }]));
+    const wallet = owner ? results[3]!.results[0] : undefined;
+    const unspent = wallet && n(wallet.built) === 0 ? n(wallet.balance) : null;
+    return c.json({ active: { slug: String(row.slug), ord: n(row.ord), count: MONUMENTS.length, placed: n(row.placed), total, mine, charsToNext, price, paid, next, unspent, centre, zone: def ? { ...def.zone } : undefined, last } } satisfies CommunityStatus);
   });
 }

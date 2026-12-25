@@ -3,6 +3,8 @@ import { Trans, useTranslation } from 'react-i18next';
 import { paletteChoices, type GuideMode, type GuideView, type NextStep } from './guide';
 import type { TryPlan } from './homeFit';
 import { GuideFold, GuideModes, GuideProgress } from './page/guideParts';
+import { blockType } from '@typeguru/core';
+import { blockColor } from '../components/blockColor';
 import { NextStepLine } from './nextBlocks';
 
 /**
@@ -70,7 +72,7 @@ export function WorldGuidePanel({
     const n = (v: number) => v.toLocaleString();
     const { phases, report } = view;
     /** a material name that searches the palette for itself on a click */
-    const copyMaterial = (label: string) => <button type="button" className="world-guide-material" title={t('world.guide.findMaterial')} onClick={() => onMaterial(label)} />;
+    const copyMaterial = (label: string, type: string) => <button type="button" className="world-guide-material block-name" style={blockColor(blockType(type)?.color)} title={t('world.guide.findMaterial')} onClick={() => onMaterial(label)} />;
     const phaseRow = (key: 'land' | 'structure' | 'planting') => {
         const p = phases[key];
         if (!p.total) return null;
@@ -125,6 +127,7 @@ export function WorldGuidePanel({
                         onNext={onAnother}
                         onShow={'x' in next && next.kind !== 'loading' ? onShow : undefined}
                         material={next.kind === 'block' ? name(next.type) : undefined}
+                        type={next.kind === 'block' ? next.type : undefined}
                         onMaterial={onMaterial}
                     >
                         {next.kind === 'land' && t('world.guide.nextLand', { x: next.x, z: next.z })}
@@ -135,7 +138,7 @@ export function WorldGuidePanel({
                             <Trans
                                 i18nKey="world.guide.nextBlocked"
                                 values={{ name: name(next.type), x: next.x, y: next.y, z: next.z }}
-                                components={{ material: copyMaterial(name(next.type)) }}
+                                components={{ material: copyMaterial(name(next.type), next.type) }}
                             />{' '}
                             {t(`world.errors.${next.reason}`)}
                         </>}

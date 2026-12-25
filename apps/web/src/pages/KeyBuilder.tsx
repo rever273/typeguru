@@ -4,11 +4,13 @@ import type { TestTyped, TypingLanguage } from '@typeguru/contracts';
 import * as api from '../api';
 import type { TypingKeysStartResponse, TypingKeyState, TypingKeyToken, TypingTestResult } from '../api';
 import { type LessonPosition } from '../components/LessonTimeline';
+import { lessonMeter } from '../components/lessonMeter';
 import { LessonProgress } from '../components/LessonProgress';
 import { useSpeedUnit } from '../components/KeyMeters';
 import { readTypingTextSize } from '../components/typingTextSize';
 import { readWordStyle } from '../components/typingWordStyle';
 import { TypingKeyboard, readKeyboardView } from '../components/TypingKeyboard';
+import { toggleKeyboardView } from '../components/keyboardGeometry';
 import type { BookSource } from '../components/TestChoice';
 import { LoadingRing } from '../components/PracticeLoading';
 import { playSlip, playSound } from '../practiceSounds';
@@ -17,7 +19,8 @@ import { localSummary, type LocalSummary } from '../queue/resultQueue';
 import { trackPracticeFunnel } from '../analytics';
 
 import { cheerLesson } from '../components/cheers';
-import { focusTouchInput, isTouchDevice, keepCursorVisible, type TypingInputTime } from '../components/touchTyping';
+import { PHONE_QUERY, TOUCH_QUERY, useMedia, useRealKeys } from '../components/phone';
+import { focusTouchInput, keepCursorVisible, type TypingInputTime } from '../components/touchTyping';
 import { KeyChips } from '../components/KeyChips';
 import { KeysResultView } from './KeysResult';
 import { LessonBarHead } from './lesson/LessonBarHead';
@@ -93,9 +96,9 @@ export function KeysGame({
     onTestResult?: (run: TestRun) => void;
     /** the Test mode's last report, drawn over the test (which waits paused); absent before the first test */
     testReport?: (onClose: () => void) => ReactNode;
-    /** Ctrl+Left: the same text again from its start */
+    /** the shortcut (Ctrl+Left): the same text again from its start */
     onRestart?: () => void;
-    /** Ctrl+Right: a new text in place of this one */
+    /** the shortcut (Ctrl+Right): a new text in place of this one */
     onNewText?: () => void;
     /** the Test mode: the choice of its text, between the head line and the figures */
     testChoice?: (finishing: () => boolean) => ReactNode;
@@ -122,7 +125,7 @@ export function KeysGame({
     const [unit] = useSpeedUnit();
     const { dailySeconds, dailyGoal, minAccuracy, soundsRef } = useLessonSettings(plan.lang, offline, test);
     const lang: TypingLanguage = plan.lang ?? 'en';
-    const [keyboardView] = useState(() => readKeyboardView(lang));
+    const [keyboardView, setKeyboardView] = useState(() => readKeyboardView(lang));
     const [peek, pickLetter] = useKeyPeek();
     const [textSize] = useState(readTypingTextSize);
     const [wordStyle] = useState(readWordStyle);
@@ -166,6 +169,7 @@ export function KeysGame({
             onLocal(localSummary(body), 'offline', plan.tokens);
             return;
         }
+        lessonMeter.finish(text.length);
         api.sendComplete(plan.lessonId, body)
             .then((result) => {
                 if (plan.lessonNumber === 1) trackPracticeFunnel('practice_completed');
@@ -182,7 +186,14 @@ export function KeysGame({
                 const kept = await keepUnsaved(plan.lessonId, plan.ownerTag, body);
                 onLocal(kept.summary, 'unsaved', plan.tokens);
             });
-    }, [plan.lessonId, plan.ownerTag, plan.tokens, offline, onResult, onLocal, onExit, onTestResult, testTyped, dailyGoal, lang]);
+    }, [plan.lessonId, plan.ownerTag, plan.tokens, offline, onResult, onLocal, onExit, onTestResult, testTyped, dailyGoal, lang, text]);
+
+    // the lesson pays for the community build key by key; an unfinished one gives its characters back
+    const paying = !test && !offline;
+    useEffect(() => {
+        if (!paying) return;
+        return () => lessonMeter.at(0);
+    }, [paying]);
 
     const press = useCallback(
         (key: string, time: TypingInputTime, shift: boolean) => {
@@ -200,20 +211,23 @@ export function KeysGame({
             }
             playSound('shoot', soundsRef.current, 0.05, time.at); // the soft key sound
             acceptKey(e, taken);
+            if (paying && e.pos < text.length) lessonMeter.at(e.pos);
             if (!test && !offline && plan.lessonNumber === 1 && e.pos >= Math.ceil(text.length / 2) && funnelOnce(plan.lessonId, 'halfway'))
                 trackPracticeFunnel('practice_halfway');
             setTick((t) => t + 1);
             if (e.pos >= text.length) finish();
         },
-        [text, tokenAt, finish, lang, test],
+        [text, tokenAt, finish, lang, test, paying],
     );
 
     // the last report is opened over the lesson, which waits (paused) until it is closed
     const pause = useLessonPause(engine, finishing, autoReport, onReportOpened);
     const { paused, togglePause, resume, reportOpen, openReport, closeReport, testTime } = pause;
     const [focusMode, setFocusMode] = useState(startsInFocusMode);
-    useLessonKeys({ plan, lang, text, test, offline, engine, finishing, pause, press, showLayoutNotice, setFocusMode, onRestart, onNewText });
-    const [touch] = useState(isTouchDevice);
+    useLessonKeys({ plan, lang, text, test, offline, engine, finishing, pause, press, showLayoutNotice, setFocusMode, onToggleKeyboard: () => setKeyboardView(toggleKeyboardView(lang, keyboardView)), onRestart, onNewText });
+    const touch = useMedia(TOUCH_QUERY);
+    const phone = useMedia(PHONE_QUERY);
+    const realKeys = useRealKeys();
     const { gameRef, focusShift, dragFocus, resetShift } = useFocusMode(focusMode, setFocusMode);
     useEffect(keepCursorVisible, [engine.current.pos]);
 
@@ -223,6 +237,31 @@ export function KeysGame({
     const next = e.pos < text.length ? text[e.pos]! : null;
     // the very first lesson, before its first key
     const intro = !test && !introCompleted && plan.lessonNumber === 1 && e.pos === 0 && e.errors === 0;
+
+    const tiles = test ? (
+        <TestTiles
+            engine={e}
+            unit={unit}
+            testTime={testTime}
+            testBestCpm={testBestCpm}
+            hasReport={Boolean(testReport)}
+            finishing={finishing.current}
+            onOpenReport={openReport}
+        />
+    ) : plan.lessonNumber === 1 ? null : ( // before the first lesson there are no figures to show
+        <PracticeTiles
+            plan={plan}
+            engine={e}
+            unit={unit}
+            minAccuracy={minAccuracy}
+            lastReport={lastReport}
+            highlightReport={highlightReport}
+            finishing={finishing.current}
+            onOpenReport={openReport}
+            showStats={showStats}
+            onShowStats={onShowStats}
+        />
+    );
 
     return (
         <div
@@ -258,30 +297,7 @@ export function KeysGame({
                     onTogglePause={togglePause}
                 />
                 {testChoice?.(() => finishing.current)}
-                {test ? (
-                    <TestTiles
-                        engine={e}
-                        unit={unit}
-                        testTime={testTime}
-                        testBestCpm={testBestCpm}
-                        hasReport={Boolean(testReport)}
-                        finishing={finishing.current}
-                        onOpenReport={openReport}
-                    />
-                ) : plan.lessonNumber === 1 ? null : ( // before the first lesson there are no figures to show
-                    <PracticeTiles
-                        plan={plan}
-                        engine={e}
-                        unit={unit}
-                        minAccuracy={minAccuracy}
-                        lastReport={lastReport}
-                        highlightReport={highlightReport}
-                        finishing={finishing.current}
-                        onOpenReport={openReport}
-                        showStats={showStats}
-                        onShowStats={onShowStats}
-                    />
-                )}
+                {!phone && tiles}
             </div>
             {!test && (
                 <KeyChips
@@ -316,7 +332,7 @@ export function KeysGame({
                         {t('practice.preparing')}
                     </div>
                 )}
-                {touch && (
+                {touch && !realKeys && (
                     <button type="button" className="btn btn-primary keys-tap" onClick={focusTouchInput} data-testid="keys-tap">
                         {t('game.tapToType')}
                     </button>
@@ -348,6 +364,8 @@ export function KeysGame({
             {keyboardView !== 'none' && (
                 <TypingKeyboard position={e.pos} next={paused ? null : next} text={text} prev={text[e.pos - 1] ?? null} lang={lang} geometry={keyboardView} peek={peek} />
             )}
+            {/* a phone shows the words first: the figures wait under them */}
+            {phone && tiles && <div className="kbar-below">{tiles}</div>}
             {reportOpen && test && testReport && (
                 <div className="keys-report-backdrop" role="dialog" aria-modal="true" aria-label={t('game.previousReport')}>
                     {testReport(closeReport)}

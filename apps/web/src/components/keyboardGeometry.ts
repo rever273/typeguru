@@ -490,4 +490,31 @@ export const saveKeyboardLayout = (id: string, lang: TypingLanguage = "en"): voi
   chosenLayouts[lang] = id;
   try { localStorage.setItem(KEYBOARD_LAYOUT_KEY + "." + lang, id); } catch { /* unavailable */ }
 };
-export const saveKeyboardView = (view: KeyboardView, lang: TypingLanguage = "en"): void => { try { localStorage.setItem(KEYBOARD_LAYOUTS[lang].geometries.includes("ansi") ? KEYBOARD_VIEW_KEY : KEYBOARD_VIEW_KEY + "." + lang, view); } catch { /* unavailable */ } };
+/** the languages with a standard ANSI keyboard share one view, any other language has its own */
+const viewKey = (key: string, lang: TypingLanguage): string => (KEYBOARD_LAYOUTS[lang].geometries.includes("ansi") ? key : key + "." + lang);
+/** the keyboard that was drawn before "none" was chosen, here or in the settings */
+const SHOWN_VIEW_KEY = "tg_typing_keyboard_shown";
+export const saveKeyboardView = (view: KeyboardView, lang: TypingLanguage = "en"): void => {
+  try {
+    const before = readKeyboardView(lang);
+    if (view === "none" && before !== "none") localStorage.setItem(viewKey(SHOWN_VIEW_KEY, lang), before);
+    localStorage.setItem(viewKey(KEYBOARD_VIEW_KEY, lang), view);
+  } catch { /* unavailable */ }
+};
+
+/**
+ * Hides the drawn keyboard, or brings back the one hidden last: the same choice as in the settings. `view` is what the page shows now (without
+ * storage only the page knows it). Returns the view that is now chosen.
+ */
+export function toggleKeyboardView(lang: TypingLanguage, view: KeyboardView = readKeyboardView(lang)): KeyboardView {
+  let next: KeyboardView = "none";
+  if (view === "none") {
+    next = firstGeometry(lang, readKeyboardLayout(lang));
+    try {
+      const shown = localStorage.getItem(viewKey(SHOWN_VIEW_KEY, lang)) as KeyboardView | null;
+      if (shown && shown !== "none" && keyboardViews(lang).includes(shown)) next = shown;
+    } catch { /* unavailable */ }
+  }
+  saveKeyboardView(next, lang);
+  return next;
+}

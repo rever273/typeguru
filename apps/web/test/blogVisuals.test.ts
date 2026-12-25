@@ -1,13 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { accuracyOf, attemptSteps, handChanges, recallPlace, rowChanges, shiftedLabels, shiftRightHand, traceWord } from "../src/blog/visuals";
+import { accuracyOf, attemptSteps, copyProgress, handChanges, recallPlace, rowChanges, shiftedLabels, shiftRightHand, traceWord } from "../src/blog/visuals";
 import { BlogFigure } from "../src/blog/BlogVisuals";
 import type { BlogLanguage } from "../src/blog/content";
 import { blogContent } from "../src/blog/allContent";
 import { Blog, blogGroups, richText } from "../src/pages/Blog";
 
 describe("blog figures", () => {
+  it("distinguishes an unfinished sample, changed punctuation, extra input and composed accents", () => {
+    expect(copyProgress('"don\'t"', '"don')).toBe("partial");
+    expect(copyProgress('"don\'t"', '"don’t"')).toBe(5);
+    expect(copyProgress('a\nb', 'a b')).toBe(2);
+    expect(copyProgress('mañana', 'man\u0303ana')).toBe("complete");
+    expect(copyProgress('🛶', '🛶 ')).toBe(2);
+  });
+
   it("count attempts as the lesson does: a miss counts, Backspace does not", () => {
     const last = (presses: string[]) => attemptSteps("cat", presses).at(-1)!;
     expect(accuracyOf(last(["c", "a", "r", "Backspace", "t"]))).toBe(75);

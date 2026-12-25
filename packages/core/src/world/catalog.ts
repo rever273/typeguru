@@ -17,6 +17,18 @@ addSpecialBlocks();
 // D148: the stones of a pyramid cost like land, so a whole pyramid is affordable (owner's request)
 const PRICE_OVERRIDES: Record<string, number> = { sandstone: 10, hieroglyphs: 10, stairs_sandstone: 10, pyramid_sandstone: 10 };
 for (const t of list) t.cost = PRICE_OVERRIDES[t.id] ?? t.cost;
+// D258: a block is called by the colour of its first surface, but for those where that is the trunk, the frame, the base or the pole
+const COLOR_OVERRIDES: Record<string, string> = {
+  string_lights: "#fff1b8", satellite: "#2a4a8a", teleporter: "#9affb0", comet: "#d8f4ff", floor_lamp: "#fff1d0", photo_frames: "#f2c08a",
+  meteorite: "#ff7a1a", inkwell: "#c9a33a", awning_blue: "#3b6fd6", alien_plant: "#c08aff", rocket: "#d2453a", awning_red: "#d2453a",
+  wall_tv: "#6fb8e8", crystal_tree: "#c8a0ff", mushroom_red: "#d2453a", cherry_tree: "#f4a9c4", gramophone: "#f2cf4a", houseplant: "#2f8a3a",
+  awning_green: "#3f8a55", window_shutters: "#3f7a5a", oak_tree: "#4caa3f", torch: "#ff5516", mushroom_brown: "#9a6a45", alphabet_tree: "#4fa84a",
+  sunflowers: "#f7cf3b", birch_tree: "#8fcf4a", palm_tree: "#3faa4a", pine_tree: "#2f7a4a", wall_sconce: "#fff1d0", armillary_sphere: "#f2cf4a",
+  bookshelf: "#b8403a", fountain: "#5fb3d9", flower_bed: "#e0709a", flowers_red: "#e0483e", flowers_yellow: "#f2c832", treasure_chest: "#d9a441",
+  bed: "#c8453b", neon_sign: "#4fd8e8", magma_rock: "#f0642a", keyboard_bronze: "#c8853f", keyboard_silver: "#b9c0c9", keyboard_gold: "#e6bd3a",
+  keyboard_crystal: "#9fd4ff", crystal_quill: "#e8d48a",
+};
+for (const t of list) t.color = COLOR_OVERRIDES[t.id] ?? t.color;
 // D167: the special pieces and the group of letters each needs (about a third of the catalogue with the letters; the rest is open to everybody)
 const UNLOCK_GROUPS: Record<UnlockGroup, readonly string[]> = {
   1: ["fountain", "windmill", "hot_air_balloon", "ferris_wheel", "lighthouse_lamp", "floodlight", "car", "taxi", "van", "bicycle", "sailboat", "traffic_light", "bus_stop", "food_cart"],

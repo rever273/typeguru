@@ -1,4 +1,5 @@
-/* The lesson on every screen: phones and touch, focus mode, low laptop screens, narrow tiles. */
+/* The lesson on every screen: phones and touch, focus mode, low laptop screens, narrow tiles.
+   What counts as touch, as a phone and as "no drawn keyboard" is in components/phone.ts; the media queries here repeat it. */
 /* the field that takes a phone's keyboard: invisible, and large enough text that iOS does not zoom into it */
 .keys-touch-input {
     position: fixed;
@@ -66,9 +67,9 @@
         white-space: nowrap;
     }
 }
-/* with a phone's own keyboard the drawn one only takes room */
-@media (max-width: 900px) and (pointer: coarse) {
-    .typing-keyboard {
+/* with a phone's own keyboard the drawn one only takes room; real keys connected to the phone bring it back */
+@media (max-width: 900px) and (pointer: coarse), (max-height: 500px) and (pointer: coarse), (max-width: 480px) {
+    :root:not([data-real-keys]) .typing-keyboard {
         display: none;
     }
     .keys-text + .lesson-progress {
@@ -147,11 +148,11 @@ body.typing-focus:has(.keys-game) .typing-keyboard .tk-svg {
     cursor: text;
 }
 /* while the phone's keyboard is open: the words and the progress, nothing else. A tap outside brings the page back. */
-@media (pointer: coarse) {
+@media (pointer: coarse), (max-width: 480px) {
     body:has(.keys-touch-input:focus) :is(.topbar, .site-footer, .about, .typing-game-bar, .typing-game > p, .sign-in-reminder) {
         display: none;
     }
-    body:has(.keys-touch-input:focus) :is(.typing-game .keys-chips, .community-strip, .community-pin, .world-goal-strip) {
+    body:has(.keys-touch-input:focus) :is(.typing-game .keys-chips, .kbar-below, .community-strip, .community-pin, .world-goal-strip) {
         display: none !important;
     }
     body:has(.keys-touch-input:focus) .shell {
@@ -159,9 +160,57 @@ body.typing-focus:has(.keys-game) .typing-keyboard .tk-svg {
         padding-bottom: 50vh;
     }
 }
+/* touch: a long text scrolls in its own box (keepCursorVisible), so the button under it stays in reach */
+@media (pointer: coarse), (max-width: 480px) {
+    .keys-game .keys-text {
+        max-height: max(7rem, min(27rem, var(--text-room, 55vh)));
+        overflow-y: auto;
+        scrollbar-width: thin;
+    }
+    /* above the open keyboard of the phone */
+    body:has(.keys-touch-input:focus) .keys-game .keys-text {
+        min-height: 0;
+        max-height: 38vh;
+    }
+}
+/* phones: the head of the lesson in two lines, the words, the button of the keyboard, and only then the figures */
+@media (max-width: 640px) and (pointer: coarse), (max-height: 500px) and (pointer: coarse), (max-width: 480px) {
+    .kbar-head {
+        gap: 0.35rem 0.8rem;
+    }
+    .kbar-head .kbar-tools {
+        order: 1;
+    }
+    .kbar-head :is(.typing-daily-goal, .notice) {
+        order: 2;
+        flex-basis: 100%;
+    }
+    .typing-stage {
+        margin-top: 0.8rem;
+    }
+    .keys-game {
+        --text-room: calc(100dvh - 19.5rem);
+    }
+    .keys-game:not(.practice-layout) {
+        --text-room: calc(100dvh - 23rem);
+    }
+    .practice-layout .keys-text {
+        min-height: min(15.5rem, 55vh);
+    }
+    .kbar-below {
+        margin-top: 1.5rem;
+    }
+    /* the page while the lesson loads: no room for figures that will not come here */
+    .practice-loading .kbar-grid {
+        display: none;
+    }
+    .community-strip {
+        margin-top: 0.8rem;
+    }
+}
 /* a large touch screen (a tablet, a touch laptop) shows the drawn keyboard and has room for everything: like focus mode on a computer,
    the page fits the window and does not scroll */
-@media (pointer: coarse) and (min-width: 901px) {
+@media (pointer: coarse) and (min-width: 901px) and (min-height: 501px) {
     html:has(.keys-touch-input:focus) {
         overflow: hidden;
     }
@@ -179,7 +228,7 @@ body.typing-focus:has(.keys-game) .lesson-progress-fill {
 body.typing-focus:has(.keys-game) .lesson-progress-spark {
     background: #9aa3b2;
 }
-@media (pointer: coarse) {
+@media (pointer: coarse), (max-width: 480px) {
     body:has(.keys-touch-input:focus) .lesson-progress-fill {
         background: linear-gradient(90deg, #5b6474 0%, #747d8d 100%);
         box-shadow: none;

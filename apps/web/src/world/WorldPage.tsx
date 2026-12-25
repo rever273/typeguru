@@ -42,6 +42,7 @@ import { WorldReport } from './WorldReport';
 import { PreviewHome, type HoverLine, type Target, type Opening, RECENT_KEY, DESTROY_KEY, DEBUG_PANEL, sameValue, ADMIN_KEY, INVITE_KEY, MAP_KEY, store, EMPTY_WALLET, NO_PROGRESS } from './worldPageConfig';
 import { centreOfPlot, goHome } from './worldCamera';
 import { toolPress } from './worldKeys';
+import { useHotkeys } from '../hotkeys';
 import { WorldBar } from './WorldBar';
 import { WorldPalette } from './page/WorldPalette';
 import { WorldBlockGrid } from './page/WorldBlockGrid';
@@ -94,6 +95,7 @@ import '../styles/08-world.css';
 
 export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }) {
     const { t } = useTranslation();
+    const { name: keyName } = useHotkeys();
     const host = useRef<HTMLDivElement>(null);
     const engineRef = useRef<WorldEngine | null>(null);
     const syncRef = useRef<WorldSync | null>(null);
@@ -512,7 +514,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             </button>
                         )}
                         {mode === 'build' && selected?.rotatable && (
-                            <button type="button" className="btn" onClick={() => setRot((v) => (v + 1) % 4)} title={t('world.rotateHint')}>
+                            <button type="button" className="btn" onClick={() => setRot((v) => (v + 1) % 4)} title={t('world.rotateHint', { key: keyName('world', 'rotate') })}>
                                 <i className="pi pi-turn-block" aria-hidden="true" /> <span className="world-tool-label">{t('world.rotate')}</span>
                             </button>
                         )}
