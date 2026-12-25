@@ -1,154 +1,228 @@
 /**
- * Regenerates apps/web/src/components/keyboardLetterLayouts.ts from the upstream per-key layout tables 
- * Usage: node scripts/keyboard-layouts.mjs <folder of the upstream layout tables> apps/web/src/components/keyboardLetterLayouts.ts <upstream commit>
- *        <xkeyboard-config symbols/ru file> <xkeyboard-config commit>
+ * Writes apps/web/src/components/keyboardLetterLayouts.ts: the alternative letter layouts of the on-screen keyboard.
+ *
+ * Run: node scripts/keyboard-layouts.mjs <folder>
+ * The folder holds the symbols files of xkeyboard-config at the revision XKB_REVISION, named xkb-us, xkb-gb, xkb-latin, xkb-es, xkb-latam
+ * and xkb-ru, each from https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config/-/raw/<revision>/symbols/<name>
+ *
+ * Layouts of the system come from those files. The others are written here by hand from what their authors publish (`source`, read on
+ * 2026-12-25). An author mostly places only the 3x10 letter block; the keys past it and the Shift pairs then follow US QWERTY, or are our
+ * own choice where a comment says so. Sources and licences are also listed in THIRD_PARTY_NOTICES.md.
  */
 import { readFileSync, writeFileSync } from "node:fs";
-const [KB, OUT, SHA, XKB_RU, XKB_SHA] = process.argv.slice(2);
-const SPACING = { 0x300: "`", 0x301: "\u00b4", 0x302: "^", 0x303: "~", 0x308: "\u00a8" };
+
+const XKB_REVISION = "f4d3ed8bb830e4b695408fe1df5b3cb038b97926";
+const OUT = new URL("../apps/web/src/components/keyboardLetterLayouts.ts", import.meta.url);
+const folder = process.argv[2];
+if (!folder) throw new Error("usage: node scripts/keyboard-layouts.mjs <folder with the xkb-* files>");
+
 const ALPHABET = { en: "abcdefghijklmnopqrstuvwxyz", ru: "абвгдежзийклмнопрстуфхцчшщъыьэюя", es: "abcdefghijklmnñopqrstuvwxyz" };
-/** the Russian keysyms of xkeyboard-config, and the punctuation the layouts use; anything else is left out */
-const CYRILLIC = { a: "а", be: "б", ve: "в", ghe: "г", de: "д", ie: "е", io: "ё", zhe: "ж", ze: "з", i: "и", shorti: "й", ka: "к", el: "л", em: "м", en: "н", o: "о", pe: "п", er: "р", es: "с", te: "т", u: "у", ef: "ф", ha: "х", tse: "ц", che: "ч", sha: "ш", shcha: "щ", hardsign: "ъ", yeru: "ы", softsign: "ь", e: "э", yu: "ю", ya: "я" };
-const KEYSYMS = { exclam: "!", at: "@", numbersign: "#", dollar: "$", percent: "%", asciicircum: "^", ampersand: "&", asterisk: "*", parenleft: "(", parenright: ")", minus: "-", underscore: "_", equal: "=", plus: "+", bracketleft: "[", bracketright: "]", braceleft: "{", braceright: "}", semicolon: ";", colon: ":", apostrophe: "'", quotedbl: '"', grave: "`", asciitilde: "~", backslash: "\\", bar: "|", comma: ",", less: "<", period: ".", greater: ">", slash: "/", question: "?", numerosign: "\u2116" };
-function keysym(name) {
-  if (/^[0-9]$/.test(name)) return name;
-  const cyr = /^Cyrillic_(\w+)$/.exec(name);
-  if (cyr) { const low = CYRILLIC[cyr[1].toLowerCase()]; return low && (cyr[1] === cyr[1].toLowerCase() ? low : low.toUpperCase()); }
-  const u = /^U([0-9A-Fa-f]{4,5})$/.exec(name);
-  if (u) { const c = String.fromCodePoint(parseInt(u[1], 16)); return /\p{L}|\p{P}|\p{S}/u.test(c) ? c : undefined; }
-  return KEYSYMS[name];
-}
-const XKB_KEYS = { TLDE: "Backquote", AE01: "Digit1", AE02: "Digit2", AE03: "Digit3", AE04: "Digit4", AE05: "Digit5", AE06: "Digit6", AE07: "Digit7", AE08: "Digit8", AE09: "Digit9", AE10: "Digit0", AE11: "Minus", AE12: "Equal", AD11: "BracketLeft", AD12: "BracketRight", BKSL: "Backslash", AC10: "Semicolon", AC11: "Quote", LSGT: "IntlBackslash", AB08: "Comma", AB09: "Period", AB10: "Slash", LatQ: "KeyQ", LatW: "KeyW", LatY: "KeyY", LatA: "KeyA", LatZ: "KeyZ" };
-"QWERTYUIOP".split("").forEach((c, i) => (XKB_KEYS["AD" + String(i + 1).padStart(2, "0")] = "Key" + c));
-"ASDFGHJKL".split("").forEach((c, i) => (XKB_KEYS["AC" + String(i + 1).padStart(2, "0")] = "Key" + c));
-"ZXCVBNM".split("").forEach((c, i) => (XKB_KEYS["AB" + String(i + 1).padStart(2, "0")] = "Key" + c));
-/** one xkb_symbols block of a symbols file, as the same per-key table; a block that includes another one is not supported */
-function parseXkb(file, block) {
-  const t = readFileSync(file, "utf8");
-  const start = t.indexOf(`xkb_symbols "${block}"`);
-  if (start < 0) throw new Error("no xkb block " + block);
-  const body = t.slice(start, t.indexOf("\n};", start));
-  if (/include "ru\(/.test(body)) throw new Error("xkb block includes another layout: " + block);
-  const d = {};
-  for (const m of body.matchAll(/key <(\w+)>\s*\{\s*\[([^\]]*)\]/g)) {
-    const id = XKB_KEYS[m[1]];
-    if (!id) continue;
-    d[id] = m[2].split(",").map((x) => keysym(x.trim()));
+/** what Shift gives on US QWERTY */
+const US_SHIFT = Object.fromEntries([..."`1234567890-=[]\\;',./"].map((key, i) => [key, "~!@#$%^&*()_+{}|:\"<>?"[i]]));
+
+// ---- xkeyboard-config ----
+
+/** the drawn rows by the key names of xkb; <BKSL> is right of the top row on ANSI and left of Enter on ISO, <LSGT> is the extra ISO key */
+const numbered = (row, count) => Array.from({ length: count }, (_, i) => row + String(i + 1).padStart(2, "0"));
+const XKB_ROWS = { digits: ["TLDE", ...numbered("AE", 12)], top: numbered("AD", 12), home: numbered("AC", 11), bottom: numbered("AB", 10) };
+/** the phonetic layouts name a letter key by its QWERTY letter: <LatQ> is <AD01> */
+const LATIN_KEYS = Object.fromEntries([["AD", "QWERTYUIOP"], ["AC", "ASDFGHJKL"], ["AB", "ZXCVBNM"]].flatMap(([row, letters]) => numbered(row, letters.length).map((name, i) => [`Lat${letters[i]}`, name])));
+const CYRILLIC = {
+  a: "а", be: "б", ve: "в", ghe: "г", de: "д", ie: "е", io: "ё", zhe: "ж", ze: "з", i: "и", shorti: "й", ka: "к", el: "л", em: "м", en: "н", o: "о", pe: "п",
+  er: "р", es: "с", te: "т", u: "у", ef: "ф", ha: "х", tse: "ц", che: "ч", sha: "ш", shcha: "щ", hardsign: "ъ", yeru: "ы", softsign: "ь", e: "э", yu: "ю", ya: "я",
+};
+/** the named characters the keyboard needs, a dead key as its accent alone; any other name is left out */
+const NAMED = {
+  exclam: "!", at: "@", numbersign: "#", dollar: "$", percent: "%", asciicircum: "^", ampersand: "&", asterisk: "*", parenleft: "(", parenright: ")", minus: "-",
+  underscore: "_", equal: "=", plus: "+", bracketleft: "[", bracketright: "]", braceleft: "{", braceright: "}", semicolon: ";", colon: ":", apostrophe: "'",
+  quotedbl: '"', grave: "`", asciitilde: "~", backslash: "\\", bar: "|", comma: ",", less: "<", period: ".", greater: ">", slash: "/", question: "?",
+  numerosign: "№", EuroSign: "€", sterling: "£", notsign: "¬", brokenbar: "¦", periodcentered: "·", degree: "°", masculine: "º", ordfeminine: "ª",
+  exclamdown: "¡", questiondown: "¿", ntilde: "ñ", Ntilde: "Ñ", ccedilla: "ç", Ccedilla: "Ç",
+  dead_grave: "`", dead_acute: "´", dead_circumflex: "^", dead_tilde: "~", dead_diaeresis: "¨",
+};
+function character(keysym) {
+  if (/^[0-9A-Za-z]$/.test(keysym)) return keysym;
+  const cyrillic = /^Cyrillic_(\w+)$/.exec(keysym)?.[1];
+  if (cyrillic) {
+    const lower = CYRILLIC[cyrillic.toLowerCase()];
+    return cyrillic === cyrillic.toLowerCase() ? lower : lower?.toUpperCase();
   }
-  return d;
+  const code = /^U([0-9A-F]{4,5})$/i.exec(keysym)?.[1];
+  const char = code && String.fromCodePoint(parseInt(code, 16));
+  return char ? (/[\p{L}\p{P}\p{S}]/u.test(char) ? char : undefined) : NAMED[keysym];
 }
-function parse(file) {
-  if (typeof file === "object") return file;
-  const t = readFileSync(`${KB}/${file}.ts`, "utf8").replace(/\/\*.*?\*\//g, "");
-  const d = {};
-  for (const m of t.matchAll(/^\s*(\w+): \[(.*)\],?$/gm))
-    d[m[1]] = [...m[2].matchAll(/\{\s*dead:\s*0x([0-9a-f]+)\s*\}|0x([0-9a-f]+)/gi)].map((x) => (x[1] ? { dead: SPACING[parseInt(x[1], 16)] } : String.fromCodePoint(parseInt(x[2], 16))));
-  return d;
-}
-const ch = (v) => (typeof v === "string" ? v : v?.dead);
-function row(d, ids) {
-  const out = ids.map((id) => ch(d[id]?.[0]));
-  while (out.length && out[out.length - 1] === undefined) out.pop();
-  if (out.includes(undefined)) throw new Error("a key missing inside a row: " + ids[out.indexOf(undefined)]);
-  return out.join("");
-}
-const K = (s) => s.split("").map((c) => "Key" + c);
-const DIGITS = ["Backquote", ..."1234567890".split("").map((c) => "Digit" + c), "Minus", "Equal"];
-function rowsOf(d, iso) {
-  const backslash = ch(d.Backslash?.[0]);
-  const rows = iso
-    ? { digits: row(d, DIGITS), top: row(d, [...K("QWERTYUIOP"), "BracketLeft", "BracketRight"]), home: row(d, [...K("ASDFGHJKL"), "Semicolon", "Quote", "Backslash"]), bottom: row(d, ["IntlBackslash", ...K("ZXCVBNM"), "Comma", "Period", "Slash"]) }
-    : { digits: row(d, DIGITS), top: row(d, [...K("QWERTYUIOP"), "BracketLeft", "BracketRight"]), home: row(d, [...K("ASDFGHJKL"), "Semicolon", "Quote"]), bottom: row(d, [...K("ZXCVBNM"), "Comma", "Period", "Slash"]) };
-  // a character both in the 3x10 letter block and on an edge key past it (Sturdy's Z): the edge copy goes when it closes its row
-  const start = (k) => (iso && k === "bottom" ? 1 : 0);
-  const main = new Set(["top", "home", "bottom"].flatMap((k) => [...rows[k]].slice(start(k), start(k) + 10)));
-  for (const k of ["top", "home", "bottom"]) {
-    const chars = [...rows[k]];
-    while (chars.length > start(k) + 10 && main.has(chars[chars.length - 1])) chars.pop();
-    rows[k] = chars.join("");
+/** the keys of one variant, its includes first: xkb key name -> the characters of its levels (plain, Shift, AltGr, AltGr and Shift) */
+function xkbKeys(file, variant = "basic") {
+  const text = readFileSync(`${folder}/xkb-${file}`, "utf8").replace(/\/\/.*/g, "");
+  const start = text.indexOf(`xkb_symbols "${variant}"`);
+  if (start < 0) throw new Error(`no variant ${variant} in ${file}`);
+  const keys = {};
+  for (const [, included, block, key, levels] of text.slice(start, text.indexOf("\n};", start)).matchAll(/include "(\w+)(?:\(([\w-]+)\))?"|key <(\w+)>\s*\{\s*\[([^\]]*)\]/g)) {
+    if (key) keys[LATIN_KEYS[key] ?? key] = levels.split(",").map((level) => character(level.trim()));
+    // the other includes only choose modifier keys
+    else if (["us", "latin", "ru"].includes(included)) Object.assign(keys, xkbKeys(included, block));
   }
-  // the key right of the top row (backslash on QWERTY) carries something else on a few layouts
-  if (!iso && backslash && backslash !== "\\" && !main.has(backslash)) rows.backslash = backslash;
-  return rows;
+  return keys;
 }
-function extras(d, rows, iso) {
-  const base = new Set(Object.values(rows).join(""));
-  // the plain backslash key of a flat board is drawn even when the rows do not list it
-  if (!iso && !rows.backslash) base.add("\\");
+/** the characters worth a hint under AltGr: ASCII marks, a few common ones, and what the Russian layouts keep there */
+const ON_ALTGR = /^(?:[!-/:-@[-`{-~€¬¦·№₴₽ʼ]|\p{Script=Cyrillic})$/u;
+/** a character on several AltGr keys gets the first of them, unless `prefer` names another one that has it too */
+function fromXkb(file, variant, { iso = false, prefer = {} } = {}) {
+  const keys = xkbKeys(file, variant);
+  const places = iso ? { ...XKB_ROWS, home: [...XKB_ROWS.home, "BKSL"], bottom: ["LSGT", ...XKB_ROWS.bottom] } : XKB_ROWS;
+  const rows = Object.fromEntries(Object.entries(places).map(([row, names]) => [row, names.map((name) => {
+    if (!keys[name]?.[0]) throw new Error(`${file}(${variant}): no character on <${name}>`);
+    return keys[name][0];
+  }).join("")]));
+  const backslash = iso ? undefined : keys.BKSL[0];
+  if (backslash && backslash !== "\\" && !Object.values(rows).join("").includes(backslash)) rows.backslash = backslash;
+  const drawnKeys = [...Object.values(places).flat(), ...(iso ? [] : ["BKSL"])].map((name) => keys[name]);
+  const base = new Set(drawnKeys.map(([plain]) => plain));
   const shifted = {}, altGraph = {}, altGraphShifted = {};
-  for (const [id, a] of Object.entries(d)) {
-    if (id === "Space" || (id === "IntlBackslash" && !iso) || !base.has(ch(a[0]))) continue;
-    const b = ch(a[0]);
-    if (typeof a[1] === "string" && a[1] !== b.toUpperCase() && a[1] !== b && !base.has(a[1]) && !(a[1] in shifted)) shifted[a[1]] = b;
-    if (typeof a[2] === "string" && !base.has(a[2]) && !(a[2] in shifted) && !(a[2] in altGraph)) altGraph[a[2]] = b;
-    if (typeof a[3] === "string" && !base.has(a[3]) && !(a[3] in shifted) && !(a[3] in altGraphShifted)) altGraphShifted[a[3]] = b;
-  }
-  return { shifted, altGraph, altGraphShifted };
-}
-const obj = (o) => "{ " + Object.entries(o).map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(", ") + " }";
-const R = (r) => `{ digits: ${JSON.stringify(r.digits)}, top: ${JSON.stringify(r.top)}, home: ${JSON.stringify(r.home)}, bottom: ${JSON.stringify(r.bottom)}${r.backslash ? `, backslash: ${JSON.stringify(r.backslash)}` : ""} }`;
-const skipped = [];
-let body = "";
-function emit(lang, id, name, group, file, opts = {}) {
-  try {
-    const iso = !!opts.iso;
-    const d = parse(file);
-    const rows = rowsOf(d, iso);
-    const ex = extras(d, rows, iso);
-    const flat = opts.flatFile ? rowsOf(parse(opts.flatFile), false) : null;
-    for (const r of [rows, flat].filter(Boolean)) {
-      const all = Object.values(r).join("") + Object.keys(ex.altGraph).join("") + Object.keys(ex.shifted).join("");
-      const missing = [...ALPHABET[lang]].filter((c) => !all.includes(c));
-      if (missing.length) throw new Error("letters not on the main block: " + missing.join(""));
+  for (const [plain, shift] of drawnKeys) if (shift && shift !== plain.toUpperCase() && !base.has(shift)) shifted[shift] ??= plain;
+  const under = (level, into) => {
+    for (const key of drawnKeys) {
+      const char = key[level];
+      if (!char || !ON_ALTGR.test(char) || base.has(char) || char in shifted || (into !== altGraph && char in altGraph)) continue;
+      if (!(char in into) || prefer[char] === key[0]) into[char] = key[0];
     }
-    let s = `  ${JSON.stringify(id)}: { lang: ${JSON.stringify(lang)}, name: ${JSON.stringify(name)}, group: ${JSON.stringify(group)}${iso ? ", iso: true" : ""}, rows: ${R(rows)}`;
-    if (flat) s += `, flatRows: ${R(flat)}`;
-    s += `, home: ${JSON.stringify([ch(d.KeyF[0]), ch(d.KeyJ[0])])}`;
-    if (Object.keys(ex.shifted).length) s += `, shifted: ${obj(ex.shifted)}`;
-    if (Object.keys(ex.altGraph).length) s += `, altGraph: ${obj(ex.altGraph)}`;
-    if (Object.keys(ex.altGraphShifted).length) s += `, altGraphShifted: ${obj(ex.altGraphShifted)}`;
-    if (opts.angle) s += `, angle: true`;
-    body += s + " },\n";
-  } catch (e) { skipped.push(`${id}: ${e.message}`); }
+  };
+  under(2, altGraph);
+  under(3, altGraphShifted);
+  return { rows, shifted, altGraph, altGraphShifted, home: [keys.AC04[0], keys.AC07[0]] };
 }
-// popular: the alternative layouts with a real user base; more: enthusiast designs
-emit("en", "uk", "English (UK)", "popular", "en_uk", { iso: true });
-emit("en", "dvorak", "Dvorak", "popular", "en_dvorak");
-emit("en", "colemak", "Colemak", "popular", "en_colemak");
-emit("en", "colemak-dh", "Colemak-DH", "popular", "en_colemak_dh_ansi", { flatFile: "en_colemak_dh_matrix", angle: true });
-emit("en", "workman", "Workman", "popular", "en_workman");
-emit("en", "dvorak-prog", "Dvorak (Programmers)", "more", "en_dvorak_prog");
-emit("en", "norman", "Norman", "more", "en_norman");
-emit("en", "canary", "Canary", "more", "en_canary", { flatFile: "en_canary_matrix", angle: true });
-emit("en", "graphite", "Graphite", "more", "en_graphite");
-emit("en", "gallium", "Gallium", "more", "en_gallium", { flatFile: "en_gallium_matrix" });
-emit("en", "gallium-nl", "Gallium-NL", "more", "en_gallium_nl");
-emit("en", "sturdy", "Sturdy", "more", "en_sturdy");
-emit("en", "engram", "Engram", "more", "en_engram");
-emit("en", "nerps", "Nerps", "more", "en_nerps", { flatFile: "en_nerps_matrix", angle: true });
-emit("en", "hands-down-neu", "Hands Down Neu", "more", "en_hands_down_neu");
-emit("en", "hands-down-promethium", "Hands Down Promethium", "more", "en_hands_down_promethium");
-emit("en", "enthium", "Enthium", "more", "en_enthium_v14");
-emit("en", "night", "Night", "more", "en_night_matrix");
-emit("en", "mtgap", "MTGAP", "more", "en_mtgap");
-emit("en", "aptv3", "APTv3", "more", "en_aptv3");
-emit("en", "focal", "Focal", "more", "en_focal");
-emit("ru", "statica", "Statica 3x5", "more", "ru_statica_3x5");
-emit("ru", "phonetic", "Phonetic (YaWERTY)", "popular", parseXkb(XKB_RU, "phonetic"));
-emit("ru", "diktor", "Diktor", "more", parseXkb(XKB_RU, "diktor"));
-emit("ru", "rulemak", "Rulemak", "more", parseXkb(XKB_RU, "rulemak"));
-emit("es", "latam", "Latin American", "popular", "es_mx", { iso: true });
-emit("es", "es-dvorak", "Dvorak", "more", "es_dvorak", { iso: true });
-emit("es", "latam-dvorak", "Dvorak (Latin American)", "more", "es_latam_dvorak", { iso: true });
-const out = `/**
+
+/** the UK layout of Windows also has the vowels with an acute under AltGr (KBDUK, Microsoft's page of the layout); xkeyboard-config leaves them out */
+function withAcutes(layout) {
+  const pairs = [["á", "a"], ["é", "e"], ["í", "i"], ["ó", "o"], ["ú", "u"]];
+  return {
+    ...layout,
+    altGraph: { ...layout.altGraph, ...Object.fromEntries(pairs) },
+    altGraphShifted: { ...layout.altGraphShifted, ...Object.fromEntries(pairs.map(([vowel, key]) => [vowel.toUpperCase(), key])) },
+  };
+}
+
+// ---- from the authors ----
+
+const US_DIGITS = "`1234567890-=";
+/** rows typed in by hand; Shift pairs that are not those of US QWERTY are given as character: key */
+function byHand({ digits = US_DIGITS, top, home, bottom, backslash }, shift = {}, altGraph = {}) {
+  const rows = { digits, top, home, bottom, ...(backslash && { backslash }) };
+  const all = [...digits, ...top, ...(backslash ?? "\\"), ...home, ...bottom];
+  const own = new Set(Object.values(shift));
+  const shifted = { ...shift };
+  for (const key of all) {
+    const mark = US_SHIFT[key];
+    if (mark && !own.has(key) && !all.includes(mark)) shifted[mark] ??= key;
+  }
+  const altGraphShifted = Object.fromEntries(Object.entries(altGraph).map(([char, key]) => [char.toUpperCase(), key]));
+  return { rows, shifted, altGraph, altGraphShifted, home: [home[3], home[6]] };
+}
+
+// popular: an alternative with a real user base; more: an enthusiast design. `flat`: the rows on a flat board, when they differ.
+const LAYOUTS = [
+  { id: "uk", lang: "en", name: "English (UK)", group: "popular", iso: true, ...withAcutes(fromXkb("gb", "basic", { iso: true })) },
+  { id: "dvorak", lang: "en", name: "Dvorak", group: "popular", ...fromXkb("us", "dvorak") },
+  { id: "colemak", lang: "en", name: "Colemak", group: "popular", ...fromXkb("us", "colemak") },
+  { id: "colemak-dh", lang: "en", name: "Colemak-DH", group: "popular", ...fromXkb("us", "colemak_dh"), flat: fromXkb("us", "colemak_dh_ortho").rows, angle: true },
+  { id: "workman", lang: "en", name: "Workman", group: "popular", ...fromXkb("us", "workman") },
+  { id: "dvorak-prog", lang: "en", name: "Dvorak (Programmers)", group: "more", ...fromXkb("us", "dvp") },
+  { id: "norman", lang: "en", name: "Norman", group: "more", ...fromXkb("us", "norman") },
+  {
+    // the author leaves the place of ; [ ] open on a flat board
+    id: "canary", lang: "en", name: "Canary", group: "more", source: "Apsu and others, https://github.com/Apsu/Canary (MIT)", angle: true,
+    ...byHand({ top: "wlypkzxou;[]", home: "crstbfneia'", bottom: "jvdgqmh/,." }),
+    flat: { digits: US_DIGITS, top: "wlypbzfou'[]", home: "crstgmneia;", bottom: "qjvdkxh/,." },
+  },
+  {
+    id: "graphite", lang: "en", name: "Graphite", group: "more", source: "rdavison, https://github.com/rdavison/graphite-layout (MIT)",
+    ...byHand({ digits: "`1234567890[]", top: "bldwz'fouj;=", home: "nrtsgyhaei,", bottom: "qxmcvkp.-/" }, { _: "'", "?": ",", '"': "-", "<": "/" }),
+  },
+  {
+    // Rowstag, and Colstag on a flat board
+    id: "gallium", lang: "en", name: "Gallium", group: "more", source: "GalileoBlues, https://github.com/GalileoBlues/Gallium (no licence stated)",
+    ...byHand({ top: "bldcvjfou,[]", home: "nrtsgyhaei/", bottom: "xqmwzkp';." }),
+    flat: { digits: US_DIGITS, top: "bldcvjyou,[]", home: "nrtsgphaei/", bottom: "xqmwzkf';." },
+  },
+  {
+    id: "gallium-nl", lang: "en", name: "Gallium-NL", group: "more", source: "Ririshi, https://gist.github.com/Ririshi/32a0b11b96ba07a224dcfe90f1da9a93 (no licence stated)",
+    ...byHand({ top: "bldcvypuo,[]", home: "nrtswfheai/", bottom: "xqmgjzk';." }),
+  },
+  {
+    // the author places only the letter block; round it the keys of US QWERTY, with / on the key the apostrophe left
+    id: "sturdy", lang: "en", name: "Sturdy", group: "more", source: "Oxey, https://oxey.dev/layouts/sturdy (no licence stated)",
+    ...byHand({ top: "vmlcpqfouj[]", home: "strdy.naei/", bottom: "zkxgwbh';," }),
+  },
+  {
+    // version 2.0; the author's newer Engram-en (2025) is another arrangement
+    id: "engram", lang: "en", name: "Engram", group: "more", source: "Arno Klein, https://github.com/binarybottle/engram-2021 (MIT)",
+    ...byHand({ digits: "[1234567890]/", top: "byou'\"ldwvz#", home: "ciea,.htsnq", bottom: "gxjk-?rmfp", backslash: "@" }, {
+      "|": "1", "=": "2", "~": "3", "+": "4", "<": "5", ">": "6", "^": "7", "&": "8", "%": "9", "*": "0", "\\": "/", "(": "'", ")": '"', $: "#", "`": "@", ";": ",", ":": ".", "!": "?",
+    }),
+  },
+  {
+    // the rows of the picture "Nerps made by Smudge" in the Gallium repository, as they are on a flat board; with the angle mod on a staggered one
+    id: "nerps", lang: "en", name: "Nerps", group: "more", source: "Smudge, picture in https://github.com/GalileoBlues/Gallium (no licence stated)", angle: true,
+    ...byHand({ top: "xldpvzkou;[]", home: "nrtsgyheia/", bottom: "jmcwqbf',." }),
+    flat: { digits: US_DIGITS, top: "xldpvzkou;[]", home: "nrtsgyheia/", bottom: "qjmcwbf',." },
+  },
+  {
+    // the author places the letter block with j and z; [ ] after the digits and ; right of the top row are our choice: their own keys are taken
+    id: "hands-down-neu", lang: "en", name: "Hands Down Neu", group: "more", source: "Alan Reiser, https://sites.google.com/alanreiser.com/handsdown/home/hands-down-neu (no licence stated)",
+    ...byHand({ digits: "`1234567890[]", top: "wfmpv/.q\"'z", home: "rsntb,aeihj", bottom: "xcldg-uoyk", backslash: ";" }),
+  },
+  {
+    // "optimized for the main 30 keys of a standard keyboard"
+    id: "mtgap", lang: "en", name: "MTGAP", group: "more", source: "Michael Dickens, https://mathematicalmulticore.wordpress.com/the-keyboard-layout-project/ (no licence stated)",
+    ...byHand({ top: "ypoujkdlcw[]", home: "inea,mhtsr'", bottom: "qz/.:bfgvx" }, { ";": ",", "<": "/", ">": ".", "?": ":" }),
+  },
+  {
+    id: "aptv3", lang: "en", name: "APTv3", group: "more", source: "Apsu, https://github.com/Apsu/APT (CC0-1.0)",
+    ...byHand({ top: "wgdfbqluoy[]", home: "rsthkjneai;", bottom: "xcmpvz,.'/" }),
+  },
+  {
+    id: "focal", lang: "en", name: "Focal", group: "more", source: "Keyhabit, https://github.com/Keyhabit/Focal-keyboard-layout (no licence stated)",
+    ...byHand({ top: "vlhgkqfouj[]", home: "srntbycaei/", bottom: "zxmdp'w.;," }),
+  },
+  {
+    // the author gives the 3x5 blocks, the full stop beside them and the letters under AltGr; the digit row and , . after х are our choice
+    id: "statica", lang: "ru", name: "Statica 3x5", group: "more", source: "ShyPsy, https://github.com/ShyPsy/statica-3x5 (no licence stated)",
+    ...byHand({ digits: "\"1234567890-=", top: "ьуажюгбрлх,.", home: "иеокямтснз.", bottom: "фэыпйдвчшц" }, { "'": '"', "?": "7", ";": ",", ":": "." }, { ъ: "ь", ё: "е", щ: "ш" }),
+  },
+  { id: "phonetic", lang: "ru", name: "Phonetic (YaWERTY)", group: "popular", ...fromXkb("ru", "phonetic") },
+  { id: "diktor", lang: "ru", name: "Diktor", group: "more", ...fromXkb("ru", "diktor") },
+  { id: "rulemak", lang: "ru", name: "Rulemak", group: "more", ...fromXkb("ru", "rulemak") },
+  { id: "latam", lang: "es", name: "Latin American", group: "popular", iso: true, ...fromXkb("latam", "basic", { iso: true, prefer: { "@": "q", "~": "+" } }) },
+  { id: "es-dvorak", lang: "es", name: "Dvorak", group: "more", iso: true, ...fromXkb("es", "dvorak", { iso: true }) },
+  { id: "latam-dvorak", lang: "es", name: "Dvorak (Latin American)", group: "more", iso: true, ...fromXkb("latam", "dvorak", { iso: true, prefer: { "¬": "6" } }) },
+];
+
+// ---- the file ----
+
+const record = (map) => `{ ${Object.entries(map).map(([char, key]) => `${JSON.stringify(char)}: ${JSON.stringify(key)}`).join(", ")} }`;
+const rowsText = (rows) => `{ ${["digits", "top", "home", "bottom", "backslash"].filter((row) => rows[row]).map((row) => `${row}: ${JSON.stringify(rows[row])}`).join(", ")} }`;
+const lines = LAYOUTS.map((layout) => {
+  for (const rows of [layout.rows, layout.flat].filter(Boolean)) {
+    const chars = [...Object.values(rows), ...Object.keys(layout.shifted), ...Object.keys(layout.altGraph)].join("");
+    const missing = [...ALPHABET[layout.lang]].filter((letter) => !chars.includes(letter));
+    if (missing.length) throw new Error(`${layout.id}: no key for ${missing.join("")}`);
+  }
+  const fields = [
+    `lang: ${JSON.stringify(layout.lang)}`, `name: ${JSON.stringify(layout.name)}`, `group: ${JSON.stringify(layout.group)}`,
+    layout.iso && "iso: true", `rows: ${rowsText(layout.rows)}`, layout.flat && `flatRows: ${rowsText(layout.flat)}`, `home: ${JSON.stringify(layout.home)}`,
+    ...["shifted", "altGraph", "altGraphShifted"].map((level) => Object.keys(layout[level]).length > 0 && `${level}: ${record(layout[level])}`),
+    layout.angle && "angle: true",
+  ];
+  return `  ${JSON.stringify(layout.id)}: { ${fields.filter(Boolean).join(", ")} },\n`;
+});
+writeFileSync(OUT, `/**
  * Alternative letter layouts for the on-screen keyboard. Generated by scripts/keyboard-layouts.mjs, do not edit by hand.
- * Each layout is flattened from upstream per-key tables (commit ${SHA}) or, for the Phonetic, Diktor and Rulemak Russian layouts, from
- * xkeyboard-config's symbols/ru (commit ${XKB_SHA}) into the four rows the keyboard drawing uses; sources and licences are in
- * THIRD_PARTY_NOTICES.md.
+ * The layouts of the system come from xkeyboard-config (revision ${XKB_REVISION}), the others from what their
+ * authors publish; the sources are named in that script and in THIRD_PARTY_NOTICES.md.
  * A layout only changes the drawing and the finger hints; the lessons, the progress and the statistics do not depend on it.
  */
-export interface LetterRows { digits: string; top: string; home: string; bottom: string; backslash?: string }
-export interface LetterLayout {
+interface LetterRows { digits: string; top: string; home: string; bottom: string; backslash?: string }
+interface LetterLayout {
   lang: "en" | "ru" | "es";
   /** the layout's own name, a proper noun; the settings translate it under settings.layout_<id> */
   name: string;
@@ -170,11 +244,6 @@ export interface LetterLayout {
   angle?: true;
 }
 export const LETTER_LAYOUTS: Readonly<Record<string, LetterLayout>> = {
-${body}};
-`;
-writeFileSync(OUT, out);
-// layouts known to be left out (letters on thumb keys); any other skip is an error
-const EXPECTED_SKIPS = ["hands-down-promethium", "enthium", "night"];
-console.log("skipped:\n" + skipped.join("\n"));
-const surprise = skipped.filter((line) => !EXPECTED_SKIPS.includes(line.split(":")[0]));
-if (surprise.length) { console.error("unexpected skips:\n" + surprise.join("\n")); process.exit(1); }
+${lines.join("")}};
+`);
+console.log(`${lines.length} layouts written`);

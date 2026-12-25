@@ -1,6 +1,6 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
-import en from "./locales/en";
+import en from "virtual:typeguru-locale/en";
 import { chatSurvey } from "./locales/chatSurvey";
 import { pathLanguage } from "../seo/site";
 
@@ -20,10 +20,10 @@ type Language = (typeof LANGUAGES)[number]["code"];
 
 // English is bundled (it is also the fallback); every other language is its own file, fetched only when it is used
 const LOADERS: Record<Exclude<Language, "en">, () => Promise<{ default: object }>> = {
-  ru: () => import("./locales/ru"),
-  zh: () => import("./locales/zh"),
-  es: () => import("./locales/es"),
-  hi: () => import("./locales/hi"),
+  ru: () => import("virtual:typeguru-locale/ru"),
+  zh: () => import("virtual:typeguru-locale/zh"),
+  es: () => import("virtual:typeguru-locale/es"),
+  hi: () => import("virtual:typeguru-locale/hi"),
 };
 
 const STORAGE_KEY = "tg_lang";

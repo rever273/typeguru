@@ -1316,6 +1316,26 @@ describe("Top: the builders table", () => {
     expect(r.body.mySeed).toBe("a".repeat(24));
   });
 
+  it("gives a builder outside the first hundred its own row with its real place", async () => {
+    const clock = start();
+    const kept = new Map<string, string>();
+    const app = makeApp(clock, { topCache: { get: async (k) => kept.get(k) ?? null, put: async (k, v) => void kept.set(k, v) } });
+    const a = await player(app, clock, "a@example.test", 100);
+    await onBoard(a.id, "a".repeat(24));
+    expect((await build(app, clock, a, 0, 0, 0, "grass")).status).toBe(201);
+    await db.batch(Array.from({ length: 104 }, (_, i) => [
+      db.prepare("INSERT INTO owners(id, kind, created_at, last_seen_at) VALUES (?1, 'guest', 't', 't')").bind(`b${i}`),
+      db.prepare("INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at) VALUES (?1, ?2, 500, 'x', ?3, 'x')").bind(`b${i}`, `g${i.toString(16).padStart(24, "0")}`, i < 2 ? 1 : 0),
+      db.prepare("INSERT INTO world_wallet(owner_id, built, updated_at) VALUES (?1, ?2, 't')").bind(`b${i}`, 10 + i),
+    ]).flat());
+    // cold, then from the cache; the two hidden builders do not count
+    for (let i = 0; i < 2; i++) {
+      const r = await board(app, a.jar);
+      expect(r.body.rows).toHaveLength(100);
+      expect(r.body.me).toMatchObject({ rank: 103, blocks: 1 });
+    }
+  });
+
   it("leaves out hidden people and people without blocks, and answers a guest too", async () => {
     const clock = start();
     const app = makeApp(clock, { topCache: { get: async () => null, put: async () => {} } });

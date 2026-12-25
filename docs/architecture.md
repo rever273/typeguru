@@ -13,12 +13,12 @@ browser (React, Vite)  --/api/v1/*-->  Worker (Hono)  -->  D1 (SQLite)
 
 | Folder | What it is |
 | --- | --- |
-| `packages/core` | Pure TypeScript: the letter model and phonetic word generator, guided lessons (which keys are open, which is focused), speed and accuracy statistics, regression forecast, XP and levels. No `node:*`, no database, no HTTP; chance and time are passed in, so results are reproducible. |
-| `packages/contracts` | Zod schemas and types of every request and response. The Worker validates with them; the web app only uses the types. |
-| `apps/worker` | The Worker: Hono routes, the guest cookie, D1 queries (`src/store.ts`), the bundled lesson data. |
+| `packages/core` | Pure TypeScript: the generator of made-up words, guided lessons (which keys are open, which is focused), speed and accuracy statistics, forecasts, XP and levels. No `node:*`, no database, no HTTP; chance and time are passed in, so results are reproducible. |
+| `packages/contracts` | Zod schemas and types of every request and response, one module per subject (`keys`, `settings`, `statistics`, `typingTest`, `top`, `chat`, `world` ...) behind `src/index.ts`. The Worker validates with them; the web app only uses the types. |
+| `apps/worker` | The Worker: Hono routes, the guest cookie, D1 queries (`src/store.ts`), the bundled lesson data. See *Worker code map*. |
 | `apps/web` | React 19 + Vite: Practice (Key Builder), Test, Statistics, Top, Chat, Settings, TypeWorld (Three.js, its own bundle). Plain CSS and one SVG chart component. See *Web code map*. |
 | `migrations` | D1 migrations, numbered in order. |
-| `content/typing` | The letter models, blacklists and word lists. |
+| `content/typing` | The word lists (`words-*.txt`) and the data of made-up words cut from them (`pieces-*.txt`, see "Made-up words"). |
 
 ## Request flow of a lesson
 
@@ -33,19 +33,57 @@ browser (React, Vite)  --/api/v1/*-->  Worker (Hono)  -->  D1 (SQLite)
    completion of the same lesson a replay: the stored report of the owner's latest lesson, no second XP.
 4. The report (new keys, next-key progress, forecast) comes from the state; the statistics from the state plus the latest lessons.
 
-Per-key lesson speeds appear in reports and the statistics grid when the mean interval is 40–12,000 ms, the same range used by
+Per-key lesson speeds appear in reports and the statistics grid when the mean interval is 40–3,000 ms, the same range used by
 progression. Raw timing facts and press counts are retained. The Worker logs completion failures with a request reference, phase,
 HTTP status and error code. An unsuccessful D1 write can be tried again while the lesson is active.
 
 ## Opening letters
 
-The guided progression rule `keys-guided-v6` requires each open key to have a valid timed sample from at least one lesson when 6–8 keys are open, two lessons when 9–10 are open, and three lessons from 11 open keys onward. Every open key's current smoothed speed must also meet the speed target and the combined accuracy requirement must pass. Previously opened keys remain open; a key whose current speed falls can again become the focus. The rule interprets existing aggregates without rebuilding or clearing saved reports. Reports saved before v6 are identified as historical instead of showing an unlocking decision made under the old rule. Existing lesson records and XP ledger entries retain their versions and values.
+Rules `typeguru-keys-v11` (D252), code in `packages/core/src/guided/`. Every rule has examples that can be checked by hand in `packages/core/test/keyBuilder.test.ts`.
 
-**Focus** (`keys-guided-v8`). A letter opened by progress (past the first six) is the focus for its first three timed lessons. Otherwise the focus is the open key with the lowest score: 80% its speed against the target (capped at the target), 20% its error rate allowing for chance (the lower Wilson bound, the figure the accuracy rules use), so one slip on a rarely met key does not take the focus. Three words in four of a lesson contain the focused letter; the others are drawn from the open letters only. Replays of recorded v4 lessons keep the older focus and text.
+**When a letter opens.** The first six letters are open from the start. The next one opens when every open key types at the target speed, every open key has
+enough timed lessons (one while 6-8 keys are open, two with 9-10, three from 11), and the keyboard as a whole is accurate enough. A letter that has ever been
+open stays open, also under a higher target; a key that slows down can come into focus again.
 
-**Key speed** (`keys-guided-v9`). A key's speed is the mean time of its latest clean presses (correct, with no wrong key before them, pauses over 3 s not timed): the newest 100 count in full, the 100 before them weigh 0.9 for each lesson they are older than the newest of them. Each press counts once whatever lesson it was in, so this is characters per minute for one key: a rarely met key is shown as fast as it is typed, and one hesitation moves the key by its share of the presses. A lesson reports only the mean of a key's clean presses, so each of them counts as that mean. Before 100 presses the speed is the plain mean of all of them. Replays of recorded v4 lessons keep the older per-lesson smoothing. The XP shown while the state is rebuilt is the ledger's total.
+**The latest presses.** Speed and errors are taken over the latest presses, each counted once whatever lesson it was in: the newest part in full, the part before
+it a tenth less for every lesson it is older, anything older not at all.
+
+| Figure | Presses | In full | Fading |
+| --- | --- | --- | --- |
+| a key's speed | its clean presses (correct, no wrong key before them, pauses over 3 s not timed) | 100 | 100 |
+| a key's errors | all its presses | 100 | 100 |
+| the errors of the keyboard | those of all letters together (some 125 a lesson) | 1000 | 1000 |
+
+So a letter met once in a lesson and one met thirty times are judged alike, and one slow or wrong press moves a figure by its share of the presses. A lesson
+reports a key's mean time and its wrong presses, not each press, so its presses count as equal. The sizes for the keyboard come from simulated learners.
+
+**Errors and chance.** What is judged is the lower Wilson bound of the error rate over the presses behind it: an error rate that luck alone could give somebody
+within the limit does not hold a letter back. Only the errors of the keyboard decide about the next letter; a key's own errors count for the focus and are shown.
+
+**Focus.** A letter opened by progress (past the first six) is in focus for its first three timed lessons. Otherwise it is the open key with the lowest score: 80% its
+speed against the target (capped at the target), 20% its errors, allowing for chance. Three words in four of a lesson contain the letter in focus; the others are
+drawn from the open letters only. With every letter open the keys are judged against the goal speed, and a key that is often wrong comes into focus for that alone.
+
+**Capitals, marks and numbers** (`textExtras.ts`) replace or dress words by the shares in the settings. A punctuation mark is weighed by how often the books of the
+Test mode have it in that language (`private/scripts/count-marks.mjs`): the square root of the count in 1000 words, at least 1, so a comma comes four times as often
+as a semicolon in English and not fifteen times. The other symbols are together about one mark in six. In Spanish a word that asks or exclaims has both signs: `¿casa?`, `¡casa!`.
+
+Lessons keep the version of the rules they were made by; saved reports, XP and levels are not touched by a new version, only the derived state is made again.
 
 **Speed of a lesson and of a test.** A lesson's time is its active time: intervals over 3 s between keys are pauses and are left out. A test (D134) counts every moment from its first key to its last, pauses included, as typing tests do.
+
+## Made-up words
+
+`packages/core/src/pseudoWords.ts` (D250). A made-up word is a chain of three-letter pieces of real words that share two letters: one that starts words,
+any number that stand inside, one that ends them. A piece counts when at least 0.02% of the words of the list have it in that place, so every start, ending,
+letter pair and doubled letter is a usual one. For the open letters, the focus and the length (3 to 8) the weights of all ways to finish a word are summed from
+its end backwards; the draw follows them, never meets a dead end, and knows at once when there is no word (Spanish `k` and `w`: the lesson then takes real words).
+A drawn word is refused when it is real (the word list, or the hashed filter made of large dictionaries), rude, hard to read, or a common word with two
+letters swapped. `text.ts` mixes them with real words: at most 35% of a text when the learner has not chosen a share, and never the same made-up word twice.
+Pairs the learner is slow at or often gets wrong (`weakPairs.ts`, from the totals in `owner_state.pairs_json`, a column of the row that `start` reads anyway)
+come up to three times as often. Offline practice has no such totals and follows the language alone.
+
+The data, `content/typing/pieces-*.txt`, is built by `scripts/build-pieces.ts` and has to be built again after a change of a word list or of the rude roots.
 
 ## Data model
 
@@ -58,7 +96,7 @@ cookie, never from a URL or a body, so one guest cannot read or complete another
 | `owner_settings` | one JSON row of typing settings per owner |
 | `key_lessons` | one row per lesson: status, target speed, open keys, counters and per-letter and letter-pair facts; v1 JSON arrays and v2 JSON strings are readable. Issued text is retained while active and cleared when finished. |
 | `xp_events` | append-only XP ledger, one row per completed lesson |
-| `owner_state` | **derived**, one row per owner: what the reducers have folded from the finished lessons (per-key smoothed speed and error sums, the latest samples, forecast ring, letter-pair totals, counters, XP total, bests) and the report of the latest lesson |
+| `owner_state` | **derived**, one row per owner: what the reducers have folded from the finished lessons (per-key speed and errors with the latest lessons they are taken from, the errors of the keyboard, the latest samples, forecast ring, letter-pair totals, counters, XP total, bests) and the report of the latest lesson |
 | `owner_daily` | **derived**, one row per owner and day: lessons, active time, characters, speed and accuracy sums, most open keys |
 
 Finished lessons never change and are never deleted (triggers); they and the XP ledger are the source of truth.
@@ -76,8 +114,8 @@ is completed. Reading the history from rows (tests, tools) is the same reducer f
   aborts the whole batch if somebody else changed it first. An interrupted lesson is counted by a trigger in the same transaction.
 - **Rebuild.** The state has a format version and a rules version. If the row is missing or either differs, the Worker replays the raw
   lessons through the same reducer in pages of 200 (one page per request, the position is kept in the row). Practice keeps working from
-  what has been folded so far, and the statistics say `rebuilding: true`. Changing a rule therefore costs one replay per active owner,
-  never a request that scans a history. Merging guests into accounts will use the same rebuild on the merged lessons.
+  what has been folded so far, with every letter that was open before (they are carried over first), and the statistics say `rebuilding: true`. Changing a rule therefore costs one replay per active owner,
+  never a request that scans a history. Merging guests into accounts uses the same rebuild on the merged lessons.
 - **Indexes.** Finished lessons of an owner in time order are one partial index; the XP total lives in the state (the ledger keeps its
   `UNIQUE(lesson_id)`), so a lesson writes few index entries.
 
@@ -131,7 +169,8 @@ Tables come from `migrations/0003_auth.sql`.
   under a pseudonym. Speed and Accuracy are for registered accounts. Each board uses an indexed top-100 query. Column sorting reorders
   the returned rows in the browser and keeps their official ranks. The Top rules version triggers a lazy replay of existing results
   when the owner next uses a route that resolves their state.
-- **Reading and privacy.** `GET /api/v1/top?board=level|speed|accuracy` reads one shared D1 cache epoch before using its data centre's 60-second cached board. Migrations 0010–0011 change the epoch atomically when a ranked account’s name, country visibility or country changes, or when a ranked account/profile or leaderboard row is removed, invalidating every data centre's cached board on its next request. A cached guest request reads one D1 row; a signed-in account outside the top also reads its own row. Results and ranking changes may remain cached for up to 60 seconds. Public rows contain an avatar seed, never an id or e-mail; external responses are `no-store`. On rollback, deploy a Worker that does not use the epoch first, then roll back migrations 0011 and 0010 and wait at least 60 seconds before reapplying it, so old versioned cache entries expire.
+- **Top since D246 (migration 0068).** Three tabs. `GET /api/v1/top/practice?lang=&hideGuests=1` reads `leaderboard_practice` (per person one row a layout and one, `lang = ''`, over all; guests included; written in the lesson's batch and by a rebuild, removed with the Level row by its foreign key) and returns everybody among the first 100 by XP, time, speed or accuracy with their places, so the page orders without a request. `GET /api/v1/top/test?lang=` does the same for `leaderboard_tests` (accounts; best test per layout, kind and group). `/top/builders` as before. The caller's own row comes with its counted place when it is outside the first 100 (amends D93). At most two D1 trips plus the session. What follows about the `level|speed|accuracy` boards is history, except the epoch, the cache and the privacy rules; `leaderboard_lang` still serves the home plaque.
+- **Reading and privacy.** (The boards themselves changed with D246, see the entry above.) Every board reads one shared D1 cache epoch before using its data centre's 60-second cached board. Migrations 0010–0011 change the epoch atomically when a ranked account’s name, country visibility or country changes, or when a ranked account/profile or leaderboard row is removed, invalidating every data centre's cached board on its next request. A cached guest request reads one D1 row; a signed-in account outside the top also reads its own row. Results and ranking changes may remain cached for up to 60 seconds. Public rows contain an avatar seed, never an id or e-mail; external responses are `no-store`. On rollback, deploy a Worker that does not use the epoch first, then roll back migrations 0011 and 0010 and wait at least 60 seconds before reapplying it, so old versioned cache entries expire.
 - **Profile.** `user_profile` holds the country of the latest sign-in (Cloudflare's `request.cf.country`) and the "Show my country in Top" switch.
   Avatars are either a Google-hosted image URL, a JPEG resized in the browser and validated by the Worker (up to 128x128 and 24,000 encoded characters), or a browser-generated DiceBear Clay fallback. Only an account session may change its image. Removing the image opts out of automatic Google pictures until the user uploads another. Public images are addressed by the existing opaque avatar seed; migration 0015 adds its indexed lookup and a Top cache invalidation trigger. Chat batches seed lookups, then loads only existing images. Images stop being served when deletion begins and are deleted with the user; browsers may keep a fetched picture for up to 10 minutes (`Cache-Control: public, max-age=600`, so that pages of avatars do not spend the Workers request quota). Uploads must be sequential, single-scan JPEG. A moderator can remove somebody's picture (`POST /api/v1/moderation/avatar/remove` with the public seed; the role is read from the database, staff cannot be targeted, the action is in the chat's moderation log); the person may upload another. Google-hosted pictures cause viewers' browsers to contact Google. Avatar writes are limited to 20 per account per hour; storage and request costs must be monitored on D1 Free. Rollback: deploy a Worker that does not require the new profile columns, then remove the trigger, index and columns as documented in the migration; existing user.image values must be cleared or explicitly handled by the older code.
 - **Deploy.** Migration `0006_top.sql` recreates `xp_events` (CHECK amount >= 0) and adds `leaderboard` and `user_profile`; the state format becomes 2,
@@ -157,22 +196,22 @@ Tables come from `migrations/0003_auth.sql`.
 
 - **Hono** is small, runs on Workers without a Node layer and has no cold-start cost worth measuring. Fastify (used by the original
   app) relies on Node internals.
-- **D1** is the database that fits the Cloudflare Free plan and gives asynchronous SQLite with batched atomic writes.
+- **D1** is the database that comes with the Cloudflare plan and gives asynchronous SQLite with batched atomic writes.
 - **`@cloudflare/vite-plugin`** runs Vite and the Worker (Miniflare with local D1) together, so development has the same single origin as
   production and the same Worker code.
 - **Derived state next to raw facts** instead of recomputing from the history: constant rows and CPU per request, and the raw lessons
   stay the only source of truth, so the state can be thrown away and rebuilt.
 - **Facts in the lesson row** instead of a row per key: a lesson has up to 26 letters and about a hundred letter pairs, so a row per
-  fact would multiply D1 reads and writes by tens (Free plan limits count rows).
+  fact would multiply D1 reads and writes by tens (the plan counts rows).
 - **Server-generated text**: the server knows what was issued, so it can refuse a completion that does not match it.
 
 ## Interface languages
 
-The page is translated with react-i18next: `apps/web/src/i18n/locales/{en,ru,zh,es}.ts`, bundled, English by default, the choice kept in the browser. `apps/web/test/i18n.test.ts` checks that every locale has the same keys, values and plural forms. The Worker answers in English; the page translates errors by their code (`i18n/errors.ts`). The text to type is always English.
+The page is translated with react-i18next: `apps/web/src/i18n/locales/{en,ru,zh,es,hi}.ts`, English bundled and the others fetched when chosen, English by default, the choice kept in the browser. `apps/web/test/i18n.test.ts` checks that every locale has the same keys, values and plural forms. The Worker answers in English; the page translates errors by their code (`i18n/errors.ts`). The text to type follows the typing layout, not the interface.
 
 ## What was left out on purpose
 
-Words/Meteor Rain, Finger Drills, Books, Dictation, translations, speech, daily goals and everything not about touch typing.
+Words/Meteor Rain, Finger Drills, Dictation, translations, speech and everything not about touch typing.
 Direct messages, other rooms, files, images and reactions in the chat.
 
 ## Deploy notes (state and rules versions)
@@ -194,6 +233,19 @@ English, Russian and Spanish (Spain). `key_lessons`, `owner_state`, `owner_daily
 training ID. The XP ledger and Level board are shared. A start uses the settings; completion uses the ID on the issued lesson
 or test. Migration 0027 widens the IDs without changing the existing records. See [adding a typing layout](typing-layouts.md).
 
+## Worker code map
+
+`apps/worker/src`; the order in which routes and middleware are registered is kept in `app.ts` and `world.ts`.
+
+| Area | Files |
+| --- | --- |
+| Assembly | `index.ts` (entry, cron), `app.ts` (`createApp`), `routes/middleware.ts`, `routes/appRequest.ts` (what the routes share) |
+| Practice and account routes | `routes/`: `lessonRoutes`, `lessonComplete` (the completion batch), `testRoutes`, `settingsRoutes`, `profileRoutes`, `statsRoutes`, `meRoutes`, `arrivalRoutes`, `adminRoutes`; `topRoutes.ts`, `chatRoutes.ts`, `authRoutes.ts` |
+| World, reading | `world.ts` (assembly), `world/worldMap` (chunks, tiles), `world/worldReads` (state, block, changes) |
+| World, changes | `world/worldEdits` (`act`: who, limits, idempotent outcome), `worldBuild`, `worldDestroy` (and undo), `worldLeave`, `worldRules` (refusal codes), `worldRemovalChecks` |
+| World, homes | `worldHomes.ts` with `world/worldHomeState`, `worldHomeStart`, `worldHomePlant`, `worldHomePublic` |
+| World, care and administrators | `worldCare.ts` with `world/worldRestore`, `worldSweep`; `world/worldAdmin`, `worldReports`, `worldPresence`, `worldAdminClear.ts` |
+
 ## Web code map
 
 Where to look first in `apps/web/src` (each file opens with a comment saying what it holds):
@@ -201,13 +253,19 @@ Where to look first in `apps/web/src` (each file opens with a comment saying wha
 | Area | Files |
 | --- | --- |
 | API client | `api.ts` (every request), `queue/` (results kept and resent when the network fails), `offline/` (lessons without a server) |
-| Key Builder | `pages/Practice.tsx` (the page), `pages/KeyBuilder.tsx` (the lesson: keystrokes, timing, the text), `pages/KeysResult.tsx` (the report after a lesson), `components/KeyChips.tsx`, `components/KeyMeters.tsx` |
-| Settings | `pages/Settings.tsx` (server-saved training settings), `pages/settings/SettingsDisplay.tsx` (display options kept in the browser), `pages/settings/AccountCard.tsx`, `pages/settings/controls.tsx` |
+| Key Builder, page | `pages/Practice.tsx` (start, language, results) with `pages/practice/`; `pages/KeyBuilder.tsx` (one lesson or test: sends the result, places the parts) |
+| Key Builder, lesson | `pages/lesson/`: `typingEngine.ts` (judging, timing, counters, pairs; no React), `useLessonKeys.ts` (the keyboard), `useLessonPause.ts`, `useFocusMode.ts`, `LessonText.tsx`, the bar (`LessonBarHead`, `PracticeTiles`, `TestTiles`) |
+| Reports | `pages/KeysResult.tsx` with `pages/report/` (next key, unlocks, figures); `pages/TypingTest.tsx` with `pages/test/` |
+| Drawn keyboard | `components/TypingKeyboard.tsx`, `drawnHands.tsx`, `keyboardMaps.tsx`, `keyboardParts.tsx`, `keyboardGeometry.ts`; also `KeyChips.tsx`, `KeyMeters.tsx` |
+| Settings | `pages/Settings.tsx`; in `pages/settings/`: `useSavedSettings.ts` (server-saved), `MainSettings`, `GoalSettings`, `SettingsDisplay` with `KeyboardSettings`, `TextSettings`, `WordStyleSettings` (kept in the browser), `AccountCard`, `DeleteAccount`, `controls` |
+| Chat | `pages/Chat.tsx`, `chat/useChatRoom.ts` (the connection and the messages), `chat/ChatRow.tsx` |
+| Styles | `styles/`, loaded in the order of the numbers, a later file wins. `05-typing.css`, `06-brand.css` and `08-world.css` only list their parts in `typing/`, `brand/` and `world/`; the order of the lists matters (`world/workspace.css` stays last). World styles load with its page |
 | Formatting, i18n | `format.ts` (times, day labels), `i18n/` (every interface text, five locales; TypeWorld texts in `i18n/locales/world/`) |
-| TypeWorld page | `world/WorldPage.tsx` (state, panels, wiring), `world/useWorldChanges.ts` (targeting, prices, preview, build/destroy queue, Undo), `world/worldPageConfig.ts` (storage keys, shared page types), `world/worldCamera.ts`, `world/WorldBar.tsx`, `world/WorldStatus.tsx`, `world/WorldViewTools.tsx`, `world/WorldCategories.tsx` |
-| TypeWorld rendering | `world/engine.ts` (the `WorldEngine` class; sections marked `// ---------- name ----------`), `world/shapes.ts` (block geometry: base shapes, cache, corners, animated parts) with `world/shapeSets/` (`builder.ts` and one file per theme: furniture, garden, wall pieces, wall decor, ancient, street, unique, achievements, rare), `world/textures.ts`, `world/sky.ts`, `world/water.ts`, `world/coast.ts`, `world/mergedParts.ts` (kinds with few pieces in a region joined in one mesh), `world/shapeSets/far.ts` (light forms of heavy pieces), `world/overview.ts` (far view), `world/growth.ts` (loaded blocks appear one by one), `world/viewChunks.ts` and `world/viewLoader.ts` (which chunks a view needs and when they are asked for) |
+| TypeWorld page | `world/WorldPage.tsx` puts the subjects together; each subject is a hook in `world/page/` (`useWorldEngine` start and wiring, `useWorldPointer` clicks, `useBlockInHand`, `usePalette`, `useOwnHome`, `usePlanting`, `useTryOnMap`, `useGuideProjects`, `useSharedLand`, `useWorldWallet` ...) with its small components (`WorldPalette`, `WorldNotice`, `WorldTip` ...). `world/useWorldChanges.ts` builds and destroys (queue, Undo) with `useChangeQuotes`, `useChangePreview`, `useChangeHistory`, `changeAnswers`. The windows are `world/World*.tsx`; storage keys and shared types in `world/worldPageConfig.ts` |
+| TypeWorld engine | `world/engine.ts` (`WorldEngine`: public calls, order of the parts, frame loop); its parts in `world/scene/`: `blockMap`, `blockLooks`, `blockMeshes`, `joinedMeshes`, `loadedChunks`, `farView` (blocks), `viewCamera`, `pointerInput`, `pickBlock`, `framePace`, `sunlight`, `seaSurface`, `cutaway` (view), `buildGhost`, `designGhosts`, `cellMarks`, `homeSites`, `homeSigns`, `monumentSite`, `nameBoards`, `pictures` (drawn on the map), `livingWorld`, `sightPlaces`, `clickEffects`, `placeSounds` (life and sound) |
+| TypeWorld looks | `world/shapes.ts` (geometry of a block, cache) with `world/shapeSets/` (`make` finds the form; one table per theme; `far` = light forms) and `world/animParts.ts`; `world/textures.ts` (entry) with `world/surfaces/` (`paint` = pattern to painter, painters by theme, `materials`, `layers`); shaders in `world/motions.ts`, `motionShader.ts`, `sky.ts`, `water.ts`; `coast.ts`, `mergedParts.ts`, `layeredParts.ts`, `overview.ts` (far view), `growth.ts`, `viewChunks.ts`, `viewLoader.ts` |
 | TypeWorld data | `world/sync.ts` (chunks and changes from the server), `world/guide.ts` and `world/homeFit.ts` (plans checked against loaded chunks), `world/ideas.ts`, `world/goals/` (daily task, project goal) |
-| TypeWorld life | `world/walkers.ts`, `world/streetLife.ts`, `world/ambient.ts`, `world/sealife.ts`, `world/interactions.ts`, `world/homeLife.ts`, `world/letterDrops.ts`, `world/albumBook.ts` |
+| TypeWorld life | `world/walkers.ts`, `world/streetLife.ts`, `world/ambient.ts` with `world/life/` (`walkways`, `walker`, `walkerFigures`, `roads`, `skySights`), `world/sealife.ts`, `world/kraken.ts`, `world/homeLife.ts`, `world/letterDrops.ts`, `world/albumBook.ts`; click reactions: `world/interactions.ts` with `world/interactionSets/` (build and step of each piece side by side) |
 
 ## TypeWorld (migration 0020)
 
@@ -217,7 +275,7 @@ A shared 3D building world on the second menu item (`/world`), loaded as its own
   its owner, by an upsert in the same atomic completion batch as the XP row, so a replay never pays twice. Guests earn too; their wallet
   and standing guest blocks join the account in the merge's final batch. Guests may place up to 15 paid blocks; undo restores a slot. Guest edits are rate limited and guests may remove only their own blocks. Protected homes and saved Ideas guides require sign-in. Lessons before `world_meta.activation_at` (the time 0020 was
   applied) pay nothing.
-- **Paid changes.** `POST /world/build` and `/world/destroy` validate the payload, price it from the catalog in `packages/core/src/world.ts`
+- **Paid changes.** `POST /world/build` and `/world/destroy` validate the payload, price it from the catalog in `packages/core/src/world/` (public side: `world.ts`)
   and make ONE insert into `world_actions`. Its BEFORE trigger checks every rule (balance, free cell, the first block at (0,0,0), new land
   touching land on a side, land under every block above sea level, contact with another block, no foundation removal under a block, the
   exact block id of a destroy, the daily limit of foreign destroys, the success rate, the read-only switches); its AFTER trigger debits the
@@ -229,7 +287,7 @@ A shared 3D building world on the second menu item (`/world`), loaded as its own
   picking by walking the grid along the ray. Nothing runs on other pages or in a hidden tab.
 - **Operations.** `UPDATE world_meta SET mode = 'read_only' | 'no_destroy' | 'open'`; `INSERT INTO world_blocked(owner_id, created_at)`;
   `foreign_destroy_limit` (default 30 per 24 h). Account deletion deletes the wallet and anonymises blocks and audit rows.
-- **Homes, preview stage (TG_013 stages 1-3, client only).** `packages/core/src/homePlans.ts` builds eight families of homes (cottage,
+- **Homes, preview stage (TG_013 stages 1-3, client only).** `packages/core/src/homePlans.ts` (modules in `homes/`) builds eight families of homes (cottage,
   modern, nordic, townhouse, mediterranean, japanese, castle, beach house) deterministically from a versioned recipe (family, size,
   floors, roof, door, porch, side room, chimney, quarter turn, and every material by block id). Each element carries a role (wall, trim,
   window, door, roof slope, roof cube, chimney, ...) and a required flag; `ROLE_SETS` lists the compatible pieces per role (frozen per
@@ -246,7 +304,7 @@ A shared 3D building world on the second menu item (`/world`), loaded as its own
 - **Typing statistics tower (TG_013 stage 11, migrations 0039-0040).** `site_stats` keeps the site's practice figures: one row per UTC day plus a `total` row, written by an `AFTER UPDATE OF status ON key_lessons` trigger on the single active-to-completed transition (so a replay, an interrupted lesson or a guest-to-account merge changes nothing) and backfilled from the completed lessons; account deletion does not subtract from it. `world_tower` holds the one site (5x7 cells) with a status of `active`, `none` or `off`. `GET /api/v1/world/tower` (public, per-IP throttled, cached 60 s) returns the site and today's characters, the all-time characters and today's finished lessons, two primary-key rows once the site is chosen. The first read after a deployment chooses the site automatically: the nearest free rectangle to the land centroid that keeps 12 cells from every block, plot, community build and monument zone; D1 triggers re-check that margin on every write of an active site and refuse any build, destroy or undo inside the footprint plus a one-cell ring (`TOWER_SITE`). `UPDATE world_tower SET status='off' WHERE id=1` hides it and releases the ground at once; setting it back to `active` is revalidated. The client draws the tower from `apps/web/src/world/tower.ts`: four screens share one canvas texture that rotates through the figures every six seconds and is redrawn only when the text changes; a hidden tab neither polls nor redraws, and figures older than 15 minutes show a dash.
 - **People at their homes and signs of a lesson (TG_013 stage 9, migration 0041).** `world_presence.home_key` holds, for a signed-in owner with a finished home and a visible leaderboard entry (`leaderboard.hidden = 0`; a missing entry counts as hidden), that home's opaque public key, refreshed by every heartbeat inside the same upsert (no extra statement). `GET /api/v1/world/homes` (the plots in view, already re-read once a minute) adds to a finished home of a visible owner two optional fields: `residents`, the open pages of that owner in the last 150 s, and `practisedAgo`, seconds since the owner's last finished lesson when that was within 15 minutes (`owner_state.last_ended_at`). No account id, costume or name is sent, and the crowd response is unchanged. The client anchors one person per such home only when a real sidewalk runs by it (joined pavement of at least 8 tiles with at least 4 tiles within two cells of the plot); that person looks like the home's key (never the owner's costume), stays within 8 cells of the sidewalk tile nearest the home, stands for all the owner's open pages (they are taken out of the general crowd, so the total stays correct), counts inside the 40-walker cap (at most 12 residents), and with no suitable sidewalk nothing changes. Signs of a lesson (`homeLife.ts`): windows glow for 10 minutes, a chimney smokes faintly for 15 and the plaque glows for 90 seconds after the finished lesson; they are drawn only with the plots data, move only inside the existing ambient step, and are still (smoke off in the simple look) with reduced motion.
 - **While you were away (TG_013 stage 8, migration 0043).** `GET /api/v1/world/recap?since=<revision>` (public, its own per-IP limit of 6 reads per 10 minutes, `no-store`) reads in one batch the newest 3,000 hand builds after that revision through the covering partial index `world_actions_hand_recent` (no monument work, no removals), joins the blocks still standing, drops the viewer's own and groups the rest into at most five places (8x8 buckets joined across chunk borders, fewer than three blocks ignored except at the viewer's home, home first, then by size; `packages/core/src/recap.ts`). It returns positions and counts only, never an owner. The last visit (time and revision) is kept per sign-in context (`me.ownerTag`) in local storage and refreshed every minute while the page is visible, so the server stores nothing per viewer. After more than 24 hours and a newer revision the page offers a short tour (the visit counts as seen only once See or Skip is chosen): each place is centred, its chunks are loaded and its surviving changed cells pulse gold three times (still with reduced motion); it advances itself, and any touch, wheel, Escape or a hidden tab stops it. A direct link and any open panel or build mode suppress the offer. Worst case: about 6,000 rows read per offer, nothing written.
-- **Interactive objects and the postal van (TG_013 stage 10, client only).** In looking mode a click on a mailbox, street lamp, wall lantern, great bell, fountain, door, lighthouse lamp, telescope, rocket, globe or wall clock plays a short local effect (`apps/web/src/world/interactions.ts`; 2.5 s cooldown per object, at most six at once, a still glow with reduced motion, an own animation frame loop only while an effect plays). Nothing is sent or stored. A mailbox also shows one public figure in turn (the tower's figures when fresh, the blocks, land and builders in view). A postal van occasionally joins the street traffic, stops once beside a mailbox one or two cells from its lane and drops a letter. The mailbox finish saved in stage 7 (bronze, silver, gold, crystal) is returned with a completed home in the plots read (only for an owner visible on the leaderboard, like the residents) and drawn on every mailbox inside that plot for everyone. There are no cat, piano or vending-machine blocks yet, so those objects are deferred.
+- **Interactive objects and the postal van (TG_013 stage 10, client only).** In looking mode a click on a mailbox, street lamp, wall lantern, great bell, fountain, door, lighthouse lamp, telescope, rocket, globe or wall clock plays a short local effect (`apps/web/src/world/interactions.ts` and `interactionSets/`; 2.5 s cooldown per object, at most six at once, a still glow with reduced motion, an own animation frame loop only while an effect plays). Nothing is sent or stored. A mailbox also shows one public figure in turn (the tower's figures when fresh, the blocks, land and builders in view). A postal van occasionally joins the street traffic, stops once beside a mailbox one or two cells from its lane and drops a letter. The mailbox finish saved in stage 7 (bronze, silver, gold, crystal) is returned with a completed home in the plots read (only for an owner visible on the leaderboard, like the residents) and drawn on every mailbox inside that plot for everyone. There are no cat, piano or vending-machine blocks yet, so those objects are deferred.
 - **Ideas cards.** The Simple and Complex tabs show each idea as a card: picture, name and description, and a column with the points needed (sum of block prices), the block count and the size.
 
 ## Acquisition and Quora conversions (migration 0025)

@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { GUIDE_MODES, paletteChoices, type GuideMode, type GuideView, type NextStep } from './guide';
+import { paletteChoices, type GuideMode, type GuideView, type NextStep } from './guide';
 import type { TryPlan } from './homeFit';
-import { wheelLayer } from './wheelGuard';
+import { GuideFold, GuideModes, GuideProgress } from './page/guideParts';
 import { NextStepLine } from './nextBlocks';
 
 /**
@@ -76,15 +76,7 @@ export function WorldGuidePanel({
         if (!p.total) return null;
         const pct = Math.round((p.done / p.total) * 100);
         return (
-            <li key={key}>
-                <span>{t(`world.guide.phase.${key}`)}</span>
-                <span className="world-guide-bar" role="progressbar" aria-valuemin={0} aria-valuemax={p.total} aria-valuenow={p.done} aria-label={t(`world.guide.phase.${key}`)}>
-                    <i style={{ width: `${pct}%` }} />
-                </span>
-                <span className="muted">
-                    {p.done}/{p.total}
-                </span>
-            </li>
+            <GuideProgress key={key} label={t(`world.guide.phase.${key}`)} done={p.done} total={p.total} width={`${pct}%`} />
         );
     };
     const choices = onPalette && !home ? paletteChoices(basePlan ?? plan) : [];
@@ -94,9 +86,7 @@ export function WorldGuidePanel({
             <div className="world-guide-head">
                 <strong>{home ? t('world.guide.titleHome') : t(`world.ideas.items.${plan.id}.name`)}</strong>
                 <span className="world-guide-head-actions">
-                    <button type="button" className="btn" onClick={onCollapse} aria-expanded={!collapsed} aria-label={t(collapsed ? 'world.guide.expand' : 'world.guide.collapse')} title={t(collapsed ? 'world.guide.expand' : 'world.guide.collapse')}>
-                        <i className={`pi ${collapsed ? 'pi-chevron-up' : 'pi-chevron-down'}`} aria-hidden="true" />
-                    </button>
+                    <GuideFold collapsed={collapsed} onToggle={onCollapse} />
                     <button type="button" className="btn" onClick={onClose} aria-label={t('world.guide.hide')} title={t('world.guide.hide')}>
                         <i className="pi pi-times" aria-hidden="true" />
                     </button>
@@ -162,22 +152,7 @@ export function WorldGuidePanel({
                     </p>
                     {home && report.tree !== 'none' && <p className="muted world-guide-note">{t(`world.try.tree.${report.tree}`)}</p>}
                     {next.kind !== 'tree' && extra}
-                    <div className="world-guide-modes" role="group" aria-label={t('world.guide.modes')}>
-                        {GUIDE_MODES.map((m) => (
-                            <button key={m} type="button" className={`btn ${mode === m ? 'btn-primary' : ''}`} aria-pressed={mode === m} onClick={() => onMode(m)}>
-                                {t(`world.guide.mode.${m}`)}
-                            </button>
-                        ))}
-                        {mode === 'layer' && view.layers.length > 0 && (
-                            <select value={view.layer ?? ''} data-wheel-step onWheel={(e) => wheelLayer(e.deltaY, view.layers, view.layer, onLayer)} onChange={(e) => onLayer(Number(e.target.value))} aria-label={t('world.guide.layer')}>
-                                {view.layers.map((y) => (
-                                    <option key={y} value={y}>
-                                        {t('world.guide.layerN', { n: y })}
-                                    </option>
-                                ))}
-                            </select>
-                        )}
-                    </div>
+                    <GuideModes mode={mode} layers={view.layers} layer={view.layer} onMode={onMode} onLayer={onLayer} />
                     {choices.length > 0 && (
                         <details className="world-guide-palette">
                             <summary>{t('world.guide.materials')}</summary>

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { StatsSchema, type TypingKeysStartResponse } from "@typeguru/contracts";
 import { guestOwnerId } from "../src/guest.js";
 import { call, count, makeApp, resetDb, typed, type App, type Clock, type Reply } from "./helpers.js";
+import { PROGRESS_SQL, progressOf } from "../src/worldProgress.js";
 import { DAY0, seedLessons } from "./seed.js";
 
 /** the derived state must always equal what the raw facts say: this is the check every scenario ends with */
@@ -115,6 +116,53 @@ describe("owner state follows the raw lessons", () => {
     const stats = StatsSchema.parse((await call(app, "GET", "/api/v1/stats?timezone=UTC", { cookie })).body);
     expect(stats.rebuilding).toBe(false);
     expect(stats.summary.completed).toBe(41);
+  });
+
+  it("the world's achievements stay earned while the history is rebuilt, and no new letter opens from the part folded so far", async () => {
+    const clock: Clock = { ms: DAY0 + 40 * 300_000 + 3_600_000 };
+    const cookie = await seedLessons(40);
+    const owner = await guestOwnerId(cookie);
+    const progress = async () => progressOf((await env.DB.prepare(PROGRESS_SQL).bind(owner).all<Record<string, unknown>>()).results);
+    const opened = async () => JSON.parse((await env.DB.prepare("SELECT state_json FROM owner_state WHERE owner_id = ?1").bind(owner).first<{ state_json: string }>())!.state_json).o as string[];
+    await call(makeApp(clock, { rebuild: { pageSize: 200, pagesPerRequest: 100 } }), "GET", "/api/v1/stats?timezone=UTC", { cookie });
+    const [before, letters] = [await progress(), await opened()];
+    expect(before.lessons).toBe(40);
+    const slow = makeApp(clock, { rebuild: { pageSize: 5, pagesPerRequest: 1 } });
+    // twice: a rebuild cut short by the next change of the rules starts from the same figures
+    for (const version of ["old-1", "old-2"]) {
+      await env.DB.prepare("UPDATE owner_state SET rules_version = ?2 WHERE owner_id = ?1").bind(owner, version).run();
+      expect((await call(slow, "GET", "/api/v1/stats?timezone=UTC", { cookie })).body.rebuilding).toBe(true);
+      expect(await progress()).toEqual(before);
+      const s = await call<TypingKeysStartResponse>(slow, "POST", "/api/v1/keys/start", { cookie, body: {} });
+      expect(s.body.keys.filter((k) => k.included).map((k) => k.letter).sort()).toEqual([...letters].sort());
+      await call(slow, "POST", `/api/v1/keys/${s.body.lessonId}/abort`, { cookie, body: { activeMs: 0, charsTyped: 0, errors: 0 } });
+    }
+    for (let i = 0; i < 30; i++) await call(slow, "GET", "/api/v1/stats?timezone=UTC", { cookie });
+    const row = await env.DB.prepare("SELECT rebuild_cursor, state_json FROM owner_state WHERE owner_id = ?1").bind(owner).first<{ rebuild_cursor: string | null; state_json: string }>();
+    expect(row!.rebuild_cursor).toBeNull();
+    expect(JSON.parse(row!.state_json).f).toBeUndefined();
+    expect(await progress()).toEqual(before);
+  });
+
+  it("no letter that has been open is missing while a long history is rebuilt after a change of the rules", async () => {
+    const clock: Clock = { ms: DAY0 + 60 * 300_000 + 3_600_000 };
+    const app = makeApp(clock, { rebuild: { pageSize: 10, pagesPerRequest: 1 } });
+    const cookie = await seedLessons(60, undefined, { every: 4 });
+    const owner = await guestOwnerId(cookie);
+    const openKeys = async () => (await call(app, "GET", "/api/v1/keys/overview", { cookie })).body.openKeys as number;
+    const cursor = async () => (await env.DB.prepare("SELECT rebuild_cursor FROM owner_state WHERE owner_id = ?1").bind(owner).first<{ rebuild_cursor: string | null }>())!.rebuild_cursor;
+    for (let i = 0; i < 10; i++) await openKeys();
+    expect(await cursor()).toBeNull();
+    // the letters lessons have had open (the page may show one more, that the last lesson has just earned)
+    const before = (await env.DB.prepare("SELECT json_array_length(state_json, '$.o') AS n FROM owner_state WHERE owner_id = ?1").bind(owner).first<{ n: number }>())!.n;
+    const shown = await openKeys();
+    expect(before).toBeGreaterThanOrEqual(20);
+    await env.DB.prepare("UPDATE owner_state SET state_version = 3, rules_version = 'keys-guided-v9/top-v2' WHERE owner_id = ?1").bind(owner).run();
+    let pages = 0;
+    do expect(await openKeys()).toBeGreaterThanOrEqual(before);
+    while (++pages < 20 && (await cursor()) !== null);
+    expect(pages).toBeGreaterThan(4);
+    expect(await openKeys()).toBe(shown);
   });
 
   it("a different rules version also rebuilds, and an interrupted rebuild can simply be repeated", async () => {

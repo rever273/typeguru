@@ -1,9 +1,8 @@
-import { useSyncExternalStore, type CSSProperties } from "react";
+import { useSyncExternalStore } from "react";
 import i18n from "../i18n";
 
 /**
  * The bars of the Key Builder report, in one place.
- *  - ProgressBar: a plain 0–100% bar (keys open, progress to the next key).
  *  - SpeedMeter: a speed from 0 up, with a tick at the target and one at the goal.
  *  - ErrorMeter: a share of wrong presses from 0% up (green up to the limit, red beyond it), with a tick at the limit.
  * A meter's scale is set by the caller, so the bars of one column can be compared with each other.
@@ -64,17 +63,6 @@ export function fmtSpeed(cpm: number, unit: SpeedUnit, withUnit = true): string 
 
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 const pc = (v: number): string => `${(clamp01(v) * 100).toFixed(1)}%`;
-
-/** a bar from empty to full; the colour runs from red to green with the fill */
-export function ProgressBar({ value, label }: { value: number; label: string }) {
-  const v = clamp01(value);
-  const style = { "--w": `${Math.round(v * 100)}%`, "--hue": Math.round(clamp01((v - 0.4) / 0.6) * 120) } as CSSProperties;
-  return (
-    <span className="keys-bar" style={style} role="img" aria-label={`${label}: ${Math.round(v * 100)}%`}>
-      <i />
-    </span>
-  );
-}
 
 interface Mark {
   at: number;

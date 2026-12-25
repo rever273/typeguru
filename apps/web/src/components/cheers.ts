@@ -5,7 +5,7 @@
 import type { TypingKeysResult, TypingLanguage } from "@typeguru/contracts";
 import { fetchStanding } from "../api";
 
-export type CheerKind = "key" | "record" | "accuracy" | "level" | "milestone" | "goal" | "world";
+type CheerKind = "key" | "record" | "accuracy" | "level" | "milestone" | "goal" | "world";
 
 export interface Cheer {
   kind: CheerKind;
@@ -75,7 +75,7 @@ export function pickCheer<T extends Cheer>(list: readonly T[]): T | undefined {
 }
 const SHOWN_MS = 6000;
 /** what a lesson brings arrives within this long (the new level and the invitation come with answers of their own) */
-export const GATHER_MS = 900;
+const GATHER_MS = 900;
 
 /**
  * One toast at a time. The one on screen stays until it ends; meanwhile at most one waits, the rarest. Only a shown one is `seen`, so
@@ -167,7 +167,7 @@ function beginnerCheers(r: TypingKeysResult): Cheer[] {
 }
 
 /** a cheer and what to remember once it is shown */
-export type LessonCheer = Cheer & { remember?: (m: Marks) => void };
+type LessonCheer = Cheer & { remember?: (m: Marks) => void };
 
 /** the milestones of today's practice and of the averages: each waits until it has been shown once */
 function milestoneCheers(r: TypingKeysResult, { marks, lang, dailyGoal }: CheerContext): LessonCheer[] {

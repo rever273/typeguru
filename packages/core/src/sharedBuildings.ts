@@ -1,4 +1,5 @@
 import { blockType, isRoadway, isSeaLevel, type BlockShape } from "./world.js";
+import { SIDES4 } from "./world/grid.js";
 
 /**
  * D237: the ONE rule for every building that everybody shares: the wonders, the buildings kept by hand, the community buildings (waiting, being
@@ -71,8 +72,7 @@ export function touchesShared(buildings: readonly SharedBuilding[], r: { x0: num
 
 /** D205: plants and stones are part of the land they stand on, not of the building */
 const LAND_SHAPES: ReadonlySet<BlockShape> = new Set<BlockShape>(["treeOak", "treePine", "treeBirch", "treePalm", "deadTree", "flowers", "bush", "cactus", "boulder", "mushroom"]);
-const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
-const ROUND = [...SIDES, [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
+const ROUND = [...SIDES4, [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
 
 /** the columns of the walls of a design */
 export function wallColumns(blocks: Iterable<{ x: number; y: number; z: number; type: string }>): Array<[number, number]> {
@@ -92,7 +92,7 @@ export function ringColumns(walls: ReadonlyArray<readonly [number, number]>, isR
     for (const [dx, dz] of ROUND) {
       const [x, z] = [wx + dx, wz + dz];
       if (own.has(`${x},${z}`)) continue;
-      const beside = SIDES.map(([ax, az]) => [x + ax, z + az] as const).filter(([bx, bz]) => own.has(`${bx},${bz}`));
+      const beside = SIDES4.map(([ax, az]) => [x + ax, z + az] as const).filter(([bx, bz]) => own.has(`${bx},${bz}`));
       if (beside.length && beside.every(([bx, bz]) => isRoad(bx, bz))) continue;
       out.set(`${x},${z}`, [x, z]);
     }

@@ -43,7 +43,7 @@ describe("merge on sign-in", () => {
     const now = new Date(clock.ms).toISOString();
     await seedLessons(1, cookie, { prefix: "legacy", start: clock.ms });
     await raw(app, "GET", "/api/v1/stats", { jar });
-    const letter = keyData().lettersByFrequency[6]!;
+    const letter = keyData().letterOrder[6]!;
     await env.DB.batch([
       env.DB.prepare("UPDATE owner_state SET rebuild_cursor = '', last_report_lesson = last_lesson_id, last_report_json = ?1 WHERE owner_id = ?2").bind(JSON.stringify({ keys: [{ letter, included: true }] }), owner),
       env.DB.prepare("UPDATE owner_state SET rebuild_cursor = NULL WHERE owner_id = ?1").bind(owner),

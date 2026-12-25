@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { StatsSchema, TopResponseSchema, TypingKeysStartResponseSchema, type TypingKeysStartResponse } from "@typeguru/contracts";
+import { StatsSchema, PracticeBoardSchema, TypingKeysStartResponseSchema, type TypingKeysStartResponse } from "@typeguru/contracts";
 import { beforeEach, describe, expect, it } from "vitest";
 import { call, count, makeApp, resetDb, typed, type App, type Clock } from "./helpers.js";
 import { Jar, raw, signInByEmail } from "./authHelpers.js";
@@ -74,7 +74,7 @@ describe("Russian typing", () => {
     const en = await lesson(app, clock, jar, "en");
     await signInByEmail(app, clock, "bo@example.test", jar);
     for (let i = 0; i < 6; i++) await raw(app, "GET", "/api/v1/me", { jar });
-    expect((await raw(app, "GET", "/api/v1/top?board=level")).body.rows).toMatchObject([{ langs: ["en"], xp: en.result.xpAwarded }]);
+    expect((await raw(app, "GET", "/api/v1/top/practice")).body.rows).toMatchObject([{ langs: ["en"], xp: en.result.xpAwarded }]);
   });
 
   it("keeps both layouts through a guest merge, ranks an account once on Level with its layouts, and deletes everything", async () => {
@@ -90,8 +90,8 @@ describe("Russian typing", () => {
     expect((await env.DB.prepare("SELECT status FROM merges WHERE user_id = ?1").bind(u).first())).toEqual({ status: "done" });
     expect((await raw(app, "GET", "/api/v1/me", { jar })).body.xp.total).toBe(en.result.xpAwarded + ru.result.xpAwarded);
     for (const lang of ["en", "ru"]) expect((await raw(app, "GET", `/api/v1/stats?timezone=UTC&lang=${lang}`, { jar })).body.summary.completed).toBe(1);
-    const level = (await raw(app, "GET", "/api/v1/top?board=level")).body;
-    TopResponseSchema.parse(level);
+    const level = (await raw(app, "GET", "/api/v1/top/practice")).body;
+    PracticeBoardSchema.parse(level);
     expect(level.rows).toHaveLength(1);
     expect(level.rows[0]).toMatchObject({ langs: ["en", "ru"], xp: en.result.xpAwarded + ru.result.xpAwarded });
     expect(await count("leaderboard_lang", `user_id = '${u}'`)).toBe(2);
@@ -128,10 +128,10 @@ describe("Spanish typing", () => {
 
     await signInByEmail(app, clock, "spanish@example.test", jar);
     for (let i = 0; i < 6; i++) await raw(app, "GET", "/api/v1/me", { jar });
-    const board = await raw(app, "GET", "/api/v1/top?board=test&lang=es", { jar });
+    const board = await raw(app, "GET", "/api/v1/top/test?lang=es", { jar });
     expect(board.body.rows).toHaveLength(1);
     expect(board.body.rows[0].langs).toEqual(["es"]);
-    expect((await raw(app, "GET", "/api/v1/top?board=test&lang=en", { jar })).body.rows).toEqual([]);
+    expect((await raw(app, "GET", "/api/v1/top/test?lang=en", { jar })).body.rows).toEqual([]);
     const merged = (await raw(app, "GET", "/api/v1/stats?lang=es&timezone=UTC", { jar })).body;
     expect(merged).toMatchObject({ language: "es", summary: { completed: 1 } });
   });

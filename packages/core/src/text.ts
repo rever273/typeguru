@@ -1,9 +1,10 @@
 /**
- * Generate words and pseudo-words from open letters, with the focused letter in each token.
- * Pseudo-words train letter sequences and are marked separately from dictionary words.
- * See THIRD_PARTY_NOTICES.md for attribution.
+ * The text of a lesson: real words and made-up words (pseudoWords.ts) of the open letters, most of them with the letter in focus.
+ * Made-up words train letter sequences and are marked separately from real words.
  */
-import { randomSample, type KeyFilter, type PhoneticModel, type Rng } from "./phonetic.js";
+import type { KeyData } from "./data.js";
+import { MAX_PSEUDO_LEN, type KeyFilter } from "./pseudoWords.js";
+import type { Rng } from "./random.js";
 
 export interface KeyToken {
   text: string;
@@ -16,22 +17,17 @@ export interface KeyToken {
  * instead of as often as a common word that fits the same letters.
  */
 export const RANK_OFFSET = 1000;
-/** the historical rule (keys-guided-v4 replays): COMMON_SHARE of the real words from the COMMON_TOP first fitting words, the rest from all */
-export const COMMON_SHARE = 0.7;
-export const COMMON_TOP = 3000;
 /** words past this rank are mostly rare forms; they stay out of a pool that has at least MIN_COMMON_POOL words before it */
 export const RARE_RANK = 20000;
 export const MIN_COMMON_POOL = 50;
-/** pseudo-words take this share of the text while only a few real words fit, down to MIN_PSEUDO_SHARE once many do */
-export const MAX_PSEUDO_SHARE = 0.5;
+/** without a share chosen in the settings, made-up words are at most this part of a text (owner, D250), down to MIN_PSEUDO_SHARE once many real words fit */
+export const MAX_PSEUDO_SHARE = 0.35;
 export const MIN_PSEUDO_SHARE = 0.2;
-/** with pseudo-words switched off (0 %), this many different real words are enough on their own; with fewer, pseudo-words fill in */
+/** this many different real words are enough to stay within the share; with fewer, also with made-up words switched off, made-up ones fill in */
 export const MIN_POOL_WITHOUT_PSEUDO = 8;
 /** real words that fit the open letters at which the pseudo share reaches its minimum */
 export const RICH_POOL = 1500;
 export const MIN_WORD_LEN = 3;
-/** a pseudo-word trains letter transitions; a long one adds nothing but strain */
-export const MAX_PSEUDO_LEN = 7;
 
 /** longest real word allowed: short words while few letters are open, then longer */
 export const maxWordLength = (openKeys: number): number => Math.min(14, 4 + Math.floor(openKeys / 3));
@@ -150,64 +146,99 @@ function pickWord({ words, cumulative }: { words: readonly string[]; cumulative:
   return words[lo]!;
 }
 
-/** the share of words that carry the focused letter (keys-guided-v8); the others are made of the open letters only, like any word */
+/** the share of words that carry the focused letter; the others are made of the open letters only, like any word */
 export const FOCUS_WORD_SHARE = 0.75;
+/** the same share for a letter that has no made-up words and too few real ones (w in Spanish): the few would come up again and again */
+export const THIN_FOCUS_SHARE = 0.4;
+/** draws spent on finding a word that is not in the text yet */
+const FRESH_DRAWS = 12;
+
+/** where the words of a text come from, for one filter */
+interface Source {
+  /** a real word, or "" when none fits */
+  real: () => string;
+  /** a made-up word, one the text does not have yet while there are any; or "" */
+  made: () => string;
+  /** the wanted part of made-up words */
+  share: number;
+  /** too few real words fit, so the share may be exceeded */
+  filled: boolean;
+}
+
+export interface TextOptions {
+  /** the share of made-up words the learner chose, in percent; null or missing: by the words at hand, at most MAX_PSEUDO_SHARE */
+  percent?: number | null;
+  /** the share of words that must have the focused letter; the rest are drawn from the same open letters without the focus */
+  focusShare?: number;
+}
 
 /**
- * `count` tokens; never the same text twice in a row. `historical`: the rule of the recorded keys-guided-v4 lessons (uniform picks, long pseudo-words).
- * `focusShare`: the share of tokens that must contain the focused letter (1 = every token, as before keys-guided-v8); the rest are drawn without
- * the focus, from the same open letters. At 1 (or without a focused letter) the draws of `random` are exactly those of the older rule.
+ * `count` words; never the same one twice in a row, and no made-up word twice while there are others. The letters decide what is possible:
+ * a letter without made-up words gets real ones, and a letter with neither gets words of the other open letters.
  */
-export function keyLessonText(words: readonly string[], wordSet: ReadonlySet<string>, model: PhoneticModel, filter: KeyFilter, count: number, random: Rng, requestedPercent?: number | null, historical = false, focusShare = 1): KeyToken[] {
-  const source = (f: KeyFilter) => {
-    const fitting = realWordPool(words, f);
-    // the pseudo-word share follows every fitting word, as before the rare tail was cut
-    const size = fitting.length;
+export function keyLessonText(data: Pick<KeyData, "words" | "pseudo">, filter: KeyFilter, count: number, random: Rng, { percent = null, focusShare = FOCUS_WORD_SHARE }: TextOptions = {}): KeyToken[] {
+  const longest = maxPseudoLength(filter.letters.size);
+  const used = new Set<string>();
+  let last = "";
+  const source = (f: KeyFilter): Source & { thin: boolean } => {
+    const fitting = realWordPool(data.words, f);
     const lesson = lessonPool(fitting);
-    const common = fitting.slice(0, COMMON_TOP);
+    const missing = Math.max(0, 1 - lesson.words.length / MIN_POOL_WITHOUT_PSEUDO);
+    const real = (): string => {
+      if (!lesson.words.length) return "";
+      let word = pickWord(lesson, random);
+      for (let i = 0; word === last && lesson.words.length > 1 && i < FRESH_DRAWS; i++) word = pickWord(lesson, random);
+      return word;
+    };
+    const made = (): string => {
+      let word = "";
+      for (let i = 0; i < FRESH_DRAWS; i++) {
+        word = data.pseudo.nextWord(f, random, longest);
+        if (!word || !used.has(word)) return word;
+      }
+      // all of them used: a share the learner chose is kept, by itself the text goes on with real words
+      return percent == null ? "" : word;
+    };
     return {
-      filter: f,
-      pool: historical ? fitting : lesson.words,
-      pick: (): string => (historical ? randomSample(random() < COMMON_SHARE ? common : fitting, random) : pickWord(lesson, random)),
-      // Use mostly pseudo-words when the pool has fewer than 15 real words.
-      share: requestedPercent == null ? (size < 15 ? Math.max(pseudoShare(size), 1 - size / 15) : pseudoShare(size))
-        : requestedPercent === 0 && !historical ? Math.max(0, 1 - lesson.words.length / MIN_POOL_WITHOUT_PSEUDO) : requestedPercent / 100,
+      real, made,
+      share: percent == null ? Math.max(pseudoShare(fitting.length), missing) : percent === 0 ? missing : percent / 100,
+      filled: missing > 0,
+      thin: missing > 0 && !data.pseudo.canMake(f, longest),
     };
   };
   const focused = source(filter);
-  const mixed = filter.focused != null && focusShare < 1;
-  const free = mixed ? source({ letters: filter.letters, focused: null }) : focused;
-  // the focus decision is drawn only when the text mixes, so a text with the focus in every word draws exactly as before
-  const next = () => (mixed && random() >= focusShare ? free : focused);
-  const maxPseudo = historical ? undefined : maxPseudoLength(filter.letters.size);
+  const free = filter.focused == null ? focused : source({ ...filter, focused: null });
+  const withFocus = focused.thin ? Math.min(focusShare, THIN_FOCUS_SHARE) : focusShare;
   const out: KeyToken[] = [];
-  let last = "";
-  if (requestedPercent != null) {
-    for (let guard = 0; out.length < count && guard < count * 20; guard++) {
-      const { filter: f, pool, pick, share } = next();
-      const pseudo = pool.length === 0 || (pool.length === 1 && last === pool[0]) || random() < share;
-      let text = "";
-      if (pseudo) {
-        for (let tries = 0; tries < 30; tries++) {
-          const candidate = model.nextWord(f, random, maxPseudo);
-          if (candidate && candidate !== last && (!wordSet.has(candidate) || pool.length < 2)) { text = candidate; break; }
-        }
+  /** the made-up words so far, and how many the shares asked for */
+  let made = 0;
+  let wanted = 0;
+  while (out.length < count) {
+    const from = free === focused || random() < withFocus ? focused : free;
+    // a share that has fallen behind, or run ahead, is made up for: a short lesson keeps close to it too
+    const chance = from.share + (wanted - made) / 2;
+    wanted += from.share;
+    const within = percent != null || from.filled || made + 1 <= MAX_PSEUDO_SHARE * (out.length + 1);
+    const pseudo = random() < chance && within;
+    let text = pseudo ? from.made() : from.real();
+    let kind: KeyToken["kind"] = pseudo ? "pseudo" : "word";
+    if (!text || text === last) {
+      // the other kind, then any word of the open letters
+      const others: Array<[KeyToken["kind"], () => string]> = [pseudo ? ["word", from.real] : ["pseudo", from.made], ["word", free.real], ["pseudo", free.made], ["pseudo", () => data.pseudo.nextWord({ ...filter, focused: null }, random, longest)]];
+      for (const [otherKind, draw] of others) {
+        const other = draw();
+        if (!other || (other === last && text)) continue;
+        text = other;
+        kind = otherKind;
+        if (text !== last) break;
       }
-      if (!text && pool.length) text = pick();
-      if (!text || text === last) continue;
-      last = text;
-      out.push({ text, kind: wordSet.has(text) ? "word" : "pseudo" });
     }
-    return out;
-  }
-  for (let guard = 0; out.length < count && guard < count * 20; guard++) {
-    const { filter: f, pool, pick, share } = next();
-    const pseudo = pool.length === 0 || random() < share;
-    const text = pseudo ? model.nextWord(f, random, maxPseudo) || (pool.length && !historical ? pick() : "") : pick();
-    if (!text || text === last) continue;
+    // no word of any kind can be made of these letters
+    if (!text) break;
+    if (kind === "pseudo") made++;
+    used.add(text);
     last = text;
-    // a generated string that happens to be a real word is a real word
-    out.push({ text, kind: pseudo && !wordSet.has(text) ? "pseudo" : "word" });
+    out.push({ text, kind });
   }
   return out;
 }

@@ -1,0 +1,107 @@
+/* The drawn keyboard, and the names of keys in texts. */
+kbd {
+    font:
+        600 0.78rem ui-monospace,
+        'Cascadia Mono',
+        Consolas,
+        monospace;
+    padding: 0.05rem 0.4rem;
+    border-radius: 0.35rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-bottom-width: 2px;
+    color: var(--text);
+}
+
+.typing-keyboard {
+    margin: 3rem auto 0.2rem;
+    max-width: 880px;
+}
+.tk-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+}
+.tk-key {
+    fill: rgb(var(--tint-rgb) / 0.06);
+    stroke: rgb(var(--tint-rgb) / 0.18);
+    stroke-width: 1;
+    transition: fill 0.12s;
+}
+/* keys the lessons never ask for (Tab, Caps Lock, Enter, Ctrl...): kept faint, only to show the shape */
+.tk-key.tk-idle,
+.tk-text.tk-idle {
+    opacity: 0.4;
+}
+/* a key pointed at from its letter chip: a soft silver-white, which no finger zone uses, for two seconds, then it fades back */
+.tk-key.tk-peek {
+    animation: tk-peek 2s ease-in-out forwards;
+}
+@keyframes tk-peek {
+    0% {
+        fill: color-mix(in srgb, var(--peek-bg) 0%, transparent);
+    }
+    15%,
+    70% {
+        fill: var(--peek-bg);
+        filter: drop-shadow(0 0 6px color-mix(in srgb, var(--peek-bg) 55%, transparent));
+    }
+    100% {
+        fill: color-mix(in srgb, var(--peek-bg) 0%, transparent);
+    }
+}
+.tk-text.tk-peek-text {
+    animation: tk-peek-text 2s ease-in-out forwards;
+}
+@keyframes tk-peek-text {
+    15%,
+    70% {
+        fill: var(--peek-fg);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .tk-key.tk-peek {
+        animation: none;
+        fill: var(--peek-bg);
+    }
+    .tk-text.tk-peek-text {
+        animation: none;
+        fill: var(--peek-fg);
+    }
+}
+.tk-text {
+    fill: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+}
+.tk-text.tk-mod {
+    font-size: 8px;
+    font-weight: 500;
+    text-transform: none;
+    opacity: 0.75;
+}
+.tk-text.on {
+    fill: #0b1020;
+}
+.tk-bump {
+    fill: var(--muted);
+    opacity: 0.7;
+}
+.tk-finger {
+    stroke: none;
+}
+
+/* a keyboard shortcut in a help text: the keys stand out in the accent colour */
+kbd.hotkey {
+    padding: 0 0.3em;
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    border-radius: 0.3rem;
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--accent);
+    font-family: inherit;
+    font-size: 0.95em;
+    font-weight: 600;
+    white-space: nowrap;
+}

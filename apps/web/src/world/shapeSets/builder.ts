@@ -113,6 +113,10 @@ export const one = () => 0;
 export const at = (x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, ry = 0, rz = 0, rx = 0): THREE.Matrix4 =>
   new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
 
+/** draws a shape of a cell (`shape`: which one, for a function that draws a few alike) */
+export type Shape = (b: Builder, shape: string) => void;
+export type ShapeSet = Record<string, Shape>;
+
 /** a round rod from one point to another (ropes, legs, branches) */
 export function rodIn(b: Builder, slot: number, from: THREE.Vector3, to: THREE.Vector3, r: number): void {
   const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());

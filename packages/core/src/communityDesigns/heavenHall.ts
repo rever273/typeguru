@@ -3,11 +3,11 @@
  * three deep blue roofs one above the other with golden rims, and a gilded finial. Gardens of cypresses round it.
  */
 import { coast, columns, Drawing, island, isEdge, plant, riseRot, type CommunityDesign } from "./draw.js";
+import { SIDES4 } from "../world/grid.js";
 
 export function heavenHall(): CommunityDesign {
   const d = new Drawing();
   const round = (r: number): Array<[number, number]> => columns(Math.ceil(r), Math.ceil(r), (x, z) => Math.hypot(x, z) <= r);
-  const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
   // the terraces, each a ring under the edge of the one above, the top one a full floor
   d.disc(0, 0, 1, 12.3, "marble", 9.6);
   d.disc(0, 0, 2, 9.9, "marble", 7);
@@ -22,7 +22,7 @@ export function heavenHall(): CommunityDesign {
     }
   }
   // the stairs up the four sides: each step a block higher and nearer
-  for (const [sx, sz] of sides) {
+  for (const [sx, sz] of SIDES4) {
     for (let w = -1; w <= 1; w++) {
       const cell = (k: number): [number, number] => [sx * k + (sz ? w : 0), sz * k + (sx ? w : 0)];
       const step = (k: number, y: number): void => {
@@ -47,7 +47,7 @@ export function heavenHall(): CommunityDesign {
     if (angle % 2 !== 0) for (let y = 5; y <= 7; y++) d.put(x, y, z, "window_wood", Math.abs(x) > Math.abs(z) ? 1 : 0);
     else for (let y = 4; y <= 8; y++) d.put(x, y, z, "barn_red_wood");
   }
-  for (const [sx, sz] of sides) {
+  for (const [sx, sz] of SIDES4) {
     for (const w of [-1, 0, 1]) {
       const x = sx * 5 + (sz ? w : 0);
       const z = sz * 5 + (sx ? w : 0);

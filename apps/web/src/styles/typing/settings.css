@@ -1,0 +1,120 @@
+/* Settings: the looks of the words and the shortcuts of the keyboard. */
+/* Settings: the two word looks, one short row each */
+.word-style {
+    display: grid;
+    gap: 0.4rem;
+    margin: 0.5rem 0;
+}
+.word-style-row {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+    position: relative;
+}
+.word-style-sample {
+    min-width: 8.2rem;
+    font-family: ui-monospace, Consolas, monospace;
+}
+.word-style-row input[type='color'] {
+    width: 2rem;
+    height: 1.8rem;
+    padding: 0;
+    border: 1px solid var(--border, #8884);
+    border-radius: 6px;
+    background: none;
+    cursor: pointer;
+}
+.word-style-btn {
+    min-width: 2rem;
+    padding: 0.15rem 0.5rem;
+}
+.word-style-btn[aria-pressed='true'] {
+    outline: 2px solid var(--accent);
+}
+/* the first column of the two rows: an icon for real words, the switch for pseudo-words */
+.word-style-lead {
+    display: inline-flex;
+    justify-content: center;
+    width: 1.2rem;
+    color: var(--muted);
+}
+.word-style-off .word-style-sample {
+    color: var(--muted);
+}
+.word-style-off input[type='color'],
+.word-style-off .word-style-btn {
+    filter: grayscale(1);
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+/* the hint of the percentage is as wide as the row allows and never leaves it, so it stays on a phone's screen */
+.word-style .pseudo-tip {
+    position: static;
+    align-items: center;
+    gap: 0.25rem;
+}
+.pseudo-tip .hotkeys-tip-text {
+    top: auto;
+    bottom: 100%;
+    left: auto;
+    right: 0;
+    width: min(17rem, 100%);
+    line-height: 1.5;
+}
+.pseudo-tip-mark {
+    cursor: help;
+    padding: 0 0.2rem;
+    border-bottom: 1px dotted var(--muted);
+}
+.settings-card label.pseudo-percent {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.25rem;
+}
+/* short enough to stay on the pseudo-words row */
+.settings-card .word-style-row input[type='color'] {
+    width: 2.4rem;
+    min-width: 0;
+}
+.settings-card .pseudo-percent input.settings-keyboard-size {
+    width: 4.4rem;
+    min-width: 0;
+    padding-inline: 0.35rem;
+}
+/* Settings: a column of controls in the display card */
+.settings-col {
+    display: grid;
+    gap: 0.7rem;
+    align-content: start;
+}
+/* Settings: the shortcuts shown over the keyboard button, on hover or focus */
+.hotkeys-tip {
+    position: relative;
+    display: inline-flex;
+}
+.hotkeys-tip-text {
+    position: absolute;
+    top: calc(100% + 0.4rem);
+    left: 0;
+    z-index: 30;
+    width: max-content;
+    max-width: min(30rem, 80vw);
+    padding: 0.55rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 0.6rem;
+    background: var(--surface-2, var(--surface));
+    box-shadow: 0 8px 24px rgb(var(--shadow-rgb) / calc(40% * var(--shadow-k)));
+    color: var(--text);
+    font-size: 0.85rem;
+    line-height: 1.8;
+    visibility: hidden;
+    opacity: 0;
+    transition: opacity 0.12s;
+}
+.hotkeys-tip:hover .hotkeys-tip-text,
+.hotkeys-tip:focus-within .hotkeys-tip-text {
+    visibility: visible;
+    opacity: 1;
+}

@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { resources } from "../src/i18n/allResources";
-import { canonicalAddress, HOME_PATHS, homePage, isHomePath, pathLanguage, PERSONAL_PAGES, personalPage, PLAIN_PAGES, plainPage, type SiteLanguage } from "../src/seo/site";
+import { canonicalAddress, HOME_PATHS, homePage, isHomePath, pathLanguage, pagesWith, PERSONAL_PAGES, personalPage, PLAIN_PAGES, plainPage, type SiteLanguage } from "../src/seo/site";
 import { blogContent } from "../src/blog/allContent";
 import { blogPath, grossWpm, hasBlog, parseBlogPath } from "../src/pages/Blog";
 
@@ -41,6 +41,13 @@ describe("search pages", () => {
     // what a search result can show whole
     expect([...texts.meta.title].length).toBeLessThanOrEqual(65);
     expect([...texts.meta.description].length).toBeLessThanOrEqual(165);
+  });
+
+  it("gives the plain pages the site's own heads, and neutral ones where it has none", () => {
+    const pages = pagesWith({ "/test": { title: "Own title", description: "Own text" } });
+    expect(pages.map((page) => page.path)).toEqual(PLAIN_PAGES.map((page) => page.path));
+    expect(pages.find((page) => page.path === "/test")).toEqual({ path: "/test", title: "Own title", description: "Own text" });
+    expect(pages.find((page) => page.path === "/terms")!.title).toBe("Terms of use");
   });
 
   it("keeps personal pages out of search: noindex without a canonical link, and open to the crawler that has to read it", () => {

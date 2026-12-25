@@ -28,20 +28,15 @@ CLAUDE.md
 docs/internal/
 .vscode/
 
-# local helpers that need the source app next to this repo (golden fixtures are generated from it once and committed)
-packages/core/test/legacy/
-scripts/legacy-import.mjs
-
 # download cache of scripts/build-wordlist.mjs
 var/
 
 # build output of the Cloudflare Vite plugin
 apps/web/dist/
-# Local release-operator helpers and fixture generator requiring private source files
+# Local release-operator helpers
 scripts/search-console.mjs
 scripts/ga4-report.mjs
 scripts/bing-webmaster.mjs
-packages/core/test/baseline.gen.ts
 
 # editor settings of the owner's machine
 .prettierrc
@@ -50,7 +45,10 @@ packages/core/test/baseline.gen.ts
 /private/
 # copied from private/ (or the neutral fallback) when the web app is built or served
 /apps/web/public/brand/
-/apps/web/public/llms.txt
+/apps/web/public/*.txt
+!/apps/web/public/robots.txt
+/apps/web/public/.well-known/
+/apps/web/public/site.webmanifest
 /apps/web/public/sitemap.xml
 /apps/web/public/media/
 /apps/web/public/books/

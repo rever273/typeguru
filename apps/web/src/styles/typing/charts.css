@@ -1,0 +1,280 @@
+/* Charts and the analysis blocks of Statistics: speed, letters, pairs, the progress of each key. */
+.typing-stat {
+    position: relative;
+    cursor: help;
+}
+.typing-stat[data-tip]:hover::after,
+.typing-stat[data-tip]:focus-visible::after {
+    content: attr(data-tip);
+    position: absolute;
+    z-index: 5;
+    left: 50%;
+    bottom: calc(100% + 0.5rem);
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: min(20rem, 80vw);
+    white-space: pre-line;
+    text-align: left;
+    font-size: 0.8rem;
+    font-weight: 400;
+    line-height: 1.4;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    padding: 0.55rem 0.7rem;
+    box-shadow: 0 6px 24px rgb(var(--shadow-rgb) / calc(50% * var(--shadow-k)));
+    pointer-events: none;
+}
+.charts-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr));
+    gap: 0.75rem;
+}
+
+/* shared chart (components/Chart.tsx) */
+.chart2 {
+    position: relative;
+}
+.chart2-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+}
+.chart2-grid {
+    stroke: var(--border);
+    stroke-width: 1;
+    stroke-dasharray: 3 4;
+    opacity: 0.8;
+}
+.chart2-label {
+    fill: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+.chart2-hover {
+    fill: var(--text);
+    opacity: 0.07;
+}
+.chart2-hit {
+    fill: transparent;
+    outline: none;
+    cursor: crosshair;
+}
+.chart2-tip {
+    position: absolute;
+    top: 0;
+    left: var(--tip-left);
+    transform: translateX(-50%);
+    display: grid;
+    gap: 0.1rem;
+    padding: 0.45rem 0.65rem;
+    font-size: 0.8rem;
+    line-height: 1.35;
+    white-space: nowrap;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    box-shadow: 0 6px 24px rgb(var(--shadow-rgb) / calc(40% * var(--shadow-k)));
+    pointer-events: none;
+    z-index: 3;
+}
+.chart2-tip span {
+    color: var(--muted);
+}
+.chart-title {
+    margin: 0.4rem 0 0;
+    font-size: 0.95rem;
+}
+.key-insights-cols {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    gap: 1rem;
+}
+.key-insights-sub {
+    margin: 0.3rem 0 0.2rem;
+    font-size: 0.85rem;
+}
+/* five rows are visible, the rest (up to 20) scrolls; the header stays */
+.pairs-scroll {
+    max-height: 11.5rem;
+    overflow-y: auto;
+}
+.pairs-scroll thead th {
+    position: sticky;
+    top: 0;
+    background: var(--surface);
+}
+.key-insights ul {
+    margin: 0.2rem 0;
+    padding-left: 1.1rem;
+}
+/* per-key progress heatmap: sessions left to right, keys top to bottom */
+/* the letters, the scrolling lessons and the totals stand side by side; every row has the same whole-pixel height and gap, so the three
+   columns line up and no cell edge falls on a letter */
+.keys-progress-body {
+    --kp-row: 15px;
+    --kp-gap: 2px;
+    display: flex;
+    gap: 4px;
+    align-items: flex-start;
+}
+.keys-progress-col {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    gap: var(--kp-gap);
+}
+.keys-progress-scroll {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+}
+.keys-progress-grid {
+    display: flex;
+    flex-direction: column;
+    gap: var(--kp-gap);
+    width: max-content;
+    min-width: 100%;
+}
+.keys-progress-row {
+    display: flex;
+    gap: 2px;
+}
+.keys-progress-letter {
+    display: flex;
+    align-items: center;
+    width: 1.1rem;
+    height: var(--kp-row);
+    font-size: 0.8rem;
+    line-height: 1;
+    text-transform: uppercase;
+    color: color-mix(in srgb, currentColor 80%, transparent);
+}
+.keys-progress-cell {
+    flex: 1 1 0;
+    min-width: 0.9rem;
+    height: var(--kp-row);
+    border-radius: 2px;
+}
+.keys-progress-cell.empty {
+    background: rgba(128, 138, 156, 0.18);
+}
+/* the total of each key: a wider cell set apart from the lessons, the letter after it */
+.keys-progress-totals {
+    padding-left: 6px;
+    border-left: 1px solid var(--border);
+}
+.keys-progress-total-row {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+}
+.keys-progress-cell.keys-progress-total {
+    flex: 0 0 1.6rem;
+}
+.keys-progress-total-row .keys-progress-letter {
+    justify-content: flex-end;
+}
+.keys-progress-switch {
+    margin: 0.3rem 0 0.6rem;
+}
+
+.keys-th-group {
+    text-align: center;
+    border-bottom: 1px solid var(--border);
+}
+/* the per-key charts are one under another at the full width: 26 letters need the room */
+.keyboard-charts {
+    display: grid;
+    gap: 0.75rem;
+}
+.chart2-cursor {
+    stroke: var(--muted);
+    stroke-dasharray: 3 3;
+}
+.chart2-marker {
+    stroke: var(--err);
+    stroke-width: 2.5;
+    stroke-linecap: round;
+}
+
+/* Statistics: every chart and analysis block is a soft panel, like the Settings blocks; a short accent bar marks each title */
+.stats-page > div:has(> .chart-title),
+.stats-page .charts-grid > div,
+.stats-page > .card {
+    margin-top: 1rem;
+    padding: 1rem 1.25rem 1.25rem;
+    background: var(--surface);
+    border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+    border-radius: 0.75rem;
+}
+.stats-page .charts-grid {
+    gap: 1rem;
+}
+.stats-page .charts-grid > div {
+    margin-top: 0;
+    min-width: 0;
+}
+.stats-page > .charts-grid {
+    margin-top: 1rem;
+}
+.stats-page .chart-title,
+.stats-page .keyboard-analytics > h3 {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0 0 0.5rem;
+    font-size: 1rem;
+}
+.stats-page .chart-title::before,
+.stats-page .keyboard-analytics > h3::before {
+    content: '';
+    flex: none;
+    width: 3px;
+    height: 1em;
+    border-radius: 2px;
+    background: var(--accent);
+}
+.stats-page .card .chart-title:not(:first-child) {
+    margin-top: 1.25rem;
+}
+@media (max-width: 480px) {
+    .stats-page > div:has(> .chart-title),
+    .stats-page .charts-grid > div,
+    .stats-page > .card {
+        padding: 0.85rem;
+    }
+}
+
+/* a letter pair in the statistics: dotted underline says it can be hovered; the popup shows the two keys */
+.pair-hint {
+    cursor: help;
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+    border-radius: 0.25rem;
+    padding: 0 0.15rem;
+}
+.pair-hint:hover,
+.pair-hint:focus-visible {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    outline: none;
+}
+.pair-pop {
+    position: fixed;
+    z-index: 60;
+    display: block;
+    width: min(420px, calc(100vw - 16px));
+    padding: 0.5rem;
+    border-radius: 0.6rem;
+    background: var(--surface-2, #1b2230);
+    border: 1px solid var(--border);
+    box-shadow: 0 8px 28px rgb(var(--shadow-rgb) / calc(50% * var(--shadow-k)));
+    pointer-events: none;
+}
+.tk-pair {
+    width: 100%;
+}

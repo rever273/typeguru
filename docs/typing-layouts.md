@@ -5,13 +5,16 @@ Spanish (Spain) is the reference profile. Follow these steps when adding another
 1. Add a stable ID to `packages/contracts/src/typingProfiles.ts`. Keep the training ID, language and physical layout separate.
    Define the training alphabet and any symbol aliases. An alias affects progress and statistics. The learner still has to type the
    exact issued character. For example, Spanish `á` records the key goal `a`, and typing `a` for `á` counts as an error.
-2. Supply an NFC word list, a transition model covering every training goal, and word filters with documented sources and licences.
+2. Supply an NFC word list whose words use every training goal, rude roots (`packages/core/src/badWords/roots.ts`), the vowels in
+   `packages/core/src/pseudoWords.ts` and a large dictionary in `scripts/build-pieces.ts`, with documented sources and licences. That script then
+   builds the data of made-up words.
    Register the pack in `apps/worker/src/keyData.ts` and the lazy loader in `apps/web/src/offline/offlinePlan.ts`.
    Use `scripts/build-spanish-data.mjs` as an example of a reproducible build. To refresh the Spanish list, install its two
    spelling-check dependencies in an ignored directory with
    `npm install --prefix var/spanish/lexicon --no-save --ignore-scripts nspell@2.1.5 dictionary-es@4.0.0`, then run
-   `node scripts/build-spanish-data.mjs var/spanish/es_50k.txt var/spanish/lexicon` using the pinned FrequencyWords input from
-   [Third-party notices](../THIRD_PARTY_NOTICES.md). The optional `--model` flag also rebuilds the model and can change key order.
+   `npx tsx scripts/build-spanish-data.mjs var/spanish/es_50k.txt var/spanish/lexicon` using the pinned FrequencyWords input from
+   [Third-party notices](../THIRD_PARTY_NOTICES.md). Run
+   `npx tsx scripts/build-pieces.ts var/spanish/lexicon` afterwards.
 3. Supply the physical keys, geometry, home positions, Shift and AltGr mappings and any dead-key sequences in
    `apps/web/src/components/TypingKeyboard.tsx`. Only generate punctuation the selected layout can enter. Add the layout hint and
    practice help in all interface languages. Test a real keyboard for any new input sequence.

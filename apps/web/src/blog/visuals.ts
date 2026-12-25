@@ -2,7 +2,6 @@
  * The interactive figures of the blog's guides, as data: a guide names one and gives its settings, BlogVisuals.tsx draws it. Pure
  * functions here (no React, no storage) so the worked examples the articles quote can be tested.
  */
-import type { SiteLanguage } from "../seo/site";
 import { defaultAngleMod, fingersFor, keyFor, resolveLayout, type Finger } from "../components/keyboardGeometry";
 
 /** a set of keys a reader can light up, with its label in the article's language */
@@ -42,7 +41,7 @@ export type BlogVisual =
 export const BACKSPACE = "Backspace";
 
 /** one press of an accuracy walk-through and the state after it */
-export interface AttemptStep {
+interface AttemptStep {
   key: string;
   result: "correct" | "miss" | "ignored";
   /** characters of the target accepted so far */
@@ -74,7 +73,7 @@ export const accuracyOf = (step: Pick<AttemptStep, "attempts" | "correct"> | und
 const isRight = (finger: Finger | undefined) => !!finger && finger.startsWith("r");
 
 /** the letter rows (top, home, bottom) of a layout on its staggered board */
-export const letterRows = (layout = "standard"): string[] => {
+const letterRows = (layout = "standard"): string[] => {
   const { rows } = resolveLayout("en", layout).layout;
   return [rows.top, rows.home, rows.bottom];
 };
@@ -145,4 +144,3 @@ export const recallPlace = (letter: string): { row: number; index: number } | nu
 };
 
 export const FINGERS: readonly Finger[] = ["lp", "lr", "lm", "li", "ri", "rm", "rr", "rp"];
-export type VisualLanguage = SiteLanguage;

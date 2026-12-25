@@ -5,7 +5,7 @@ import { blockType } from "@typeguru/core";
 import { WORLD_LESSON_FIREWORK_COOLDOWN_MS, type WorldLessonFirework, type WorldLessonFireworkEvent } from "@typeguru/contracts";
 import { cornerOf } from "./corners";
 import { StreetLife } from "./streetLife";
-import type { Block } from "./engine";
+import type { Block } from "./scene/blockMap";
 import type { WorldCrowd } from "../api";
 import type { Walkers } from "./walkers";
 

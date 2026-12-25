@@ -1,0 +1,123 @@
+/* The Test mode: the choice of the text and its length, its tiles, the book of a passage and its figures. */
+/* the text of a test: words or books, and for a book its capitals and marks */
+.test-choice {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.6rem;
+}
+.test-switch {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    overflow: hidden;
+    background: var(--surface);
+}
+.test-switch button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.6rem;
+    padding: 0.25rem 1.15rem;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 1.12rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.test-switch button + button {
+    border-left: 1px solid var(--border);
+}
+.test-switch button:hover {
+    color: var(--text);
+}
+.test-switch button.on {
+    background: var(--info-bg);
+    color: var(--info-fg);
+}
+.test-switch button:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: -3px;
+}
+.test-form button {
+    min-width: 3.6rem;
+    justify-content: center;
+}
+/* each switch has its own colour: the kind blue, the length violet, what is added to the letters green */
+.test-switch.test-length button.on {
+    background: color-mix(in srgb, var(--tone-violet) 24%, transparent);
+    color: color-mix(in srgb, var(--tone-violet) 65%, var(--text));
+}
+.test-switch.test-form button.on {
+    background: color-mix(in srgb, var(--tone-green) 20%, transparent);
+    color: color-mix(in srgb, var(--tone-green) 70%, var(--text));
+}
+/* the minutes: a clock, three round steps and the unit */
+.test-length {
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0 0.85rem;
+    color: var(--muted);
+}
+.test-length .pi {
+    margin-right: 0.3rem;
+    color: var(--tone-violet);
+}
+.test-switch.test-length button {
+    justify-content: center;
+    min-width: 2.1rem;
+    min-height: 2.1rem;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+}
+.test-unit {
+    margin-left: 0.2rem;
+}
+/* a phone: the kind and the length share the first line, the rest has the second one in either kind */
+@media (max-width: 480px) {
+    .test-choice {
+        gap: 0.4rem;
+    }
+    .test-switch button {
+        padding-inline: 0.7rem;
+    }
+    .test-switch button .pi,
+    .test-switch.test-length > .pi {
+        display: none;
+    }
+    .test-switch.test-length {
+        gap: 0;
+        padding: 0 0.4rem;
+    }
+    .test-switch.test-length button {
+        min-width: 1.9rem;
+    }
+}
+.kbar-grid-test .kmeter-key {
+    margin-left: 0.4rem;
+}
+.test-report-heading .test-record {
+    color: var(--ok-fg);
+    font-weight: 700;
+}
+/* the Test mode: the book of the passage, at the right under the progress */
+.test-book {
+    margin: 0.4rem 0.6rem 0 0;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 0.85rem;
+    line-height: 1.3;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.test-stats {
+    margin: 0 0 1rem;
+}
+@media (max-width: 640px) {
+    .test-stats {
+        grid-template-rows: repeat(4, auto);
+    }
+}

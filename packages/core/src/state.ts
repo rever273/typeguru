@@ -1,4 +1,4 @@
-import { emptyKeyAcc, foldKey, FORECAST_LESSONS, type KeyAcc } from "./guided.js";
+import { BOARD_WINDOW, emptyTally, errorsOf, foldKey, FORECAST_LESSONS, keepLesson, type Errors, type KeyLesson, type KeyTally } from "./guided.js";
 import type { LessonRecord } from "./lessons.js";
 import { emptyTop, foldTop, type TopState } from "./leaderboard.js";
 import { lessonXpV1 } from "./xp.js";
@@ -7,7 +7,7 @@ import { trainingSample, TRAINING_POLICY, type TrainingSample } from "./recommen
 /**
  * The derived state of ONE owner, updated one finished lesson at a time (foldLesson). The raw lessons stay the source of truth:
  * the state is `foldRecords(all lessons)` and can always be rebuilt from them, so there is exactly one implementation of every
- * running figure (per-key smoothing, error sums, forecast ring, pair totals, counters, bests). Pure: no clock, no storage.
+ * running figure (the speed and errors of every key, forecast ring, pair totals, counters, bests). Pure: no clock, no storage.
  *
  * It is stored in three parts so a route reads only what it needs: the small core (open keys, per-key accumulators), the rings
  * (the latest samples of every key and the forecast ring) and the letter-pair totals. The scalar counters are columns of the table
@@ -17,7 +17,8 @@ import { trainingSample, TRAINING_POLICY, type TrainingSample } from "./recommen
 /** the format of the stored state; a different value in the database means "rebuild from the raw lessons" */
 /** 2: the Top figures (ring, best windows, XP reached time, anomaly flag; TG_006) are part of the core */
 /** 3: a key's latest presses (the window of its time, keys-guided-v9) are in the rings; the core has no speed weight */
-export const STATE_FORMAT_VERSION = 3;
+/** 4: one ring of a key's latest lessons for its speed and errors, and a ring of whole lessons for the errors of the keyboard (D252) */
+export const STATE_FORMAT_VERSION = 4;
 
 /** finished lessons in the order the facts are numbered: by end time, then id */
 export const byEnd = (a: { endedAt: string; id: string }, b: { endedAt: string; id: string }): number => (a.endedAt < b.endedAt ? -1 : a.endedAt > b.endedAt ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -50,7 +51,10 @@ export interface OwnerState {
   /** the most keys open in any completed lesson, and every letter that was ever open (keys opened stay open) */
   mostOpen: number;
   openEver: string[];
-  keys: Record<string, KeyAcc>;
+  keys: Record<string, KeyTally>;
+  /** the errors of all letters together over the latest presses (BOARD_WINDOW), and the lessons they are taken from, oldest first */
+  errors: Errors;
+  board: KeyLesson[];
   /** cpm and active ms of the latest FORECAST_LESSONS lessons, oldest first */
   forecast: Array<{ cpm: number; activeMs: number }>;
   training: { count: number; recent: TrainingSample[] };
@@ -60,8 +64,11 @@ export interface OwnerState {
   today: [string, number] | null;
   /** the figures of the Top boards (TG_006) */
   top: TopState;
-  /** replay of recorded v4 lessons only (foldKey); never stored */
-  plainSpeed?: boolean;
+  /**
+   * only while a rebuild has not reached the end: what the owner had before it, as [lessons, best WPM, best accuracy, best run, characters].
+   * The world's achievements read the larger of these and the figures folded so far, and no new letter opens from an unfinished history.
+   */
+  before?: [number, number, number, number, number];
   /** which stored parts are in memory; a state with a missing part can be read but never folded */
   loaded: { rings: boolean; pairs: boolean };
 }
@@ -84,6 +91,8 @@ export function emptyState(): OwnerState {
     mostOpen: 0,
     openEver: [],
     keys: {},
+    errors: { wrong: 0, tried: 0 },
+    board: [],
     forecast: [],
     training: { count: 0, recent: [] },
     pairs: {},
@@ -96,13 +105,19 @@ export function emptyState(): OwnerState {
 /** folds one COMPLETED lesson in (mutates and returns the state); `localDay` is the learner's calendar day of its end, `xp` the XP it paid */
 export function foldLesson(state: OwnerState, r: LessonRecord, localDay: string, xp: number): OwnerState {
   if (!state.loaded.rings || !state.loaded.pairs) throw new Error("a state without its rings or pairs cannot be folded");
-  const lessonIndex = state.lessonsDone;
+  const index = state.lessonsDone;
   const at = Date.parse(r.endedAt);
   const open = r.open.length;
   state.mostOpen = Math.max(state.mostOpen, open);
   for (const l of r.open) if (!state.openEver.includes(l)) state.openEver.push(l);
   for (const l of r.opened ?? []) if (!state.openEver.includes(l)) state.openEver.push(l);
-  for (const f of r.letters) foldKey((state.keys[f.letter] ??= emptyKeyAcc()), { lessonIndex, at, open, hits: f.hits, misses: f.misses, meanMs: f.meanMs }, state.plainSpeed);
+  for (const f of r.letters) foldKey((state.keys[f.letter] ??= emptyTally()), { index, at, hits: f.hits, misses: f.misses, meanMs: f.meanMs });
+  const hits = r.letters.reduce((sum, f) => sum + f.hits, 0);
+  const misses = r.letters.reduce((sum, f) => sum + f.misses, 0);
+  if (hits + misses > 0) {
+    keepLesson(state.board, [index, hits, misses, 0], BOARD_WINDOW);
+    state.errors = errorsOf(state.board, BOARD_WINDOW);
+  }
   for (const p of r.pairs) {
     const s = (state.pairs[p.pair] ??= [0, 0, 0]);
     s[0] += p.count;
@@ -225,7 +240,7 @@ const emptyDaily = (day: string): DailyRow => ({ day, lessons: 0, interrupted: 0
 export interface StoredState {
   /** open keys and the per-key accumulators: what start and overview read */
   core: string;
-  /** the latest samples of every key, the recent lessons of every key and the forecast ring */
+  /** the latest samples and the latest lessons of every key, and the forecast ring */
   rings: string;
   pairs: string;
 }
@@ -233,17 +248,15 @@ export interface StoredState {
 export function serializeState(s: OwnerState): StoredState {
   const k: Record<string, unknown[]> = {};
   const samples: Record<string, number[][]> = {};
-  const recent: Record<string, Array<[number, number]>> = {};
-  const presses: Record<string, Array<[number, number, number]>> = {};
+  const lessons: Record<string, readonly KeyLesson[]> = {};
   for (const [letter, a] of Object.entries(s.keys)) {
-    k[letter] = [a.n, a.filtered, a.best, a.um, a.up, a.hits, a.misses];
-    samples[letter] = a.samples.map((x) => [x.index, x.at, x.timeToType, x.filteredTimeToType]);
-    recent[letter] = a.recent;
-    if (a.presses.length) presses[letter] = a.presses;
+    k[letter] = [a.timedLessons, a.pressMs, a.bestPressMs, a.wrong, a.tried, a.hits, a.misses];
+    samples[letter] = a.samples.map((x) => [x.index, x.at, x.lessonMs, x.keyMs]);
+    lessons[letter] = a.lessons;
   }
   return {
-    core: JSON.stringify({ m: s.mostOpen, o: s.openEver, t: s.today, k, l: s.top, ...(s.training.count ? { q: s.training.count } : {}) }),
-    rings: JSON.stringify({ s: samples, r: recent, p: presses, f: s.forecast.map((f) => [f.cpm, f.activeMs]), ...(s.training.recent.length ? { e: s.training.recent } : {}) }),
+    core: JSON.stringify({ m: s.mostOpen, o: s.openEver, t: s.today, k, b: [s.errors.wrong, s.errors.tried], l: s.top, ...(s.before ? { f: s.before } : {}), ...(s.training.count ? { q: s.training.count } : {}) }),
+    rings: JSON.stringify({ s: samples, l: lessons, b: s.board, f: s.forecast.map((f) => [f.cpm, f.activeMs]), ...(s.training.recent.length ? { e: s.training.recent } : {}) }),
     pairs: JSON.stringify(s.pairs),
   };
 }
@@ -269,16 +282,17 @@ export const scalarsOf = (s: OwnerState): StateScalars => ({
 
 /** the inverse of serializeState; a part that is not given stays empty and is marked as not loaded (such a state is never folded) */
 export function deserializeState(scalars: StateScalars, parts: { core: string; rings?: string | null; pairs?: string | null }): OwnerState {
-  const core = JSON.parse(parts.core) as { m: number; o: string[]; t: [string, number] | null; l: TopState; q?: number; k: Record<string, [number, number | null, number | null, number, number, number, number]> };
-  const s: OwnerState = { ...emptyState(), ...scalars, mostOpen: core.m, openEver: core.o, today: core.t, top: core.l };
-  for (const [letter, [n, filtered, best, um, up, hits, misses]] of Object.entries(core.k)) s.keys[letter] = { n, presses: [], filtered, best, um, up, hits, misses, samples: [], recent: [] };
+  const core = JSON.parse(parts.core) as { m: number; o: string[]; t: [string, number] | null; b: [number, number]; l: TopState; q?: number; f?: OwnerState["before"]; k: Record<string, [number, number | null, number | null, number, number, number, number]> };
+  const s: OwnerState = { ...emptyState(), ...scalars, mostOpen: core.m, openEver: core.o, errors: { wrong: core.b[0], tried: core.b[1] }, today: core.t, top: core.l };
+  for (const [letter, [timedLessons, pressMs, bestPressMs, wrong, tried, hits, misses]] of Object.entries(core.k)) s.keys[letter] = { timedLessons, pressMs, bestPressMs, wrong, tried, hits, misses, samples: [], lessons: [] };
   s.loaded = { rings: parts.rings != null, pairs: parts.pairs != null };
   s.training.count = core.q ?? 0;
+  if (core.f) s.before = core.f;
   if (parts.rings != null) {
-    const rings = JSON.parse(parts.rings) as { s: Record<string, number[][]>; r: Record<string, Array<[number, number]>>; p?: Record<string, Array<[number, number, number]>>; f: Array<[number, number]>; e?: TrainingSample[] };
-    for (const [letter, list] of Object.entries(rings.s)) (s.keys[letter] ??= emptyKeyAcc()).samples = list.map(([index, at, timeToType, filteredTimeToType]) => ({ index: index!, at: at!, timeToType: timeToType!, filteredTimeToType: filteredTimeToType! }));
-    for (const [letter, list] of Object.entries(rings.r)) (s.keys[letter] ??= emptyKeyAcc()).recent = list;
-    for (const [letter, list] of Object.entries(rings.p ?? {})) (s.keys[letter] ??= emptyKeyAcc()).presses = list;
+    const rings = JSON.parse(parts.rings) as { s: Record<string, number[][]>; l: Record<string, KeyLesson[]>; b: KeyLesson[]; f: Array<[number, number]>; e?: TrainingSample[] };
+    for (const [letter, list] of Object.entries(rings.s)) (s.keys[letter] ??= emptyTally()).samples = list.map(([index, at, lessonMs, keyMs]) => ({ index: index!, at: at!, lessonMs: lessonMs!, keyMs: keyMs! }));
+    for (const [letter, list] of Object.entries(rings.l)) (s.keys[letter] ??= emptyTally()).lessons = list;
+    s.board = rings.b;
     s.forecast = rings.f.map(([cpm, activeMs]) => ({ cpm, activeMs }));
     s.training.recent = rings.e ?? [];
   }

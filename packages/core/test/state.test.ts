@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { realWordPool, buildStats, dailyOfRecords, deserializeState, emptyState, foldInterrupted, foldLesson, foldRecords, keyStats, keyStatsOf, lessonKeys, serializeState, scalarsOf, STATS_LESSONS, byEnd, SMOOTHING_ALPHA, MIN_KEY_MS, MAX_KEY_MS, type KeyLessonRow, type LessonRecord, type OwnerState } from "../src/index.js";
-import { expectClose, loadData, seeded } from "./helpers.js";
+import { realWordPool, buildStats, currentKeysOf, dailyOfRecords, deserializeState, emptyState, foldInterrupted, foldLesson, foldRecords, emptyTally, keyFiguresOf, serializeState, scalarsOf, STATS_LESSONS, BOARD_WINDOW, byEnd, KEY_WINDOW, MIN_KEY_MS, MAX_KEY_MS, type LessonRecord, type PressWindow, type OwnerState } from "../src/index.js";
+import { expectClose, loadData, seeded, otherOrder } from "./helpers.js";
 
 const data = loadData();
 const T0 = Date.parse("2026-02-01T08:00:00Z");
@@ -10,7 +10,7 @@ function history(seed: number, n: number, every = 5): LessonRecord[] {
   const rnd = seeded(seed);
   const out: LessonRecord[] = [];
   for (let i = 0; i < n; i++) {
-    const open = data.lettersByFrequency.slice(0, Math.min(26, 6 + Math.floor(i / every)));
+    const open = otherOrder.slice(0, Math.min(26, 6 + Math.floor(i / every)));
     const ended = new Date(T0 + i * 700_000 + Math.floor(rnd() * 1000)).toISOString();
     if (rnd() < 0.1) {
       out.push({ id: `i${String(i).padStart(5, "0")}`, status: "interrupted", startedAt: ended, endedAt: ended, targetCpm: 200, open, focused: null, activeMs: 3000, charsTyped: 8, errors: 1, bestCharStreak: null, letters: [], pairs: [] });
@@ -26,66 +26,66 @@ function history(seed: number, n: number, every = 5): LessonRecord[] {
   return out;
 }
 
-const lessonRows = (records: readonly LessonRecord[]): KeyLessonRow[] => {
-  const done = records.filter((r) => r.status === "completed").sort(byEnd);
-  return done.flatMap((l, i) => l.letters.map((f) => ({ lessonIndex: i, at: Date.parse(l.endedAt), openKeys: l.open.length, letter: f.letter, hits: f.hits, misses: f.misses, meanMs: f.meanMs })));
-};
+interface Row { lesson: number; hits: number; misses: number; meanMs: number }
+const lessonRows = (records: readonly LessonRecord[], letter: string): Row[] =>
+  records.filter((r) => r.status === "completed").sort(byEnd).flatMap((l, lesson) => l.letters.filter((f) => f.letter === letter).map(({ hits, misses, meanMs }) => ({ lesson, hits, misses, meanMs })));
 
-/**
- * The algorithm written out naively and recomputed from the whole history: errors as the source app wrote them (every lesson weighed by
- * min(1, open / most open ever)), speed by keys-guided-v9: every clean press of the key in a list, newest first; the newest 100 count in
- * full, the 100 before them 0.9 per lesson older than the lesson of the first of them.
- */
-function reference(letter: string, rows: readonly KeyLessonRow[]) {
-  const mostOpen = Math.max(0, ...rows.map((r) => r.openKeys ?? 0));
-  let filtered: number | null = null;
+/** the rule of a window written out press by press: every press in a list, the newest first; the first `full` count in full, the next `fading` less */
+function windowMean(presses: ReadonlyArray<{ lesson: number; value: number }>, { full, fading, fade }: PressWindow): { sum: number; weight: number } {
+  let sum = 0;
+  let weight = 0;
+  presses.slice(0, full + fading).forEach((press, i) => {
+    const w = i < full ? 1 : fade ** (presses[full]!.lesson - press.lesson + 1);
+    sum += w * press.value;
+    weight += w;
+  });
+  return { sum, weight };
+}
+
+/** the figures of a letter worked out naively from the whole history */
+function reference(rows: readonly Row[]) {
+  const timed: Array<{ lesson: number; value: number }> = [];
+  const tried: Array<{ lesson: number; value: number }> = [];
+  let time: number | null = null;
   let best: number | null = null;
-  let m = 0;
-  let p = 0;
   let n = 0;
-  const presses: Array<{ lesson: number; ms: number }> = [];
-  for (const r of rows.filter((x) => x.letter === letter).sort((a, b) => a.lessonIndex - b.lessonIndex)) {
-    if (r.hits + r.misses > 0) {
-      const w = r.openKeys && mostOpen > 0 ? Math.min(1, r.openKeys / mostOpen) : 1;
-      m = (1 - SMOOTHING_ALPHA) * m + w * r.misses;
-      p = (1 - SMOOTHING_ALPHA) * p + w * (r.hits + r.misses);
-    }
-    if (!(r.meanMs >= MIN_KEY_MS && r.meanMs <= MAX_KEY_MS)) continue;
-    n++;
-    for (let k = 0; k < Math.max(1, r.hits - r.misses); k++) presses.unshift({ lesson: r.lessonIndex, ms: r.meanMs });
-    let sum = 0;
-    let weight = 0;
-    presses.slice(0, 200).forEach((x, i) => {
-      const w = i < 100 ? 1 : 0.9 ** (presses[100]!.lesson - x.lesson + 1);
-      sum += w * x.ms;
-      weight += w;
-    });
-    filtered = sum / weight;
-    if (n >= 3) best = Math.min(best ?? Infinity, filtered);
+  for (const { lesson, hits, misses, meanMs } of rows) {
+    // a lesson does not say which presses were wrong: each of them carries its share
+    for (let k = 0; k < hits + misses; k++) tried.unshift({ lesson, value: misses / (hits + misses) });
+    if (!(meanMs >= MIN_KEY_MS && meanMs <= MAX_KEY_MS)) continue;
+    for (let k = 0; k < Math.max(1, hits - misses); k++) timed.unshift({ lesson, value: meanMs });
+    const speed = windowMean(timed, KEY_WINDOW);
+    time = speed.sum / speed.weight;
+    if (++n >= 3) best = Math.min(best ?? Infinity, time);
   }
-  return { n, filtered, best: best ?? filtered, errorMisses: m, errorPresses: p, errorRate: p > 0 ? m / p : null };
+  const errors = windowMean(tried, KEY_WINDOW);
+  return { n, time, best: best ?? time, errorMisses: errors.sum, errorPresses: errors.weight, errorRate: errors.weight > 0 ? errors.sum / errors.weight : null };
 }
 
 const folded = (records: readonly LessonRecord[]): OwnerState => foldRecords(records);
 
 describe("owner state: the reducer", () => {
-  it("equals the algorithm recomputed from the whole history, also while the open keys grow (within 1e-9)", () => {
+  it("equals the rules worked out press by press from the whole history, at every length of it", () => {
     for (const seed of [1, 2, 3, 4, 5, 6]) {
       const records = history(seed, 120, 3 + seed);
-      const rows = lessonRows(records);
-      const state = folded(records);
-      for (const letter of data.lettersByFrequency) {
-        const ref = reference(letter, rows);
-        const st = keyStatsOf(letter, state.keys[letter] ?? { n: 0, presses: [], filtered: null, best: null, um: 0, up: 0, hits: 0, misses: 0, samples: [], recent: [] }, state.mostOpen);
-        expect(st.sampleCount).toBe(ref.n);
-        expectClose(st, { timeToType: ref.filtered, bestTimeToType: ref.best, errorMisses: ref.errorMisses, errorPresses: ref.errorPresses, errorRate: ref.errorRate });
-        // and the function over rows (the same reducer) says the same
-        expectClose(keyStats(letter, rows), { timeToType: ref.filtered, errorMisses: ref.errorMisses, errorPresses: ref.errorPresses, errorRate: ref.errorRate });
+      for (const part of [records.slice(0, 7), records.slice(0, 40), records]) {
+        const state = folded(part);
+        for (const letter of otherOrder) {
+          const ref = reference(lessonRows(part, letter));
+          const figures = keyFiguresOf(letter, state.keys[letter] ?? emptyTally());
+          expect(figures.timedLessons).toBe(ref.n);
+          expectClose(figures, { pressMs: ref.time, bestPressMs: ref.best, errorMisses: ref.errorMisses, errorPresses: ref.errorPresses, errorRate: ref.errorRate });
+        }
+        // the same rule over the presses of all letters together
+        const pressed = part.filter((r) => r.status === "completed").sort(byEnd).flatMap((r, lesson) => {
+          const hits = r.letters.reduce((sum, f) => sum + f.hits, 0);
+          const misses = r.letters.reduce((sum, f) => sum + f.misses, 0);
+          return Array.from({ length: hits + misses }, () => ({ lesson, value: misses / (hits + misses) }));
+        }).reverse();
+        const { sum, weight } = windowMean(pressed, BOARD_WINDOW);
+        expectClose(state.errors, { wrong: sum, tried: weight });
+        expect(state.mostOpen).toBe(Math.max(...part.filter((r) => r.status === "completed").map((r) => r.open.length)));
       }
-      // the keys it opens and focuses are the same as from the rows
-      const a = lessonKeys(data.lettersByFrequency, rows, { targetCpm: 200, alreadyOpen: new Set(state.openEver) });
-      expect(a.filter((k) => k.included).length).toBeGreaterThanOrEqual(6);
-      expect(state.mostOpen).toBe(Math.max(...records.filter((r) => r.status === "completed").map((r) => r.open.length)));
     }
   });
 
@@ -123,7 +123,9 @@ describe("owner state: the reducer", () => {
     expect(deserializeState(scalarsOf(state), serializeState(state))).toEqual(state);
     for (const a of Object.values(state.keys)) {
       expect(a.samples.length).toBeLessThanOrEqual(60);
-      expect(a.recent.length).toBeLessThanOrEqual(10);
+      // no lesson is kept that neither the window nor the latest ten reach
+      const clean = a.lessons.slice(1).reduce((sum, [, hits, misses, ms]) => sum + (ms >= MIN_KEY_MS ? Math.max(1, hits - misses) : 0), 0);
+      expect(clean < KEY_WINDOW.full + KEY_WINDOW.fading || a.lessons.length <= 10).toBe(true);
     }
     expect(state.forecast.length).toBe(50);
     const stored = serializeState(state);
@@ -131,9 +133,9 @@ describe("owner state: the reducer", () => {
     const lean = deserializeState(scalarsOf(state), { core: stored.core });
     expect(lean.loaded).toEqual({ rings: false, pairs: false });
     expect(() => foldLesson(lean, history(1, 1)[0]!, "2026-02-01", 1)).toThrow();
-    // the lean state still answers what start and overview ask: the same keys
-    const full = lessonKeys(data.lettersByFrequency, [], { targetCpm: 200 });
-    expect(full).toHaveLength(26);
+    // the lean state still answers what the overview asks: the same keys
+    const keys = (s: OwnerState) => currentKeysOf(data, {}, s).keys.map(({ letter, readiness, open, focused }) => ({ letter, readiness, open, focused }));
+    expect(keys(lean)).toEqual(keys(state));
   });
 
   it("counters, bests and the daily rows follow the lessons", () => {
@@ -192,8 +194,8 @@ describe("word pools", () => {
   it("the bit-set scan finds the same words as checking every letter, for many filters, and the pool is kept", () => {
     const rnd = seeded(77);
     for (let i = 0; i < 25; i++) {
-      const letters = new Set(data.lettersByFrequency.slice(0, 6 + Math.floor(rnd() * 20)));
-      const focused = rnd() < 0.8 ? data.lettersByFrequency[Math.floor(rnd() * letters.size)]! : null;
+      const letters = new Set(otherOrder.slice(0, 6 + Math.floor(rnd() * 20)));
+      const focused = rnd() < 0.8 ? otherOrder[Math.floor(rnd() * letters.size)]! : null;
       const maxLen = Math.min(14, 4 + Math.floor(letters.size / 3));
       const want = data.words.filter((w) => w.length >= 3 && w.length <= maxLen && (!focused || w.includes(focused)) && [...w].every((c) => letters.has(c)));
       const got = realWordPool(data.words, { letters, focused });

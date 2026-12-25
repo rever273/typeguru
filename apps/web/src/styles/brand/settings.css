@@ -1,0 +1,279 @@
+/* Settings: the blocks, the choice of the keyboard and its size, the layout list. */
+/* a share of 0-100% */
+.settings-range {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+.settings-card .settings-range input[type='range'] {
+    flex: 1;
+    min-width: 0;
+    max-width: 22rem;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+.settings-range output {
+    min-width: 4.5rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.settings-page .settings-fields {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+    align-items: start;
+}
+/* Display: the choice of the typing keyboard, under the daily goal */
+.settings-keyboard {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    margin-top: 0.6rem;
+}
+.settings-card label.settings-label {
+    flex-direction: row;
+}
+/* the keyboard view and, beside it, its size in percent: a small field with arrows */
+.settings-keyboard-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    max-width: 34rem;
+}
+.settings-keyboard-row select {
+    flex-basis: 12rem;
+}
+/* the hands and highlight checkboxes: one row under the view and the size */
+.settings-card .settings-keyboard-row label.settings-keyboard-hands {
+    flex-direction: row;
+    align-items: center;
+    margin-right: 0.8rem;
+    white-space: nowrap;
+}
+.settings-card .settings-keyboard select {
+    flex: 1;
+    min-width: 0;
+}
+#set-keyboard-view .keyboard-view-icon {
+    display: none;
+}
+@supports (appearance: base-select) and selector(select::picker(select)) {
+    #set-keyboard-view,
+    #set-keyboard-view::picker(select) {
+        appearance: base-select;
+    }
+    #set-keyboard-view::picker(select) {
+        background: var(--surface);
+        color: var(--text);
+        border-radius: 0.5rem;
+    }
+    #set-keyboard-view option {
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.4rem 0.6rem;
+    }
+    #set-keyboard-view .keyboard-view-icon {
+        display: inline-grid;
+        flex: none;
+        font-size: 1.25rem;
+    }
+    #set-keyboard-view option::checkmark {
+        order: 1;
+        margin-inline-start: auto;
+    }
+}
+/* the keyboard size, after the two checkboxes: its name, the field and the percent sign */
+.settings-card .settings-keyboard-row label.settings-keyboard-size-field {
+    gap: 0.35rem;
+}
+.settings-card input.settings-keyboard-size {
+    width: 4.2rem;
+    padding: 0.3rem 0.35rem;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+/* Lesson text: its four sliders share one row on a desktop screen */
+.settings-page .settings-fields-text {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14.5rem), 1fr));
+}
+/* the title of a block of settings, with its icon */
+.settings-card h4.settings-title {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0;
+    font-size: 1.05rem;
+    color: var(--text);
+}
+.settings-title .pi {
+    color: var(--accent);
+    font-size: 1.1rem;
+}
+.settings-label {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+.settings-card label.account-label {
+    flex-direction: row;
+}
+.account-label .pi {
+    color: var(--accent);
+}
+
+/* the typing layout: flag and name; the Top column of layouts */
+.typing-switch {
+    align-self: flex-start;
+    max-width: calc(100% - 0.5rem);
+    flex-wrap: wrap;
+}
+.settings-card .typing-switch label {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.4rem;
+}
+.typing-switch label {
+    display: inline-flex;
+    align-items: center;
+    flex: 1 1 auto;
+    gap: 0.4rem;
+}
+.top-layouts {
+    display: inline-flex;
+    gap: 0.3rem;
+    justify-content: center;
+}
+
+/* Settings: a short accent bar before each block title, as on Statistics */
+.settings-page > .settings-card h4.settings-title::before {
+    content: '';
+    flex: none;
+    width: 3px;
+    height: 1.1em;
+    border-radius: 2px;
+    background: var(--accent);
+}
+/* the help and share buttons next to a block title: quiet icon buttons, not filled ones */
+.training-heading .btn {
+    box-shadow: none;
+    display: inline-grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    border-color: transparent;
+    border-radius: 0.5rem;
+    background: transparent;
+    color: var(--muted);
+}
+.training-heading .btn .pi {
+    margin: 0;
+    font-size: 1rem;
+}
+.training-heading .btn:hover:not(:disabled) {
+    border-color: var(--border);
+    background: var(--surface-2);
+    color: var(--accent);
+}
+.training-heading .btn:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    color: var(--accent);
+}
+/* Display: two columns, the first (goal, keyboard and its preview, toggles) twice as wide as the second (lesson text) */
+@media (min-width: 52rem) {
+    .settings-page .settings-fields.settings-fields-display {
+        grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    }
+}
+/* the chosen keyboard, without hands, under its choices so a change shows at once */
+/* the keys and, on their right, a small sample of the hand the practice draws (the room stays when the hands are off) */
+.settings-keyboard-preview {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+}
+.settings-keyboard-preview .typing-keyboard {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+}
+.settings-keyboard-hand {
+    flex: none;
+    width: 4rem;
+}
+.settings-keyboard-hand .tk-hand-sample {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+/* the layout list: the group names are not choices, so they are small, grey and italic */
+#set-keyboard-layout optgroup {
+    font-size: 0.85em;
+    font-style: italic;
+    font-weight: 400;
+    color: var(--muted);
+}
+#set-keyboard-layout option {
+    font-size: 1rem;
+    font-style: normal;
+    color: var(--text);
+}
+@supports (appearance: base-select) and selector(select::picker(select)) {
+    #set-keyboard-layout,
+    #set-keyboard-layout::picker(select) {
+        appearance: base-select;
+    }
+    #set-keyboard-layout::picker(select) {
+        background: var(--surface);
+        color: var(--text);
+        border-radius: 0.5rem;
+    }
+    #set-keyboard-layout optgroup {
+        padding-top: 0.3rem;
+    }
+    #set-keyboard-layout optgroup legend {
+        padding: 0.2rem 0.6rem;
+    }
+    #set-keyboard-layout option {
+        padding: 0.35rem 0.6rem 0.35rem 1.2rem;
+    }
+    #set-keyboard-layout option::checkmark {
+        order: 1;
+        margin-inline-start: auto;
+    }
+}
+/* Main settings: typing language, interface language and theme side by side, each with its label above */
+.settings-fields-main {
+    align-items: start;
+}
+.settings-main-field {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.3rem;
+}
+.settings-main-field .segmented {
+    margin: 0.1rem 0 0.4rem;
+}
+.settings-main-field .interface-switch {
+    flex-wrap: wrap;
+}
+/* the two finger-zone buttons beside the layout list: icons only, the name is in the tooltip */
+.settings-keyboard .key-zones {
+    flex: none;
+    margin: 0;
+}
+.settings-keyboard .key-zones label,
+.word-style .cursor-styles label {
+    padding: 0.3rem 0.45rem;
+}
+.word-style .cursor-styles {
+    margin: 0;
+}
+.settings-keyboard .key-zones .pi,
+.word-style .cursor-styles .pi {
+    font-size: 1.15rem;
+}

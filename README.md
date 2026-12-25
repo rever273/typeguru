@@ -20,7 +20,7 @@ Practise in English, Russian or Spanish (Spain), with separate progress for each
 | [Test](https://typeguru.org/test)         | Measure speed and accuracy with common words or a passage from a classic book, with or without its capitals and punctuation. Tests have their own results and leaderboard. |
 | [World](https://typeguru.org/world)       | Explore a shared 3D world, spend points earned in lessons to build in it, and help raise its monuments.                                 |
 | [Statistics](https://typeguru.org/stats)  | See lesson history, speed, accuracy, per-key progress and letter pairs that need work.                                                  |
-| [Top](https://typeguru.org/top)           | Compare results on the Level, Speed, Accuracy and Test leaderboards.                                                                    |
+| [Top](https://typeguru.org/top)           | Compare practice, test and TypeWorld building results with other people.                                                                    |
 | [Chat](https://typeguru.org/chat)         | Talk with other learners. Sign in to post.                                                                                              |
 | [Settings](https://typeguru.org/settings) | Choose a layout, set training targets and adjust lesson length, text, sounds and keyboard hints.                                        |
 
@@ -70,7 +70,8 @@ Open `http://127.0.0.1:5173`. Practice works without credentials. For local sign
 | `npm run typecheck`               | Check TypeScript across the workspaces.               |
 | `npm run lint`                    | Look for likely mistakes with oxlint.                 |
 | `npm test`                        | Run the unit tests and local Worker tests.            |
-| `node scripts/build-wordlist.mjs` | Rebuild the English word list. For Russian pass `ru` and a directory with `nspell` and `dictionary-ru`. |
+| `npx tsx scripts/build-wordlist.mjs` | Rebuild the English word list. For Russian pass `ru` and a directory with `nspell` and `dictionary-ru`. |
+| `npx tsx scripts/build-pieces.ts <directory>` | Rebuild the data of made-up words after a change of a word list. The directory holds `dictionary-es`. |
 
 See the [architecture](docs/architecture.md). Report bugs and suggest improvements in [GitHub Issues](https://github.com/rever273/typeguru/issues).
 
@@ -82,6 +83,6 @@ The browser processes keystrokes locally. When a lesson finishes, TypeGuru saves
 
 TypeGuru is available under the [GNU Affero General Public License v3.0](LICENSE).
 
-The TypeGuru name and logo, the blog articles and the site's editorial files are not part of this repository and are not covered by this licence. A build from this repository has no blog and uses neutral placeholder icons (`apps/web/brand-fallback`).
+The TypeGuru name, logo and icons, the blog articles, and the search and legal texts of typeguru.org are not part of this repository and are not covered by this licence. A build from this repository has no blog and uses neutral placeholders. You may use the code under the AGPL, but not present your copy as TypeGuru: see [TRADEMARKS.md](TRADEMARKS.md).
 
 See [Third-party notices](THIRD_PARTY_NOTICES.md) for details on the components and licence terms. The hosted application also has a [Licences page](https://typeguru.org/licenses).

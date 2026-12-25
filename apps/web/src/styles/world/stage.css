@@ -1,0 +1,469 @@
+/* The map and what lies over it: messages, help, the pointer and its price, the greeting, the tools. */
+.world-stage {
+    position: relative;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    height: calc(100vh - var(--topbar-h, 4.25rem) - 8.75rem);
+    min-height: 26rem;
+    background: #a9dcf2;
+    container-type: inline-size;
+}
+.world-view {
+    position: absolute;
+    inset: 0;
+    cursor: crosshair;
+    touch-action: none;
+}
+.world-view.destroying {
+    cursor: not-allowed;
+}
+.world-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+.world-overlay,
+.world-empty,
+.world-guest {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgb(var(--glass-rgb) / 0.82);
+    color: var(--text);
+    border-radius: 0.6rem;
+    padding: 0.5rem 0.9rem;
+    max-width: min(36rem, 90%);
+    text-align: center;
+    pointer-events: none;
+}
+.world-overlay {
+    top: 45%;
+}
+.world-loading {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.45rem;
+    min-width: 14rem;
+}
+.world-loading-bar {
+    display: block;
+    width: 100%;
+    height: 0.3rem;
+    border-radius: 0.15rem;
+    background: rgb(var(--tint-rgb) / 0.14);
+    overflow: hidden;
+}
+.world-loading-bar > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent, #4fb3ff);
+    transition: width 0.25s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+    .world-loading-bar > span {
+        transition: none;
+    }
+}
+.world-empty {
+    top: 40%;
+    width: min(32rem, 92%);
+}
+.world-guest {
+    top: 0.75rem;
+    width: max-content;
+    max-width: 92%;
+    text-align: left;
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    pointer-events: auto;
+}
+.world-tools {
+    position: absolute;
+    bottom: 0.6rem;
+    left: 0.6rem;
+    right: 0.6rem;
+    display: flex;
+    flex-wrap: wrap;
+    pointer-events: none;
+}
+.world-tools .btn {
+    pointer-events: auto;
+    backdrop-filter: blur(4px);
+}
+.world-help,
+.world-warn {
+    position: absolute;
+    right: 0.6rem;
+    bottom: 3.4rem;
+    max-width: 24rem;
+    background: rgb(var(--glass-rgb) / 0.92);
+    border: 1px solid var(--border);
+    padding: 0.6rem 0.9rem;
+    font-size: 0.88rem;
+}
+.world-help ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 0.3rem;
+}
+.world-help li {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+}
+.world-help li .pi {
+    flex: none;
+    width: 1rem;
+    color: var(--text-icon);
+    font-size: 0.85rem;
+}
+.world-warn {
+    top: 0.75rem;
+    bottom: auto;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    border-color: var(--err);
+}
+.world-warn p {
+    margin: 0.35rem 0 0.6rem;
+}
+.world-warn div {
+    display: flex;
+    gap: 0.4rem;
+}
+.btn-danger {
+    background: var(--err);
+    border-color: var(--err);
+    color: #fff;
+}
+.world-notice {
+    position: absolute;
+    top: 0.75rem;
+    right: 0.75rem;
+    max-width: min(28rem, 80%);
+    display: flex;
+    gap: 0.6rem;
+    align-items: center;
+    padding: 0.5rem 0.6rem 0.5rem 0.9rem;
+    background: var(--info-bg);
+    color: var(--info-fg);
+    border: 1px solid var(--accent);
+    font-size: 0.9rem;
+}
+.world-notice.bad {
+    background: var(--err-bg);
+    color: var(--err-fg);
+    border-color: var(--err);
+}
+.world-notice-close {
+    background: transparent;
+    border: 0;
+    color: inherit;
+    font-size: 1.2rem;
+    cursor: pointer;
+    padding: 0 0.2rem;
+}
+
+.world-status {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 1rem;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 0.4rem 0.75rem;
+    font-size: 0.88rem;
+    min-height: 2.6rem;
+}
+.world-selected {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+}
+.world-selected img {
+    width: 1.6rem;
+    height: 1.6rem;
+}
+.world-destroy-label {
+    color: var(--err-fg);
+}
+.world-hover {
+    color: var(--muted);
+}
+.world-hover.bad {
+    color: var(--err-fg);
+}
+.world-confirm {
+    display: flex;
+    gap: 0.4rem;
+}
+.world-fallback {
+    max-width: 40rem;
+}
+
+@media (max-width: 760px) {
+    .shell-wide {
+        padding: 0.5rem;
+    }
+    .world-main {
+        grid-template-columns: 1fr;
+    }
+    .world-palette {
+        height: auto;
+        min-height: 0;
+        order: 2;
+    }
+    .world-collapse {
+        display: block;
+    }
+    .world-stage {
+        height: 55vh;
+        min-height: 18rem;
+    }
+    .world-grid {
+        grid-template-columns: repeat(4, 1fr);
+    }
+    /* a phone keeps the world visible: a slim guest note and icon-only tools */
+    .world-guest {
+        top: 0.4rem;
+        gap: 0.5rem;
+        padding: 0.3rem 0.4rem 0.3rem 0.6rem;
+        font-size: 0.75rem;
+        line-height: 1.25;
+    }
+    .world-guest .btn {
+        padding: 0.25rem 0.6rem;
+        font-size: 0.8rem;
+        min-height: 0;
+    }
+    .world-tools {
+        bottom: 0.4rem;
+        left: 0.4rem;
+        right: 0.4rem;
+    }
+    .world-tools .btn {
+        min-height: 0;
+    }
+    .world-tool-label {
+        display: none;
+    }
+    .world-help,
+    .world-warn {
+        bottom: 2.8rem;
+    }
+}
+
+.world-guest .btn,
+.world-notice .btn {
+    white-space: nowrap;
+}
+.world-tools .btn.world-toggle.on {
+    background: var(--accent);
+    color: var(--on-accent);
+    border-color: var(--accent);
+}
+.world-undo {
+    position: absolute;
+    bottom: 3.4rem;
+    left: 50%;
+    transform: translateX(-50%);
+}
+.world-undo .btn {
+    background: rgb(var(--glass-rgb) / 0.9);
+    border-color: var(--warn);
+    color: var(--warn-fg);
+    white-space: nowrap;
+}
+
+/* looking around (no block chosen): a small game cursor, a cube with a marker */
+.world-view.looking {
+    cursor:
+        url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><path d='M11 4l11 6v12l-11 6L0 22V10z' transform='translate(5 0)' fill='%23fff' stroke='%231b2a41' stroke-width='2' stroke-linejoin='round'/><path d='M16 4v12M16 16L5 10M16 16l11-6' fill='none' stroke='%231b2a41' stroke-width='1.6' transform='translate(0 2)'/><circle cx='16' cy='17' r='3' fill='%23ffd666' stroke='%231b2a41' stroke-width='1.5'/></svg>")
+            16 16,
+        pointer;
+}
+.world-tip {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 9rem;
+    max-width: 15rem;
+    padding: 0.4rem 0.65rem;
+    background: rgb(var(--glass-rgb) / 0.92);
+    border: 1px solid var(--border);
+    font-size: 0.85rem;
+    pointer-events: none;
+}
+
+/* D151: the price next to the pointer, its multiplier in brackets */
+.world-price-tag {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 6;
+    padding: 0.15rem 0.45rem;
+    border-radius: 0.4rem;
+    background: rgb(var(--glass-rgb) / 0.88);
+    border: 1px solid var(--border);
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+}
+.world-price-tag .pi {
+    font-size: 0.7rem;
+    color: var(--warn-fg);
+}
+.world-price-tag.bad {
+    border-color: var(--err);
+    color: var(--err);
+}
+.world-first {
+    border-color: var(--accent);
+}
+.world-welcome {
+    position: absolute;
+    bottom: calc(100% + 12px);
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(26rem, 100% - 16px);
+    box-sizing: border-box;
+    pointer-events: auto;
+    text-align: center;
+    line-height: 1.45;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--accent);
+    padding: 0.95rem 1rem;
+    box-shadow: 0 6px 22px rgb(0 0 0 / 0.28);
+    z-index: 5;
+}
+.world-welcome p {
+    margin: 0 0 0.7rem;
+}
+.world-welcome-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem;
+}
+.world-tools .world-welcome .btn {
+    border-color: var(--border);
+    color: var(--text);
+}
+.world-tools .world-welcome .btn-primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
+}
+.world-tools .world-welcome .btn-primary:hover:not(:disabled) {
+    background: var(--accent-hover-soft);
+    border-color: var(--accent-hover-soft);
+    color: var(--on-accent);
+}
+.world-welcome--idle {
+    left: 0;
+    transform: none;
+    width: min(21rem, 100%);
+    text-align: left;
+    font-size: 0.85rem;
+    border-top: 1px solid var(--border);
+    padding: 0.65rem;
+}
+.world-welcome--idle .world-welcome-actions {
+    justify-content: flex-start;
+}
+.world-tool-group,
+.world-admin-tools {
+    display: flex;
+    align-items: center;
+    gap: 0.15rem;
+    padding: 0.2rem;
+    background: rgb(var(--glass-navy-rgb) / 0.875);
+    border-radius: 1rem 0.55rem;
+}
+.world-admin-tools {
+    position: absolute;
+    left: 0.65rem;
+    top: 0.65rem;
+    gap: 0.1rem;
+    padding: 0.2rem;
+}
+.world-admin-tools:empty {
+    display: none;
+}
+.world-admin-tools .btn,
+.world-tools .btn {
+    background: transparent;
+    border-color: transparent;
+    padding: 0.48rem 0.58rem;
+}
+.world-admin-tools .btn:hover,
+.world-tools .btn:hover {
+    background: rgb(var(--tint-rgb) / 0.13);
+}
+.world-admin-tools .btn[aria-pressed='true'] {
+    background: #116345;
+    border-color: #68e5ae;
+    color: white;
+}
+.world-tools {
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+}
+.world-tools .world-ideas-main {
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 700;
+}
+.world-tools .world-ideas-main:hover {
+    background: var(--accent-hover-soft);
+}
+.world-tools .world-undo {
+    bottom: calc(100% + 0.5rem);
+}
+.world-tools .world-undo .btn {
+    background: rgb(var(--glass-navy-rgb) / 0.93);
+    border-color: var(--warn);
+}
+.world-stage:has(.world-try, .world-ideas) :is(.world-tools, .world-admin-tools) {
+    display: none;
+}
+.world-stage .world-try {
+    bottom: 0.8rem;
+    max-height: calc(100% - 1.6rem);
+    left: 0.8rem;
+    transform: none;
+    width: min(23rem, 95%);
+}
+.world-stage .world-notice {
+    z-index: 8;
+}
+@container (max-width: 75rem) {
+    .world-tools .btn:not(.world-ideas-main) .world-tool-label {
+        display: none;
+    }
+}
+/* TG_013 stage 10: a piece that reacts to a click */
+.world-view.looking.interactive {
+    cursor: pointer;
+}
+
+/* Keep wheel input inside the map and its scrollable controls at their edges. */
+.world :is(.world-stage, .world-cats, .world-grid, .world-guide, .world-ideas-panel) {
+    overscroll-behavior-y: contain;
+}

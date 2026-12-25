@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { BlockType } from "@typeguru/core";
 import { layeredSurface, shapeMaterial, surfaceLayer } from "./textures";
 import { motionOf } from "./sky";
+import { copyGroups, perSource } from "./sourceParts";
 
 /**
  * 2026-12-22: what the renderer pays for at a middle zoom is the number of draw calls, one per mesh and surface. The surfaces of a shape that
@@ -13,7 +14,6 @@ interface Parts {
   /** the source materials still used, by the index in the source array */
   kept: number[];
 }
-const cache = new WeakMap<THREE.BufferGeometry, Map<string, Parts | null>>();
 
 function join(t: BlockType, source: THREE.BufferGeometry): Parts | null {
   const plain: THREE.BufferGeometry["groups"] = [];
@@ -31,17 +31,8 @@ function join(t: BlockType, source: THREE.BufferGeometry): Parts | null {
     }
   }
   if (!plain.length) return null;
-  const order = [...plain, ...own];
-  const count = order.reduce((n, g) => n + g.count, 0);
-  const geometry = new THREE.BufferGeometry();
-  for (const [name, from] of Object.entries(source.attributes)) {
-    const data = new Float32Array(count * from.itemSize);
-    let at = 0;
-    for (const g of order)
-      for (let v = g.start; v < g.start + g.count; v++) for (let k = 0; k < from.itemSize; k++) data[at++] = from.getComponent(v, k);
-    geometry.setAttribute(name, new THREE.BufferAttribute(data, from.itemSize));
-  }
-  const layers = new Float32Array(count);
+  const geometry = copyGroups(source, [...plain, ...own]);
+  const layers = new Float32Array(geometry.getAttribute("position").count);
   let at = 0;
   plain.forEach((g, i) => layers.fill(picks[i]!, at, (at += g.count)));
   geometry.setAttribute("surfaceLayer", new THREE.BufferAttribute(layers, 1));
@@ -50,29 +41,14 @@ function join(t: BlockType, source: THREE.BufferGeometry): Parts | null {
     geometry.addGroup(at, g.count, i + 1);
     at += g.count;
   });
-  geometry.boundingBox = source.boundingBox?.clone() ?? null;
-  geometry.boundingSphere = source.boundingSphere?.clone() ?? null;
   return { geometry, kept: own.map((g) => g.materialIndex!) };
 }
 
+const partsOf = perSource(join, (parts) => parts.geometry);
+
 /** the geometry and materials a mesh of `t` is drawn with, made once per source geometry and surfaces */
 export function layeredParts(t: BlockType, source: THREE.BufferGeometry, materials: THREE.Material[], corners: boolean): [THREE.BufferGeometry, THREE.Material | THREE.Material[]] {
-  let byType = cache.get(source);
-  if (!byType) {
-    cache.set(source, (byType = new Map()));
-    // the joined copies go when their source does (shapes.ts disposeShapes)
-    const made = byType;
-    const drop = () => {
-      source.removeEventListener("dispose", drop);
-      for (const parts of made.values()) parts?.geometry.dispose();
-      cache.delete(source);
-    };
-    source.addEventListener("dispose", drop);
-  }
-  // pieces of one shape share a geometry but not their surfaces
-  const key = `${t.shape}|${t.faces.map((f) => `${f.p}:${f.c}:${f.a ?? ""}`).join("|")}`;
-  let parts = byType.get(key);
-  if (parts === undefined) byType.set(key, (parts = join(t, source)));
+  const parts = partsOf(t, source);
   if (!parts) return [source, materials];
   const layered = shapeMaterial(corners);
   return [parts.geometry, parts.kept.length ? [layered, ...parts.kept.map((i) => materials[i]!)] : layered];

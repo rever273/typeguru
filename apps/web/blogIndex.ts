@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runnerImport, type Plugin } from "vite";
@@ -20,7 +20,7 @@ const files = (dir: string): string[] =>
     return statSync(file).isDirectory() ? files(file) : [file];
   });
 
-type BlogText = { title: string; intro: string; articles: { slug: string; title: string; description: string }[] };
+type BlogText = { title: string; intro: string; articles: { slug: string; title: string; description: string; image?: { src: string } }[] };
 const LANGUAGE_PREFIX = "virtual:typeguru-blog/";
 
 /**
@@ -40,6 +40,20 @@ export const blogIndex = (): Plugin => {
       : Promise.resolve(null));
   return {
     name: "typeguru-blog-index",
+    // Only the published article list can put an illustration in the public directory.
+    async configResolved(config) {
+      if (!config.configFile || !config.publicDir || path.resolve(config.publicDir) !== path.join(web, "public")) return;
+      const media = path.join(web, "public", "media", "blog");
+      const shown = new Set<string>();
+      for (const text of Object.values((await read()) ?? {})) {
+        for (const { slug, image } of text.articles) {
+          if (image && /^[a-z-]+$/.test(slug)) shown.add(slug + ".webp");
+        }
+      }
+      if (shown.size) mkdirSync(media, { recursive: true });
+      if (existsSync(media)) for (const name of readdirSync(media)) if (name.endsWith(".webp") && !shown.has(name)) rmSync(path.join(media, name));
+      for (const name of shown) copyFileSync(path.join(blogDir, "images", name), path.join(media, name));
+    },
     resolveId: (id) => (id === ID || id === UI_ID || id.startsWith(LANGUAGE_PREFIX) ? "\0" + id : undefined),
     // an edited article is read again
     watchChange(id) {

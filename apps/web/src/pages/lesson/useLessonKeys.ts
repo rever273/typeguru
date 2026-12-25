@@ -1,0 +1,189 @@
+/**
+ * The keys of a lesson: typed characters, the shortcuts, Esc and Enter for the pause, and the pause by itself when the person leaves. The
+ * listeners are in the capture phase; a phone's on-screen keyboard hands its characters over through the touch field.
+ */
+import { TYPING_PROFILES, type TypingLanguage } from '@typeguru/contracts';
+import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { trackPracticeFunnel } from '../../analytics';
+import type { TypingKeysStartResponse } from '../../api';
+import { clearDeadKeyInput, focusDeadKeyInput, isTouchDevice, setTouchHandler, typingInputTime, type TypingInputTime } from '../../components/touchTyping';
+import { isMark, keyFor, typedWithModifier } from '../../components/TypingKeyboard';
+import { isLayoutSwitching, markTypingStarted } from '../../typingLanguageDefault';
+import { funnelOnce } from './practiceFunnel';
+import type { Engine } from './typingEngine';
+import { FOCUS_CLASS } from './useFocusMode';
+import type { LessonPause } from './useLessonPause';
+
+/** a started lesson pauses when no key is pressed for this long */
+const IDLE_PAUSE_MS = 30_000;
+
+/** a letter of another alphabet is not an error, only a reminder to switch the keyboard layout */
+const isForeignLetter = (key: string, lang: TypingLanguage): boolean => /\p{L}/u.test(key) && !TYPING_PROFILES[lang].script.test(key);
+
+/** watches for the person leaving: a hidden tab, or a while without a key or any use of the page; `stop` ends the watch */
+function watchLeaving(pauseNow: () => void, dropInterval: () => void, isWaiting: () => boolean) {
+    // the window losing focus (the developer tools, another window) only drops the running interval; a hidden tab pauses
+    const onHide = () => {
+        if (document.visibilityState === 'hidden') pauseNow();
+    };
+    // no key and no use of the page (mouse, wheel, zoom, resizing) for a while: pause
+    let lastKeyAt = Date.now();
+    const onAnyKey = () => {
+        lastKeyAt = Date.now();
+    };
+    const activity = ['pointermove', 'pointerdown', 'wheel', 'resize'] as const;
+    for (const name of activity) window.addEventListener(name, onAnyKey, { passive: true });
+    const idleTimer = window.setInterval(() => {
+        if (!isWaiting() && Date.now() - lastKeyAt > IDLE_PAUSE_MS) pauseNow();
+    }, 1000);
+    window.addEventListener('keydown', onAnyKey, { capture: true });
+    window.addEventListener('blur', dropInterval);
+    document.addEventListener('visibilitychange', onHide);
+    const stop = () => {
+        window.clearInterval(idleTimer);
+        for (const name of activity) window.removeEventListener(name, onAnyKey);
+        window.removeEventListener('keydown', onAnyKey, { capture: true });
+        window.removeEventListener('blur', dropInterval);
+        document.removeEventListener('visibilitychange', onHide);
+    };
+    return { onAnyKey, stop };
+}
+
+export function useLessonKeys({
+    plan,
+    lang,
+    text,
+    test,
+    offline,
+    engine,
+    finishing,
+    pause,
+    press,
+    showLayoutNotice,
+    setFocusMode,
+    onRestart,
+    onNewText,
+}: {
+    plan: TypingKeysStartResponse;
+    lang: TypingLanguage;
+    text: string;
+    test: boolean;
+    offline: boolean;
+    engine: RefObject<Engine>;
+    finishing: RefObject<boolean>;
+    pause: LessonPause;
+    press: (key: string, time: TypingInputTime, shift: boolean) => void;
+    /** a letter of another alphabet was typed */
+    showLayoutNotice: () => void;
+    setFocusMode: Dispatch<SetStateAction<boolean>>;
+    /** Ctrl+Left and Ctrl+Right */
+    onRestart?: () => void;
+    onNewText?: () => void;
+}): void {
+    const { pausedRef, setPaused, reportOpenRef, togglePause, resume, closeReport } = pause;
+    const funnelStarted = useRef(false);
+    useEffect(() => {
+        clearDeadKeyInput();
+    }, [plan.lessonId]);
+    // the shortcut callbacks change on every render of the parent: read through refs, so the key listener is not set up again each time
+    const restartRef = useRef(onRestart);
+    const newTextRef = useRef(onNewText);
+    restartRef.current = onRestart;
+    newTextRef.current = onNewText;
+    useEffect(() => {
+        const onKey = (ev: KeyboardEvent) => {
+            // Ctrl+Left starts the text again, Ctrl+Right gives a new one, Ctrl+Up opens or closes the typing mode (the text alone)
+            if (ev.ctrlKey && !ev.altKey && !ev.shiftKey && !ev.metaKey && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight' || ev.key === 'ArrowUp')) {
+                const field = (ev.target as Element | null)?.closest?.('input, textarea, select, [contenteditable="true"]');
+                if (reportOpenRef.current || finishing.current || (field && !field.classList.contains('keys-touch-input'))) return;
+                ev.preventDefault();
+                if (ev.repeat) return;
+                if (ev.key === 'ArrowLeft') restartRef.current?.();
+                else if (ev.key === 'ArrowRight') newTextRef.current?.();
+                else if (!isTouchDevice()) setFocusMode((on) => !on);
+                return;
+            }
+            const altGraph = ev.getModifierState('AltGraph');
+            const expected = text[engine.current.pos] ?? null;
+            const modified = altGraph || ev.altKey;
+            if (ev.metaKey || ev.isComposing || (ev.ctrlKey && !altGraph) || (modified && !typedWithModifier(ev.key, expected, altGraph, lang))) return;
+            if (reportOpenRef.current) {
+                if (ev.key === 'Escape') {
+                    ev.preventDefault();
+                    closeReport();
+                }
+                return;
+            }
+            if (ev.key === 'Escape') {
+                ev.preventDefault();
+                if (ev.repeat) return;
+                // the text opened to the whole screen: Esc leaves that mode (a pause would only hide it); in the normal page it pauses
+                if (document.body.classList.contains(FOCUS_CLASS) && !pausedRef.current) setFocusMode(false);
+                else if (!test) togglePause(); // a test has no pause: its time runs from the first key to the last
+                return;
+            }
+            if (ev.key === 'Enter' && pausedRef.current) {
+                ev.preventDefault();
+                if (!ev.repeat) resume();
+                return;
+            }
+            if (ev.key === 'Backspace') {
+                ev.preventDefault();
+                return;
+            } // a wrong key is never accepted: nothing to delete
+            // an accent, or a mark that some layouts compose (^, ~, ` and the quotes)
+            if (ev.key === 'Dead' && (Object.keys(TYPING_PROFILES[lang].aliases).length || (expected && isMark(expected)))) {
+                focusDeadKeyInput();
+                return;
+            }
+            if (ev.key.length !== 1) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            if (ev.repeat) return;
+            clearDeadKeyInput();
+            type(ev.key, typingInputTime(ev.timeStamp), ev.shiftKey);
+        };
+        // one typed character, from a key or from the on-screen keyboard of a phone
+        const type = (char: string, time: TypingInputTime, shift = false) => {
+            leaving.onAnyKey();
+            if (reportOpenRef.current || finishing.current || (!test && isLayoutSwitching())) return;
+            if (!test && !pausedRef.current && !funnelStarted.current) {
+                funnelStarted.current = true;
+                markTypingStarted();
+                if (!offline && plan.lessonNumber <= 2 && funnelOnce(plan.lessonId, 'started'))
+                    trackPracticeFunnel(plan.lessonNumber === 2 ? 'practice_second_started' : 'practice_typing_started');
+            }
+            if (isForeignLetter(char, lang)) {
+                showLayoutNotice();
+                return;
+            }
+            if (pausedRef.current) return;
+            const typed = char.normalize('NFC');
+            const expected = text[engine.current.pos];
+            // a mark the drawn layout has no key for (№ on the phonetic Russian one): any other mark passes, so the lesson never stops at it
+            press(expected && isMark(expected) && isMark(typed) && !keyFor(expected, lang) ? expected : typed, time, shift);
+        };
+        setTouchHandler(type);
+        // before the first key of the lesson no time runs, so leaving the window does not need a pause
+        const pauseNow = () => {
+            engine.current.lastKeyTime = null;
+            if (test) return; // a test does not pause: its time runs on anyway
+            if (engine.current.charsTyped === 0 || pausedRef.current) return;
+            pausedRef.current = true;
+            setPaused(true);
+        };
+        const leaving = watchLeaving(
+            pauseNow,
+            () => {
+                engine.current.lastKeyTime = null;
+            },
+            () => reportOpenRef.current || finishing.current,
+        );
+        window.addEventListener('keydown', onKey, { capture: true });
+        return () => {
+            setTouchHandler(null);
+            leaving.stop();
+            window.removeEventListener('keydown', onKey, { capture: true });
+        };
+    }, [press, togglePause, resume, showLayoutNotice, closeReport, lang, test, text]);
+}

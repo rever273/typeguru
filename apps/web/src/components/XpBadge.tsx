@@ -22,6 +22,9 @@ const rankOf = (level: number) => {
   return { name, color: PALETTE[stage]!, icon: icons[stage]! };
 };
 
+/** the title of a level, as the account menu shows it */
+export const levelTitle = (level: number): string => rankOf(level).name;
+
 /**
  * The shape of the level badge grows with the level (D136): a coin, then a shield, a hexagon, a star and a crowned star. The colour still
  * follows the stage of the title (every 20 levels), so higher levels look different in two ways.

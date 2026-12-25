@@ -6,7 +6,7 @@ import type { BlogVisual } from "./visuals.ts";
 export type { BlogVisual } from "./visuals.ts";
 
 /** a heading and its paragraph */
-export type BlogSection = readonly [heading: string, body: string];
+type BlogSection = readonly [heading: string, body: string];
 export type BlogSource = { readonly href: string; readonly label: string };
 
 /**

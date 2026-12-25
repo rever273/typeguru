@@ -3,8 +3,8 @@ import { TYPING_PROFILES, TYPING_LANGUAGES } from '@typeguru/contracts';
 import {
     completeLesson,
     currentKeysOf,
-    emptyKeyAcc,
     emptyState,
+    emptyTally,
     foldKey,
     lessonText,
     LETTER_ORDERS,
@@ -15,14 +15,14 @@ import {
     type ActiveLesson,
     type OwnerState,
 } from '../src/index.js';
-import { loadData, seeded } from './helpers.js';
+import { loadData, seeded, otherOrder } from './helpers.js';
 
 const data = loadData();
 const T0 = Date.parse('2026-03-02T12:00:00Z');
-const oldWayLetters = data.lettersByFrequency;
+const oldWayLetters = otherOrder;
 const open = (state: OwnerState, settings = {}) =>
     currentKeysOf(data, settings, state)
-        .keys.filter((k) => k.included)
+        .keys.filter((k) => k.open)
         .map((k) => k.letter);
 
 /** a state that has had `letters` open, every one of them at speed (or none, with `fast` false) */
@@ -32,8 +32,8 @@ function stateWith(letters: readonly string[], fast = true): OwnerState {
     state.mostOpen = letters.length;
     if (fast)
         for (const letter of letters) {
-            const key = (state.keys[letter] = emptyKeyAcc());
-            for (let i = 0; i < 13; i++) foldKey(key, { lessonIndex: i, at: T0 + i * 60000, open: letters.length, hits: 20, misses: 0, meanMs: 100 });
+            const key = (state.keys[letter] = emptyTally());
+            for (let i = 0; i < 13; i++) foldKey(key, { index: i, at: T0 + i * 60000, hits: 20, misses: 0, meanMs: 100 });
         }
     return state;
 }
@@ -66,8 +66,8 @@ describe('letter order (D160)', () => {
         const next = [...LETTER_ORDERS.en].find((letter) => !old.includes(letter))!;
         expect(next).not.toBe(oldWayLetters[10]);
         const waiting = currentKeysOf(data, {}, stateWith(old, false));
-        expect(waiting.keys.filter((k) => k.included).map((k) => k.letter)).toEqual(old);
-        expect(waiting.keys.find((k) => !k.included)?.letter).toBe(next);
+        expect(waiting.keys.filter((k) => k.open).map((k) => k.letter)).toEqual(old);
+        expect(waiting.keys.find((k) => !k.open)?.letter).toBe(next);
         // every open key at speed: exactly that letter opens
         expect(open(stateWith(old))).toEqual([...old, next]);
     });
@@ -86,10 +86,6 @@ describe('letter order (D160)', () => {
             { days: null, timezone: 'UTC', now: new Date(T0) },
         );
         expect(stats.keyboard.keys.map((k) => k.letter)).toEqual(ownerLetterOrder(data.letterOrder, old));
-    });
-
-    it("the source app's rule keeps its own order", () => {
-        expect(open(emptyState(), { guidedRule: 'keys-guided-v4' })).toEqual(oldWayLetters.slice(0, 6));
     });
 
     it('a first lesson issued on the old order reports no new letters when it is completed', () => {

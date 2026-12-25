@@ -6,6 +6,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { typeGuruIcons } from "./icons.ts";
 import { blogIndex } from "./blogIndex.ts";
+import { siteContent } from "./siteContent.ts";
 import { isHomePath, PLAIN_PAGES } from "./src/seo/site.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -75,9 +76,7 @@ const devLicences = (): Plugin => ({
 
 export default defineConfig({
   root: here,
-  // model file is bundled into the Worker as a data URL (apps/worker/src/keyData.ts)
-  assetsInclude: ["**/*.data"],
-  plugins: [typeGuruIcons(), blogIndex(), devPages(), devLicences(), react(), cloudflare({ configPath: path.join(root, "wrangler.jsonc"), persistState: { path: path.join(root, ".wrangler", "state") } })],
+  plugins: [typeGuruIcons(), siteContent(), blogIndex(), devPages(), devLicences(), react(), cloudflare({ configPath: path.join(root, "wrangler.jsonc"), persistState: { path: path.join(root, ".wrangler", "state") } })],
   server: { host: "127.0.0.1", port: 5173 },
   // the licence texts of the bundled libraries are published with the page, as their licences ask
   build: { sourcemap: false, license: { fileName: "third-party-licenses.txt" } },

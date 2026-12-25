@@ -2,10 +2,11 @@ import type { Context, Hono } from "hono";
 import type { WorldTower } from "@typeguru/contracts";
 import { MONUMENTS } from "@typeguru/core/community";
 import { WORLD, chunkOf, pickTowerSite, towerFootprint, type TowerSite } from "@typeguru/core";
-import { ApiError } from "./errors.js";
-import { hit, LIMITS } from "./limits.js";
+import { LIMITS } from "./limits.js";
+import { n } from "./routes/rows.js";
 import type { Store } from "./store.js";
 import type { AppEnv, Deps } from "./types.js";
+import { ipLimit } from "./world/worldRequest.js";
 
 /**
  * TG_013 stage 11: the typing tower (migrations 0039 and 0040). One public read gives its footprint and the site-wide practice figures; the
@@ -13,7 +14,6 @@ import type { AppEnv, Deps } from "./types.js";
  * inserts it, revalidated by the database in the same transaction. Nothing is ever cleared or moved. The figures are two primary-key rows of
  * site_stats (one UTC day and the total): no scan of lesson history, shared by every viewer through a one-minute public cache.
  */
-const n = (v: unknown): number => Number(v ?? 0);
 const RETRY_NONE_MS = 3_600_000;
 
 interface TowerRow {
@@ -74,10 +74,9 @@ async function activate(s: Store, nowMs: number): Promise<TowerRow | null> {
   return s.prepare("SELECT * FROM world_tower WHERE id = 1").first<TowerRow>();
 }
 
-export function towerRoutes(app: Hono<AppEnv>, deps: Deps, ruleError: (code: string) => ApiError): void {
+export function towerRoutes(app: Hono<AppEnv>, deps: Deps): void {
   app.get("/api/v1/world/tower", async (c: Context<AppEnv>) => {
-    const ip = c.req.header("CF-Connecting-IP");
-    if (ip && !(await hit(c.get("store"), LIMITS.worldInfoPerIp, ip, deps.now().getTime(), c.env.BETTER_AUTH_SECRET))) throw ruleError("WORLD_RATE_LIMITED");
+    await ipLimit(c, LIMITS.worldInfoPerIp);
     const s = c.get("store");
     const now = deps.now();
     const nowMs = now.getTime();

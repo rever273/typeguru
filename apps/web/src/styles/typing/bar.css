@@ -1,0 +1,406 @@
+/* The bar over the lesson, with the last report and the unit switch. */
+.typing-game {
+    position: relative;
+}
+/* the bar over the lesson: a small head line, then the numbers that decide the next letter as tiles, and the buttons on the right */
+.typing-game-bar {
+    display: grid;
+    gap: 0.8rem;
+    margin-bottom: 0.6rem;
+}
+.kbar-head {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem 1.2rem;
+    flex-wrap: wrap;
+}
+.kbar-lesson {
+    font-weight: 700;
+}
+/* the pause and the help: two small buttons at the right end of the head line */
+.kbar-tools {
+    position: relative;
+    display: inline-flex;
+    gap: 0.3rem;
+    margin-left: auto;
+}
+.kbar-tool {
+    display: inline-grid;
+    place-items: center;
+    width: 1.6rem;
+    height: 1.6rem;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 0.4rem;
+    background: var(--surface-2);
+    color: var(--muted);
+    cursor: pointer;
+}
+.kbar-tool .pi {
+    font-size: 0.85rem;
+}
+.kbar-tool:hover,
+.kbar-tool:focus-visible,
+.kbar-tool.on {
+    color: var(--text);
+    border-color: var(--accent);
+}
+.kbar-help {
+    position: absolute;
+    top: calc(100% + 0.4rem);
+    right: 0;
+    z-index: 6;
+    width: min(28rem, calc(100vw - 2rem));
+    padding: 0.7rem 0.85rem;
+    border: 1px solid var(--border);
+    border-radius: 0.6rem;
+    background: var(--surface);
+    box-shadow: 0 8px 24px rgb(var(--shadow-rgb) / calc(40% * var(--shadow-k)));
+    color: var(--muted);
+    font-size: 0.85rem;
+    line-height: 1.45;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .kbar-help {
+        animation: kbar-help-in 0.15s ease-out;
+    }
+}
+.kbar-grid {
+    display: grid;
+    grid-template-columns: 9.5rem repeat(2, minmax(0, 1fr)) 9rem;
+    gap: 0.6rem;
+    align-items: stretch;
+}
+.kbar-tile {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
+    padding: 0.55rem 0.75rem;
+    border-radius: 0.6rem;
+    /* one quiet panel for every tile (D170): the colour stays in the values, bars and letters, not in the frames */
+    --kc: var(--accent);
+    background: var(--surface);
+    border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+    cursor: help;
+}
+/* the explanation of a tile: shown under it on hover (a native title appears late, not while typing, and never on touch) */
+.kbar-tile[data-tip] {
+    position: relative;
+}
+.kbar-tile[data-tip]:hover::after {
+    content: attr(data-tip);
+    position: absolute;
+    z-index: 20;
+    left: 0;
+    top: calc(100% + 0.4rem);
+    width: max-content;
+    max-width: min(20rem, 80vw);
+    white-space: normal;
+    text-align: left;
+    font-size: 0.8rem;
+    font-weight: 400;
+    line-height: 1.4;
+    letter-spacing: normal;
+    text-transform: none;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    padding: 0.55rem 0.7rem;
+    box-shadow: 0 6px 24px rgb(var(--shadow-rgb) / calc(50% * var(--shadow-k)));
+    pointer-events: none;
+    animation: kbar-tip-in 0.15s 0.35s both;
+}
+.kbar-errors[data-tip]:hover::after {
+    left: auto;
+    right: 0;
+}
+@keyframes kbar-tip-in {
+    from {
+        opacity: 0;
+    }
+}
+.kbar-speed {
+    --kc: var(--tone-violet);
+}
+.kbar-errors {
+    --kc: var(--tone-orange);
+}
+.kbar-label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+.kbar-value {
+    font-size: 1.25rem;
+    font-weight: 700;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.kbar-value small {
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: var(--muted);
+}
+.kbar-value.ok {
+    color: var(--ok-fg);
+}
+.kbar-value.bad {
+    color: var(--err-fg);
+}
+.kbar-sub,
+.kbar-hint {
+    font-size: 0.78rem;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* under the meter: this lesson, the figure looked at while typing, and what the marks on the meter mean; two lines where one is too narrow */
+.kbar-foot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: stretch;
+    gap: 0 1rem;
+    min-width: 0;
+}
+.kbar-foot .kbar-sub {
+    font-size: 0.92rem;
+    line-height: 1.6rem;
+}
+.kbar-hint {
+    font-size: 0.8rem;
+    line-height: 1.6rem;
+}
+.kbar-now b {
+    margin-left: 0.15rem;
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--text);
+}
+.kbar-marks {
+    display: flex;
+    gap: 0.9rem;
+}
+.kbar-tile .kmeter {
+    margin: 0.2rem 0 0.15rem;
+}
+/* the two letter tiles: what this lesson trains (blue) and what opens next (green); with every letter open, the goal speed */
+.kbar-letter {
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding-inline: 0.5rem;
+}
+.kbar-letter .kbar-label {
+    letter-spacing: 0.02em;
+    line-height: 1.2;
+}
+.kbar-next {
+    --kc: var(--tone-green);
+    position: relative;
+}
+.kbar-big {
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 2.4rem;
+    line-height: 1.05;
+    text-transform: uppercase;
+    color: var(--kc);
+}
+@keyframes kbar-help-in {
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+}
+/* the focus letter over the next letter, in one column of two small tiles */
+.kbar-letters {
+    display: grid;
+    /* the next letter's tile is the taller one: it carries the bar */
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1.22fr);
+    gap: 0.4rem;
+    min-width: 0;
+}
+/* every letter is open: the focus letter alone, over the whole height */
+.kbar-letters:has(> .kbar-whole) {
+    grid-template-rows: 1fr;
+}
+/* how near the next letter is: a strip along the foot of its tile, orange far away, green at the letter */
+.kbar-next-bar {
+    position: absolute;
+    inset: auto 0 0;
+    height: 0.25rem;
+    border-radius: 0 0 0.55rem 0.55rem;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--border) 60%, transparent);
+}
+.kbar-next-bar > span {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, var(--tone-orange), var(--tone-gold) 45%, var(--tone-green));
+    clip-path: inset(0 calc((1 - var(--open)) * 100%) 0 0 round 0 1rem 1rem 0);
+}
+@media (prefers-reduced-motion: no-preference) {
+    .kbar-next-bar > span {
+        transition: clip-path 0.9s cubic-bezier(0.3, 0.7, 0.2, 1);
+    }
+}
+.kbar-tile.kbar-next.kbar-mini {
+    padding-bottom: 0.55rem;
+}
+.kbar-tile.kbar-mini {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    align-items: center;
+    justify-items: start;
+    gap: 0 0.5rem;
+    padding: 0.3rem 0.6rem;
+    text-align: left;
+}
+.kbar-mini .kbar-label {
+    grid-column: 1 / -1;
+}
+.kbar-mini .kbar-big {
+    font-size: 1.7rem;
+}
+.kbar-letter.kbar-mini .kbar-sub {
+    font-size: 0.72rem;
+}
+/* why the letter is in focus: one short line per reason, beside the letter */
+.kbar-why {
+    display: block;
+    white-space: nowrap;
+}
+.practice-layout .kbar-letters .kbar-tile {
+    min-height: 0;
+}
+/* the last report: a tile that is a button, with the choice to open it after each lesson */
+.kbar-tile.kbar-report {
+    --kc: var(--tone-blue);
+    gap: 0;
+    padding: 0;
+    overflow: hidden;
+    cursor: default;
+}
+.kbar-report-open {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    padding: 0.55rem 0.5rem 0.25rem;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    text-align: center;
+    cursor: pointer;
+}
+.kbar-report-open .pi {
+    font-size: 1.5rem;
+    color: var(--kc);
+}
+.kbar-report-open:hover:not(:disabled),
+.kbar-report-open:focus-visible {
+    background: color-mix(in srgb, var(--kc) 12%, transparent);
+}
+.kbar-report-open:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+.kbar-report .keys-show-stats {
+    justify-content: center;
+    padding: 0.2rem 0.5rem 0.5rem;
+    font-size: 0.72rem;
+    line-height: 1.2;
+    color: var(--muted);
+    cursor: pointer;
+}
+/* the Test mode: its time where a lesson has the focus letter, then speed and accuracy, each as wide as in a lesson */
+.kbar-grid-test .kbar-report-open {
+    padding-bottom: 0.55rem;
+}
+.kbar-grid-test .kbar-value {
+    font-size: 1.6rem;
+}
+.kbar-grid-test .kbar-sub {
+    font-size: 0.92rem;
+}
+/* as high as the row with the unit switch, so the figures of all tiles stand on one line */
+.kbar-grid-test .kbar-tile > .kbar-label {
+    min-height: 1.35rem;
+}
+.kbar-letter .kbar-sub {
+    max-width: 100%;
+    white-space: normal;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+/* CPM / WPM: a small switch in the corner of the speed tile */
+.kbar-tile > .kbar-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+.kbar-units {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: 0.4rem;
+    overflow: hidden;
+    text-transform: none;
+    letter-spacing: 0;
+}
+.kbar-units button {
+    padding: 0.05rem 0.4rem;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.68rem;
+    cursor: pointer;
+}
+.kbar-units button.on {
+    background: var(--accent);
+    color: var(--on-accent);
+}
+
+@media (max-width: 1000px) {
+    .kbar-grid {
+        grid-template-columns: 8.5rem repeat(2, minmax(0, 1fr)) 8rem;
+    }
+}
+
+/* the CPM / WPM switch: one amber look everywhere, apart from the blue of the other controls */
+.speed-unit-switch .unit-icon {
+    font-size: 0.85em;
+    color: var(--tone-gold);
+}
+.kbar-units.speed-unit-switch button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+.speed-unit-switch button.on,
+.speed-unit-switch .btn.btn-primary,
+.segmented.speed-unit-switch label.on {
+    background: color-mix(in srgb, var(--tone-gold) 22%, transparent);
+    border-color: var(--gold-border);
+    color: var(--gold-fg);
+}
+.speed-unit-switch .btn.btn-primary:hover {
+    background: color-mix(in srgb, var(--tone-gold) 32%, transparent);
+}
+/* the second paragraph of the lesson help: where the text is set up */
+.kbar-help-more {
+    display: block;
+    margin-top: 0.5rem;
+}

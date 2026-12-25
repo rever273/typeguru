@@ -1,8 +1,7 @@
 import type { TypingLanguage } from '@typeguru/contracts';
 
 /**
- * The order Key Builder opens the letters in (decisions.md D160). It replaces the key br order (a letter's conditional probabilities
- * summed over every context of the phonetic model), which takes no account of hands or fingers. Computed offline from the word lists
+ * The order Key Builder opens the letters in (decisions.md D160). Computed offline from the word lists
  * on the standard touch-typing finger zones; the unit is a transition between two keys of real text, since typing speed is set by
  * digraphs. Rules:
  *  1. start (MIN_KEYS letters, learned at once): 3 per hand, a home-row key on each hand, at most one key per finger (two for an

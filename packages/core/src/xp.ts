@@ -31,7 +31,7 @@ export function levelFromTotal(total: number): { level: number; withinLevel: num
   return { level: lo, withinLevel: Math.min(total - totalForLevel(lo), threshold), threshold };
 }
 
-/** soft-linear-v1 (level 1 = 100 XP, step 25): kept as the reference of the old curve (the golden fixtures of the source app use it) */
+/** soft-linear-v1 (level 1 = 100 XP, step 25): kept as the reference of the old curve (the recorded scenarios use it) */
 export function levelFromTotalV1(total: number): { level: number; withinLevel: number; threshold: number } {
   const cost = (level: number) => 100 + 25 * (level - 1);
   let level = 1, rest = total;

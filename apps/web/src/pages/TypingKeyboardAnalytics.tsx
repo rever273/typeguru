@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { cpmAt, emptyTally, foldKey, pressMsAt } from "@typeguru/core";
 import { typingKeyboardRows } from "../components/TypingKeyboard";
 import type { StatsDays, TypingKeyboardAnalytics, TypingLanguage } from "@typeguru/contracts";
 import { Trans, useTranslation } from "react-i18next";
@@ -146,8 +147,6 @@ function ProgressHeatmap({ grid, letters, goalCpm, unit }: { grid: TypingKeyboar
 
 /** bars of a learning curve at most: with more lessons several share a bar, as in the other charts */
 const CURVE_BARS = 60;
-/** the line's smoothing: a plain mean over the first lessons, then this weight for each new one (as a key's own speed is smoothed) */
-const CURVE_ALPHA = 0.1;
 
 /** the first moment of the chosen period (local midnight of its first day), or null for all time */
 const periodStart = (days: StatsDays): number | null => {
@@ -166,22 +165,19 @@ interface CurvePoint {
 }
 
 /**
- * One key's learning curve over the lessons of the period, from the progress grid (the latest finished lessons). The line is smoothed
- * over every lesson the grid holds, so it starts settled at the period's first day; then lessons are grouped into at most CURVE_BARS bars.
+ * One key's learning curve over the lessons of the period, from the progress grid (the latest finished lessons). The line is the key's speed
+ * after each lesson, by the rule of its own speed (foldKey), over every lesson the grid holds, so it starts settled at the period's first day;
+ * then lessons are grouped into at most CURVE_BARS bars.
  */
 function keyCurve(grid: TypingKeyboardAnalytics["grid"], letter: string, from: number | null): CurvePoint[] {
   const points: CurvePoint[] = [];
-  let filtered: number | null = null;
-  let n = 0;
-  for (const lesson of grid) {
+  const tally = emptyTally();
+  for (const [index, lesson] of grid.entries()) {
     const k = lesson.keys.find((x) => x.letter === letter);
     if (!k || k.cpm === null || k.cpm <= 0) continue;
-    // smoothing runs on the time per press, as the key's own speed does
-    const ms = 60_000 / k.cpm;
-    n += 1;
-    const a = Math.max(CURVE_ALPHA, 1 / n);
-    filtered = filtered === null ? ms : a * ms + (1 - a) * filtered;
-    if (from === null || Date.parse(lesson.at) >= from) points.push({ at: lesson.at, count: 1, cpm: k.cpm, smoothed: 60_000 / filtered });
+    const at = Date.parse(lesson.at);
+    foldKey(tally, { index, at, hits: k.hits, misses: k.misses, meanMs: pressMsAt(k.cpm) });
+    if (from === null || at >= from) points.push({ at: lesson.at, count: 1, cpm: k.cpm, smoothed: tally.pressMs == null ? k.cpm : cpmAt(tally.pressMs) });
   }
   const size = Math.max(1, Math.ceil(points.length / CURVE_BARS));
   if (size === 1) return points;

@@ -27,6 +27,9 @@ export const keyboardViewIcons: Record<KeyboardView, string> = {
     matrix: 'pi-keyboard-view-split',
 };
 
+/** a share as the sliders show it */
+export const percent = (value: number): string => `${value}%`;
+
 /** one setting chosen on a scale: its name with an icon, the slider, the chosen value and a short explanation */
 export function Slider({
     icon,

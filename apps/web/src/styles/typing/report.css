@@ -1,0 +1,516 @@
+/* The report after a lesson: the tasks of the next letter, the figures, the timeline and the table of letters. */
+/* Key Builder: the last report over the lesson */
+body:has(.keys-report-backdrop) {
+    overflow: hidden;
+}
+body:has(.keys-report-backdrop) .toasts {
+    visibility: hidden;
+}
+.keys-report-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 2rem 1rem;
+    background: var(--backdrop-dense);
+}
+.keys-report-backdrop > .card {
+    max-width: 80rem;
+    width: 100%;
+}
+.keys-show-stats {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.85rem;
+}
+/* Key Builder result: what the next letter waits for */
+.keys-next {
+    margin: 0.4rem 0 0.8rem;
+}
+.keys-result-card {
+    position: relative;
+}
+/* the lesson number and the open keys share one row: the unlock block below starts higher */
+.keys-report-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.75rem;
+    padding-right: 2.5rem;
+    margin-bottom: 0.9rem;
+}
+.keys-result-card .keys-report-heading h2 {
+    margin: 0;
+    font-size: 1.3rem;
+}
+.keys-result-card .keys-report-heading p {
+    padding: 0.15rem 0.6rem;
+    border-radius: 999px;
+    background: var(--surface-2);
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+}
+.keys-report-heading h2,
+.keys-result-card h3 {
+    margin: 0 0 0.4rem;
+}
+.keys-report-heading p,
+.keys-unlock p {
+    margin: 0;
+}
+.keys-report-new {
+    color: var(--ok-fg, var(--ok));
+    margin: 0 0 0.75rem;
+}
+.keys-unlock,
+.keys-lesson-timeline,
+.keys-report-xp {
+    border-top: 1px solid var(--border);
+    padding-block: 0.9rem;
+    margin-bottom: 1rem;
+}
+.keys-unlock {
+    border-top: 0;
+    padding-inline: 1rem;
+    border-radius: 0.5rem;
+    background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+    border-inline-start: 3px solid var(--accent);
+}
+.keys-unlock-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.3rem 0.9rem;
+}
+.keys-result-card .keys-unlock-heading h3 {
+    margin: 0;
+}
+.keys-unlock-heading p {
+    color: var(--muted);
+}
+.keys-unlock-checks {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem;
+    margin-top: 0.8rem;
+}
+/* the two tasks that open the next key: a card each, green when done, amber with the letters to blame when not */
+.keys-task {
+    --task: var(--warn);
+    display: grid;
+    align-content: start;
+    gap: 0.5rem;
+    padding: 0.75rem 0.9rem;
+    border: 1px solid color-mix(in srgb, var(--task) 35%, transparent);
+    border-radius: 0.6rem;
+    background: color-mix(in srgb, var(--task) 7%, var(--surface));
+    font-size: 0.9rem;
+}
+.keys-task.passed {
+    --task: var(--ok);
+}
+.keys-task-head {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+}
+.keys-task-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 1.9rem;
+    height: 1.9rem;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--task) 18%, transparent);
+    color: var(--task);
+}
+.keys-task-icon .pi {
+    font-size: 0.95rem;
+}
+.keys-task-head strong {
+    flex: 1;
+    min-width: 0;
+}
+.keys-task-state {
+    flex: none;
+    color: var(--task);
+    font-size: 1.05rem;
+}
+.keys-unlock .keys-task p {
+    margin: 0;
+}
+.keys-task .keys-task-ok {
+    color: var(--ok-fg, var(--ok));
+}
+.keys-task-keys {
+    display: grid;
+    gap: 0.45rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.keys-task-keys li {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+.keys-task-why {
+    display: grid;
+    gap: 0.3rem;
+    flex: 1;
+    min-width: 0;
+}
+/* the reason may start with a phrase written for the middle of a sentence ("РЅСѓР¶РЅРѕ РµС‰С‘ 2 СѓСЂРѕРєР°"): capitalise its first letter */
+.keys-task-text {
+    display: block;
+}
+.keys-task-text::first-letter {
+    text-transform: uppercase;
+}
+/* a letter to blame, shaped like a key */
+.keys-task-key {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    min-width: 1.9rem;
+    height: 1.9rem;
+    padding: 0 0.3rem;
+    border: 1px solid color-mix(in srgb, var(--task) 60%, transparent);
+    border-bottom-width: 3px;
+    border-radius: 0.4rem;
+    background: var(--surface-2);
+    color: var(--task);
+    font:
+        700 0.95rem ui-monospace,
+        'Cascadia Mono',
+        Consolas,
+        monospace;
+}
+.keys-task-bar,
+.keys-task-meter {
+    position: relative;
+    display: block;
+    height: 0.35rem;
+    border-radius: 999px;
+    background: var(--border);
+    overflow: hidden;
+}
+.keys-task-bar > span,
+.keys-task-meter > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--task);
+}
+/* the limit sits in the middle of the accuracy meter */
+.keys-task-meter::after {
+    content: '';
+    position: absolute;
+    inset-block: -2px;
+    left: 50%;
+    width: 2px;
+    background: var(--text);
+    opacity: 0.7;
+}
+.keys-task.pending .keys-task-meter > span {
+    background: var(--err);
+}
+.keys-accuracy-gap {
+    color: var(--err-fg);
+}
+.keys-task-culprits {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.75rem;
+    color: var(--muted);
+}
+.keys-task-culprit {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--err-fg);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+.keys-task-culprit .keys-task-key {
+    --task: var(--err);
+}
+.keys-report-overview {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+}
+.keys-report-overview .stat-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin: 0;
+}
+/* the lesson's three figures: quiet tiles like the Statistics totals; the speed is the one coloured result */
+.keys-report-overview .stat {
+    border: 0;
+    border-radius: 0.6rem;
+    background: var(--surface-2);
+}
+.keys-report-overview .stat:first-child {
+    background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.keys-report-overview .stat:first-child .stat-num {
+    color: var(--accent);
+}
+.keys-report-overview .stat:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+}
+.keys-letter {
+    display: inline-grid;
+    place-items: center;
+    min-width: 1.7em;
+    padding: 0.09rem 0.2rem;
+    border: 1px solid var(--border);
+    border-radius: 0.35rem;
+    background: var(--surface-2);
+    color: var(--accent);
+    font: inherit;
+    font-weight: 700;
+}
+.keys-key-toggle {
+    cursor: pointer;
+}
+.keys-key-toggle:hover,
+.keys-key-toggle[aria-expanded='true'] {
+    border-color: var(--accent);
+}
+.keys-timeline-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 1rem;
+    margin-bottom: 0.4rem;
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+.keys-timeline-legend span::before {
+    content: '';
+    display: inline-block;
+    width: 0.85em;
+    height: 0.18em;
+    margin-inline-end: 0.4em;
+    vertical-align: 0.2em;
+    background: var(--accent);
+}
+.keys-timeline-legend .mistake::before {
+    background: var(--err);
+}
+.keys-lesson-timeline {
+    --timeline-average: var(--muted);
+}
+.keys-timeline-legend .average::before {
+    width: 1.1em;
+    height: 0;
+    border-top: 2px dashed var(--timeline-average);
+    background: none;
+}
+.keys-lesson-timeline .chart-wrap {
+    margin: 0;
+}
+.keys-lesson-timeline .chart2-tip {
+    left: clamp(min(9rem, 50%), var(--tip-left), max(50%, 100% - 9rem));
+    width: max-content;
+    max-width: min(17rem, 100%);
+    white-space: normal;
+}
+.keys-report-details {
+    margin: 1rem 0;
+    padding: 0.7rem 0.85rem;
+    border: 1px solid var(--border);
+    border-radius: 0.6rem;
+}
+.keys-report-details summary,
+.keys-report-xp summary {
+    cursor: pointer;
+    width: fit-content;
+}
+.keys-report-detail-body dl {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+}
+.keys-report-detail-body dt {
+    color: var(--muted);
+}
+.keys-report-detail-body dd {
+    margin: 0;
+    font-weight: 700;
+}
+.keys-report-xp {
+    border-top: 0;
+    border-inline-start: 2px solid var(--accent);
+    border-radius: 0.5rem;
+    padding-inline: 1rem;
+    background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+}
+.keys-report-xp strong {
+    font-size: 1.1rem;
+}
+.keys-report-xp i {
+    color: var(--accent);
+    margin-inline-end: 0.3rem;
+}
+.keys-report-xp details {
+    margin-top: 0.4rem;
+    font-size: 0.85rem;
+}
+.keys-report-xp p {
+    margin: 0.4rem 0 0;
+}
+@media (max-width: 640px) {
+    .keys-unlock-checks,
+    .keys-report-overview {
+        grid-template-columns: 1fr;
+    }
+    .keys-report-overview .keys-unit-switch {
+        justify-self: start;
+    }
+}
+.keys-report-x {
+    position: absolute;
+    top: 0.6rem;
+    right: 0.6rem;
+    width: 2rem;
+    height: 2rem;
+    border: 1px solid var(--border);
+    border-radius: 0.4rem;
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+}
+.keys-report-x:hover {
+    background: var(--surface-2);
+}
+.keys-next-table td:first-child,
+.keys-next-table th:first-child {
+    text-align: center;
+}
+.keys-next-table thead th[rowspan] {
+    border-inline-end: 1px solid var(--border);
+}
+.keys-next-table .keys-lesson-column {
+    background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+}
+.keys-next-table .kmeter {
+    background: var(--surface-2);
+}
+.keys-row-click {
+    cursor: pointer;
+}
+.keys-row-click:hover td {
+    background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+}
+.keys-next-table td.keys-error-lesson {
+    background: color-mix(in srgb, var(--warn-bg) 45%, var(--surface));
+    color: var(--warn-fg);
+}
+.keys-next-table td.keys-error-history {
+    background: color-mix(in srgb, var(--err-bg) 65%, var(--surface));
+    color: var(--err-fg);
+    font-weight: 600;
+}
+.keys-error-history .pi {
+    margin-inline-end: 0.35rem;
+    font-size: 0.85em;
+}
+.keys-key-toggle.keys-key-warning {
+    border-color: var(--caution-border);
+    color: var(--caution-fg);
+}
+.keys-key-toggle.keys-key-critical {
+    border-color: var(--err);
+    color: var(--err-fg);
+}
+.keys-press-row > td {
+    padding: 0.4rem 0.6rem;
+}
+.keys-curve {
+    margin: 0.6rem 0;
+}
+
+/* meters: speed (target and goal ticks) and wrong presses (limit tick) */
+.kmeter {
+    position: relative;
+    display: block;
+    height: calc(0.35rem + 2px);
+    margin-top: 0.3rem;
+    min-width: 5rem;
+    border-radius: 0.3rem;
+    border: 1px solid var(--border);
+    background: var(--meter-track);
+}
+.kmeter-fills {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: inherit;
+}
+.kmeter-fills > i {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+}
+.kmeter-mark {
+    position: absolute;
+    top: -3px;
+    bottom: -3px;
+    width: 2px;
+    margin-left: -1px;
+    border-radius: 1px;
+    box-shadow: 0 0 0 1px rgb(var(--shadow-rgb) / calc(45% * var(--shadow-k)));
+}
+.kmeter-mark.target,
+.kmeter-mark.limit,
+.kmeter-key.target,
+.kmeter-key.limit {
+    background: var(--tone-gold);
+}
+.kmeter-mark.goal,
+.kmeter-key.goal {
+    background: var(--tone-blue);
+}
+.kmeter-key {
+    display: inline-block;
+    width: 2px;
+    height: 0.8em;
+    vertical-align: 0em;
+    box-shadow: 0 0 0 1px rgb(var(--shadow-rgb) / calc(45% * var(--shadow-k)));
+}
+.keys-meter-legend {
+    margin: 0;
+}
+.keys-unit-switch {
+    flex: none;
+}
+
+/* A quiet, persistent cue after the first completed lesson, until the report is opened. */
+.keys-report-hint {
+    border-color: var(--accent);
+    box-shadow:
+        0 0 0 2px color-mix(in srgb, var(--accent) 38%, transparent),
+        0 0 12px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+/* the Test report: the unit switch beside the title, the figures across the whole width */
+.test-report-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+}
+.test-unit-switch {
+    margin: 0.2rem 0 0;
+}

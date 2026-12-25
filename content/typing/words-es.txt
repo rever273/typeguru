@@ -719,10 +719,12 @@ ganar
 aire
 lamento
 verlo
+asesinato
 vio
 adónde
 llegado
 disculpe
+cita
 estaría
 fuiste
 sistema
@@ -780,6 +782,7 @@ eras
 pudo
 vive
 vista
+estúpido
 línea
 caballeros
 haremos
@@ -792,6 +795,7 @@ centro
 salvo
 mes
 sol
+tonto
 hambre
 mesa
 respuesta
@@ -859,6 +863,7 @@ acá
 siéntate
 decía
 intentando
+maldición
 silencio
 muerta
 capaz
@@ -946,6 +951,7 @@ aun
 pensado
 maestro
 según
+infierno
 podrían
 tipos
 tía
@@ -980,6 +986,7 @@ bar
 corte
 sucedió
 adentro
+drogas
 enseguida
 busca
 agradable
@@ -1215,6 +1222,7 @@ llaman
 ojalá
 perdona
 vuelvo
+golpe
 quedarme
 llamaré
 acabado
@@ -1542,6 +1550,7 @@ cuchillo
 oigan
 quienes
 gana
+tonterías
 emergencia
 perfecta
 hable
@@ -1772,6 +1781,7 @@ créeme
 responsabilidad
 búsqueda
 dedo
+tonta
 recuerdos
 razones
 escuchando
@@ -1883,7 +1893,6 @@ antiguo
 guapa
 asustado
 puedan
-sexy
 genio
 recuperar
 creemos
@@ -1911,6 +1920,7 @@ mataron
 vuelvas
 talento
 descubrir
+gordo
 tribunal
 toque
 hables
@@ -2265,6 +2275,7 @@ estemos
 whisky
 taza
 preguntarte
+pelota
 caminando
 andar
 crea
@@ -2453,6 +2464,7 @@ sopa
 saltar
 heridas
 pienses
+suicidio
 llamarme
 posibilidades
 elegido
@@ -2805,6 +2817,7 @@ enseñó
 mírate
 debiste
 océano
+bolas
 nuevamente
 damos
 pagado
@@ -3046,6 +3059,7 @@ golpear
 igualmente
 dispararon
 dejará
+tontos
 sabría
 abran
 ayudante
@@ -3288,6 +3302,7 @@ espaldas
 apuestas
 científico
 incluyendo
+pelotas
 actividad
 dragón
 necesite
@@ -3295,7 +3310,6 @@ intentamos
 aguantar
 primeras
 generación
-sexuales
 apetece
 grupos
 capital
@@ -3418,6 +3432,7 @@ gorda
 juventud
 hayamos
 preocupación
+desnudo
 envié
 señoritas
 carreras
@@ -3426,6 +3441,7 @@ sucia
 ratas
 mayo
 tirado
+heroína
 háblame
 contestar
 caos
@@ -3539,6 +3555,7 @@ confesión
 dijimos
 coartada
 desnuda
+payaso
 rayo
 guay
 naves
@@ -3578,6 +3595,7 @@ cantante
 traición
 cementerio
 florida
+pozo
 patrulla
 planeando
 tragedia
@@ -4368,6 +4386,7 @@ mentí
 imaginas
 haciéndolo
 ocurriendo
+pechos
 solicitud
 enfermedades
 soporto
@@ -4537,7 +4556,6 @@ meterte
 perspectiva
 escolar
 digno
-bastardos
 quinto
 soportarlo
 campana
@@ -4591,6 +4609,7 @@ colonia
 medalla
 contactar
 jugamos
+cabra
 traerme
 parientes
 creído
@@ -4646,6 +4665,7 @@ sándwich
 lobos
 fortaleza
 furioso
+hamburguesa
 barbara
 salario
 débiles
@@ -4853,6 +4873,7 @@ preocupo
 bebes
 imaginaba
 mundos
+martillo
 eterna
 sufrió
 comentario
@@ -5053,6 +5074,8 @@ caí
 manejarlo
 fenómeno
 quejas
+coca
+persiguiendo
 lotería
 acerques
 certificado
@@ -5260,6 +5283,7 @@ contenido
 sana
 ritual
 aliados
+orina
 ofender
 hilo
 subido
@@ -5304,7 +5328,6 @@ líquido
 llegaré
 rompí
 dispararle
-jodas
 carbón
 regresé
 secuestrado
@@ -5323,7 +5346,6 @@ detenerme
 órganos
 situaciones
 barro
-jódete
 jazz
 debamos
 múltiples
@@ -5373,6 +5395,7 @@ gigantes
 pila
 presentes
 bahía
+lesbiana
 ayuntamiento
 ligera
 acceder
@@ -5396,6 +5419,7 @@ interno
 pacífico
 obligación
 hablará
+comunista
 osos
 espías
 arreglaré
@@ -5505,6 +5529,7 @@ destrozado
 marchó
 miranda
 computadoras
+burro
 etiqueta
 marcharse
 produce
@@ -5678,6 +5703,7 @@ usarla
 inspiración
 aterrador
 logré
+borrachos
 estaciones
 cheques
 norma
@@ -5876,6 +5902,7 @@ romano
 portero
 sospechas
 sepamos
+bobo
 algodón
 sexto
 bajó
@@ -5918,7 +5945,6 @@ sugerencia
 echas
 legales
 legalmente
-prostitutas
 promedio
 tela
 superado
@@ -6268,6 +6294,7 @@ rompiendo
 arriesgar
 vestíbulo
 cobardes
+racista
 cuadra
 explique
 significar
@@ -6462,7 +6489,6 @@ extras
 temes
 bromeo
 atraer
-mear
 anunciar
 eléctrico
 sujetos
@@ -6482,6 +6508,7 @@ enojar
 cuelga
 cuernos
 nietos
+gallo
 mojado
 obtiene
 aprendió
@@ -6531,7 +6558,6 @@ persigue
 trágico
 brandy
 desgraciadamente
-violó
 practicando
 volverse
 escucharte
@@ -6605,6 +6631,7 @@ empiecen
 permites
 ocupar
 tijeras
+senos
 calibre
 dominio
 instrumentos
@@ -6644,6 +6671,7 @@ aparcamiento
 frutas
 resumen
 llevarás
+chiflado
 planea
 ahorros
 tuvieran
@@ -6690,6 +6718,7 @@ iniciativa
 denme
 avergonzada
 cambiarlo
+comunistas
 decidieron
 mejorando
 regimiento
@@ -6991,7 +7020,6 @@ convierta
 pertenecía
 presentarme
 perdería
-cagar
 ganará
 logra
 controles
@@ -7070,7 +7098,6 @@ reciben
 subo
 duerma
 contador
-sexualmente
 necesitaban
 carruaje
 terminando
@@ -7145,6 +7172,7 @@ pasajero
 frenos
 experimentar
 perderemos
+paja
 caballería
 aquél
 arruinaste
@@ -7164,6 +7192,7 @@ tomarse
 calzoncillos
 despidieron
 definición
+cocinando
 difunto
 fugitivo
 violenta
@@ -7216,6 +7245,7 @@ destruida
 payasos
 amenazando
 bandidos
+estupideces
 cruza
 llámalo
 provecho
@@ -7403,6 +7433,7 @@ manicomio
 freno
 hondo
 dispares
+basurero
 abriendo
 pensara
 separarnos
@@ -7447,7 +7478,6 @@ residente
 gemelas
 dibujar
 emocionalmente
-violar
 dirigida
 cangrejo
 burbuja
@@ -7717,6 +7747,7 @@ exclusiva
 cría
 je
 mudar
+lesbianas
 mirarlo
 pusiera
 torno
@@ -7805,6 +7836,7 @@ creativo
 sacrificar
 escocés
 casamiento
+bandido
 crucial
 filme
 meten
@@ -8005,7 +8037,6 @@ agregar
 nadando
 atentamente
 clubes
-violador
 rompieron
 respaldo
 besado
@@ -8185,7 +8216,6 @@ explicado
 tomates
 negociaciones
 haced
-violada
 abandono
 deberán
 yerno
@@ -8234,10 +8264,10 @@ ensayar
 derrotado
 veterinario
 faro
-pornografía
 buscaremos
 creerte
 contestó
+chulo
 aceptable
 cubriendo
 reconstruir
@@ -8275,6 +8305,7 @@ mandaron
 volcán
 consumo
 presionar
+tontas
 venderlo
 antídoto
 burbujas
@@ -8384,6 +8415,7 @@ suéltenme
 maduro
 apartamentos
 afrontar
+esclavitud
 revisen
 cesta
 engañarme
@@ -8606,7 +8638,6 @@ plasma
 puros
 demandar
 llanto
-tarado
 necesarios
 suponiendo
 sustituto
@@ -8660,7 +8691,6 @@ patética
 divertirte
 gustos
 trío
-violado
 atrapan
 hambrientos
 disculparse
@@ -8752,7 +8782,6 @@ mueran
 riñones
 enmienda
 encajar
-burdel
 indiana
 pulsera
 entrego
@@ -8932,7 +8961,6 @@ elevado
 veían
 desesperados
 traicionar
-cabreado
 medir
 lavabo
 microondas
@@ -8986,7 +9014,6 @@ cuevas
 servirle
 abismo
 equivocadas
-prostitución
 nudos
 perfectas
 picado
@@ -9001,6 +9028,7 @@ construyeron
 camarote
 determinación
 dobla
+bofetada
 equivocó
 elevador
 persiguen
@@ -9039,7 +9067,6 @@ racional
 espionaje
 electrónica
 homenaje
-orgasmo
 usaría
 pro
 culpes
@@ -9211,7 +9238,6 @@ estribor
 operadora
 puré
 elegida
-pezones
 pasarte
 ejemplar
 bloquear
@@ -9419,7 +9445,6 @@ tocamos
 conociendo
 exagerado
 prestarme
-cagado
 telefónicas
 balance
 respetado
@@ -9516,6 +9541,7 @@ críos
 vivirás
 yenes
 pasajes
+grieta
 reportera
 dense
 besé
@@ -9644,6 +9670,7 @@ diálogo
 acusando
 luchan
 morirse
+cabras
 amargo
 acercarte
 críticos
@@ -9862,6 +9889,7 @@ peón
 acampar
 exigente
 cuadrados
+chupa
 ábrela
 justificar
 alegres
@@ -9985,6 +10013,7 @@ catedral
 grosera
 atrasado
 peluquería
+concha
 contestas
 sobrevivirá
 higiénico
@@ -10184,6 +10213,7 @@ amnesia
 daros
 labio
 alejar
+lujuria
 lancha
 construimos
 ano
@@ -10466,7 +10496,6 @@ jubilación
 mineral
 fluido
 lucen
-penes
 estofado
 capucha
 maternidad
@@ -10632,6 +10661,7 @@ espantosa
 paraba
 nacen
 acosador
+sangriento
 pegué
 orlando
 prejuicios
@@ -10686,6 +10716,7 @@ preste
 defiende
 reinas
 inmensa
+nuez
 penique
 sugieren
 hirió
@@ -10746,14 +10777,12 @@ pañal
 tortilla
 cenicienta
 ligar
-sexualidad
 tocarte
 tirarlo
 cuénteme
 merced
 merecemos
 arre
-jode
 giles
 escóndete
 anticuado
@@ -10990,6 +11019,7 @@ perdonará
 sonrisas
 matriz
 paré
+fascista
 proteínas
 decidida
 estatus
@@ -11260,7 +11290,6 @@ reconocerlo
 vinieran
 ganaría
 tinieblas
-cagada
 lavarme
 rompan
 aprueba
@@ -11384,7 +11413,6 @@ crías
 preparamos
 auxiliar
 mentirme
-violaciones
 compruebe
 ebria
 forastero
@@ -12096,6 +12124,7 @@ dote
 borra
 probó
 pozos
+fascistas
 bulto
 volamos
 intentara
@@ -12143,7 +12172,6 @@ lejana
 pequeñito
 zanja
 mayonesa
-violando
 concentrarte
 aburridas
 psiquiatría
@@ -12241,7 +12269,6 @@ siria
 imprimir
 salvaron
 venderé
-cagando
 aula
 corporaciones
 atreven
@@ -12313,7 +12340,6 @@ tragó
 brevemente
 leopardo
 aceptes
-violaron
 faldas
 muscular
 llevárselo
@@ -12325,6 +12351,7 @@ embarque
 malditamente
 apoyan
 lente
+herrero
 alemanas
 librar
 vente
@@ -12381,6 +12408,7 @@ barman
 depredadores
 cuidarla
 sonriente
+mapache
 tentador
 perdonadme
 embarazadas
@@ -12733,10 +12761,10 @@ varones
 golpearlo
 ahogar
 divorciada
-mariquita
 concentrarnos
 irían
 ocupando
+bromista
 políticamente
 cortarte
 beneficencia
@@ -12744,7 +12772,6 @@ bordes
 bajemos
 forzó
 supones
-retardado
 apareciendo
 limpió
 claves
@@ -13034,7 +13061,6 @@ congregación
 escuchemos
 delicadeza
 ruleta
-pervertidos
 enfada
 galán
 adulterio
@@ -13531,7 +13557,6 @@ festejar
 cuidaremos
 limitaciones
 planeé
-cachondo
 anunciado
 cenado
 mutua
@@ -13711,7 +13736,9 @@ aterrizado
 incapaces
 durmiente
 eficiencia
+comadreja
 elevar
+asno
 pupilas
 podes
 meterla
@@ -13992,6 +14019,7 @@ veranos
 muéstreme
 urna
 ami
+coquetear
 habitualmente
 extraordinarias
 tírala
@@ -14629,6 +14657,7 @@ sueñes
 atropello
 asegurarle
 levantaste
+sádico
 mudas
 cachorrito
 ponerlas
@@ -14843,7 +14872,6 @@ estimada
 involucrarse
 encadenado
 temporadas
-cabreada
 vivirán
 apoyamos
 venderme
@@ -14887,7 +14915,6 @@ elevada
 hipotéticamente
 mecha
 novata
-sexys
 habíais
 acostada
 rincones
@@ -15023,7 +15050,6 @@ aterrada
 finas
 pestañas
 antojo
-cagué
 registrando
 seguirla
 arruinas
@@ -15196,7 +15222,6 @@ propuse
 vasto
 saborear
 alternativo
-jodiste
 sujetar
 interacción
 prójimo
@@ -15706,7 +15731,6 @@ agitada
 acostumbro
 excesiva
 encubrimiento
-caga
 corresponsal
 aplicaciones
 sidra
@@ -15752,7 +15776,6 @@ intrusión
 querríamos
 lienzo
 funciono
-cagó
 ginecólogo
 cometes
 giran
@@ -15826,6 +15849,7 @@ pesan
 festivo
 cesto
 parecéis
+dique
 moralmente
 vocal
 utilizo
@@ -15872,3 +15896,105 @@ arreglan
 insistiendo
 vikingos
 relevancia
+cuelgan
+gratificante
+recuperaremos
+stand
+fiasco
+activó
+permitirle
+humildemente
+ahogarse
+defectuoso
+ceguera
+permitieron
+señaló
+cabecera
+buscaría
+bastidores
+probarme
+extendió
+procesión
+expulsaron
+estallido
+impida
+clínicas
+arreglarla
+pesaba
+persuadir
+levantamiento
+echarnos
+quedaran
+paladar
+ruidosa
+chorro
+curiosamente
+tropezó
+ría
+conseguirán
+caseta
+escaneo
+guillotina
+deducir
+extraordinarios
+envejecido
+dispone
+irónicamente
+registrados
+energética
+mejoró
+operativos
+mirara
+huyas
+viniese
+terrorífico
+esenciales
+vandalismo
+superan
+titulo
+diversas
+asaltado
+intencionalmente
+nebulosa
+hinchazón
+acompañantes
+bailado
+conveniencia
+derrumbó
+motivado
+pandilleros
+proporciones
+lio
+capturó
+secar
+bombardear
+divertiremos
+matarías
+intensamente
+consumiendo
+ninjas
+mudaste
+peones
+apoyó
+cirujana
+privilegiada
+involucrarte
+embustero
+infraestructura
+insinúa
+estalla
+apuñalar
+giros
+almendras
+bucle
+diminuta
+liquidar
+paranormal
+agita
+afición
+tardo
+cambiaba
+milagroso
+discúlpenos
+colgados
+campañas

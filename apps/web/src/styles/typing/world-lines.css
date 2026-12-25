@@ -1,0 +1,332 @@
+/* TypeWorld on the practice page: the invitation, the shared monument and the goal, each one quiet line. */
+/* the one-time TypeWorld invitation (level 3) */
+.world-invite {
+    width: min(28rem, calc(100% - 2rem));
+    padding: 0;
+    text-align: center;
+    overflow: hidden;
+    border-color: color-mix(in srgb, var(--text-icon) 35%, var(--border));
+}
+.world-invite .keys-report-x {
+    z-index: 1;
+}
+.world-invite-hero {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 1.4rem;
+    height: 7.5rem;
+    padding-bottom: 1.1rem;
+    background:
+        radial-gradient(circle at 78% 22%, rgb(255 255 255 / 0.5) 0 1px, transparent 2px),
+        radial-gradient(circle at 20% 30%, rgb(255 255 255 / 0.45) 0 1px, transparent 2px),
+        radial-gradient(circle at 62% 12%, rgb(255 255 255 / 0.35) 0 1px, transparent 2px),
+        radial-gradient(ellipse at 50% 110%, color-mix(in srgb, var(--text-icon) 45%, transparent), transparent 70%),
+        linear-gradient(180deg, #221a3d 0%, #2b2552 55%, #1d3350 100%);
+}
+.world-invite-ground {
+    position: absolute;
+    inset: auto 18% 0.55rem;
+    height: 0.9rem;
+    border-radius: 50%;
+    background: linear-gradient(180deg, #4caa3f, #2f7a2a);
+    box-shadow: 0 0.35rem 0 #8a6a3a;
+}
+.world-invite-hero > span:not(.world-invite-ground) {
+    position: relative;
+    z-index: 1;
+    line-height: 1;
+    filter: drop-shadow(0 0.25rem 0.35rem rgb(0 0 0 / 0.45));
+}
+.world-invite-main {
+    font-size: 3.6rem;
+    animation: world-invite-float 3.2s ease-in-out infinite;
+}
+.world-invite-side {
+    font-size: 2.1rem;
+    margin-bottom: 0.15rem;
+}
+.world-invite-side:last-of-type {
+    align-self: flex-start;
+    margin-top: 1rem;
+    animation: world-invite-float 2.4s ease-in-out infinite reverse;
+}
+@keyframes world-invite-float {
+    50% {
+        transform: translateY(-0.3rem);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .world-invite-main,
+    .world-invite-side:last-of-type {
+        animation: none;
+    }
+}
+.world-invite-body {
+    padding: 0 1.4rem 1.3rem;
+}
+.world-invite-coins {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-top: -0.95rem;
+    position: relative;
+    padding: 0.3rem 0.9rem;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--tone-gold) 50%, transparent);
+    background: color-mix(in srgb, var(--tone-gold) 16%, var(--surface));
+    color: var(--tone-gold);
+    font-weight: 700;
+    font-size: 1.05rem;
+    font-variant-numeric: tabular-nums;
+}
+.world-invite h3 {
+    margin: 0.7rem 0 0.4rem;
+    font-size: 1.25rem;
+}
+.world-invite-text {
+    margin: 0 0 0.9rem;
+    color: var(--muted);
+    line-height: 1.5;
+}
+.world-invite-points {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 1.1rem;
+    display: grid;
+    gap: 0.45rem;
+    text-align: left;
+}
+.world-invite-points li {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    padding: 0.5rem 0.7rem;
+    border-radius: 0.6rem;
+    background: var(--surface-2);
+    line-height: 1.35;
+}
+.world-invite-ico {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 50%;
+    color: var(--text-icon);
+    background: color-mix(in srgb, var(--text-icon) 16%, var(--surface));
+}
+.world-invite-actions {
+    display: grid;
+    gap: 0.4rem;
+}
+.world-invite-open {
+    justify-content: center;
+    padding: 0.65rem 1rem;
+    font-size: 1rem;
+}
+.world-invite-later {
+    justify-content: center;
+    border-color: transparent;
+    background: transparent;
+    color: var(--muted);
+}
+
+/* D168: the shared monument on the practice page: one quiet line */
+.community-strip {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 1.5rem auto 0;
+    max-width: 52rem;
+    padding: 0.35rem 0.5rem 0.35rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 0.7rem;
+    font-size: 0.82rem;
+    color: var(--muted);
+    transition: opacity 0.2s ease-out;
+}
+/* its place under the keyboard is moving (see useSteady): hidden until the place holds still, then it fades in */
+.community-strip-settling {
+    visibility: hidden;
+    opacity: 0;
+    transition: none;
+}
+.community-strip-hint {
+    font-size: 0.8rem;
+}
+/* one icon for both lines, at their left and in the middle of their height */
+.community-strip-text > .pi-building {
+    grid-row: 1 / -1;
+    font-size: 1.25rem;
+    color: var(--amber);
+}
+.community-strip-text {
+    display: grid;
+    grid-template: auto auto / auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.3rem 0.7rem;
+    line-height: 1.3;
+    flex: 1;
+    min-width: 0;
+}
+.community-strip-actions {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    gap: 0.25rem;
+}
+.community-strip-share {
+    margin-left: 0.6rem;
+    opacity: 0.8;
+}
+/* folding: the strip shrinks towards the lower left corner, where the small button takes its place */
+.community-strip-leaving {
+    animation: community-fold 0.32s ease-in forwards;
+    transform-origin: left bottom;
+}
+@keyframes community-fold {
+    to {
+        opacity: 0;
+        transform: translate(-30%, 40%) scale(0.2);
+    }
+}
+.community-strip-unfold {
+    animation: community-unfold 0.28s ease-out;
+}
+@keyframes community-unfold {
+    from {
+        opacity: 0;
+        transform: translateY(0.5rem);
+    }
+}
+.community-pin {
+    position: fixed;
+    z-index: 40;
+    left: 1rem;
+    bottom: 5rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.75rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: var(--surface, var(--bg));
+    color: var(--muted);
+    font-size: 0.8rem;
+    cursor: pointer;
+    box-shadow: 0 2px 10px rgb(var(--shadow-rgb) / calc(18% * var(--shadow-k)));
+    animation: community-pin-in 0.3s ease-out;
+}
+/* the question about visit statistics sits in the same corner: the button waits until it is answered */
+body:has(.consent) .community-pin {
+    display: none;
+}
+.community-pin > .pi {
+    color: var(--amber);
+}
+.community-pin:hover,
+.community-pin:focus-visible {
+    color: var(--text, inherit);
+}
+@keyframes community-pin-in {
+    from {
+        opacity: 0;
+        transform: scale(0.6);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .community-strip {
+        transition: none;
+    }
+    .community-strip-unfold,
+    .community-strip-leaving,
+    .community-pin {
+        animation: none;
+    }
+}
+.community-strip-hide {
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 0.4rem;
+    color: var(--text, inherit);
+    cursor: pointer;
+    padding: 0.2rem 0.4rem;
+    font-size: 1rem;
+    line-height: 1;
+}
+.community-strip-hide:hover:not(:disabled),
+.community-strip-hide:focus-visible {
+    border-color: var(--accent);
+}
+
+/* the text opened to the whole screen (focus mode): nothing else stays on top of it or takes room below it (a hidden block would still
+   lengthen the page and bring the scrollbar back) */
+body.typing-focus :is(.community-strip, .community-pin, .world-goal-strip) {
+    display: none !important;
+}
+
+.world-goal-strip.is-ready {
+    --goal-color: var(--tone-green);
+}
+.world-goal-strip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+    max-width: 52rem;
+    margin: 0.45rem auto 0;
+    padding: 0.25rem 0.5rem;
+    color: var(--muted);
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
+}
+.world-goal-strip progress {
+    width: clamp(4rem, 12vw, 9rem);
+    height: 0.42rem;
+    border: 0;
+    border-radius: 1rem;
+    overflow: hidden;
+    background: var(--border);
+    accent-color: var(--goal-color, var(--accent));
+}
+.world-goal-strip progress::-webkit-progress-bar {
+    background: var(--border);
+}
+.world-goal-strip progress::-webkit-progress-value {
+    background: var(--goal-color, var(--accent));
+    border-radius: 1rem;
+}
+.world-goal-strip progress::-moz-progress-bar {
+    background: var(--goal-color, var(--accent));
+}
+.world-goal-strip button {
+    background: none;
+    color: inherit;
+    border: 0;
+    padding: 0.2rem;
+    cursor: pointer;
+    font: inherit;
+}
+.world-goal-strip .world-goal-link {
+    color: var(--goal-color, var(--accent));
+    font-weight: 600;
+}
+.world-goal-strip .world-goal-link:hover {
+    text-decoration: underline;
+}
+.world-goal-strip .world-goal-remove {
+    width: 1.8rem;
+    height: 1.8rem;
+}
+@media (max-width: 540px) {
+    .world-goal-strip {
+        gap: 0.25rem 0.45rem;
+    }
+    .world-goal-strip progress {
+        order: 1;
+        width: 100%;
+    }
+}

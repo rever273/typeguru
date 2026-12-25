@@ -1,7 +1,7 @@
 import type { TypingLanguage } from "@typeguru/contracts";
 import { addDaily, dailyDelta, emptyState, foldInterrupted, foldLesson, interruptedDelta, lessonXpV1, type DailyRow, type OwnerState } from "@typeguru/core";
-import { addDailyStatement, latestCompletedStatement, rebuildPageStatement, rebuildWriteStatements, recordOf, resetStateStatements, stateOfRow, stateStatement, upsertLeaderboardStatements, upsertGuestLevelStatement, type StateParts, type StateRow, type Store } from "./store.js";
-import { legacyOpenedLetters } from "./packReport.js";
+import { addDailyStatement, latestCompletedStatement, practiceBoardStatements, rebuildPageStatement, rebuildWriteStatements, recordOf, resetStateStatements, stateOfRow, stateStatement, upsertLeaderboardStatements, upsertGuestLevelStatement, type StateParts, type StateRow, type Store } from "./store.js";
+import { figuresBefore, legacyOpenedLetters, openLettersOf } from "./packReport.js";
 
 /**
  * The per-owner state is derived from the raw lessons and can always be rebuilt from them. A rebuild replays the finished lessons in
@@ -49,12 +49,14 @@ export async function resolveState(s: Store, owner: string, lang: TypingLanguage
     // missing, or another format / rules version: start again from nothing (the old derived rows are not trusted)
     state = emptyState();
     const inherited = typeof row?.legacy_open === "string" ? [...row.legacy_open] : [];
-    state.openEver = [...new Set([...inherited, ...await legacyOpenedLetters(row)])];
+    // the letters come first: a long history is folded over several requests, and no open key may be missing meanwhile
+    state.openEver = [...new Set([...inherited, ...openLettersOf(row), ...await legacyOpenedLetters(row)])];
+    state.before = figuresBefore(row);
     cursor = "";
     const written = await s.batch(resetStateStatements(s, owner, lang, state, nowIso, undefined, row ?? null));
     if ((written[0]!.meta?.changes ?? 0) === 0) {
       // The first request for a new owner has no previous state to rebuild.
-      if (!row) return { state, rebuilding: false, row: null, changed: false };
+      if (!row) return { state: emptyState(), rebuilding: false, row: null, changed: false };
       // A newer request already changed the state we read.
       const [head, newest] = await s.batch([stateStatement(s, owner, lang, parts), latestCompletedStatement(s, owner, lang)]);
       const fresh = head!.results[0];
@@ -81,14 +83,16 @@ export async function resolveState(s: Store, owner: string, lang: TypingLanguage
     const last = rows[rows.length - 1];
     const next = last ? `${String(last.ended_at)}|${String(last.id)}` : cursor;
     const finished = rows.length < opts.pageSize;
+    const carried = state.before !== undefined;
+    if (finished) delete state.before;
     // the daily rows go first, guarded by the cursor the page started from, so a page folded twice by two requests counts once
     const statements = [...[...days.values()].map((d) => addDailyStatement(s, owner, lang, d, cursor)), ...rebuildWriteStatements(s, owner, lang, state, cursor, next, finished, nowIso)];
     // a finished rebuild of an ACCOUNT also writes its row of the Top boards (guarded: the state must be complete and at exactly this point)
     const seed = finished && state.lessonsDone > 0 ? await s.publicSeed(owner) : null;
-    const boards = seed ? [...upsertLeaderboardStatements(s, owner, seed, lang, state, nowIso, state.seq), upsertGuestLevelStatement(s, owner, lang, state, nowIso)] : [];
+    const boards = seed ? [...upsertLeaderboardStatements(s, owner, seed, lang, state, nowIso, state.seq), upsertGuestLevelStatement(s, owner, lang, state, nowIso), ...practiceBoardStatements(s, owner, lang, { markAll: true, flagged: state.top.flagged })] : [];
     statements.push(...boards);
-    // an empty page changes nothing but the end of the rebuild
-    await s.batch(rows.length === 0 ? statements.slice(statements.length - 1 - boards.length) : statements);
+    // an empty page changes nothing but the end of the rebuild (and takes the figures of before it out of the state)
+    await s.batch(rows.length === 0 && !carried ? statements.slice(statements.length - 1 - boards.length) : statements);
     cursor = next;
     if (finished) {
       const [again] = await s.batch([stateStatement(s, owner, lang, { rings: parts.rings, pairs: parts.pairs, report: parts.report })]);

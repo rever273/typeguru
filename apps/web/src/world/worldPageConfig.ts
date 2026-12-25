@@ -15,6 +15,8 @@ export interface LiveView { mode: Mode; typeId: string | null; rot: number; stat
 /** a dev-only preview of a home theme (?goalPreview=home-themes), loaded only when asked for */
 export const PreviewHome = import.meta.env.DEV && ['home-themes','home-tight','home-pending'].includes(new URLSearchParams(location.search).get('goalPreview') ?? '')
     ? lazy(() => import('./goals/PreviewHome')) : null;
+/** the first opening, step by step: the state, then the map around the first view, then its drawing (share: the bar, 0..1) */
+export interface Opening { step: 'connect' | 'map' | 'draw'; share: number }
 export interface Notice {
     key: string;
     values?: Record<string, unknown>;

@@ -1,0 +1,115 @@
+import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { blockType } from '@typeguru/core';
+import type { Hover, WorldEngine } from '../engine';
+import { explorer } from '../explorer';
+import { letterWords, typedWord, WORD_BUFFER, type LetterWord } from '../letterWords';
+import type { WorldListeners } from './useWorldEngine';
+import { toolOf, worldKey } from '../worldKeys';
+import type { LiveView, Target } from '../worldPageConfig';
+import { playWordSound } from '../worldSounds';
+
+/** the keyboard over the world; its listeners stay for the life of the page, so everything they read is a ref or a setter */
+export function useWorldKeys({ engineRef, live, soundRef, tryingRef, tryKeys, keyActRef, takeBackRef, shiftRef, onHover, lastHover, setRot, setPending, setIdeasOpen, release }: {
+    engineRef: RefObject<WorldEngine | null>;
+    live: RefObject<LiveView>;
+    soundRef: RefObject<boolean>;
+    /** a design is being tried on the map: the keys turn, move and leave it */
+    tryingRef: RefObject<boolean>;
+    tryKeys: RefObject<{ rotate: () => void; cancel: () => void; nudge: (dx: number, dz: number) => void }>;
+    keyActRef: RefObject<(kind: 'build' | 'destroy') => void>;
+    takeBackRef: RefObject<() => boolean>;
+    shiftRef: RefObject<boolean>;
+    onHover: WorldListeners['onHover'];
+    lastHover: RefObject<Hover>;
+    setRot: Dispatch<SetStateAction<number>>;
+    setPending: (target: Target | null) => void;
+    setIdeasOpen: (open: boolean) => void;
+    release: () => void;
+}): void {
+    // the Easter egg "type what you see": the letters typed lately and the words spelled in letter blocks in view (re-read every 1.5 s at most)
+    const typed = useRef({ buffer: '', at: 0, words: [] as LetterWord[], read: 0, cells: new Map<string, { x: number; y: number; z: number; rot: number; type: string }>() });
+    /** a letter typed while looking around; true when it continues or ends a word in view (its hotkey, if any, is then left alone) */
+    const typeLetter = (ch: string): boolean => {
+        const engine = engineRef.current;
+        if (!engine) return false;
+        const now = performance.now();
+        const st = typed.current;
+        if (now - st.at > 2000) st.buffer = '';
+        st.at = now;
+        st.buffer = (st.buffer + ch).slice(-WORD_BUFFER);
+        if (now - st.read > 1500) {
+            const cells = engine.letterCellsInView();
+            st.cells = new Map(cells.map((c) => [`${c.x},${c.y},${c.z}`, c]));
+            st.words = letterWords(cells);
+            st.read = now;
+        }
+        if (!st.words.length) return false;
+        const { match, started } = typedWord(st.buffer, st.words);
+        if (!match) return started;
+        st.buffer = '';
+        explorer.word(match.word);
+        engine.playWord(match.cells.map((c) => st.cells.get(`${c.x},${c.y},${c.z}`)!).filter(Boolean));
+        if (soundRef.current) playWordSound(match.word.length);
+        return true;
+    };
+
+    // keys: R turns the block, B builds and X destroys where the pointer is (from the other tool the first press switches), Escape drops a
+    // chosen cell, Ctrl+Z undoes
+    useEffect(() => {
+        // Shift changes the build target to the cell under the block: the preview follows it at once
+        const onShift = (e: KeyboardEvent) => {
+            if (e.key !== 'Shift' || shiftRef.current === (e.type === 'keydown')) return;
+            shiftRef.current = e.type === 'keydown';
+            onHover.current(lastHover.current);
+        };
+        window.addEventListener('keydown', onShift);
+        window.addEventListener('keyup', onShift);
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape' && live.current.ideasOpen) {
+                setIdeasOpen(false);
+                e.preventDefault();
+                return;
+            }
+            if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLElement && e.target.isContentEditable)) return;
+            // by the key's place, so it works in any keyboard layout
+            if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyZ') {
+                if (takeBackRef.current()) e.preventDefault();
+                return;
+            }
+            if (e.ctrlKey || e.metaKey || e.altKey) return;
+            const k = worldKey(e);
+            // the Easter egg: typing a word spelled with letter blocks in view makes them light up (by the key's place: any layout)
+            if (!tryingRef.current && !live.current.typeId && live.current.mode === 'build' && /^Key[A-Z]$/.test(e.code) && !e.repeat && typeLetter(e.code.slice(3).toLowerCase())) {
+                e.preventDefault();
+                return;
+            }
+            if (tryingRef.current) {
+                const arrows: Record<string, [number, number]> = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
+                if (k === 'r') tryKeys.current.rotate();
+                else if (k === 'escape') tryKeys.current.cancel();
+                else if (arrows[k]) tryKeys.current.nudge(...arrows[k]!);
+                else return;
+                e.preventDefault();
+                return;
+            }
+            if (k === 'r' && live.current.typeId && blockType(live.current.typeId)?.rotatable) setRot((v) => (v + 1) % 4);
+            else if (k === 'b' || k === 'x') {
+                const tool = toolOf(k, e.repeat);
+                if (tool) keyActRef.current(tool);
+            }
+            else if (k === 'escape') {
+                // Esc lets go of everything: back to the looking cursor
+                setPending(null);
+                engineRef.current?.setGhost(null);
+                release();
+            } else return;
+            e.preventDefault();
+        };
+        window.addEventListener('keydown', onKey);
+        return () => {
+            window.removeEventListener('keydown', onKey);
+            window.removeEventListener('keydown', onShift);
+            window.removeEventListener('keyup', onShift);
+        };
+    }, []);
+}

@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { BLOCK_T, composeSpread, PAGE_D, PAGE_W, TOP, type AlbumPage, type Spread, type Voxel } from "./albumSpread";
+import { blobTexture, edgeTexture, leatherTexture, paperTexture } from "./albumTextures";
 import { voxelGlyph } from "./voxelFont";
 
 /**
@@ -7,18 +9,8 @@ import { voxelGlyph } from "./voxelFont";
  * empty one is a grey imprint sunk into the paper. The scene renders only while something moves (opening, a page turning, sparkles).
  */
 
-interface AlbumPage {
-  alphabet: readonly string[];
-  counts: Readonly<Record<string, number>>;
-}
-
-const PAGE_W = 10;
-const PAGE_D = 13.4;
-const BLOCK_T = 0.8;
 const COVER_T = 0.35;
 const RIM = 0.45;
-const TOP = BLOCK_T;
-const LETTER_V = 0.3;
 /** the turning sheet's thickness: thin, so its markup lies almost exactly where the page's does when it rests */
 const SHEET_T = 0.012;
 /** page turn timing (s): the letters sink, the sheet turns, the new letters grow */
@@ -27,8 +19,6 @@ const FLIP_TURN = 0.75;
 const FLIP_GROW = 0.5;
 /** how far (rad) the sheet must be off the page before the page under it changes (its markup reaches ~0.06 above the paper) */
 const FLIP_SNAP = 0.08;
-const DIGIT_V = 0.11;
-const COLS = 4;
 
 const ease = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const back = (t: number) => {
@@ -38,130 +28,13 @@ const back = (t: number) => {
   return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2;
 };
 
-/** cream paper with a pixel frame and a shade towards the spine (side: -1 left page, 1 right page) */
-function paperTexture(side: -1 | 1): THREE.CanvasTexture {
-  const w = 160, h = 214;
-  const canvas = document.createElement("canvas");
-  canvas.width = w;
-  canvas.height = h;
-  const g = canvas.getContext("2d")!;
-  g.fillStyle = "#f4e7c9";
-  g.fillRect(0, 0, w, h);
-  let seed = side > 0 ? 7 : 3;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 2600; i++) {
-    g.fillStyle = rnd() < 0.5 ? "rgba(160,120,60,0.07)" : "rgba(255,255,255,0.18)";
-    g.fillRect(Math.floor(rnd() * w), Math.floor(rnd() * h), 1, 1);
-  }
-  // the gutter: darker towards the spine
-  const gutter = g.createLinearGradient(side > 0 ? 0 : w, 0, side > 0 ? 28 : w - 28, 0);
-  gutter.addColorStop(0, "rgba(120,80,30,0.28)");
-  gutter.addColorStop(1, "rgba(120,80,30,0)");
-  g.fillStyle = gutter;
-  g.fillRect(0, 0, w, h);
-  // a double pixel frame with corner diamonds
-  g.fillStyle = "#c79f5e";
-  const frame = (m: number) => {
-    g.fillRect(m, m, w - 2 * m, 1);
-    g.fillRect(m, h - m - 1, w - 2 * m, 1);
-    g.fillRect(m, m, 1, h - 2 * m);
-    g.fillRect(w - m - 1, m, 1, h - 2 * m);
-  };
-  frame(5);
-  g.fillStyle = "rgba(199,159,94,0.55)";
-  frame(7);
-  g.fillStyle = "#b3843f";
-  for (const [x, y] of [[5, 5], [w - 6, 5], [5, h - 6], [w - 6, h - 6]] as const) {
-    g.fillRect(x - 2, y, 5, 1);
-    g.fillRect(x, y - 2, 1, 5);
-    g.fillRect(x - 1, y - 1, 3, 3);
-  }
-  const t = new THREE.CanvasTexture(canvas);
-  t.magFilter = THREE.NearestFilter;
-  t.minFilter = THREE.LinearMipMapLinearFilter;
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
-}
-
-/** the edges of a stack of pages: thin lines */
-function edgeTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 8;
-  canvas.height = 32;
-  const g = canvas.getContext("2d")!;
-  for (let y = 0; y < 32; y++) {
-    g.fillStyle = y % 3 === 0 ? "#d8c49c" : y % 3 === 1 ? "#f1e4c6" : "#e8d7b2";
-    g.fillRect(0, y, 8, 1);
-  }
-  const t = new THREE.CanvasTexture(canvas);
-  t.magFilter = THREE.NearestFilter;
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-/** leather with a pixel grain and a gold tooled border */
-function leatherTexture(): THREE.CanvasTexture {
-  const w = 96, h = 128;
-  const canvas = document.createElement("canvas");
-  canvas.width = w;
-  canvas.height = h;
-  const g = canvas.getContext("2d")!;
-  g.fillStyle = "#6f1f2c";
-  g.fillRect(0, 0, w, h);
-  let seed = 11;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 1800; i++) {
-    g.fillStyle = rnd() < 0.5 ? "rgba(0,0,0,0.12)" : "rgba(255,180,160,0.07)";
-    g.fillRect(Math.floor(rnd() * w), Math.floor(rnd() * h), 1, 1);
-  }
-  g.fillStyle = "#d9a943";
-  for (const m of [4, 7]) {
-    g.fillRect(m, m, w - 2 * m, 1);
-    g.fillRect(m, h - m - 1, w - 2 * m, 1);
-    g.fillRect(m, m, 1, h - 2 * m);
-    g.fillRect(w - m - 1, m, 1, h - 2 * m);
-  }
-  const t = new THREE.CanvasTexture(canvas);
-  t.magFilter = THREE.NearestFilter;
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-/** a soft round shadow under the book */
-function blobTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 128;
-  const g = canvas.getContext("2d")!;
-  const r = g.createRadialGradient(64, 64, 8, 64, 64, 64);
-  r.addColorStop(0, "rgba(0,0,0,0.55)");
-  r.addColorStop(1, "rgba(0,0,0,0)");
-  g.fillStyle = r;
-  g.fillRect(0, 0, 128, 128);
-  return new THREE.CanvasTexture(canvas);
-}
-
-/** a jewel colour for a letter: the hue walks the alphabet */
-function letterColour(index: number, size: number, out: THREE.Color): THREE.Color {
-  return out.setHSL((index / size + 0.02) % 1, 0.82, 0.5);
-}
-
-interface Spread {
-  voxels: Voxel[];
-  spots: THREE.Vector3[];
-}
-
-interface Voxel {
-  slot: number;
-  x: number;
-  y: number;
-  z: number;
-  w: number;
-  h: number;
-  d: number;
-  colour: number;
-  /** letter voxels pop up (scaled from the page); frames and wells are always there */
-  pops: boolean;
+interface Anim {
+  kind: "open" | "flip";
+  t: number;
+  dir: 1 | -1;
+  next?: Spread;
+  stage?: 0 | 1 | 2;
+  uncovered?: boolean;
 }
 
 export class AlbumBook {
@@ -181,7 +54,7 @@ export class AlbumBook {
   private last = 0;
   private time = 0;
   /** the running animation: opening the book or turning a page */
-  private anim: { kind: "open" | "flip"; t: number; dir: 1 | -1; next?: Spread; stage?: 0 | 1 | 2; uncovered?: boolean } | null = null;
+  private anim: Anim | null = null;
   /** the markup printed on the turning sheet: the page it leaves on its face, the page it lands on on its back */
   private sheetMarks?: THREE.InstancedMesh;
   /** how far the letters of the left and the right page have grown out of the paper (0..1) */
@@ -343,7 +216,7 @@ export class AlbumBook {
       this.hinge.rotation.z = 0;
     }
     this.sheet.visible = false;
-    this.anim = { kind: "flip", t: 0, dir, next: this.compose(page), stage: 0 };
+    this.anim = { kind: "flip", t: 0, dir, next: composeSpread(page), stage: 0 };
     this.wake();
   }
 
@@ -414,64 +287,8 @@ export class AlbumBook {
     this.mesh = undefined;
   }
 
-  /** the voxels of a page spread: a sunk well per slot, the letter (raised in colour, or a grey imprint) and its count */
   private build(page: AlbumPage): void {
-    this.apply(this.compose(page));
-  }
-
-  private compose(page: AlbumPage): Spread {
-    const voxels: Voxel[] = [];
-    const spots: THREE.Vector3[] = [];
-    const { alphabet, counts } = page;
-    const perPage = Math.ceil(alphabet.length / 2);
-    const rowsN = Math.ceil(perPage / COLS);
-    const cellW = (PAGE_W - 1.6) / COLS, cellD = (PAGE_D - 1.7) / rowsN;
-    const colour = new THREE.Color();
-    alphabet.forEach((ch, i) => {
-      const side = i < perPage ? -1 : 1;
-      const k = i < perPage ? i : i - perPage;
-      const onPage = side < 0 ? perPage : alphabet.length - perPage;
-      const row = Math.floor(k / COLS);
-      const inRow = Math.min(COLS, onPage - row * COLS);
-      const col = k % COLS;
-      // a short last row is centred
-      const x0 = side < 0 ? -PAGE_W + 0.8 : 0.92;
-      const cx = x0 + (col + (COLS - inRow) / 2 + 0.5) * cellW;
-      const cz = -PAGE_D / 2 + 0.85 + (row + 0.5) * cellD;
-      const n = counts[ch] ?? 0;
-      const ww = cellW - 0.3, wd = cellD - 0.3;
-      // the well: a darker tile with a bevel (light edge far and left, dark edge near and right) so it reads as sunk
-      voxels.push({ slot: i, x: cx, y: TOP + 0.004, z: cz, w: ww, h: 0.008, d: wd, colour: n ? 0xe9d6ad : 0xdccaa4, pops: false });
-      voxels.push({ slot: i, x: cx, y: TOP + 0.03, z: cz - wd / 2, w: ww, h: 0.06, d: 0.08, colour: 0xb59562, pops: false });
-      voxels.push({ slot: i, x: cx - ww / 2, y: TOP + 0.03, z: cz, w: 0.08, h: 0.06, d: wd, colour: 0xb59562, pops: false });
-      voxels.push({ slot: i, x: cx, y: TOP + 0.03, z: cz + wd / 2, w: ww, h: 0.06, d: 0.08, colour: 0xfff4dc, pops: false });
-      voxels.push({ slot: i, x: cx + ww / 2, y: TOP + 0.03, z: cz, w: 0.08, h: 0.06, d: wd, colour: 0xfff4dc, pops: false });
-      const glyph = voxelGlyph(ch);
-      if (!glyph) return;
-      const top = cz - cellD / 2 + 0.42;
-      const v = Math.min(LETTER_V, (cellD - 1.25) / glyph.height);
-      const tint = n ? letterColour(i, alphabet.length, colour).getHex() : 0xbfae8c;
-      for (const [c, r] of glyph.cells) {
-        const x = cx + (c - (glyph.width - 1) / 2) * v;
-        const z = top + r * v + v / 2;
-        if (n) voxels.push({ slot: i, x, y: TOP + v * 0.5, z, w: v * 0.96, h: v, d: v * 0.96, colour: tint, pops: true });
-        else voxels.push({ slot: i, x, y: TOP + 0.006, z, w: v * 0.9, h: 0.012, d: v * 0.9, colour: tint, pops: false });
-      }
-      if (n) {
-        spots.push(new THREE.Vector3(cx, TOP + v, top + (glyph.height * v) / 2));
-        const digits = `×${Math.min(n, 999)}`;
-        const dz = top + glyph.height * v + 0.2;
-        const widths = [...digits].map((d) => voxelGlyph(d)?.width ?? 3);
-        const total = widths.reduce((a, b) => a + b + 1, -1) * DIGIT_V;
-        let left = cx - total / 2;
-        [...digits].forEach((d, j) => {
-          const g = voxelGlyph(d);
-          if (g) for (const [c, r] of g.cells) voxels.push({ slot: i, x: left + (c + 0.5) * DIGIT_V, y: TOP + 0.04, z: dz + (r + 0.5) * DIGIT_V, w: DIGIT_V * 0.95, h: 0.08, d: DIGIT_V * 0.95, colour: 0x5b3a1e, pops: true });
-          left += (widths[j]! + 1) * DIGIT_V;
-        });
-      }
-    });
-    return { voxels, spots };
+    this.apply(composeSpread(page));
   }
 
   /** shows a set of voxels (`whole`: it is the full spread of one language, kept for the next turn) */
@@ -534,61 +351,10 @@ export class AlbumBook {
     this.time += dt;
     let moving = false;
     const a = this.anim;
-    if (a?.kind === "open") {
+    if (a) {
       a.t += dt;
-      const fly = ease(a.t / 0.7);
-      this.book.scale.setScalar(0.55 + 0.45 * fly);
-      this.book.position.y = -6 * (1 - fly);
-      this.book.rotation.y = (1 - fly) * -0.5;
-      this.hinge.rotation.z = -Math.PI * (1 - ease((a.t - 0.45) / 0.9));
-      this.pop = THREE.MathUtils.clamp((a.t - 1.2) / 0.9, 0, 1);
-      if (a.t >= 2.1) {
-        this.anim = null;
-        this.hinge.rotation.z = 0;
-        this.pop = 1;
-      }
-      this.layout();
-      moving = true;
-    } else if (a?.kind === "flip") {
-      a.t += dt;
-      const next = a.next!;
-      // the side the sheet leaves: the right page going forwards
-      const from = (v: { x: number }) => (a.dir > 0 ? v.x >= 0 : v.x < 0);
-      if (a.stage === 0) {
-        // 1. the letters sink into the paper
-        const sink = 1 - a.t / FLIP_HIDE;
-        this.popL = Math.min(this.popL, sink);
-        this.popR = Math.min(this.popR, sink);
-        if (a.t >= FLIP_HIDE) {
-          a.stage = 1;
-          this.pop = 0;
-          this.printSheet([...this.current.voxels.filter((v) => !v.pops && from(v)), ...next.voxels.filter((v) => !v.pops && !from(v))]);
-          this.sheet.visible = true;
-        }
-      }
-      if (a.stage !== 0) {
-        // 2. the sheet turns with both pages' markup; each page under it changes only while the sheet is clear of it
-        const ft = a.t - FLIP_HIDE;
-        const f = ease(ft / FLIP_TURN);
-        this.sheet.rotation.z = a.dir > 0 ? Math.PI * f : Math.PI * (1 - f);
-        this.sheet.position.y = TOP + SHEET_T / 2 + Math.sin(Math.PI * f) * 0.15;
-        if (!a.uncovered && Math.PI * f > FLIP_SNAP) {
-          a.uncovered = true;
-          this.apply({ voxels: [...this.current.voxels.filter((v) => !from(v)), ...next.voxels.filter(from)], spots: [] }, false);
-        }
-        if (a.stage === 1 && Math.PI * (1 - f) < FLIP_SNAP) {
-          a.stage = 2;
-          this.apply(next);
-        }
-        if (ft >= FLIP_TURN) this.sheet.visible = false;
-        // 3. the new letters grow
-        if (a.stage === 2) this.pop = THREE.MathUtils.clamp((ft - FLIP_TURN) / FLIP_GROW, 0, 1);
-        if (ft >= FLIP_TURN + FLIP_GROW) {
-          this.anim = null;
-          this.sheet.visible = false;
-          this.pop = 1;
-        }
-      }
+      if (a.kind === "open") this.stepOpen(a);
+      else this.stepFlip(a);
       this.layout();
       moving = true;
     }
@@ -604,6 +370,63 @@ export class AlbumBook {
     // sparkles and breathing keep the scene alive while letters are collected; an empty album rests after its animation
     if (moving || (!this.still && (this.sparkleSpots.length > 0 || this.tilt.distanceTo(this.pointer) > 0.002))) this.wake();
   };
+
+  /** the book flies in, opens, and its letters grow */
+  private stepOpen(a: Anim): void {
+    const fly = ease(a.t / 0.7);
+    this.book.scale.setScalar(0.55 + 0.45 * fly);
+    this.book.position.y = -6 * (1 - fly);
+    this.book.rotation.y = (1 - fly) * -0.5;
+    this.hinge.rotation.z = -Math.PI * (1 - ease((a.t - 0.45) / 0.9));
+    this.pop = THREE.MathUtils.clamp((a.t - 1.2) / 0.9, 0, 1);
+    if (a.t >= 2.1) {
+      this.anim = null;
+      this.hinge.rotation.z = 0;
+      this.pop = 1;
+    }
+  }
+
+  /** a page turns: the letters sink, the sheet goes over, the new letters grow */
+  private stepFlip(a: Anim): void {
+    const next = a.next!;
+    // the side the sheet leaves: the right page going forwards
+    const from = (v: { x: number }) => (a.dir > 0 ? v.x >= 0 : v.x < 0);
+    if (a.stage === 0) {
+      // 1. the letters sink into the paper
+      const sink = 1 - a.t / FLIP_HIDE;
+      this.popL = Math.min(this.popL, sink);
+      this.popR = Math.min(this.popR, sink);
+      if (a.t >= FLIP_HIDE) {
+        a.stage = 1;
+        this.pop = 0;
+        this.printSheet([...this.current.voxels.filter((v) => !v.pops && from(v)), ...next.voxels.filter((v) => !v.pops && !from(v))]);
+        this.sheet.visible = true;
+      }
+    }
+    if (a.stage !== 0) {
+      // 2. the sheet turns with both pages' markup; each page under it changes only while the sheet is clear of it
+      const ft = a.t - FLIP_HIDE;
+      const f = ease(ft / FLIP_TURN);
+      this.sheet.rotation.z = a.dir > 0 ? Math.PI * f : Math.PI * (1 - f);
+      this.sheet.position.y = TOP + SHEET_T / 2 + Math.sin(Math.PI * f) * 0.15;
+      if (!a.uncovered && Math.PI * f > FLIP_SNAP) {
+        a.uncovered = true;
+        this.apply({ voxels: [...this.current.voxels.filter((v) => !from(v)), ...next.voxels.filter(from)], spots: [] }, false);
+      }
+      if (a.stage === 1 && Math.PI * (1 - f) < FLIP_SNAP) {
+        a.stage = 2;
+        this.apply(next);
+      }
+      if (ft >= FLIP_TURN) this.sheet.visible = false;
+      // 3. the new letters grow
+      if (a.stage === 2) this.pop = THREE.MathUtils.clamp((ft - FLIP_TURN) / FLIP_GROW, 0, 1);
+      if (ft >= FLIP_TURN + FLIP_GROW) {
+        this.anim = null;
+        this.sheet.visible = false;
+        this.pop = 1;
+      }
+    }
+  }
 
   private updateSparkles(dt: number): void {
     const pos = this.sparkles.geometry.getAttribute("position") as THREE.BufferAttribute;

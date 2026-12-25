@@ -195,7 +195,7 @@ export function Chart({ points, bars, bars2, line, line2, ariaLabel, legend, sec
           {secondary && leftAxis.ticks.map((t) => (
             <text key={`s${t}`} className="chart2-label" x={W - padR + 6} y={yOf(t, leftAxis) + 3} fill={secondary.color}>{secondary.format(t * secondary.factor)}</text>
           ))}
-          {points.map((p, i) => (i === n - 1 || (i % every === 0 && (!inspectWithArrows || (n - 1 - i) * slot >= 32))) && (
+          {points.map((p, i) => (i === n - 1 || (i % every === 0 && (n - 1 - i) * slot >= Math.min(42, labelWidth * 0.6))) && (
             <text key={p.key} className="chart2-label" x={x(i)} y={H - 8} textAnchor="middle">{p.label}</text>
           ))}
           {zone && (() => {

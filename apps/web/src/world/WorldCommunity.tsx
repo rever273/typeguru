@@ -4,10 +4,10 @@ import type { CommunityIdeaState } from '@typeguru/contracts';
 import { communityOptIn, communityOptOut, fetchCommunityCells, fetchCommunityIdeas } from '../api';
 import { currentLocale } from '../i18n';
 import type { WorldEngine } from './engine';
-import { GUIDE_MODES, type GuideMode } from './guide';
+import type { GuideMode } from './guide';
 import { communityView, communityWanted, setActiveCommunity, setFinishedCommunity, type CommunityView } from './communityView';
 import { seedOf, store } from './worldPageConfig';
-import { wheelLayer } from './wheelGuard';
+import { GuideFold, GuideModes, GuideProgress } from './page/guideParts';
 import { cellOf, NextStepLine, useNextChoice } from './nextBlocks';
 
 const SETTINGS_KEY = 'tg_world_community';
@@ -146,53 +146,30 @@ export function WorldCommunityPanel({ community, engine, onPick, onMaterial }: {
                     <i className="pi pi-users" aria-hidden="true" /> {name} · {pct}%
                 </strong>
                 <span className="world-guide-head-actions">
-                    <button type="button" className="btn" onClick={() => setSettings({ collapsed: !settings.collapsed })} aria-expanded={!settings.collapsed} aria-label={t(settings.collapsed ? 'world.guide.expand' : 'world.guide.collapse')} title={t(settings.collapsed ? 'world.guide.expand' : 'world.guide.collapse')}>
-                        <i className={`pi ${settings.collapsed ? 'pi-chevron-up' : 'pi-chevron-down'}`} aria-hidden="true" />
-                    </button>
+                    <GuideFold collapsed={settings.collapsed} onToggle={() => setSettings({ collapsed: !settings.collapsed })} />
                 </span>
             </div>
             {!settings.collapsed && (
                 <>
                     <p className="muted world-guide-note">{t('world.community.shared')}</p>
                     <ul className="world-guide-phases">
-                        <li>
-                            <span>{t('world.community.progress')}</span>
-                            <span className="world-guide-bar" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={placed} aria-label={t('world.community.progress')}>
-                                <i style={{ width: `${pct}%` }} />
-                            </span>
-                            <span className="muted">
-                                {n(placed)}/{n(total)}
-                            </span>
-                        </li>
+                        <GuideProgress label={t('world.community.progress')} done={placed} total={total} width={`${share(placed, total)}%`} format={n} />
                     </ul>
                     <NextStepLine at={at} count={view.choices.length} onNext={another} onShow={next ? show : undefined} material={next ? material : undefined} onMaterial={onMaterial}>
                         {next ? t('world.guide.nextPlace', { x: next.x, y: next.y, z: next.z }) : view.loading ? '…' : t('world.guide.nextDone')}
                     </NextStepLine>
                     <p className="muted world-guide-note">{t('world.community.exact')}</p>
-                    <div className="world-guide-modes" role="group" aria-label={t('world.guide.modes')}>
-                        {GUIDE_MODES.map((m) => (
-                            <button key={m} type="button" className={`btn ${settings.mode === m ? 'btn-primary' : ''}`} aria-pressed={settings.mode === m} onClick={() => setSettings({ mode: m })}>
-                                {t(`world.guide.mode.${m}`)}
-                            </button>
-                        ))}
-                        {settings.mode === 'layer' && view.layers.length > 0 && (
-                            <select value={view.layer ?? ''} data-wheel-step onWheel={(e) => wheelLayer(e.deltaY, view.layers, view.layer, (layer) => setSettings({ layer }))} onChange={(e) => setSettings({ layer: Number(e.target.value) })} aria-label={t('world.guide.layer')}>
-                                {view.layers.map((y) => (
-                                    <option key={y} value={y}>
-                                        {t('world.guide.layerN', { n: y })}
-                                    </option>
-                                ))}
-                            </select>
-                        )}
-                    </div>
+                    <GuideModes mode={settings.mode} layers={view.layers} layer={view.layer} onMode={(mode) => setSettings({ mode })} onLayer={(layer) => setSettings({ layer })} />
                 </>
             )}
         </div>
     );
 }
 
-/** progress as a percent with one decimal, rounded down so the last block alone shows the finish */
-const percent = (placed: number, total: number): string => (Math.floor((placed / Math.max(1, total)) * 1000) / 10).toLocaleString(currentLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+/** progress in percent with one decimal, rounded down so the last block alone shows the finish (the width of the bar: a number, not a text) */
+const share = (placed: number, total: number): number => Math.floor((placed / Math.max(1, total)) * 1000) / 10;
+/** the same as the reader's language writes it */
+const percent = (placed: number, total: number): string => share(placed, total).toLocaleString(currentLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 /**
  * the card in the Ideas window: what the idea is, how far it is, the way to try it on the map, and the choice to decline it (asked twice) or,

@@ -1,15 +1,13 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { typingGoal, TYPING_PROFILES } from "@typeguru/contracts";
-import { buildKeyData, indexWords, realWordPool, validateCompletion, planLessonFrom, emptyState } from "../src/index.js";
+import { indexWords, realWordPool, validateCompletion, planLessonFrom, emptyState } from "../src/index.js";
+import { loadData } from "./helpers.js";
 
-const file = (name: string) => readFileSync(new URL(`../../../content/typing/${name}`, import.meta.url));
-const data = buildKeyData(file("models/model-es.data"), JSON.parse(file("models/blacklist-es.json").toString()), file("words-es.txt").toString(),
-  "es", file("obscene-es.txt").toString().trim().split(/\r?\n/));
+const data = loadData("es");
 
 describe("Spanish lesson data", () => {
   it("has all 27 goals and generates only eligible text while the alphabet is opening", () => {
-    expect([...data.lettersByFrequency].sort()).toEqual([...TYPING_PROFILES.es.alphabet].sort());
+    expect([...data.letterOrder].sort()).toEqual([...TYPING_PROFILES.es.alphabet].sort());
     expect(data.words).not.toContain("gilipollas");
     expect(data.words).toContain("pingüino");
     for (const word of ["the", "you", "and", "house", "home", "yes", "time"]) expect(data.wordSet.has(word)).toBe(false);

@@ -4,7 +4,7 @@ import { isDevEnv, type Env } from "./env.js";
 import { hmacHex } from "./guest.js";
 import { loadState, type RebuildOptions } from "./ownerState.js";
 import { resetStateStatements, stateStatement, upsertTestBoardStatement, type Store } from "./store.js";
-import { legacyOpenedLetters } from "./packReport.js";
+import { figuresBefore, legacyOpenedLetters, openLettersOf } from "./packReport.js";
 import { worldMergeStatements } from "./world.js";
 
 /**
@@ -127,17 +127,18 @@ export async function advanceMerges(s: Store, userId: string, nowIso: string, tu
       const preserved = await Promise.all(TYPING_LANGUAGES.map(async (lang, index) => {
         const rows = [reports[index * 2]?.results[0], reports[index * 2 + 1]?.results[0]];
         const recovered = await Promise.all(rows.map(legacyOpenedLetters));
-        const open = [...new Set([...recovered.flat(), ...rows.flatMap((row) => typeof row?.legacy_open === "string" ? [...row.legacy_open] : [])])];
-        return { lang, open };
+        const open = [...new Set([...recovered.flat(), ...rows.flatMap(openLettersOf), ...rows.flatMap((row) => typeof row?.legacy_open === "string" ? [...row.legacy_open] : [])])];
+        return { lang, open, before: figuresBefore(rows[0]) };
       }));
       await s.batch([
         s.prepare(`INSERT INTO owner_settings(owner_id, json, updated_at, recommendation_json) SELECT ?2, json, updated_at, json_remove(recommendation_json, '$.offer', '$.revision') FROM owner_settings WHERE owner_id = ?1 AND ${STILL_MOVING.replaceAll("?G", "?1")}
           ON CONFLICT(owner_id) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at, revision = owner_settings.revision + 1
           WHERE owner_settings.json = '{}' AND excluded.json <> '{}'`, guestId, userId),
         s.prepare(`UPDATE owner_settings SET recommendation_json = json_set(json_remove(recommendation_json, '$.offer', '$.revision'), '$.freshAfter', json(?3)) WHERE owner_id = ?2 AND ${STILL_MOVING.replaceAll("?G", "?1")}`, guestId, userId, JSON.stringify(layoutRecord(() => nowIso))),
-        ...preserved.flatMap(({ lang, open }) => {
+        ...preserved.flatMap(({ lang, open, before }) => {
           const state = emptyState();
           state.openEver = open;
+          state.before = before;
           return [...resetStateStatements(s, userId, lang, state, nowIso, guard), ...(open.length ? [s.prepare(`UPDATE owner_state SET legacy_open = ?4 WHERE owner_id = ?2 AND lang = ?3 AND ${STILL_MOVING.replaceAll("?G", "?1")}`, guestId, userId, lang, open.join(""))] : [])];
         }),
         s.prepare("UPDATE merges SET status = 'rebuilding' WHERE guest_id = ?1 AND status = 'moving' AND NOT EXISTS (SELECT 1 FROM key_lessons WHERE owner_id = ?1 AND status <> 'active')", guestId),
@@ -174,7 +175,7 @@ export async function advanceMerges(s: Store, userId: string, nowIso: string, tu
         // Test mode results (D134) follow the person; an unfinished test of the guest has no value
         s.prepare(`UPDATE typing_tests SET owner_id = ?2 WHERE owner_id = ?1 AND status = 'completed' AND ${done}`, guestId, userId),
         s.prepare(`DELETE FROM typing_tests WHERE owner_id = ?1 AND ${done}`, guestId),
-        ...(seed ? [upsertTestBoardStatement(s, userId, seed, nowIso)] : []),
+        ...(seed ? [upsertTestBoardStatement(s, userId, seed)] : []),
         s.prepare(`UPDATE owners SET merged_at = ?2 WHERE id = ?1 AND merged_at IS NULL AND ${done}`, guestId, nowIso),
       ]);
     }

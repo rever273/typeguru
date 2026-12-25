@@ -3,7 +3,7 @@
 import index from "virtual:typeguru-blog-index";
 import type { SiteLanguage } from "../seo/site";
 
-export type BlogIndexLanguage = {
+type BlogIndexLanguage = {
   readonly title: string;
   readonly intro: string;
   readonly articles: readonly { readonly slug: string; readonly title: string; readonly description: string }[];

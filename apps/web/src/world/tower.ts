@@ -3,113 +3,13 @@ import { blockType, TOWER } from "@typeguru/core";
 import { shapeGeometry } from "./shapes";
 import { motionOf } from "./sky";
 import { faceMaterial } from "./textures";
+import { drawTowerScreen, SCREEN_H, SCREEN_W, type TowerScreen } from "./towerScreen";
 
 /**
  * TG_013 stage 11: the typing statistics tower. A fixed landmark built of catalog blocks on a small island; four screens show the site's practice figures
  * in a voxel (LED-matrix) look. The group is built once per site and the screens are redrawn only when the shown text changes.
  */
-export interface TowerScreen {
-  title: string;
-  /** the figure, already a plain number; null draws the "unavailable" dash */
-  value: number | null;
-  footer: string;
-}
-
-const numberFormat = new Intl.NumberFormat("en");
-const W = 768;
-const H = 512;
-
-/** 5x7 voxel glyphs of the figure: digits, the thousands comma and the dash */
-const GLYPHS: Record<string, string[]> = {
-  "0": ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
-  "1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
-  "2": ["01110", "10001", "00001", "00010", "00100", "01000", "11111"],
-  "3": ["11110", "00001", "00001", "01110", "00001", "00001", "11110"],
-  "4": ["00010", "00110", "01010", "10010", "11111", "00010", "00010"],
-  "5": ["11111", "10000", "11110", "00001", "00001", "10001", "01110"],
-  "6": ["00110", "01000", "10000", "11110", "10001", "10001", "01110"],
-  "7": ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
-  "8": ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
-  "9": ["01110", "10001", "10001", "01111", "00001", "00010", "01100"],
-  ",": ["00", "00", "00", "00", "00", "01", "10"],
-  "-": ["00000", "00000", "00000", "11111", "00000", "00000", "00000"],
-};
-
-/** one lit voxel: a rounded square with a light top-left edge and a dark bottom-right edge */
-function voxel(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, base: string, light: string, dark: string): void {
-  const g = Math.max(1, Math.floor(s * 0.12));
-  ctx.fillStyle = dark;
-  ctx.fillRect(x, y, s - g, s - g);
-  ctx.fillStyle = base;
-  ctx.fillRect(x + g, y + g, s - 2 * g, s - 2 * g);
-  ctx.fillStyle = light;
-  ctx.fillRect(x + g, y + g, s - 2 * g, Math.max(1, g));
-  ctx.fillRect(x + g, y + g, Math.max(1, g), s - 2 * g);
-}
-
-let scratch: HTMLCanvasElement | null = null;
-/** any script as voxels: the text is drawn tiny, then every dark-enough pixel becomes a lit cell */
-function pixelText(ctx: CanvasRenderingContext2D, text: string, cx: number, cy: number, maxW: number, size: number, base: string, light: string, dark: string): void {
-  scratch ??= document.createElement("canvas");
-  const s = scratch.getContext("2d", { willReadFrequently: true })!;
-  const font = `600 ${size}px system-ui, "Segoe UI", "Noto Sans", sans-serif`;
-  s.font = font;
-  const wide = Math.ceil(s.measureText(text).width) + 2;
-  scratch.width = wide;
-  scratch.height = size + 4;
-  s.font = font;
-  s.textBaseline = "middle";
-  s.fillStyle = "#fff";
-  s.fillText(text, 1, (size + 4) / 2);
-  const data = s.getImageData(0, 0, wide, size + 4).data;
-  let cell = 6;
-  while (cell > 2 && wide * cell > maxW) cell -= 1;
-  const x0 = Math.round(cx - (wide * cell) / 2);
-  const y0 = Math.round(cy - ((size + 4) * cell) / 2);
-  for (let y = 0; y < size + 4; y++) for (let x = 0; x < wide; x++) if (data[(y * wide + x) * 4 + 3]! > 120) voxel(ctx, x0 + x * cell, y0 + y * cell, cell, base, light, dark);
-}
-
-/** the figure in 5x7 voxel digits, as large as fits */
-function voxelNumber(ctx: CanvasRenderingContext2D, text: string, cx: number, cy: number, maxW: number, dim: boolean): void {
-  let cols = 0;
-  for (const ch of text) cols += (GLYPHS[ch]?.[0]?.length ?? 5) + 1;
-  cols -= 1;
-  const cell = Math.max(3, Math.min(20, Math.floor(maxW / cols)));
-  let x = Math.round(cx - (cols * cell) / 2);
-  const y0 = Math.round(cy - (7 * cell) / 2);
-  const [base, light, dark] = dim ? ["#55727a", "#7c9aa2", "#2b4349"] : ["#ffd966", "#fff3b8", "#b9822a"];
-  for (const ch of text) {
-    const g = GLYPHS[ch];
-    if (!g) continue;
-    for (let r = 0; r < 7; r++) for (let c = 0; c < g[r]!.length; c++) if (g[r]![c] === "1") voxel(ctx, x + c * cell, y0 + r * cell, cell, base, light, dark);
-    x += (g[0]!.length + 1) * cell;
-  }
-}
-
-/** draws one screen face */
-function drawTowerScreen(ctx: CanvasRenderingContext2D, s: TowerScreen): void {
-  const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, "#0b2430");
-  bg.addColorStop(1, "#06141c");
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, W, H);
-  // the unlit LED matrix behind the figures
-  ctx.fillStyle = "rgba(120, 190, 200, 0.07)";
-  for (let y = 24; y < H - 12; y += 8) for (let x = 24; x < W - 12; x += 8) ctx.fillRect(x, y, 4, 4);
-  // a gold frame made of cells
-  for (let x = 0; x < W; x += 12) {
-    voxel(ctx, x, 0, 12, "#d8b75f", "#f4dc92", "#8a6c22");
-    voxel(ctx, x, H - 12, 12, "#d8b75f", "#f4dc92", "#8a6c22");
-  }
-  for (let y = 12; y < H - 12; y += 12) {
-    voxel(ctx, 0, y, 12, "#d8b75f", "#f4dc92", "#8a6c22");
-    voxel(ctx, W - 12, y, 12, "#d8b75f", "#f4dc92", "#8a6c22");
-  }
-  pixelText(ctx, s.title.toUpperCase(), W / 2, 92, 700, 14, "#7fe3ee", "#c9f8fc", "#2f8f9c");
-  const dim = s.value === null;
-  voxelNumber(ctx, dim ? "-" : numberFormat.format(s.value!), W / 2, 262, 660, dim);
-  pixelText(ctx, s.footer.toUpperCase(), W / 2, 424, 560, 11, "#8fb6bd", "#c6dde0", "#4d747b");
-}
+export type { TowerScreen } from "./towerScreen";
 
 export interface TowerHandle {
   group: THREE.Group;
@@ -122,11 +22,15 @@ export interface TowerHandle {
   dispose(): void;
 }
 
-export function buildTower(site: { x0: number; z0: number }): TowerHandle {
-  const group = new THREE.Group();
-  const meshes: THREE.InstancedMesh[] = [];
-  // The tower is built of catalog blocks like any player's building (the same shapes and surfaces), one cell each, on a little island of
-  // grass with a sandy shore. Cells are relative to the middle of the 5x7 footprint; the ground is at y = 0 (its top is y = 1), as in the world.
+const HALF = { x: (TOWER.w - 1) / 2, z: (TOWER.d - 1) / 2 };
+/** a cell of the tower's own island: its place, and which instance of its mesh it is */
+interface IslandCell { x: number; z: number; mesh?: THREE.InstancedMesh; i: number }
+
+/**
+ * The tower is built of catalog blocks like any player's building (the same shapes and surfaces), one cell each, on a little island of
+ * grass with a sandy shore. Cells are relative to the middle of the 5x7 footprint; the ground is at y = 0 (its top is y = 1), as in the world.
+ */
+function towerBlocks(): { cells: Map<string, Array<[number, number, number, number]>>; island: IslandCell[] } {
   const cells = new Map<string, Array<[number, number, number, number]>>();
   const put = (type: string, x: number, y: number, z: number, rot = 0) => {
     const list = cells.get(type) ?? [];
@@ -141,11 +45,10 @@ export function buildTower(site: { x0: number; z0: number }): TowerHandle {
       if (t) put(t, x, y, z);
     }
   };
-  const half = { x: (TOWER.w - 1) / 2, z: (TOWER.d - 1) / 2 };
   // the island: grass on the footprint, sand on the ring round it; where players have built land, theirs is shown instead (ground())
-  const island: Array<{ x: number; z: number; mesh?: THREE.InstancedMesh; i: number }> = [];
-  for (let x = -half.x - 1; x <= half.x + 1; x++) for (let z = -half.z - 1; z <= half.z + 1; z++) {
-    const type = Math.abs(x) <= half.x && Math.abs(z) <= half.z ? "grass" : "sand";
+  const island: IslandCell[] = [];
+  for (let x = -HALF.x - 1; x <= HALF.x + 1; x++) for (let z = -HALF.z - 1; z <= HALF.z + 1; z++) {
+    const type = Math.abs(x) <= HALF.x && Math.abs(z) <= HALF.z ? "grass" : "sand";
     island.push({ x, z, i: cells.get(type)?.length ?? 0 });
     put(type, x, 0, z);
   }
@@ -176,7 +79,13 @@ export function buildTower(site: { x0: number; z0: number }): TowerHandle {
   put("flowers_red", -1, 1, -3);
   put("flowers_yellow", 1, 1, -3);
   put("bench", 0, 1, -3, 2);
+  return { cells, island };
+}
 
+export function buildTower(site: { x0: number; z0: number }): TowerHandle {
+  const group = new THREE.Group();
+  const meshes: THREE.InstancedMesh[] = [];
+  const { cells, island } = towerBlocks();
   const pose = new THREE.Object3D();
   const byType = new Map<string, THREE.InstancedMesh>();
   for (const [id, list] of cells) {
@@ -196,8 +105,8 @@ export function buildTower(site: { x0: number; z0: number }): TowerHandle {
     group.add(mesh);
   }
   const geos: THREE.BufferGeometry[] = [];
-  island.forEach((c) => (c.mesh = byType.get(Math.abs(c.x) <= half.x && Math.abs(c.z) <= half.z ? "grass" : "sand")));
-  const cx = site.x0 + half.x, cz = site.z0 + half.z;
+  island.forEach((c) => (c.mesh = byType.get(Math.abs(c.x) <= HALF.x && Math.abs(c.z) <= HALF.z ? "grass" : "sand")));
+  const cx = site.x0 + HALF.x, cz = site.z0 + HALF.z;
   const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
   const shown = new THREE.Matrix4();
   const ground = (land: (x: number, z: number) => boolean) => {
@@ -209,8 +118,8 @@ export function buildTower(site: { x0: number; z0: number }): TowerHandle {
   };
 
   const canvas = document.createElement("canvas");
-  canvas.width = W;
-  canvas.height = H;
+  canvas.width = SCREEN_W;
+  canvas.height = SCREEN_H;
   const ctx = canvas.getContext("2d")!;
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -224,7 +133,7 @@ export function buildTower(site: { x0: number; z0: number }): TowerHandle {
     [2.52, 0, Math.PI / 2],
     [-2.52, 0, -Math.PI / 2],
   ];
-  const plane = new THREE.PlaneGeometry(3.9, 3.9 * (H / W));
+  const plane = new THREE.PlaneGeometry(3.9, 3.9 * (SCREEN_H / SCREEN_W));
   geos.push(plane);
   for (const [x, z, rot] of faces) {
     const m = new THREE.Mesh(plane, screenMat);
@@ -246,7 +155,7 @@ export function buildTower(site: { x0: number; z0: number }): TowerHandle {
     },
     ground,
     groundEdited(x, z, land) {
-      if (Math.abs(x - cx) <= half.x + 1 && Math.abs(z - cz) <= half.z + 1) ground(land);
+      if (Math.abs(x - cx) <= HALF.x + 1 && Math.abs(z - cz) <= HALF.z + 1) ground(land);
     },
     dispose() {
       // block shapes and surfaces are shared with the world (shapes.ts, textures.ts): only the instance buffers are this tower's

@@ -2,9 +2,11 @@ import type { Context, Hono } from "hono";
 import type { WorldRecap } from "@typeguru/contracts";
 import { RECAP, recapStops, type RecapBlock } from "@typeguru/core";
 import { ApiError } from "./errors.js";
-import { hit, LIMITS } from "./limits.js";
+import { LIMITS } from "./limits.js";
 import { readOwner } from "./owner.js";
-import type { AppEnv, Deps } from "./types.js";
+import { n } from "./routes/rows.js";
+import type { AppEnv } from "./types.js";
+import { ipLimit } from "./world/worldRequest.js";
 
 /**
  * TG_013 stage 8: "While you were away". Read-only: the newest hand builds after the viewer's last seen revision (at most RECAP.scan of them,
@@ -12,15 +14,12 @@ import type { AppEnv, Deps } from "./types.js";
  * built (excluding the current session's standing blocks), grouped into at most five stops. No per-viewer history is stored:
  * the client keeps its own last visit.
  */
-const n = (v: unknown): number => Number(v ?? 0);
-
-export function recapRoutes(app: Hono<AppEnv>, deps: Deps, ruleError: (code: string) => ApiError): void {
+export function recapRoutes(app: Hono<AppEnv>): void {
   app.get("/api/v1/world/recap", async (c: Context<AppEnv>) => {
     const since = Number(c.req.query("since"));
     if (!Number.isSafeInteger(since) || since < 0) throw new ApiError(400, "VALIDATION_ERROR", "since must be a revision");
     const s = c.get("store");
-    const ip = c.req.header("CF-Connecting-IP");
-    if (ip && !(await hit(s, LIMITS.worldRecapPerIp, ip, deps.now().getTime(), c.env.BETTER_AUTH_SECRET))) throw ruleError("WORLD_RATE_LIMITED");
+    await ipLimit(c, LIMITS.worldRecapPerIp);
     const me = await readOwner(c);
     const [meta, rows, home] = await s.batch([
       s.prepare("SELECT revision FROM world_meta WHERE id = 1"),

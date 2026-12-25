@@ -1,59 +1,21 @@
-import type { WorldClearBlocksResult } from "@typeguru/contracts";
+import type { Hono } from "hono";
+import { WorldClearBlocksRequestSchema, type WorldClearBlocksResult } from "@typeguru/contracts";
 import { blockType, chunkOf, isWallDecor, wallBehind } from "@typeguru/core";
+import { isAdmin } from "./admin.js";
+import { ApiError } from "./errors.js";
+import { n, type Row } from "./routes/rows.js";
 import type { Store } from "./store.js";
+import type { AppEnv, Deps } from "./types.js";
 import { bumpAround } from "./worldCommunityIdeas.js";
+import { administrator, smallBody } from "./world/worldRequest.js";
 
 /** blocks one step removes (one INSERT ... SELECT over a JSON list, so the page repeats the call until nothing is left) */
 const STEP = 500;
 /** how many more of the person's blocks at the level where a step ends are looked at (not removed): blocks of one level may hold each other */
 const LEVEL_REST = 5000;
-const n = (v: unknown): number => Number(v ?? 0);
 
-/**
- * D209: an administrator removes the blocks a person (an account or a guest) placed, on an explicit confirmation of the page. The removal is
- * the ordinary change of the world: one append-only `destroy` action per block (the administrator is the actor, the person is the block's
- * creator), so the change feed shows it to every page and the history keeps it. Nothing is restored: a build never replaces anything (a
- * cell is free or the build is refused), so there is nothing "from before" under a block to bring back; what the person removed of others
- * stays in the history (world_actions) for the administrator to put back by hand.
- *
- * The actions carry community = 1, as the monuments' queue does: the trigger's per-person limits (8 changes in 2 s, the daily limit of
- * foreign removals) are for a person's hand, and a bulk removal would break them at the ninth block. What the trigger would check
- * for a hand removal is done here: the block is read now and removed by its id only while its creator is still the person; a block that
- * something of somebody else stands on (or hangs on, as wall decor does) is kept, and so is the block under a kept one, so nothing is
- * left floating. Two things the skipped trigger would also have refused are kept by hand: a block in a reserved or active monument zone (the
- * monument's machines could not rebuild the hole) and a home's fixtures (the tree's ground block and the plaque's wall). A foreign block
- * at level 2 or higher at the same level beside a block, with nothing under it, also keeps it: it may be held up sideways. The block under
- * one never keeps it (a guest's block put on top of somebody's building goes).
- * What is kept is decided for whole levels: a step that ends inside a level looks at the rest of it too, else the two halves of an overhang
- * would keep each other. The blocks go from the highest down in steps; `after` is where the last step ended, so blocks that were kept are passed over, not read again.
- */
-export async function clearBlocksOf(s: Store, admin: string, person: string, now: Date, countOnly: boolean, after?: { y: number; id: number }): Promise<WorldClearBlocksResult> {
-  const [total, listed] = await s.batch([
-    s.prepare("SELECT COUNT(*) AS c FROM world_blocks WHERE creator_id = ?1", person),
-    s.prepare("SELECT id, x, y, z, type, rot, created_at FROM world_blocks WHERE creator_id = ?1 AND ?2 = 0 AND (y < ?4 OR (y = ?4 AND id < ?5)) ORDER BY y DESC, id DESC LIMIT ?3", person, countOnly ? 1 : 0, STEP, after?.y ?? 1_000_000, after?.id ?? 0),
-  ]);
-  const blocks = n(total!.results[0]?.c);
-  const rows = listed!.results;
-  if (!rows.length) return { blocks, removed: 0, kept: 0, next: null };
-  const end = rows[rows.length - 1]!;
-  const rest =
-    rows.length === STEP && n(end.y) >= 2
-      ? (await s.prepare("SELECT id, x, y, z, type, rot FROM world_blocks WHERE creator_id = ?1 AND y = ?2 AND id < ?3 ORDER BY id DESC LIMIT ?4", person, n(end.y), n(end.id), LEVEL_REST).all<Record<string, unknown>>()).results
-      : [];
-  const looked = [...rows, ...rest];
-
-  // what stands round these blocks and is not the person's: in the columns of the blocks and the four columns beside them
-  const columns = new Map<string, [number, number]>();
-  for (const r of looked)
-    for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) columns.set(`${n(r.x) + dx},${n(r.z) + dz}`, [n(r.x) + dx, n(r.z) + dz]);
-  const others = (
-    await s
-      .prepare(
-        `SELECT x, y, z, type, rot FROM world_blocks WHERE (x, z) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?1))`,
-        JSON.stringify([...columns.values()]),
-      )
-      .all<Record<string, unknown>>()
-  ).results;
+/** which of the blocks looked at stay: something that is not going stands on them, hangs on them or leans on them, or they are pinned */
+function keptOf(looked: Row[], others: Row[], pinned: ReadonlySet<number>): Set<number> {
   // what stands here and is not one of the blocks looked at: other people's, and the person's own kept in an earlier step or lower down
   const page = new Set(looked.map((r) => `${n(r.x)},${n(r.y)},${n(r.z)}`));
   const around = others.filter((o) => !page.has(`${n(o.x)},${n(o.y)},${n(o.z)}`));
@@ -61,21 +23,6 @@ export async function clearBlocksOf(s: Store, admin: string, person: string, now
   // of these, the ones at level 2 or higher with nothing under them: they may hang sideways on a block at their level
   const hanging = new Set(around.filter((o) => n(o.y) >= 2 && !standing.has(`${n(o.x)},${n(o.y) - 1},${n(o.z)}`)).map((o) => `${n(o.x)},${n(o.y)},${n(o.z)}`));
   const occupied = new Set(around.filter((o) => n(o.y) > 0).map((o) => `${n(o.x)},${n(o.z)}`));
-  // blocks the trigger would have kept out of a removal
-  const pinned = new Set(
-    (
-      await s
-        .prepare(
-          `SELECT b.id FROM world_blocks b WHERE b.id IN (SELECT value FROM json_each(?1)) AND (
-             EXISTS (SELECT 1 FROM community_reserved r WHERE r.x = b.x AND r.z = b.z)
-             OR EXISTS (SELECT 1 FROM community_builds cb WHERE cb.reserved_at IS NULL AND b.x BETWEEN cb.x0 AND cb.x1 AND b.z BETWEEN cb.z0 AND cb.z1)
-             OR EXISTS (SELECT 1 FROM world_homes h WHERE h.status = 'completed' AND h.tree_x IS NOT NULL
-                AND ((b.x = h.tree_x AND b.z = h.tree_z AND b.y = 0) OR (b.y = h.plaque_y AND b.x = h.plaque_wx AND b.z = h.plaque_wz))))`,
-          JSON.stringify(looked.map((r) => n(r.id))),
-        )
-        .all<Record<string, unknown>>()
-    ).results.map((r) => n(r.id)),
-  );
   // wall decor of somebody else hangs on the block it stands behind
   const hung = new Set<string>();
   for (const o of around) {
@@ -127,6 +74,70 @@ export async function clearBlocksOf(s: Store, admin: string, person: string, now
       }
     }
   }
+  return keptIds;
+}
+
+/**
+ * D209: an administrator removes the blocks a person (an account or a guest) placed, on an explicit confirmation of the page. The removal is
+ * the ordinary change of the world: one append-only `destroy` action per block (the administrator is the actor, the person is the block's
+ * creator), so the change feed shows it to every page and the history keeps it. Nothing is restored: a build never replaces anything (a
+ * cell is free or the build is refused), so there is nothing "from before" under a block to bring back; what the person removed of others
+ * stays in the history (world_actions) for the administrator to put back by hand.
+ *
+ * The actions carry community = 1, as the monuments' queue does: the trigger's per-person limits (8 changes in 2 s, the daily limit of
+ * foreign removals) are for a person's hand, and a bulk removal would break them at the ninth block. What the trigger would check
+ * for a hand removal is done here: the block is read now and removed by its id only while its creator is still the person; a block that
+ * something of somebody else stands on (or hangs on, as wall decor does) is kept, and so is the block under a kept one, so nothing is
+ * left floating. Two things the skipped trigger would also have refused are kept by hand: a block in a reserved or active monument zone (the
+ * monument's machines could not rebuild the hole) and a home's fixtures (the tree's ground block and the plaque's wall). A foreign block
+ * at level 2 or higher at the same level beside a block, with nothing under it, also keeps it: it may be held up sideways. The block under
+ * one never keeps it (a guest's block put on top of somebody's building goes).
+ * What is kept is decided for whole levels: a step that ends inside a level looks at the rest of it too, else the two halves of an overhang
+ * would keep each other. The blocks go from the highest down in steps; `after` is where the last step ended, so blocks that were kept are passed over, not read again.
+ */
+async function clearBlocksOf(s: Store, admin: string, person: string, now: Date, countOnly: boolean, after?: { y: number; id: number }): Promise<WorldClearBlocksResult> {
+  const [total, listed] = await s.batch([
+    s.prepare("SELECT COUNT(*) AS c FROM world_blocks WHERE creator_id = ?1", person),
+    s.prepare("SELECT id, x, y, z, type, rot, created_at FROM world_blocks WHERE creator_id = ?1 AND ?2 = 0 AND (y < ?4 OR (y = ?4 AND id < ?5)) ORDER BY y DESC, id DESC LIMIT ?3", person, countOnly ? 1 : 0, STEP, after?.y ?? 1_000_000, after?.id ?? 0),
+  ]);
+  const blocks = n(total!.results[0]?.c);
+  const rows = listed!.results;
+  if (!rows.length) return { blocks, removed: 0, kept: 0, next: null };
+  const end = rows[rows.length - 1]!;
+  const rest =
+    rows.length === STEP && n(end.y) >= 2
+      ? (await s.prepare("SELECT id, x, y, z, type, rot FROM world_blocks WHERE creator_id = ?1 AND y = ?2 AND id < ?3 ORDER BY id DESC LIMIT ?4", person, n(end.y), n(end.id), LEVEL_REST).all<Row>()).results
+      : [];
+  const looked = [...rows, ...rest];
+
+  // what stands round these blocks and is not the person's: in the columns of the blocks and the four columns beside them
+  const columns = new Map<string, [number, number]>();
+  for (const r of looked)
+    for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) columns.set(`${n(r.x) + dx},${n(r.z) + dz}`, [n(r.x) + dx, n(r.z) + dz]);
+  const others = (
+    await s
+      .prepare(
+        `SELECT x, y, z, type, rot FROM world_blocks WHERE (x, z) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?1))`,
+        JSON.stringify([...columns.values()]),
+      )
+      .all<Row>()
+  ).results;
+  // blocks the trigger would have kept out of a removal
+  const pinned = new Set(
+    (
+      await s
+        .prepare(
+          `SELECT b.id FROM world_blocks b WHERE b.id IN (SELECT value FROM json_each(?1)) AND (
+             EXISTS (SELECT 1 FROM community_reserved r WHERE r.x = b.x AND r.z = b.z)
+             OR EXISTS (SELECT 1 FROM community_builds cb WHERE cb.reserved_at IS NULL AND b.x BETWEEN cb.x0 AND cb.x1 AND b.z BETWEEN cb.z0 AND cb.z1)
+             OR EXISTS (SELECT 1 FROM world_homes h WHERE h.status = 'completed' AND h.tree_x IS NOT NULL
+                AND ((b.x = h.tree_x AND b.z = h.tree_z AND b.y = 0) OR (b.y = h.plaque_y AND b.x = h.plaque_wx AND b.z = h.plaque_wz))))`,
+          JSON.stringify(looked.map((r) => n(r.id))),
+        )
+        .all<Row>()
+    ).results.map((r) => n(r.id)),
+  );
+  const keptIds = keptOf(looked, others, pinned);
   const doomed = rows.filter((r) => !keptIds.has(n(r.id)));
   let removed = 0;
   if (doomed.length) {
@@ -150,11 +161,23 @@ export async function clearBlocksOf(s: Store, admin: string, person: string, now
       )
       .run();
     // a blueprint's progress follows the blocks that stand: only those the guarded insert really removed count (one it skipped still stands)
-    const stillThere = new Set((await s.prepare("SELECT id FROM world_blocks WHERE id IN (SELECT value FROM json_each(?1))", JSON.stringify(doomed.map((r) => n(r.id)))).all<Record<string, unknown>>()).results.map((r) => n(r.id)));
+    const stillThere = new Set((await s.prepare("SELECT id FROM world_blocks WHERE id IN (SELECT value FROM json_each(?1))", JSON.stringify(doomed.map((r) => n(r.id)))).all<Row>()).results.map((r) => n(r.id)));
     const gone = doomed.filter((r) => !stillThere.has(n(r.id)));
     removed = gone.length;
     await bumpAround(s, gone.map((r) => ({ x: n(r.x), y: n(r.y), z: n(r.z), type: String(r.type), rot: n(r.rot), delta: -1 as const })), now.toISOString());
   }
   // the figures count what really went (a block the guarded insert skipped, its creator changed meanwhile, still stands)
   return { blocks: Math.max(0, blocks - removed), removed, kept: rows.length - removed, next: rows.length === STEP ? { y: n(end.y), id: n(end.id) } : null };
+}
+
+export function clearBlocksRoute(app: Hono<AppEnv>, deps: Deps): void {
+  // D209: removes every block a person placed (a count only with `count`), only on an administrator's explicit request
+  app.post("/api/v1/world/admin/clear-blocks", async (c) => {
+    const me = await administrator(c);
+    const body = await smallBody(c, WorldClearBlocksRequestSchema);
+    if (body.userId === me) throw new ApiError(403, "FORBIDDEN", "An administrator cannot clear their own blocks here");
+    const s = c.get("store");
+    if (await isAdmin(s, body.userId)) throw new ApiError(403, "FORBIDDEN", "An administrator's blocks are not cleared here");
+    return c.json(await clearBlocksOf(s, me, body.userId, deps.now(), body.count === true, body.after));
+  });
 }

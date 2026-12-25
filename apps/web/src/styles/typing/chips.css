@@ -1,0 +1,302 @@
+/* The letters as chips: the row of open and coming keys over the lesson, their popup and the keyboard of keys. */
+.keys-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    margin: 0.5rem 0 0.8rem;
+}
+.keys-game .keys-chips-row {
+    margin-top: 0.8rem;
+}
+/* a key fills from the bottom as its best speed nears the target; the hue goes from red to green (set inline) */
+.keys-chip {
+    --fill: 0%;
+    --hue: 0;
+    min-width: 1.9rem;
+    padding: 0.15rem 0.35rem;
+    border-radius: 0.35rem;
+    border: 1px solid var(--border);
+    text-align: center;
+    font-family: ui-monospace, Consolas, monospace;
+    font-weight: 600;
+    text-transform: uppercase;
+    color: var(--text);
+    background: linear-gradient(to top, hsl(var(--hue) 70% var(--chip-fill-l) / 0.85) var(--fill), var(--empty, var(--surface-2)) var(--fill));
+}
+.keys-chip.off {
+    color: var(--muted);
+    background: transparent;
+    opacity: 0.45;
+}
+.keys-chip.focused {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+/* per-key analytics (every typing mode): a keyboard coloured by each key's best speed against the goal */
+.keys-heatmap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.45rem;
+    margin: 0.8rem 0;
+    max-width: 100%;
+    overflow-x: auto;
+    /* room for the focus outline of the outer keys, which the scroll box would clip */
+    padding: 5px;
+}
+.keys-heatmap-row {
+    display: flex;
+    justify-content: center;
+    gap: 0.45rem;
+}
+.keys-chip.keys-heat-key {
+    --empty: var(--cap-empty);
+    min-width: 3.1rem;
+    height: 3.1rem;
+    font-size: 1.25rem;
+    cursor: pointer;
+}
+/* Key Builder keys in opening order: one row whatever the width; the keys shrink with it */
+.keys-chips.keys-chips-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(var(--n, 26), minmax(0, 3.1rem));
+    justify-content: space-between;
+    gap: clamp(2px, 0.36vw, 6px);
+    container-type: inline-size;
+    padding: 6px 3px 0;
+}
+.keys-chips-row .keys-chip-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 0;
+}
+.keys-chips-row .keys-chip.keys-heat-key {
+    --depth: clamp(2px, 0.35cqw, 4px);
+    --side: 1px;
+    --edge: color-mix(in srgb, var(--tone, var(--cap-tone)) var(--fill, 0%), var(--cap-edge));
+    --empty: var(--cap-row-empty);
+    isolation: isolate;
+    position: relative;
+    overflow: hidden;
+    border: 1px solid transparent;
+    border-radius: clamp(3px, 0.45cqw, 6px);
+    background: color-mix(in srgb, var(--edge) 71%, var(--cap-body));
+    color: white;
+    text-shadow: 0 1px 2px #0007;
+    font-weight: 700;
+    min-width: 0;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1 / 1.1;
+    padding: 0 0 calc(var(--depth) - 1px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: default;
+    font-size: clamp(0.5rem, 3.4cqw, 1.25rem);
+}
+.keys-chips-row .chip-face {
+    position: absolute;
+    inset: 1px var(--side) var(--depth);
+    overflow: hidden;
+    z-index: -1;
+    border-radius: clamp(2px, 0.35cqw, 5px);
+    background: var(--empty);
+    box-shadow: 0 1px rgb(var(--shadow-rgb) / calc(6.7% * var(--shadow-k)));
+}
+.keys-chips-row .chip-face::before {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    z-index: -1;
+    height: var(--fill);
+    background: linear-gradient(to top, color-mix(in srgb, var(--tone) 92%, #121c2b), var(--tone));
+}
+.keys-chips-row .chip-face:not(.complete)::before {
+    mask-image: linear-gradient(transparent, black min(2px, 45%));
+}
+.keys-chips-row .keys-chip.keys-heat-key.off {
+    --empty: var(--cap-off-empty);
+    opacity: 1;
+    color: var(--cap-off-fg);
+    background: var(--cap-off-bg);
+    border-color: transparent;
+    box-shadow: none;
+    text-shadow: none;
+}
+.keys-chips-row .is-next .keys-chip.off {
+    --empty: var(--cap-next-empty);
+    color: var(--cap-next-fg);
+    border: 1px dashed var(--cap-next-border);
+    background: var(--cap-next-bg);
+}
+.keys-chips-row .keys-chip.fresh {
+    --empty: var(--cap-fresh-row);
+}
+.keys-chips-row .keys-chip.focused {
+    transform: translateY(-2px);
+    outline: 2px solid var(--tone-cyan);
+    outline-offset: 0;
+    box-shadow: 0 0 7px color-mix(in srgb, var(--tone-cyan) 20%, transparent);
+}
+.keys-chips-row .focused::after {
+    content: '';
+    position: absolute;
+    bottom: calc(var(--depth) + 6%);
+    width: 32%;
+    height: clamp(1px, 0.22cqw, 3px);
+    border-radius: 3px;
+    background: var(--tone-cyan);
+}
+.keys-chips-row .keys-chip-num {
+    text-align: center;
+    color: var(--cap-num);
+    font-size: clamp(0.4rem, 2.2cqw, 0.7rem);
+}
+.keys-chips-row .focused + .keys-chip-num {
+    color: var(--tone-cyan);
+    font-weight: 700;
+}
+.chip-preview {
+    position: absolute;
+    z-index: 9;
+    top: calc(100% + 4px);
+    left: clamp(0px, calc(100% * var(--pos) - 7.5rem), 100% - 15rem);
+    width: min(15rem, 100%);
+    display: grid;
+    gap: 0.3rem;
+    padding: 0.75rem 0.9rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-radius: 0.75rem;
+    box-shadow: 0 8px 24px rgb(var(--shadow-rgb) / calc(44% * var(--shadow-k)));
+    color: var(--text);
+    font-size: 0.82rem;
+    line-height: 1.35;
+    text-align: left;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    animation: chip-tip 180ms step-end;
+}
+.chip-preview > :is(span, strong) {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+.chip-preview strong {
+    color: var(--tone-cyan);
+    margin-bottom: 0.15rem;
+}
+.chip-preview b {
+    white-space: nowrap;
+}
+.chip-preview small {
+    color: var(--muted);
+}
+.chip-preview .chip-lessons::first-letter,
+.chip-preview small::first-letter {
+    text-transform: uppercase;
+}
+.chip-preview .chip-meter {
+    margin-top: 0.25rem;
+    height: 4px;
+    border-radius: 2px;
+    background: linear-gradient(to right, var(--tone) var(--fill), var(--border) var(--fill));
+}
+@keyframes chip-tip {
+    from {
+        opacity: 0;
+    }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .keys-chips-row .changed .chip-face::before {
+        animation: chip-progress 500ms ease-out;
+    }
+    .keys-chips-row .just-opened .keys-chip {
+        animation: chip-unlocked 650ms ease-out;
+    }
+}
+@keyframes chip-progress {
+    from {
+        height: var(--before);
+    }
+}
+@keyframes chip-unlocked {
+    35% {
+        box-shadow:
+            0 0 16px color-mix(in srgb, var(--tone-cyan) 60%, transparent),
+            inset 0 0 0 2px var(--tone-cyan);
+    }
+}
+@container (max-width: 760px) {
+    .keys-chips-row .keys-chip.focused {
+        outline-width: 1px;
+    }
+    .keys-chips-row .keys-chip.keys-heat-key {
+        min-height: 1.25rem;
+    }
+}
+@media (max-width: 520px) {
+    .keys-chips.keys-chips-row {
+        gap: 1px;
+        padding-inline: 1px;
+    }
+}
+@container (max-width: 480px) {
+    .keys-chips-row .keys-chip.keys-heat-key {
+        font-size: clamp(0.5rem, calc(93cqw / var(--n)), 0.85rem);
+        border-inline-width: 0;
+    }
+    .keys-chips-row .is-next .keys-chip.off {
+        border-inline-width: 1px;
+    }
+    .keys-chips-row .keys-chip-num {
+        font-size: clamp(0.4rem, calc(54cqw / var(--n)), 0.55rem);
+    }
+}
+.keys-chip.keys-heat-key:disabled {
+    cursor: default;
+}
+.keys-chip.keys-heat-key.off {
+    background: var(--cap-empty);
+    opacity: 0.55;
+}
+/* an open key with no lesson yet: nothing to fill, but not locked */
+.keys-chip.keys-heat-key.fresh {
+    --empty: var(--cap-fresh);
+    color: #fff;
+}
+@media (max-width: 640px) {
+    .keys-chip.keys-heat-key {
+        min-width: 1.9rem;
+        height: 2.1rem;
+        font-size: 1rem;
+        padding: 0;
+    }
+    .keys-heatmap,
+    .keys-heatmap-row {
+        gap: 0.3rem;
+    }
+}
+
+/* Key Builder report */
+.keys-chip-cell {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.1rem;
+}
+.keys-chip-num {
+    font-size: 0.7rem;
+    color: var(--muted);
+}
+.keys-chip-solo {
+    display: inline-flex;
+}
+/* a letter chip that shows its key on the keyboard when clicked */
+.keys-chip-cell.pickable,
+.keys-chip-solo.pickable {
+    cursor: pointer;
+}

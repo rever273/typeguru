@@ -6,7 +6,7 @@ import { checkDisplayName, NO_EMAIL_DOMAIN, DISPLAY_NAME_MAX, DISPLAY_NAME_MIN }
 import { Avatar, bumpAvatarVersion } from '../../components/Avatar';
 import { stripAvatarMetadata } from '../../components/avatarImage';
 import { Title } from './controls';
-
+import { DeleteAccount } from './DeleteAccount';
 
 /** Resize locally, discard metadata, and store a small JPEG without an editing step. */
 async function avatarImage(file: File): Promise<string> {
@@ -38,8 +38,6 @@ export function AccountCard({ onNavigate }: { onNavigate: (path: string) => void
     const [name, setName] = useState('');
     const [note, setNote] = useState<Note | null>(null);
     const { t } = useTranslation();
-    const [confirming, setConfirming] = useState(false);
-    const [word, setWord] = useState('');
     const [busy, setBusy] = useState(false);
     // the hint on the name field is for those who have not renamed themselves yet (remembered in this browser)
     const [nameChosen, setNameChosen] = useState(() => {
@@ -230,53 +228,7 @@ export function AccountCard({ onNavigate }: { onNavigate: (path: string) => void
                             <i className="pi pi-sign-out" aria-hidden="true" /> {t('common.logOut')}
                         </button>
                     </p>
-                    <div className="account-delete">
-                        <p><i className="pi pi-trash" aria-hidden="true" /> {t('settings.deleteTitle')}</p>
-                        <p className="muted small">{t('settings.deleteHelp')}</p>
-                        {!confirming ? (
-                            <p>
-                                <button type="button" className="btn" onClick={() => setConfirming(true)} data-testid="delete-open">
-                                    <i className="pi pi-trash" aria-hidden="true" /> {t('settings.deleteOpen')}
-                                </button>
-                            </p>
-                        ) : (
-                            <>
-                                <label className="account-delete-label">
-                                    {t('settings.deleteType')}
-                                    <input
-                                        className="ym-disable-keys"
-                                        type="text"
-                                        value={word}
-                                        onChange={(e) => setWord(e.target.value)}
-                                        autoComplete="off"
-                                        data-testid="delete-word"
-                                    />
-                                </label>
-                                <p>
-                                    <button
-                                        type="button"
-                                        className="btn btn-primary"
-                                        onClick={() => void remove()}
-                                        disabled={busy || word !== 'DELETE'}
-                                        data-testid="delete-confirm"
-                                    >
-                                        <i className="pi pi-trash" aria-hidden="true" /> {t('settings.deleteConfirm')}
-                                    </button>{' '}
-                                    <button
-                                        type="button"
-                                        className="btn"
-                                        onClick={() => {
-                                            setConfirming(false);
-                                            setWord('');
-                                        }}
-                                        disabled={busy}
-                                    >
-                                        <i className="pi pi-times" aria-hidden="true" /> {t('common.cancel')}
-                                    </button>
-                                </p>
-                            </>
-                        )}
-                    </div>
+                    <DeleteAccount busy={busy} onDelete={() => void remove()} />
                 </div>
             </div>
             {note && (
@@ -287,4 +239,3 @@ export function AccountCard({ onNavigate }: { onNavigate: (path: string) => void
         </div>
     );
 }
-

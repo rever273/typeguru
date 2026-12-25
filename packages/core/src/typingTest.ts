@@ -2,8 +2,8 @@ import { TEST_MINUTES, typingGoal, type TestBook, type TestMinutes, type TestTyp
 import { bookTokens } from "./bookText.js";
 import type { KeyData } from "./data.js";
 import { ACTIVE_SLACK_MS, lessonText, LessonRuleError, MIN_MS_PER_CHAR, validateCompletion, type LetterFact } from "./lessons.js";
-import { isKeyLetter, numberText } from "./mangle.js";
-import type { Rng } from "./phonetic.js";
+import { isKeyLetter, numberText } from "./textExtras.js";
+import type { Rng } from "./random.js";
 import { lessonCpm } from "./state.js";
 import { implausibleKeys, TOP_MAX_WPM } from "./leaderboard.js";
 

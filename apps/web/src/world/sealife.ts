@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { soundAt } from "./worldSounds";
 import { explorer } from "./explorer";
+import { FoamRings } from "./foamRings";
 
 /**
  * D165: dolphins and, rarely, a whale leaping out of the open sea. Like the birds they move only in the "beautiful" look, and only in
@@ -60,7 +61,7 @@ export class SeaLife {
   private readonly dolphins: THREE.InstancedMesh;
   private readonly whale: THREE.Mesh;
   private readonly materials: THREE.Material[] = [];
-  private readonly rings: Array<{ mesh: THREE.Mesh; material: THREE.MeshBasicMaterial; age: number; life: number; size: number }> = [];
+  private readonly rings: FoamRings;
   private pod: { from: THREE.Vector3; dir: THREE.Vector3; t: number; jumps: number; members: Array<{ side: number; delay: number; splashed: number }> } | null = null;
   private breach: { at: THREE.Vector3; dir: THREE.Vector3; t: number; splashed: number } | null = null;
   private podWait = 25 + Math.random() * 35;
@@ -76,23 +77,13 @@ export class SeaLife {
     this.whale = new THREE.Mesh(animal({ length: 4.8, girth: 0.62, fin: 0.18, flukes: 0.9, flipper: 1.3, beak: 0 }), whaleMaterial);
     this.whale.visible = false;
     this.group.add(this.dolphins, this.whale);
-    const ring = new THREE.RingGeometry(0.55, 1, 28).rotateX(-Math.PI / 2);
-    for (let i = 0; i < 8; i++) {
-      const material = new THREE.MeshBasicMaterial({ color: 0xf4fbff, transparent: true, opacity: 0, depthWrite: false });
-      const mesh = new THREE.Mesh(ring, material);
-      mesh.visible = false;
-      this.group.add(mesh);
-      this.rings.push({ mesh, material, age: 0, life: 1, size: 1 });
-    }
+    this.rings = new FoamRings(this.group, 0.55, 0.35, 0.75);
   }
 
   /** a widening ring of foam on the water */
   private splash(x: number, z: number, size: number, life = 1.1): void {
     soundAt("splash", x, z);
-    const r = this.rings.find((r) => !r.mesh.visible) ?? this.rings[0]!;
-    r.mesh.position.set(x, this.waterY + 0.02, z);
-    r.mesh.visible = true;
-    Object.assign(r, { age: 0, life, size });
+    this.rings.show(Math.max(0, this.rings.free()), x, this.waterY + 0.02, z, size, life);
   }
 
   /** a way through open sea: a spot in the view and a direction whose two ends are open too */
@@ -112,17 +103,7 @@ export class SeaLife {
   update(dt: number, places: SeaPlaces): void {
     this.updatePod(dt, places);
     this.updateWhale(dt, places);
-    for (const r of this.rings) {
-      if (!r.mesh.visible) continue;
-      r.age += dt;
-      const k = r.age / r.life;
-      if (k >= 1) {
-        r.mesh.visible = false;
-        continue;
-      }
-      r.mesh.scale.setScalar(r.size * (0.35 + 0.9 * k));
-      r.material.opacity = 0.75 * (1 - k) * (1 - k);
-    }
+    this.rings.update(dt);
   }
 
   private updatePod(dt: number, places: SeaPlaces): void {
@@ -228,8 +209,7 @@ export class SeaLife {
   dispose(): void {
     this.dolphins.geometry.dispose();
     this.whale.geometry.dispose();
-    this.rings[0]?.mesh.geometry.dispose();
-    for (const r of this.rings) r.material.dispose();
+    this.rings.dispose();
     for (const m of this.materials) m.dispose();
   }
 }

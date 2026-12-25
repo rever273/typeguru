@@ -1,5 +1,5 @@
 import { TYPING_PROFILES, type TypingKeyToken, type TypingLanguage } from "@typeguru/contracts";
-import type { Rng } from "./phonetic.js";
+import type { Rng } from "./random.js";
 
 /**
  * The Books kind of the Test mode: a coherent passage, a few sentences in a row, of a book in the public domain.

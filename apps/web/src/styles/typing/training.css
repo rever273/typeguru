@@ -1,0 +1,219 @@
+/* The recommendation to change the training, its help and its tables. */
+.training-heading {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+.training-heading .settings-title {
+    margin: 0;
+}
+.training-dialog {
+    position: fixed;
+    width: min(40rem, calc(100% - 2rem));
+    max-height: calc(100dvh - 2rem);
+    margin: auto;
+    padding: 1.25rem;
+    overflow: auto;
+    color: inherit;
+}
+.training-dialog::backdrop {
+    background: var(--backdrop-soft);
+}
+.training-dialog h3 {
+    margin: 0 2rem 0.65rem 0;
+}
+.training-title-icon {
+    color: var(--accent, #7aa2ff);
+    margin-inline-end: 0.3rem;
+}
+.training-dialog .actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin: 0.8rem 0;
+}
+/* the recommendation: the reason first, the measured practice as one quiet line, the changes as choosable rows */
+.training-dialog:not(.world-invite) > p {
+    margin: 0 0 0.6rem;
+}
+.training-reason {
+    font-size: 1.05rem;
+}
+.training-observed {
+    align-self: flex-start;
+    padding: 0.3rem 0.7rem;
+    border-radius: 0.6rem;
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+}
+.training-changes {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0.9rem 0 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+}
+.training-changes legend {
+    padding: 0;
+    margin-bottom: 0.5rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+.training-change {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 0.75rem;
+    padding: 0.6rem 0.8rem;
+    border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+    border-radius: 0.6rem;
+    background: var(--surface-2);
+    transition:
+        border-color 150ms ease,
+        background-color 150ms ease;
+}
+.training-change.on {
+    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+    background: color-mix(in srgb, var(--accent) 8%, var(--surface-2));
+}
+.training-change label.check {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+    cursor: pointer;
+}
+.training-change strong {
+    font-variant-numeric: tabular-nums;
+}
+.training-change.on strong {
+    color: var(--accent);
+}
+.training-changes:disabled .training-change {
+    opacity: 0.6;
+}
+.training-dialog .training-actions {
+    justify-content: flex-start;
+    margin: 1.25rem 0 0;
+}
+.training-actions .btn-primary {
+    margin-inline-end: auto;
+}
+.btn.btn-quiet {
+    box-shadow: none;
+    background: transparent;
+    border-color: transparent;
+    color: var(--text);
+}
+.btn.btn-quiet .pi {
+    color: var(--muted);
+}
+.btn.btn-quiet:hover:not(:disabled) {
+    background: var(--surface-2);
+    border-color: var(--border);
+}
+.training-off {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-top: 1rem;
+    padding: 0.4rem 0;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.875rem;
+    cursor: pointer;
+}
+.training-off:hover:not(:disabled) {
+    color: var(--text);
+    text-decoration: underline;
+}
+.training-off:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+.training-off:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+    .training-change {
+        transition: none;
+    }
+}
+.training-help-list {
+    list-style: none;
+    margin: 0.25rem 0 0.75rem;
+    padding: 0;
+    display: grid;
+    gap: 0.6rem;
+}
+.training-help-list li {
+    display: grid;
+    grid-template-columns: 1.6rem 1fr;
+    gap: 0.5rem;
+    align-items: start;
+    line-height: 1.4;
+}
+.training-help-list i {
+    color: var(--text-icon);
+    font-size: 1.05rem;
+    margin-top: 0.15rem;
+    text-align: center;
+}
+.training-dialog .small {
+    margin: 0 0 0.6rem;
+}
+.training-table {
+    overflow-x: auto;
+    margin-top: 0.25rem;
+}
+.training-table .data-table th {
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: 0.82rem;
+    line-height: 1.25;
+    padding: 0.6rem 0.5rem;
+}
+.training-table .data-table th small {
+    display: block;
+    margin-top: 0.15rem;
+    font-weight: 400;
+    opacity: 0.75;
+}
+.training-table .data-table th i {
+    margin-inline-end: 0.2rem;
+}
+.training-table .data-table td {
+    padding: 0.6rem 0.5rem;
+    font-variant-numeric: tabular-nums;
+}
+.training-table .data-table th.training-level {
+    text-align: start;
+    white-space: nowrap;
+}
+/* a long name takes two lines on a phone, so the figures stay in sight */
+@media (max-width: 640px) {
+    .training-table .data-table th.training-level {
+        white-space: normal;
+    }
+}
+.training-table .data-table tbody th {
+    background: transparent;
+    color: inherit;
+    font-size: 0.9rem;
+    font-weight: 600;
+    border-bottom: 1px solid var(--border);
+}
+.training-table .data-table tbody th i {
+    color: var(--accent, #7aa2ff);
+}
+.training-table .data-table tbody tr:last-child th {
+    border-bottom: 0;
+}

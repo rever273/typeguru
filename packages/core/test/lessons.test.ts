@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { abortCounters, buildStats, completeLesson, currentKeysOf, emptyKeyAcc, emptyState, foldKey, lessonResult, lessonsToOpen, openingProgress, FORECAST_LIMIT, keyStatsOf, type LessonKey, lessonText, LessonRuleError, offlineLessonTokens, planLesson, stateOf, statsFrom, validateCompletion, type ActiveLesson, type LessonRecord } from "../src/index.js";
-import { loadData, seeded } from "./helpers.js";
+import { abortCounters, buildStats, completeLesson, currentKeysOf, emptyState, emptyTally, foldKey, lessonResult, lessonsToOpen, openingProgress, FORECAST_LIMIT, keyFiguresOf, type KeyLesson, type LessonKey, lessonText, LessonRuleError, offlineLessonTokens, planLesson, stateOf, statsFrom, validateCompletion, type ActiveLesson, type LessonRecord } from "../src/index.js";
+import { loadData, seeded, otherOrder } from "./helpers.js";
 
 const data = loadData();
 const T0 = Date.parse("2026-03-02T12:00:00Z");
@@ -19,18 +19,18 @@ function setup(ms = 300) {
 describe("planLesson", () => {
   it("revisits a previously fast key when its current speed drops, without closing unlocked keys", () => {
     const state = emptyState();
-    state.openEver = data.lettersByFrequency.slice(0, 6);
+    state.openEver = otherOrder.slice(0, 6);
     state.mostOpen = 6;
     for (const [index, letter] of state.openEver.entries()) {
-      const key = state.keys[letter] = emptyKeyAcc();
+      const key = state.keys[letter] = emptyTally();
       // the first key slows down for good after three fast lessons
-      for (let i = 0; i < 40; i++) foldKey(key, { lessonIndex: i, at: T0 + i * 60000, open: 6, hits: 20, misses: 0, meanMs: index === 0 && i >= 3 ? 800 : 100 });
+      for (let i = 0; i < 40; i++) foldKey(key, { index: i, at: T0 + i * 60000, hits: 20, misses: 0, meanMs: index === 0 && i >= 3 ? 800 : 100 });
     }
     const now = currentKeysOf(data, {}, state);
-    expect(now.keys.filter((key) => key.included).map((key) => key.letter)).toEqual(state.openEver);
+    expect(now.keys.filter((key) => key.open).map((key) => key.letter)).toEqual(state.openEver);
     expect(now.keys.find((key) => key.focused)?.letter).toBe(state.openEver[0]);
-    expect(now.keys[0]!.bestConfidence).toBeGreaterThan(1);
-    expect(now.keys[0]!.confidence).toBeLessThan(1);
+    expect(now.keys[0]!.bestSpeed).toBeGreaterThan(1);
+    expect(now.keys[0]!.speed).toBeLessThan(1);
     const analytics = statsFrom(data, {}, { state, recent: [], daily: null, rebuilding: false }, { days: null, timezone: "UTC", now: new Date(T0) });
     expect(analytics.keyboard.keys[0]!.readiness).toBeLessThan(1);
     expect(analytics.keyboard.keys[0]!.bestConfidence).toBeGreaterThan(1);
@@ -66,13 +66,13 @@ describe("planLesson", () => {
   it("forecasts the lessons to the next letter: the longest of speed, lessons with each key and accuracy, always with an answer", () => {
     /** a key typed at `cpm` a lesson, `misses` wrong presses in 20 */
     const key = (letter: string, cpm: readonly number[], misses = 0): LessonKey => {
-      const acc = emptyKeyAcc();
-      cpm.forEach((v, i) => foldKey(acc, { lessonIndex: i, at: i, open: 6, hits: 20, misses, meanMs: 60000 / v }));
-      const stats = keyStatsOf(letter, acc, 6);
-      return { letter, stats, confidence: stats.timeToType == null ? null : 60000 / 200 / stats.timeToType, bestConfidence: null, readiness: 0, included: true, focused: false };
+      const acc = emptyTally();
+      cpm.forEach((v, i) => foldKey(acc, { index: i, at: i, hits: 20, misses, meanMs: 60000 / v }));
+      const stats = keyFiguresOf(letter, acc);
+      return { letter, stats, speed: stats.pressMs == null ? null : 60000 / 200 / stats.pressMs, bestSpeed: null, readiness: 0, open: true, focused: false };
     };
     const left = (keys: LessonKey[], misses = 0, minimumLessons = 1) =>
-      lessonsToOpen(keys, { targetCpm: 200, minAccuracy: 0.95, minimumLessons, lessons: 12, recent: () => Array.from({ length: 10 }, () => [20, misses] as const) });
+      lessonsToOpen(keys, { minAccuracy: 0.95, minimumLessons, lessons: 12, board: Array.from({ length: 12 }, (_, i): KeyLesson => [i, 125 - misses * 5, misses * 5, 0]) });
     const flat = (v: number) => Array.from({ length: 12 }, () => v);
     const fast = key("a", flat(240));
     // everything reached: the next lesson opens it
@@ -83,7 +83,7 @@ describe("planLesson", () => {
     expect(far).toBeGreaterThan(near * 3);
     // a key that gets faster is ready sooner than one that stands still at the same speed now
     const rising = key("b", Array.from({ length: 12 }, (_, i) => 90 + i * 6));
-    const still = key("b", flat(60000 / rising.stats.timeToType!));
+    const still = key("b", flat(60000 / rising.stats.pressMs!));
     expect(left([fast, rising])).toBeLessThan(left([fast, still]));
     // a letter not typed yet: soon for a fast typist, the stage's lessons at least
     expect(left([fast, fast, key("d", [])], 0, 3)).toBeLessThan(20);
@@ -138,9 +138,9 @@ it("filters implausible speeds before lesson and history reports while keeping t
   const state = stateOf([done.record], "UTC");
   const letter = keys[3]!.letter;
   const accumulated = state.keys[letter]!;
-  accumulated.filtered = 3;
-  accumulated.best = 4;
-  accumulated.samples.push({ ...accumulated.samples[0]!, timeToType: 3, filteredTimeToType: 4 });
+  accumulated.pressMs = 3;
+  accumulated.bestPressMs = 4;
+  accumulated.samples.push({ ...accumulated.samples[0]!, lessonMs: 3, keyMs: 4 });
   const fromStored = statsFrom(data, {}, { state, recent: [done.record], daily: null, rebuilding: false }, { days: null, timezone: "UTC", now: new Date(now) });
   const analytics = fromStored.keyboard.keys.find((k) => k.letter === letter);
   expect(analytics).toMatchObject({ cpm: null, bestCpm: null });

@@ -1,15 +1,18 @@
-// node scripts/build-wordlist.mjs         English
-// node scripts/build-wordlist.mjs ru   path/to/lexicon
+// npx tsx scripts/build-wordlist.mjs         English
+// npx tsx scripts/build-wordlist.mjs ru   path/to/lexicon
 //                                          path/to/lexicon holds nspell@2.1.5 and dictionary-ru@3.0.0 (local build inputs, not bundled)
 //                                          Russian (frequencies: FrequencyWords OpenSubtitles 2018; valid words: danakt/russian-words;
 //                                          ё is written as е, as on the on-screen keyboard; names and obscene words are dropped)
 // Builds content/typing/words-en.txt for Key Builder: real English words (SCOWL/ESDB, Australian spelling, size 50) ranked by
 // frequency (FrequencyWords, OpenSubtitles 2018). The two sources are downloaded once into var/reference/wordlists (git-ignored);
-// only the derived list is published. Offensive words are dropped with the English blacklist (content/typing/models/blacklist-en.json).
+// only the derived list is published. Rude words are dropped with TypeGuru's own filter (packages/core/src/badWords).
+// Afterwards build the pieces of made-up words again: scripts/build-pieces.ts.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { hasBadWords } from "../packages/core/src/badWords/index.ts";
+import { isUnfitWord } from "../packages/core/src/badWords/roots.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cache = path.join(root, "var", "reference", "wordlists");
@@ -39,11 +42,7 @@ async function source(name, encoding = "utf8") {
   return new TextDecoder(encoding).decode(readFileSync(file));
 }
 
-// Decode the bundled blacklist before filtering words.
-const unscramble = (w) => {
-  const a = [...w];
-  return a.map((_, i) => a[(23 * i + 13) % a.length]).join("");
-};
+const rude = (word) => hasBadWords(word) || isUnfitWord(word);
 
 // Russian
 const RU_MIN_COUNT = 100;
@@ -65,7 +64,6 @@ async function russian(lexiconDir) {
   const yo = (w) => w.replace(/ё/g, "е");
   // only the entries the dictionary writes in lower case: a capital one is a name
   const valid = new Set((await source("ru_dict.txt", "windows-1251")).split(/\r?\n/).filter((w) => /^[а-яё]+$/.test(w)).map(yo));
-  const blacklist = new Set(JSON.parse(readFileSync(path.join(root, "content", "typing", "models", "blacklist-ru.json"), "utf8")).map(unscramble).map(yo));
   // hunspell ru_RU (names are capitalised there, so they are rejected): the second check on top of the word list above
   const lexicon = createRequire(path.resolve(lexiconDir, "package.json"));
   const { default: hunspell } = await import(pathToFileURL(lexicon.resolve("dictionary-ru")).href);
@@ -75,7 +73,7 @@ async function russian(lexiconDir) {
     const [raw, n] = line.split(" ");
     if (!raw || !(Number(n) >= RU_MIN_COUNT)) continue;
     const word = yo(raw);
-    if (word.length < MIN_LEN || word.length > MAX_LEN || !valid.has(word) || blacklist.has(word) || OBSCENE.test(word) || RU_NOT_WORDS.has(word) || !/[аеёиоуыэюя]/.test(word)) continue;
+    if (word.length < MIN_LEN || word.length > MAX_LEN || !valid.has(word) || rude(word) || OBSCENE.test(word) || RU_NOT_WORDS.has(word) || !/[аеёиоуыэюя]/.test(word)) continue;
     if (word.length < 4 ? !RU_SHORT.has(word) || !spelling.correct(word) : !RU_REVIEWED.has(word) && !spelling.correct(word)) continue;
     words.add(word);
   }
@@ -95,7 +93,6 @@ if (process.argv[2] === "ru") {
 const scowlText = await source("scowl-au-50.txt");
 const body = scowlText.slice(scowlText.indexOf("---") + 3);
 const valid = new Set(body.split(/\r?\n/).filter((w) => /^[a-z]+$/.test(w)));
-const blacklist = new Set(JSON.parse(readFileSync(path.join(root, "content", "typing", "models", "blacklist-en.json"), "utf8")).map(unscramble));
 
 const words = [];
 const seen = new Set();
@@ -103,7 +100,7 @@ for (const line of (await source("en_full.txt")).split(/\r?\n/)) {
   const [word, n] = line.split(" ");
   const count = Number(n);
   if (!word || !(count >= MIN_COUNT)) continue;
-  if (word.length < MIN_LEN || word.length > MAX_LEN || !valid.has(word) || blacklist.has(word) || seen.has(word) || EXCLUDE.has(word) || NOT_WORDS.has(word) || !/[aeiouy]/.test(word)) continue;
+  if (word.length < MIN_LEN || word.length > MAX_LEN || !valid.has(word) || rude(word) || seen.has(word) || EXCLUDE.has(word) || NOT_WORDS.has(word) || !/[aeiouy]/.test(word)) continue;
   seen.add(word);
   words.push(word);
 }

@@ -49,5 +49,5 @@
         // node:test returns promises that are not awaited
         { "files": ["scripts/test/**"], "rules": { "typescript/no-floating-promises": "off" } }
     ],
-    "ignorePatterns": ["**/dist/**", "**/node_modules/**", "**/.wrangler/**", "third-party/**", "content/**", "var/**", "backups/**", "evidence/**", "docs/**", ".claude/**", "packages/core/test/legacy/**"]
+    "ignorePatterns": ["**/dist/**", "**/node_modules/**", "**/.wrangler/**", "third-party/**", "content/**", "var/**", "backups/**", "evidence/**", "docs/**", ".claude/**"]
 }

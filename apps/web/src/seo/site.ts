@@ -2,6 +2,8 @@
  * What search engines need and the app agrees with: the address of the home page in each interface language, and the HTML written into the
  * built pages (head tags, structured data, and the same text the About section shows). Pure functions: used by the app and by the build.
  */
+import type { PageHeads, SiteTexts } from "./siteTexts.ts";
+
 const SITE_ORIGIN = "https://typeguru.org";
 
 /** the home page of every interface language; English is the root and the default for everybody else */
@@ -25,42 +27,14 @@ export function pathLanguage(pathname: string): SiteLanguage | null {
 
 export const isHomePath = (pathname: string): boolean => pathname === "/" || pathLanguage(pathname) !== null;
 
-interface AboutTexts {
-  title: string;
-  intro: string;
-  howTitle: string;
-  how1: string;
-  how2: string;
-  how3: string;
-  featuresTitle: string;
-  f1: string;
-  f2: string;
-  f3: string;
-  f4: string;
-  f5: string;
-  f6: string;
-  faqTitle: string;
-  q1: string;
-  a1: string;
-  q2: string;
-  a2: string;
-  q3: string;
-  a3: string;
-  q4: string;
-  a4: string;
-  q5: string;
-  a5: string;
-  q6: string;
-  a6: string;
-}
 export const HOW = ["how1", "how2", "how3"] as const;
 export const FEATURES = ["f1", "f2", "f3", "f4", "f5", "f6"] as const;
 export const FEATURE_ICONS: Record<(typeof FEATURES)[number], string> = { f1: "pi-globe", f2: "pi-chart-line", f3: "pi-sliders-h", f4: "pi-trophy", f5: "pi-heart", f6: "pi-box" };
 export const FAQ = [["q1", "a1"], ["q2", "a2"], ["q3", "a3"], ["q4", "a4"], ["q5", "a5"], ["q6", "a6"]] as const;
 
 interface PageTexts {
-  meta: { title: string; description: string };
-  about: AboutTexts;
+  meta: SiteTexts["meta"];
+  about: SiteTexts["about"];
   footer: { blog: string };
 }
 
@@ -71,7 +45,7 @@ const icon = (name: string): string => `<i class="pi ${name}" aria-hidden="true"
 const chevron = icon("pi-chevron-down about-chevron");
 
 /** the markup of components/About.tsx (in the footer, as App.tsx places it), so nothing jumps when the app takes over */
-function aboutHtml(a: AboutTexts): string {
+function aboutHtml(a: SiteTexts["about"]): string {
   const e = escape;
   const how = `<section><h2>${icon("pi-compass")}${e(a.howTitle)}</h2><ol>${HOW.map((k) => `<li>${e(a[k])}</li>`).join("")}</ol></section>`;
   const features = `<section><h2>${icon("pi-star")}${e(a.featuresTitle)}</h2><ul class="about-features">${FEATURES.map((k) => `<li>${icon(FEATURE_ICONS[k])}<span>${e(a[k])}</span></li>`).join("")}</ul></section>`;
@@ -134,10 +108,13 @@ export function plainPage(template: string, path: string, title: string, descrip
   return head(template, title, description, path);
 }
 
+/** the pages with their own head; the titles and descriptions of typeguru.org are private content (siteTexts.ts), these stand in without them */
 export const PLAIN_PAGES = [
-  { path: "/privacy", title: "Privacy Policy — TypeGuru", description: "What TypeGuru stores about learners and visitors, and your choices." },
-  { path: "/terms", title: "Terms of use and chat rules — TypeGuru", description: "The terms of using the TypeGuru typing trainer and the rules of its chat." },
-  { path: "/test", title: "Typing speed test — one minute, free | TypeGuru", description: "A free one-minute typing speed test with common words: see your WPM, accuracy and the speed of every key. No sign-up." },
-  { path: "/world", title: "TypeWorld — a typing game: build a 3D world | TypeGuru", description: "Free typing game: every character you type earns points to build roads, castles, pyramids or a spaceship in one shared 3D world with other learners." },
-  { path: "/licenses", title: "Licences and source code — TypeGuru", description: "TypeGuru is free software under AGPL-3.0: its source code, data and the licences of what it uses." },
+  { path: "/privacy", title: "Privacy Policy", description: "What is stored about learners and visitors." },
+  { path: "/terms", title: "Terms of use", description: "The terms of use and the chat rules." },
+  { path: "/test", title: "Typing test", description: "A short typing test." },
+  { path: "/world", title: "TypeWorld", description: "A shared 3D world built with points from typing lessons." },
+  { path: "/licenses", title: "Licences and source code", description: "The licences of this software and of what it uses." },
 ] as const;
+/** the plain pages with the site's own heads where it has them */
+export const pagesWith = (heads: PageHeads): Array<{ path: string; title: string; description: string }> => PLAIN_PAGES.map((page) => ({ ...page, ...heads[page.path] }));

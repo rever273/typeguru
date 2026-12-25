@@ -6,9 +6,9 @@
  */
 import { columns, Drawing, isEdge, riseRot, type CommunityDesign } from "./draw.js";
 import { SAIL_LAND, SAIL_STANDING, SAIL_TYPES } from "./sailTower.data.js";
+import { SIDES4 } from "../world/grid.js";
 
 const key = (x: number, z: number): string => `${x},${z}`;
-const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 /** the design stays on the columns the building stands in (world x -21..-6, z -43..-29) */
 const inPlot = (x: number, z: number): boolean => x >= -8 && x <= 7 && z >= -7 && z <= 7;
 
@@ -23,7 +23,7 @@ export function sailTower(): CommunityDesign {
     const [x, z] = stack.pop()!;
     if (Math.abs(x) > 10 || Math.abs(z) > 10 || outside.has(key(x, z)) || ringCells.has(key(x, z))) continue;
     outside.add(key(x, z));
-    for (const [dx, dz] of SIDES) stack.push([x + dx, z + dz]);
+    for (const [dx, dz] of SIDES4) stack.push([x + dx, z + dz]);
   }
   const old = columns(8, 8, (x, z) => !outside.has(key(x, z)));
 
@@ -41,7 +41,7 @@ export function sailTower(): CommunityDesign {
     const under = plans[Math.max(0, k - 1)]!;
     const over = plans[Math.min(plans.length - 1, k)]!;
     const set = new Set([...under, ...over].map(([x, z]) => key(x, z)));
-    if (k > 0) for (const [x, z] of [...under, ...over]) for (const [dx, dz] of SIDES) if (inPlot(x + dx, z + dz)) set.add(key(x + dx, z + dz));
+    if (k > 0) for (const [x, z] of [...under, ...over]) for (const [dx, dz] of SIDES4) if (inPlot(x + dx, z + dz)) set.add(key(x + dx, z + dz));
     const overSet = new Set((k < plans.length ? plans[k]! : []).map(([x, z]) => key(x, z)));
     for (const k2 of set) {
       const [x, z] = k2.split(",").map(Number) as [number, number];

@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as api from '../api';
-import { currentLocale } from '../i18n';
 import { errorNote, note, type Note } from '../i18n/errors';
 import type { TypingKeysStartResponse } from '../api';
 import { LocalResultView, UnsavedNotice } from '../components/UnsavedNotice';
@@ -25,6 +24,9 @@ import { goalViewer } from '../components/worldGoal';
 import { CommunityStrip } from '../components/CommunityStrip';
 import { followInterfaceLanguage, hasStartedTyping, setLayoutSwitching } from '../typingLanguageDefault';
 import i18n from '../i18n';
+import { shouldWarnGuest } from './practice/guestRisk';
+import { SignInReminder, type GuestRisk } from './practice/SignInReminder';
+import { usePracticeFrame } from './practice/usePracticeFrame';
 
 type Screen =
     | { kind: 'overview' }
@@ -76,75 +78,15 @@ function startLesson(
         });
 }
 
-/**
- * When a guest is warned that the progress lives only in this browser (D137): after 5, 10, 15, 21, 28, 36 … lessons (the step grows by one
- * after 10), and from GUEST_RISK_DAILY_FROM lessons on also at the first lesson of every new day.
- */
-const GUEST_RISK_DAILY_FROM = 15;
-const RISK_DAY_KEY = 'tg_guest_risk_day';
-
-function isGuestRiskLesson(lessons: number): boolean {
-    let at = 5;
-    let step = 5;
-    while (at < lessons) {
-        at += step;
-        if (at > 10) step++;
-    }
-    return at === lessons;
-}
-
-function shouldWarnGuest(lessons: number, today = new Date().toDateString()): boolean {
-    let last: string | null = null;
-    try {
-        last = localStorage.getItem(RISK_DAY_KEY);
-    } catch {
-        /* unavailable */
-    }
-    const newDay = lessons >= GUEST_RISK_DAILY_FROM && last !== today;
-    if (!newDay && !isGuestRiskLesson(lessons)) return false;
-    try {
-        localStorage.setItem(RISK_DAY_KEY, today);
-    } catch {
-        /* unavailable */
-    }
-    return true;
-}
-
 /** Practice: the Key Builder start card, the lesson and its report. A guest practises without signing in; the server keeps the progress. */
 export function Practice({ onNavigate }: { onNavigate: (path: string) => void }) {
     const [screen, setScreen] = useState<Screen>({ kind: 'overview' });
     const [syncingLayout, setSyncingLayout] = useState(false);
     const [error, setError] = useState<Note | null>(null);
     const { t } = useTranslation();
-    const gameFrame = useRef<HTMLDivElement>(null);
-    const previousHeight = useRef(0);
+    const gameFrame = usePracticeFrame(screen, error);
     const loadingLayout = lastKeys()?.lang ?? (arrivedInRussian ? 'ru' : 'en');
     const keyboardView = readKeyboardView();
-    useLayoutEffect(() => {
-        const frame = gameFrame.current;
-        if (!frame || typeof ResizeObserver === 'undefined') return;
-        const content = frame.firstElementChild;
-        if (!content) return;
-        const oldHeight = previousHeight.current;
-        const height = content.getBoundingClientRect().height;
-        if (oldHeight && Math.abs(oldHeight - height) > 3 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            const motion = frame.animate({ height: [`${oldHeight}px`, `${height}px`] }, { duration: 180, easing: 'ease-out' });
-            const observer = new ResizeObserver(() => {
-                if (Math.abs(content.getBoundingClientRect().height - height) > 3) motion.cancel();
-            });
-            observer.observe(content);
-            motion.finished.catch(() => undefined).finally(() => observer.disconnect());
-        }
-        const observer = new ResizeObserver(() => {
-            previousHeight.current = content.getBoundingClientRect().height;
-        });
-        previousHeight.current = height;
-        observer.observe(content);
-        return () => {
-            observer.disconnect();
-            frame.getAnimations().forEach((animation) => animation.cancel());
-        };
-    }, [screen, error]);
     // the last start failed because the server could not be reached: "Practise offline" is offered
     const [down, setDown] = useState(false);
     /** Ctrl+Left: the lesson starts again (the game is mounted anew with the same plan); counted per lesson, so the next one starts fresh */
@@ -171,8 +113,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
     // a one-time hint to bookmark the site, after a few lessons; the sign-in reminders above come first
     const [bookmark, setBookmark] = useState(false);
     // a guest with a solid history is told plainly, at most once a day, that it lives only in this browser (D137)
-    // the lessons, and the XP and level once they are read: what the guest would lose, in their own figures
-    const [risk, setRisk] = useState<{ lessons: number; xp?: number; level?: number } | null>(null);
+    const [risk, setRisk] = useState<GuestRisk | null>(null);
     const [goalOwner, setGoalOwner] = useState<string>();
     const showWorldStrips = !syncingLayout && (screen.kind === 'keys' || (screen.kind === 'overview' && (error || down)));
     const firstGuestTag = goalOwner === 'visitor' && screen.kind === 'keys' ? screen.plan.ownerTag : undefined;
@@ -200,48 +141,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
         window.addEventListener('tg:auth', load);
         return () => { generation++; window.removeEventListener('tg:auth', load); };
     }, []);
-    const reminder =
-        risk != null ? (
-            <div className="notice notice-warning small sign-in-reminder" role="status" data-testid="guest-risk">
-                <span>
-                    <i className="pi pi-exclamation-triangle" aria-hidden="true" /> {risk.xp != null && risk.level != null
-                        ? t('practice.riskReminderXp', { xp: risk.xp.toLocaleString(currentLocale()), level: risk.level })
-                        : t('practice.riskReminder')}
-                </span>{' '}
-                <a
-                    className="btn btn-primary"
-                    href="/login"
-                    onClick={(e) => {
-                        e.preventDefault();
-                        onNavigate('/login');
-                    }}
-                >
-                    {t('common.logIn')}
-                </a>{' '}
-                <button type="button" className="btn" onClick={() => setRisk(null)}>
-                    {t('practice.notNow')}
-                </button>
-            </div>
-        ) : (
-            remind && (
-                <div className="notice notice-info small sign-in-reminder" role="status" data-testid="sign-in-reminder">
-                    <span>{t('practice.reminder')}</span>{' '}
-                    <a
-                        className="btn btn-primary"
-                        href="/login"
-                        onClick={(e) => {
-                            e.preventDefault();
-                            onNavigate('/login');
-                        }}
-                    >
-                        {t('common.logIn')}
-                    </a>{' '}
-                    <button type="button" className="btn" onClick={() => setRemind(null)}>
-                        {t('practice.notNow')}
-                    </button>
-                </div>
-            )
-        );
+    const reminding = risk != null || remind != null;
     const changeShowStats = useCallback((on: boolean) => {
         showStatsRef.current = on;
         saveShowStats(on);
@@ -323,8 +223,10 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
     return (
         <section className="typing-page" aria-label={t('nav.practice')}>
             <TouchInput label={t('game.textLabel')} />
-            {(screen.kind === 'overview' || screen.kind === 'keys') && reminder}
-            {(screen.kind === 'overview' || screen.kind === 'keys') && !reminder && bookmark && <BookmarkHint onClose={() => setBookmark(false)} />}
+            {(screen.kind === 'overview' || screen.kind === 'keys') && reminding && (
+                <SignInReminder risk={risk} onNavigate={onNavigate} onClose={() => (risk != null ? setRisk(null) : setRemind(null))} />
+            )}
+            {(screen.kind === 'overview' || screen.kind === 'keys') && !reminding && bookmark && <BookmarkHint onClose={() => setBookmark(false)} />}
             {screen.kind === 'recommendation' && (
                 <RecommendationDialog
                     offer={screen.offer}

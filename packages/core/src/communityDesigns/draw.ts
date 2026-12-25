@@ -1,5 +1,6 @@
 /** D215: the tools of the community build designs: a sparse drawing in cells relative to the design's centre column, and the island under it */
 import type { CommunityBlock, CommunityLand } from "../communityIdeas.js";
+import { SIDES4 } from "../world/grid.js";
 
 export interface CommunityDesign {
   blocks: CommunityBlock[];
@@ -87,12 +88,11 @@ export function island(
 ): CommunityLand[] {
   const used = new Set(drawing.blocks().map((b) => `${b.x},${b.z}`));
   const all = new Set(columns(hx + 2, hz + 2, (x, z) => used.has(`${x},${z}`) || shape(x, z) <= 1).map(([x, z]) => `${x},${z}`));
-  const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
   const out: CommunityLand[] = [];
   for (const key of all) {
     const [x, z] = key.split(",").map(Number) as [number, number];
-    if (!used.has(key) && sides.filter(([dx, dz]) => all.has(`${x + dx},${z + dz}`)).length < 2) continue;
-    const shore = shape(x, z) > 0.9 || sides.some(([dx, dz]) => !all.has(`${x + 2 * dx},${z + 2 * dz}`));
+    if (!used.has(key) && SIDES4.filter(([dx, dz]) => all.has(`${x + dx},${z + dz}`)).length < 2) continue;
+    const shore = shape(x, z) > 0.9 || SIDES4.some(([dx, dz]) => !all.has(`${x + 2 * dx},${z + 2 * dz}`));
     out.push({ x, z, type: shore && !used.has(key) ? "sand" : ground(x, z) });
   }
   return out.sort((a, b) => a.z - b.z || a.x - b.x);

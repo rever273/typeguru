@@ -13,8 +13,6 @@ export default defineConfig(async () => {
   migrations.find(({ name }) => name === "0027_typing_profiles.sql")?.queries.push(...layoutExtensionTriggers());
   return {
     root: here,
-    // model file is bundled into the Worker as a data URL (see src/keyData.ts)
-    assetsInclude: ["**/*.data"],
     plugins: [
       cloudflareTest({
         main: "./src/index.ts",

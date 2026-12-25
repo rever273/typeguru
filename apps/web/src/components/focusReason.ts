@@ -2,7 +2,7 @@ import { MIN_KEYS, NEW_KEY_FOCUS_LESSONS } from "@typeguru/core";
 import type { TypingKeyState } from "../api";
 
 interface FocusReason {
-  /** a letter opened by progress, in its first lessons: it is the focus for that alone (keys-guided-v8) */
+  /** a letter opened by progress, in its first lessons: it is the focus for that alone */
   newLetter: boolean;
   /** the focused key is below the target speed: its own speed, CPM */
   slowCpm: number | null;

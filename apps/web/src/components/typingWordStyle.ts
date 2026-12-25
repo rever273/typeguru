@@ -7,7 +7,7 @@ import type { TypingLanguage } from "@typeguru/contracts";
  */
 export interface WordLook { color: string | null; bold: boolean; italic: boolean | null }
 /** how the place of the next letter is shown: a tinted box under it (the default), a thin bar before it, or a line under it */
-export type CursorStyle = "block" | "bar" | "underline";
+type CursorStyle = "block" | "bar" | "underline";
 export const CURSOR_STYLES: readonly CursorStyle[] = ["block", "bar", "underline"];
 export interface WordStyle { real: WordLook; pseudo: WordLook; markPseudo: boolean; cursor: CursorStyle }
 

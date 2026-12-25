@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { TopResponseSchema, TypingTestResultSchema, TypingTestStartResponseSchema } from "@typeguru/contracts";
+import { TestBoardSchema, TypingTestResultSchema, TypingTestStartResponseSchema } from "@typeguru/contracts";
 import { TEST_BASE_WPM } from "@typeguru/core";
 import { runCleanup } from "../src/cleanup.js";
 import { sha256Hex } from "../src/guest.js";
@@ -67,7 +67,7 @@ describe("Test mode (D134)", () => {
     expect(await count("typing_tests", `owner_id = '${userId}' AND status = 'completed'`)).toBe(1);
     expect(await count("typing_tests")).toBe(1);
     // the merged test puts the account on the Test board
-    expect(await count("leaderboard_test", `user_id = '${userId}'`)).toBe(1);
+    expect(await count("leaderboard_tests", `user_id = '${userId}'`)).toBe(1);
     // the account can still be deleted completely
     expect((await raw(app, "POST", "/api/v1/account/delete", { jar, body: { confirm: "DELETE" } })).body).toEqual({ done: true });
     expect(await count("typing_tests")).toBe(0);
@@ -94,13 +94,13 @@ describe("Test mode (D134)", () => {
     const eve = await signInByEmail(app, clock, "eve@example.test");
     await take(eve, 26); // about 460 WPM: over the anomaly guard, kept as a result but never on the board
     expect(await count("typing_tests", "plausible = 0")).toBe(1);
-    const board = (await raw(app, "GET", "/api/v1/top?board=test", { jar: ada })).body;
-    expect(TopResponseSchema.parse(board).rows).toHaveLength(1);
-    expect(board.rows[0]).toMatchObject({ rank: 1, wpm: 60, accuracy: 100, langs: ["en"] });
+    const board = (await raw(app, "GET", "/api/v1/top/test", { jar: ada })).body;
+    expect(TestBoardSchema.parse(board).rows).toHaveLength(1);
+    expect(board.rows[0]).toMatchObject({ ranks: { "words-all": 1, "words-plain": 1, "average-all": 1, "average-plain": 1 }, tests: { words: { plain: { wpm: 60, accuracy: 100, tests: 2 }, extra: null }, books: { plain: null, extra: null } }, langs: ["en"] });
     expect(board.mySeed).toBe(board.rows[0].seed);
-    expect((await raw(app, "GET", "/api/v1/top?board=test", { jar: bob })).body.me).toBeNull();
+    expect((await raw(app, "GET", "/api/v1/top/test", { jar: bob })).body.me).toEqual([]);
     expect((await raw(app, "POST", "/api/v1/account/delete", { jar: ada, body: { confirm: "DELETE" } })).body).toEqual({ done: true });
-    expect(await count("leaderboard_test")).toBe(0);
+    expect(await count("leaderboard_tests")).toBe(0);
   });
 
   it("is removed with the account and with an idle guest", async () => {

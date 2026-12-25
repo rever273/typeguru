@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Resvg } from "@resvg/resvg-js";
-import { iconRules, iconSvg, readIcons, usedIcons } from "../icons";
+import { fontRules, hasOwnIcons, iconRules, iconSvg, readIcons, usedIcons } from "../icons";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -15,7 +15,12 @@ describe("TypeGuru icons", () => {
     }
   });
 
-  it("renders each distinct drawing at menu size", () => {
+  it("stands in with the PrimeIcons font where the own drawings (private content) are missing", () => {
+    expect(fontRules(["star", "trophy"])).toBe("");
+    expect(fontRules(["star", "keyboard-view-iso"])).toMatch(/^\.pi-keyboard-view-iso::before\{content:"\\e[0-9a-f]+"\}$/);
+  });
+
+  it.skipIf(!hasOwnIcons)("renders each distinct drawing at menu size", () => {
     const drawings = new Set<string>();
     for (const [name, icon] of readIcons()) {
       const svg = iconSvg(icon.paths);
@@ -26,7 +31,7 @@ describe("TypeGuru icons", () => {
     }
   });
 
-  it("emits only requested names and fails on typos", () => {
+  it.skipIf(!hasOwnIcons)("emits only requested names and fails on typos", () => {
     const names = usedIcons();
     expect(names).toContain("keyboard");
     expect(names).not.toContain("google");

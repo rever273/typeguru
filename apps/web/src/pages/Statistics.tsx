@@ -16,6 +16,7 @@ import { KeyboardSection } from "./TypingKeyboardAnalytics";
 import { KeyChips } from "../components/KeyChips";
 import { PairKeyboard } from "../components/TypingKeyboard";
 import { StatsSummary } from "../components/StatsSummary";
+import { StandingShares } from "../components/StandingShares";
 
 const PERIODS: Array<{ id: StatsDays; label: string }> = [
   { id: "7", label: "stats.days7" },
@@ -89,6 +90,7 @@ export function Statistics({ onNavigate }: { onNavigate: (path: string) => void 
       )}
 
       <StatsSummary figures={{ ...s, ...kb, totalKeys: kb.keys.length }} unit={speedUnit} />
+      <StandingShares lang={data.language ?? "en"} />
 
       <p className="muted small" data-testid="keys-summary">
         {t("stats.keysOpen", { open: kb.openKeys, total: kb.keys.length })}{kb.focused ? t("stats.focus", { letter: kb.focused.toUpperCase() }) : ""}{kb.openKeys < kb.keys.length && t("stats.summary", { target: fmtSpeed(kb.targetCpm, speedUnit), current: fmtSpeed(kb.currentCpm, speedUnit), goal: fmtSpeed(kb.goalCpm, speedUnit) })}

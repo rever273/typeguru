@@ -1,0 +1,176 @@
+/** The drawn keyboard: its layout, finger zones, shape, hands and size, with a preview (all kept in this browser). */
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { defaultKeyboardLayout, KEY_ZONES, readAngleMod, saveAngleMod, readKeyZones, saveKeyZones, keyboardLayoutGroups, keyboardLayouts, keyboardViews, readKeyboardLayout, readKeyboardView, saveKeyboardLayout, saveKeyboardView, HandSample, STANDARD_LAYOUT, TypingKeyboard, type KeyboardGeometry, type KeyboardView } from '../../components/TypingKeyboard';
+import { KEYBOARD_SIZE_STEP, MAX_KEYBOARD_SIZE, MIN_KEYBOARD_SIZE, readKeyboardHands, readKeyboardHighlight, readKeyboardSize, saveKeyboardHands, saveKeyboardHighlight, saveKeyboardSize } from '../../components/keyboardSize';
+import { keyboardViewIcons } from './controls';
+import type { TypingLanguage } from '@typeguru/contracts';
+
+export function KeyboardSettings({ lang }: { lang: TypingLanguage }) {
+    const { t } = useTranslation();
+    const [, refreshKeyboardView] = useState(0);
+    const layoutName = (id: string) => t(id === STANDARD_LAYOUT ? `settings.layout_standard_${lang}` : `settings.layout_${id.replace(/-/g, '_')}`);
+    const [keyboardSize, setKeyboardSize] = useState(readKeyboardSize);
+    const [keyboardHands, setKeyboardHands] = useState(readKeyboardHands);
+    const [keyboardHighlight, setKeyboardHighlight] = useState(readKeyboardHighlight);
+    const view = readKeyboardView(lang);
+    const staggered = view === 'ansi' || view === 'iso';
+    const angleMod = readAngleMod(lang);
+    return (
+        <div className="settings-keyboard">
+            <label className="settings-label" htmlFor="set-keyboard-view">
+                <i className="pi pi-keyboard" aria-hidden="true" /> {t('settings.keyboard')}
+            </label>
+            {keyboardLayouts(lang).length > 1 && (
+                <span className="settings-keyboard-row">
+                    <select
+                        id="set-keyboard-layout"
+                        value={readKeyboardLayout(lang)}
+                        aria-label={t('settings.keyboardLayout')}
+                        title={t('settings.keyboardLayout')}
+                        onChange={(e) => {
+                            saveKeyboardLayout(e.target.value, lang);
+                            refreshKeyboardView((v) => v + 1);
+                        }}
+                        data-testid="set-keyboard-layout"
+                    >
+                        <optgroup label={t('settings.layoutGroupDefault')}>
+                            <option value={defaultKeyboardLayout(lang)}>{layoutName(defaultKeyboardLayout(lang))}</option>
+                        </optgroup>
+                        {(['popular', 'more'] as const).map((group) => {
+                            const ids = keyboardLayoutGroups(lang)[group];
+                            return ids.length === 0 ? null : (
+                                <optgroup key={group} label={t(group === 'popular' ? 'settings.layoutGroupPopular' : 'settings.layoutGroupMore')}>
+                                    {ids.map((id) => <option key={id} value={id}>{layoutName(id)}</option>)}
+                                </optgroup>
+                            );
+                        })}
+                    </select>
+                    {staggered && (
+                        <span className="segmented key-zones" role="radiogroup" aria-label={t('settings.zones')}>
+                            {KEY_ZONES.map((zones) => (
+                                <label key={zones} className={readKeyZones() === zones ? 'on' : ''} title={t(zones === 'standard' ? 'settings.zonesStandard' : 'settings.zonesSymmetric')}>
+                                    <input
+                                        type="radio"
+                                        name="set-key-zones"
+                                        checked={readKeyZones() === zones}
+                                        aria-label={t(zones === 'standard' ? 'settings.zonesStandard' : 'settings.zonesSymmetric')}
+                                        onChange={() => {
+                                            saveKeyZones(zones);
+                                            refreshKeyboardView((v) => v + 1);
+                                        }}
+                                        data-testid={`set-key-zones-${zones}`}
+                                    />
+                                    <i className={`pi ${zones === 'standard' ? 'pi-zones-standard' : 'pi-zones-symmetric'}`} aria-hidden="true" />
+                                </label>
+                            ))}
+                        </span>
+                    )}
+                </span>
+            )}
+            <span className="settings-keyboard-row">
+            <select
+                id="set-keyboard-view"
+                value={readKeyboardView(lang)}
+                onChange={(e) => {
+                    const view = e.target.value as KeyboardView;
+                    saveKeyboardView(view, lang);
+                    refreshKeyboardView((v) => v + 1);
+                }}
+                data-testid="set-keyboard-view"
+            >
+                {keyboardViews(lang).map((view) => (
+                    <option key={view} value={view}>
+                        <i className={`pi keyboard-view-icon ${keyboardViewIcons[view]}`} aria-hidden="true" />
+                        {t(`settings.keyboard_${view}`)}
+                    </option>
+                ))}
+            </select>
+            {staggered && (
+                <span className="segmented key-zones" role="radiogroup" aria-label={t('settings.angle')}>
+                    {[false, true].map((on) => (
+                        <label key={String(on)} className={angleMod === on ? 'on' : ''} title={t(on ? 'settings.angleOn' : 'settings.angleOff')}>
+                            <input
+                                type="radio"
+                                name="set-angle-mod"
+                                checked={angleMod === on}
+                                aria-label={t(on ? 'settings.angleOn' : 'settings.angleOff')}
+                                onChange={() => {
+                                    saveAngleMod(on, lang);
+                                    refreshKeyboardView((v) => v + 1);
+                                }}
+                                data-testid={`set-angle-mod-${on ? 'on' : 'off'}`}
+                            />
+                            <i className={`pi ${on ? 'pi-angle-mod-on' : 'pi-angle-mod-off'}`} aria-hidden="true" />
+                        </label>
+                    ))}
+                </span>
+            )}
+            </span>
+            <span className="settings-keyboard-row">
+            <label className="check settings-keyboard-hands">
+                <input
+                    type="checkbox"
+                    checked={keyboardHands}
+                    disabled={readKeyboardView(lang) === 'none'}
+                    onChange={(e) => {
+                        saveKeyboardHands(e.target.checked);
+                        setKeyboardHands(e.target.checked);
+                    }}
+                    data-testid="set-keyboard-hands"
+                />{' '}
+                {t('settings.keyboardHands')}
+            </label>
+            <label className="check settings-keyboard-hands">
+                <input
+                    type="checkbox"
+                    checked={keyboardHighlight}
+                    disabled={readKeyboardView(lang) === 'none'}
+                    onChange={(e) => {
+                        saveKeyboardHighlight(e.target.checked);
+                        setKeyboardHighlight(e.target.checked);
+                    }}
+                    data-testid="set-keyboard-highlight"
+                />{' '}
+                {t('settings.keyboardHighlight')}
+            </label>
+            <label className="check settings-keyboard-hands settings-keyboard-size-field">
+                {t('settings.keyboardSizeLabel')}
+                <input
+                    type="number"
+                    className="settings-keyboard-size"
+                    min={MIN_KEYBOARD_SIZE}
+                    max={MAX_KEYBOARD_SIZE}
+                    step={KEYBOARD_SIZE_STEP}
+                    value={keyboardSize}
+                    disabled={view === 'none'}
+                    aria-label={t('settings.keyboardSize')}
+                    title={t('settings.keyboardSize')}
+                    onChange={(e) => {
+                        const value = Math.round(Number(e.target.value) / KEYBOARD_SIZE_STEP) * KEYBOARD_SIZE_STEP;
+                        if (value < MIN_KEYBOARD_SIZE || value > MAX_KEYBOARD_SIZE) return;
+                        saveKeyboardSize(value);
+                        setKeyboardSize(value);
+                    }}
+                    data-testid="set-keyboard-size"
+                />
+                <span className="muted">%</span>
+            </label>
+            </span>
+            {readKeyboardView(lang) !== 'none' && (
+                <div className="settings-keyboard-preview" data-testid="keyboard-preview">
+                    <TypingKeyboard
+                        key={`${lang}-${keyboardSize}`}
+                        next={null}
+                        hands={false}
+                        lang={lang}
+                        geometry={readKeyboardView(lang) as KeyboardGeometry}
+                        layout={readKeyboardLayout(lang)}
+                    />
+                    {/* the room on the right is kept either way, so the keys do not move when the hands are switched */}
+                    <span className="settings-keyboard-hand">{keyboardHands && <HandSample />}</span>
+                </div>
+            )}
+        </div>
+    );
+}

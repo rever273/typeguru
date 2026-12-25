@@ -498,39 +498,90 @@ details summary {
     max-width: 100%;
     overflow-x: auto;
 }
-@media (max-width: 760px) {
-    .top-table-card {
-        padding: 0.6rem 0.5rem;
-    }
-    .top-table {
-        font-size: 0.8rem;
-    }
-    .top-table td,
-    .top-table th {
-        padding: 0.35rem 0.4rem;
-    }
-    .top-table th {
-        font-size: 0.7rem;
-    }
+/* the last table stays, faded, while the next one loads */
+.top-stale {
+    opacity: 0.55;
 }
-/* a phone: Speed and Accuracy give up Level and Open keys, so that the number of lessons fits without scrolling */
-@media (max-width: 560px) {
-    .top-table-wide :is(th, td):is(:nth-child(4), :nth-child(8)),
-    .top-table-wide .top-sort .pi,
-    .top-table-wide .top-person .flag {
-        display: none;
-    }
-    .top-table-wide td,
-    .top-table-wide th {
-        padding-inline: 0.25rem;
-    }
-    .top-table-wide .top-person-button span:not([class]) {
-        display: inline-block;
-        max-width: 6.5rem;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        vertical-align: middle;
-    }
+/* the two kinds of tests under one head */
+.top-table .top-group {
+    border-left: 1px solid var(--border);
+}
+/* which text a test had: abc = small letters alone, Aa1 = with anything added */
+.top-text {
+    display: inline-block;
+    margin-left: 0.35rem;
+    padding: 0 0.3rem;
+    border-radius: 0.3rem;
+    background: color-mix(in srgb, var(--tone-slate) 20%, transparent);
+    color: var(--muted);
+    font-size: 0.68rem;
+    font-weight: 600;
+    line-height: 1.5;
+    vertical-align: middle;
+}
+.top-text-extra {
+    background: color-mix(in srgb, var(--tone-gold) 22%, transparent);
+    color: var(--tone-gold);
+}
+.segmented .top-text {
+    margin-left: 0;
+}
+.layout-select {
+    position: relative;
+}
+.layout-select-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.4rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 0.55rem;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+}
+.layout-select-button .pi {
+    font-size: 0.7em;
+    color: var(--muted);
+}
+.layout-select-list {
+    position: absolute;
+    top: calc(100% + 0.25rem);
+    right: 0;
+    z-index: 20;
+    min-width: 100%;
+    margin: 0;
+    padding: 0.25rem;
+    list-style: none;
+    border: 1px solid var(--border);
+    border-radius: 0.55rem;
+    background: var(--surface);
+    box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
+}
+.layout-select-list li {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.4rem 0.6rem;
+    border-radius: 0.4rem;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.layout-select-list li.on {
+    background: var(--info-bg);
+    color: var(--info-fg);
+}
+.layout-select-list li[aria-selected="true"] {
+    font-weight: 600;
+}
+.top-toolbar .segmented {
+    margin: 0;
+}
+.top-card-level {
+    display: inline-flex;
+    flex-direction: column;
+    line-height: 1.25;
 }
 .top-page .tab-group {
     margin-bottom: 0.5rem;
@@ -545,6 +596,8 @@ details summary {
     color: inherit;
     cursor: pointer;
     font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
     padding: 0;
 }
 .top-table .top-sort .pi {
@@ -557,9 +610,6 @@ details summary {
 .top-table .top-person {
     text-align: left;
     white-space: nowrap;
-}
-.top-table .top-person > * {
-    margin-right: 0.35rem;
 }
 .top-table tr.top-me td {
     font-weight: 700;
@@ -578,19 +628,58 @@ details summary {
     margin-left: 0.3rem;
 }
 .top-person-button {
-    display: inline-flex;
-    vertical-align: middle;
+    display: flex;
     align-items: center;
-    gap: 0.35rem;
+    gap: 0.6rem;
     background: none;
     border: 0;
     padding: 0;
     color: inherit;
     font: inherit;
+    text-align: left;
+}
+button.top-person-button {
     cursor: pointer;
 }
-.top-person-button:hover span,
-.top-person-button:focus-visible span {
+.top-person-lines {
+    display: grid;
+    gap: 0.15rem;
+    min-width: 0;
+}
+.top-person-name,
+.top-person-about {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+.top-person-name small,
+.top-person-name .admin-badge {
+    margin: 0;
+}
+/* the second line begins with a flag of the same width in every row, an empty one when the country is unknown or hidden */
+.top-person-about {
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-weight: 400;
+}
+.top-person-about .flag {
+    width: 18px;
+    height: 13.5px;
+}
+.top-no-flag {
+    display: inline-grid;
+    place-items: center;
+    width: 18px;
+    height: 13.5px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+.top-no-flag .pi {
+    font-size: 0.62rem;
+    opacity: 0.75;
+}
+button.top-person-button:hover .top-person-name > span:first-child,
+button.top-person-button:focus-visible .top-person-name > span:first-child {
     text-decoration: underline;
 }
 .top-card-backdrop {
@@ -659,12 +748,6 @@ details summary {
 /* only the box and its words take the click, not the whole row */
 .top-filter { display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer; }
 
-/* the flag and the "you" badge sit on the middle line of the name button, not on its baseline */
-.top-table .top-person .flag,
-.top-table .top-person .top-you,
-.top-table .top-person .admin-badge {
-    vertical-align: middle;
-}
 
 .activity-dialog { width: min(760px, 95vw); max-height: 90vh; overflow: auto; padding: 1.25rem; }
 /* the dialog is a scrolling flex column: its parts keep their height instead of being squeezed (the charts vanished on short screens) */
@@ -691,3 +774,296 @@ details summary {
 .activity-legend .activity-key-lessons { height: 2px; vertical-align: middle; background: #eb6834; }
 .activity-line-chart { width: 100%; height: auto; overflow: visible; }
 .activity-line-chart text { fill: currentColor; font-size: 11px; }
+
+/* back to the top (ScrollTop.tsx): a block of TypeWorld in a ring that shows how much of the page has gone by; under the dialogs */
+.scroll-top {
+    --size: 3rem;
+    position: fixed;
+    right: calc(1.25rem + env(safe-area-inset-right));
+    bottom: calc(1.25rem + max(var(--lift, 0px), env(safe-area-inset-bottom)));
+    z-index: 40;
+    display: grid;
+    place-items: center;
+    width: var(--size);
+    height: var(--size);
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 35%);
+    cursor: pointer;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(0.75rem);
+    transition: opacity 0.2s, transform 0.2s, visibility 0.2s;
+    -webkit-tap-highlight-color: transparent;
+}
+.scroll-top-on {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+}
+/* a finger gets a little more than the eye sees */
+.scroll-top::after {
+    content: "";
+    position: absolute;
+    inset: -0.25rem;
+    border-radius: 50%;
+}
+main:focus {
+    outline: none;
+}
+.scroll-top > svg {
+    grid-area: 1 / 1;
+}
+.scroll-top-ring {
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke-width: 4;
+    /* begins at the top */
+    transform: rotate(-90deg);
+}
+.scroll-top-ring circle {
+    stroke: color-mix(in srgb, var(--text) 14%, transparent);
+}
+.scroll-top-ring circle + circle {
+    stroke: var(--accent);
+    stroke-dasharray: var(--scrolled, 0) 1;
+}
+.scroll-top-block {
+    width: 58%;
+    height: 58%;
+    overflow: visible;
+}
+.scroll-top-arrow {
+    transition: transform 0.2s;
+}
+@media (hover: hover) {
+    .scroll-top:hover .scroll-top-arrow {
+        transform: translateY(-3px);
+    }
+}
+.scroll-top:active .scroll-top-arrow {
+    transform: translateY(2px);
+}
+.scroll-top:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 3px;
+}
+@media (max-width: 760px) {
+    .scroll-top {
+        --size: 2.6rem;
+        right: calc(0.75rem + env(safe-area-inset-right));
+        bottom: calc(0.75rem + max(var(--lift, 0px), env(safe-area-inset-bottom)));
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .scroll-top,
+    .scroll-top-arrow {
+        transition: none;
+    }
+}
+
+/* a switch that is only an icon; its words are in the tooltip */
+.top-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 2.4rem;
+    height: 2.4rem;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 0.55rem;
+    background: var(--surface);
+    color: var(--muted);
+    cursor: pointer;
+}
+.top-icon .pi {
+    font-size: 1.25rem;
+}
+.top-icon.on {
+    border-color: var(--accent);
+    background: var(--info-bg);
+    color: var(--info-fg);
+}
+/* a phone: the switches in one line */
+@media (max-width: 760px) {
+    .top-toolbar {
+        gap: 0.4rem;
+    }
+    .top-toolbar .segmented label,
+    .top-toolbar .layout-select-button {
+        padding-inline: 0.55rem;
+        font-size: 0.92rem;
+    }
+}
+.top-how {
+    margin: 0.4rem 0;
+}
+
+/* Top on a phone (TopList.tsx): one figure at a time, one line a person */
+.top-list-orders {
+    display: flex;
+    gap: 0.25rem;
+    margin: 0.5rem 0;
+    padding: 0.25rem;
+    border-radius: 0.8rem;
+    background: var(--surface);
+}
+.top-list-orders button {
+    flex: 1 1 auto;
+    min-height: 2.5rem;
+    padding: 0 0.4rem;
+    border: 0;
+    border-radius: 0.6rem;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.88rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.top-list-orders button[aria-pressed="true"] {
+    background: var(--info-bg);
+    color: var(--info-fg);
+}
+.top-list-orders .pi {
+    margin-left: 0.25rem;
+    font-size: 0.7em;
+}
+.top-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.top-list li {
+    border-radius: 0.8rem;
+    background: var(--surface);
+}
+.top-list li + li {
+    margin-top: 0.35rem;
+}
+.top-list li > * {
+    display: grid;
+    grid-template-columns: 1.9rem auto minmax(0, 1fr) auto;
+    gap: 0.65rem;
+    align-items: center;
+    width: 100%;
+    padding: 0.6rem 0.8rem 0.6rem 0.5rem;
+    border: 0;
+    border-radius: inherit;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+}
+.top-list li > button {
+    cursor: pointer;
+}
+.top-list-rank {
+    color: var(--muted);
+    font-size: 0.95rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}
+/* the first three on a medal */
+.top-list-rank[class*="rank-"] {
+    display: grid;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 50%;
+    color: #1d2430;
+}
+.top-list-rank.top-list-rank-1 {
+    background: #f3c94d;
+}
+.top-list-rank.top-list-rank-2 {
+    background: #c9d4e5;
+}
+.top-list-rank.top-list-rank-3 {
+    background: #df9d66;
+}
+.top-list-face {
+    position: relative;
+    display: block;
+    line-height: 0;
+}
+/* the level sits on the edge of the face */
+.top-list-face .xp-emblem {
+    position: absolute;
+    right: -0.45rem;
+    bottom: -0.35rem;
+    width: 1.45rem;
+    height: 1.45rem;
+}
+.top-list-who {
+    display: grid;
+    gap: 0.2rem;
+    min-width: 0;
+    padding-left: 0.2rem;
+}
+.top-list-name {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-width: 0;
+}
+.top-list-name b {
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.top-list-name small {
+    flex: none;
+    margin: 0;
+}
+.top-list-about {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    min-width: 0;
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+.top-list-about > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.top-list-flag {
+    flex: none;
+    line-height: 0;
+}
+.top-list-flag .flag {
+    width: 16px;
+    height: 12px;
+}
+.top-list-about .top-text {
+    margin: 0;
+}
+.top-list-value {
+    display: grid;
+    justify-items: end;
+    font-variant-numeric: tabular-nums;
+}
+.top-list-value b {
+    font-size: 1.15rem;
+    line-height: 1.25;
+    white-space: nowrap;
+}
+.top-list-value small {
+    color: var(--muted);
+    font-size: 0.75rem;
+}
+.top-list .top-list-me {
+    background: color-mix(in srgb, var(--accent) 20%, var(--surface));
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+/* the own row from beyond the list stands apart */
+.top-list .top-list-foot {
+    margin-top: 1rem;
+}

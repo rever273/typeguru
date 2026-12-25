@@ -1,14 +1,15 @@
 import type { Stats, TypingKeyboardAnalytics } from "@typeguru/contracts";
 import type { KeyData } from "./data.js";
 import { localDateIn } from "./calendar.js";
-import { accuracyScore, confidence, DEFAULT_MIN_ACCURACY, goalForecast, keyTimingCpm } from "./guided.js";
-import { currentKeysOf, DEFAULT_GOAL_WPM, letterOrderOf, keyState, keyStatsFrom, stateOf, type KeySettings, type LessonRecord } from "./lessons.js";
+import { accuracyScore, DEFAULT_MIN_ACCURACY, goalForecast, keyTimingCpm, speedAgainst } from "./guided.js";
+import { currentKeysOf, DEFAULT_GOAL_WPM, keyState, keyStatsFrom, stateOf, type KeySettings, type LessonRecord } from "./lessons.js";
 import { byEnd, dailyOfRecords, lessonAccuracyPct, lessonWpm, type DailyRow, type OwnerState } from "./state.js";
 import { issuedTrainingTargets } from "./recommendations.js";
 import { ownerLetterOrder } from "./letterOrder.js";
+import { PAIR_MIN_COUNT } from "./weakPairs.js";
 
 /**
- * Key Builder statistics include the per-key view (each key's time per press smoothed over lessons, its confidence against the
+ * Key Builder statistics include the per-key view (each key's time over its latest presses, that speed against the
  * goal, its error rate, the forecast), the lesson-by-lesson progress charts, the letter pairs and the daily activity. The figures about
  * the whole history (totals, per-key figures, forecast, letter pairs) come from the owner's running state (state.ts); the per-lesson
  * charts from the latest STATS_LESSONS finished lessons; for a window with more lessons than that, the long-range charts come from the
@@ -19,8 +20,6 @@ import { ownerLetterOrder } from "./letterOrder.js";
 const CURVE_POINTS = 60;
 /** finished lessons the per-lesson charts and the progress heatmap read */
 export const STATS_LESSONS = 300;
-/** pairs seen fewer times than this say nothing yet */
-export const PAIR_MIN_COUNT = 8;
 
 export interface StatsInput {
   /** null = all time */
@@ -79,25 +78,25 @@ export function keyInsights(pairs: OwnerState["pairs"]): Stats["keyInsights"] {
 function keyboardAnalytics(data: KeyData, settings: KeySettings, state: OwnerState, completed: readonly LessonRecord[]): TypingKeyboardAnalytics {
   const goalCpm = Math.round((settings.typingKeysGoalWpm ?? DEFAULT_GOAL_WPM) * 5);
   const minAccuracy = (settings.typingKeysMinAccuracy ?? DEFAULT_MIN_ACCURACY * 100) / 100;
-  const keys = ownerLetterOrder(letterOrderOf(data, settings), state.openEver).map((letter) => {
+  const keys = ownerLetterOrder(data.letterOrder, state.openEver).map((letter) => {
     const st = keyStatsFrom(state, letter);
-    const conf = confidence(st.timeToType, goalCpm);
-    const best = confidence(st.bestTimeToType, goalCpm);
+    const conf = speedAgainst(st.pressMs, goalCpm);
+    const best = speedAgainst(st.bestPressMs, goalCpm);
     return {
       letter,
-      lessons: st.sampleCount,
-      cpm: st.timeToType == null ? null : keyTimingCpm(st.timeToType),
-      bestCpm: st.bestTimeToType == null ? null : keyTimingCpm(st.bestTimeToType),
+      lessons: st.timedLessons,
+      cpm: st.pressMs == null ? null : keyTimingCpm(st.pressMs),
+      bestCpm: st.bestPressMs == null ? null : keyTimingCpm(st.bestPressMs),
       confidence: conf == null ? null : Math.round(conf * 100) / 100,
       bestConfidence: best == null ? null : Math.round(best * 100) / 100,
       hits: st.hits,
       misses: st.misses,
       errorRate: st.hits + st.misses > 0 ? Math.round((st.misses / (st.hits + st.misses)) * 1000) / 1000 : null,
       /** Current speed against the goal and recent accuracy together: 1 = reached. */
-      readiness: Math.round(Math.min((settings.guidedRule === "keys-guided-v4" ? best : conf) ?? 0, accuracyScore(st.errorBound, minAccuracy)) * 100) / 100,
+      readiness: Math.round(Math.min(conf ?? 0, accuracyScore(st.errorBound, minAccuracy)) * 100) / 100,
       curve: st.samples.slice(-CURVE_POINTS).flatMap((p) => {
-        const cpm = keyTimingCpm(p.timeToType);
-        const smoothed = keyTimingCpm(p.filteredTimeToType);
+        const cpm = keyTimingCpm(p.lessonMs);
+        const smoothed = keyTimingCpm(p.keyMs);
         return cpm == null || smoothed == null ? [] : [{ at: new Date(p.at).toISOString(), cpm, smoothed }];
       }),
     };
@@ -106,7 +105,7 @@ function keyboardAnalytics(data: KeyData, settings: KeySettings, state: OwnerSta
     .filter((r) => r.letters.length > 0)
     .map((r) => ({
       at: new Date(Date.parse(r.endedAt)).toISOString(),
-      // letters in alphabetical order within a lesson, as the source app read them
+      // letters in alphabetical order within a lesson
       keys: [...r.letters].sort((a, b) => (a.letter < b.letter ? -1 : a.letter > b.letter ? 1 : 0)).map((k) => ({ letter: k.letter, hits: k.hits, misses: k.misses, cpm: keyTimingCpm(k.meanMs) })),
     }));
   return { goalCpm, minAccuracy, keys, forecast: goalForecast(state.forecast, goalCpm), grid };
@@ -237,7 +236,7 @@ export function statsFrom(data: KeyData, settings: KeySettings, src: StatsSource
       avgAccuracy,
       totalChars: state.charsTotal,
       bestCharStreak: state.bestStreak,
-      keyBuilder: { openKeys: k.keys.filter((x) => x.included).length, focused: k.keys.find((x) => x.focused)?.letter ?? null, targetCpm: k.target, goalCpm: k.goal, currentCpm: k.current, keys: k.keys.map((key) => keyState(key, settings.guidedRule === "keys-guided-v4" ? undefined : k.goal, k.minAccuracy)) },
+      keyBuilder: { openKeys: k.keys.filter((x) => x.open).length, focused: k.keys.find((x) => x.focused)?.letter ?? null, targetCpm: k.target, goalCpm: k.goal, currentCpm: k.current, keys: k.keys.map((key) => keyState(key, k.goal, k.minAccuracy)) },
     },
     keyInsights: keyInsights(state.pairs),
     series: { daily: dayRows, duration, charStreak, keyProgress },
@@ -251,7 +250,7 @@ export function statsFrom(data: KeyData, settings: KeySettings, src: StatsSource
  */
 export function buildStats(data: KeyData, settings: KeySettings, records: readonly LessonRecord[], input: StatsInput): Stats {
   const sorted = records.filter((r) => r.status === "completed" || r.status === "interrupted").slice().sort(byEnd);
-  const state = stateOf(sorted, input.timezone, settings);
+  const state = stateOf(sorted, input.timezone);
   const recent = sorted.slice(-STATS_LESSONS);
   const daily = sorted.length > STATS_LESSONS ? dailyOfRecords(sorted, (r) => localDateIn(input.timezone, new Date(r.endedAt))) : null;
   return statsFrom(data, settings, { state, recent, daily, rebuilding: false }, input);

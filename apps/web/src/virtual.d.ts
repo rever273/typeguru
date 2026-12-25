@@ -3,6 +3,17 @@ declare module "virtual:typeguru-blog-index" {
   export default index;
 }
 
+/** the interface texts of a language with the site's search texts (siteContent.ts) */
+declare module "virtual:typeguru-locale/*" {
+  const texts: ReturnType<typeof import("./seo/siteTexts").withSiteTexts<(typeof import("./i18n/locales/en"))["default"]>>;
+  export default texts;
+}
+
+declare module "virtual:typeguru-page-heads" {
+  const heads: import("./seo/siteTexts").PageHeads;
+  export default heads;
+}
+
 declare module "virtual:typeguru-blog-ui" {
   const texts: Record<import("./seo/site").SiteLanguage, { ui: (typeof import("./i18n/locales/en").default)["blogUi"]; layouts: Record<string, string> }>;
   export default texts;

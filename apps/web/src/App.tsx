@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from './components/LanguageSwitcher';
 import './i18n';
@@ -6,17 +6,18 @@ import { AccountBar } from './components/AccountBar';
 import { useTheme } from './components/useTheme';
 import { WorldAbout } from './world/WorldAbout';
 import { XpBadge } from './components/XpBadge';
-import { About } from './components/About';
-import { SearchPageInfo } from './components/SearchPageInfo';
 import { Consent } from './components/Consent';
+import { ScrollTop } from './components/ScrollTop';
+import { SiteFooter } from './components/SiteFooter';
 import { Toasts } from './components/Toasts';
-import { analyticsAvailable, ASK_EVENT, trackPage } from './analytics';
-import { HOME_PATHS, isHomePath, PLAIN_PAGES, type SiteLanguage } from './seo/site';
-import { SITE_NAME, SITE_VERSION, SOURCE_URL } from './config';
+import { trackPage } from './analytics';
+import { HOME_PATHS, isHomePath, pagesWith, type SiteLanguage } from './seo/site';
+import pageHeads from 'virtual:typeguru-page-heads';
+import { SITE_NAME } from './config';
 import './queue/queueRuntime';
 import { SharedSettingsNotice } from './components/SharedSettingsNotice';
 import { Practice } from './pages/Practice';
-import { blogIndex, blogPath, hasBlog, parseBlogPath } from './blog/blogIndex';
+import { blogIndex, parseBlogPath } from './blog/blogIndex';
 import { loadBlogLanguage } from './blog/content';
 import { lazyPage } from './lazyPage';
 
@@ -67,6 +68,9 @@ const PAGE_PATHS: Array<{ id: Page; path: string }> = [
     { id: 'terms', path: '/terms' },
 ];
 
+/** pages with a button back to the top */
+const LONG_PAGES: readonly Page[] = ['top', 'stats', 'blog'];
+
 /** every page has its own address, so a reload or a bookmark opens the same page; an unknown address says so */
 const pageAtPath = (pathname: string): Page =>
     isHomePath(pathname)
@@ -102,6 +106,7 @@ export const preloadPage = (pathname: string): Promise<void> => {
 export function App() {
     const { t, i18n } = useTranslation();
     const [theme] = useTheme();
+    const main = useRef<HTMLElement>(null);
     const home = HOME_PATHS[i18n.language as SiteLanguage] ?? '/';
     const [page, setPage] = useState<Page>(() => pageAtPath(window.location.pathname));
     // the address itself: one blog article to the next stays on the 'blog' page and still has to render again
@@ -137,7 +142,7 @@ export function App() {
         const article = selected && text?.articles.find((item) => item.slug === selected.slug);
         document.title = selected
             ? `${article?.title ?? text?.title} | TypeGuru`
-            : (PLAIN_PAGES.find((p) => p.path === `/${page}`)?.title ?? t('meta.title'));
+            : (pagesWith(pageHeads).find((p) => p.path === `/${page}`)?.title ?? t('meta.title'));
         if (selected) {
             document.documentElement.lang = selected.lang === 'zh' ? 'zh-CN' : selected.lang;
             document.querySelector('meta[name="description"]')?.setAttribute('content', article?.description ?? text?.intro ?? '');
@@ -189,7 +194,8 @@ export function App() {
                     </div>
                 </div>
             </header>
-            <main className={`shell${page === 'world' ? ' shell-wide' : ''}`}>
+            {/* tabIndex: the button back to the top hands the focus over to the page */}
+            <main ref={main} tabIndex={-1} className={`shell${page === 'world' ? ' shell-wide' : ''}`}>
                 <Suspense fallback={<p className="muted page-loading">{t('common.loading')}</p>}>
                 {(page === 'practice' || page === 'test') && <SharedSettingsNotice />}
                 {page === 'practice' ? (
@@ -240,50 +246,8 @@ export function App() {
                 )}
                 </Suspense>
             </main>
-            <footer className="site-footer">
-                {/* what the page is, for a person who arrives from a search: closed at the left of the footer, so the lesson fits the screen */}
-                {page === 'practice' ? (
-                    <About />
-                ) : page === 'test' ? (
-                    <SearchPageInfo title={t('test.title')} description={t('test.about')} linkText={t('nav.practice')} />
-                ) : null}
-                <div className="footer-links">
-                    <span>
-                        © {new Date().getFullYear()} {SITE_NAME} <small>{SITE_VERSION}</small>
-                    </span>
-                    {hasBlog && (
-                        <a href={blogPath((blogIndex?.[i18n.language as SiteLanguage] ? i18n.language : 'en') as SiteLanguage)}>{t('footer.blog')}</a>
-                    )}
-                    <a href="/licenses" onClick={link('/licenses')}>
-                        {t('footer.licences')}
-                    </a>
-                    <a href="/privacy" onClick={link('/privacy')}>
-                        {t('footer.privacy')}
-                    </a>
-                    <a href="/terms" onClick={link('/terms')}>
-                        {t('footer.terms')}
-                    </a>
-                    {analyticsAvailable() && (
-                        <button type="button" className="footer-button" onClick={() => window.dispatchEvent(new Event(ASK_EVENT))}>
-                            {t('footer.analytics')}
-                        </button>
-                    )}
-                    <span className="footer-social">
-                        <a href="https://t.me/typing_trainer" target="_blank" rel="noreferrer noopener" aria-label="Telegram" title="Telegram">
-                            <i className="pi pi-telegram" aria-hidden="true" />
-                        </a>
-                        <a
-                            href={SOURCE_URL}
-                            target="_blank"
-                            rel="noreferrer noopener"
-                            aria-label={`GitHub — ${t('footer.source')}`}
-                            title={`GitHub — ${t('footer.source')}`}
-                        >
-                            <i className="pi pi-github" aria-hidden="true" />
-                        </a>
-                    </span>
-                </div>
-            </footer>
+            {LONG_PAGES.includes(page) && <ScrollTop onTop={() => main.current?.focus({ preventScroll: true })} />}
+            <SiteFooter page={page} link={link} />
             <Consent onNavigate={go} />
             <Toasts onNavigate={go} />
         </div>

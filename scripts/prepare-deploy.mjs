@@ -1,9 +1,9 @@
 // This only modifies the ignored build output, never the local development config.
 import { readFile, rm, writeFile } from "node:fs/promises";
 const path = "apps/web/dist/typeguru/wrangler.json";
-const legal = await readFile("apps/web/src/config.ts", "utf8");
+const legal = await readFile("private/site/contacts.ts", "utf8");
 for (const name of ["OPERATOR_NAME", "CONTACT_EMAIL"]) {
-  if (!new RegExp(`export const ${name} = "[^"]+";`).test(legal)) throw new Error(`${name} in apps/web/src/config.ts is empty: the privacy policy and terms are not complete`);
+  if (!new RegExp(`export const ${name} = "[^"]+";`).test(legal)) throw new Error(`${name} in private/site/contacts.ts is empty: the privacy policy and terms are not complete`);
 }
 const id = process.env.TYPEGURU_D1_DATABASE_ID ?? "";
 if (!/^[0-9a-f]{40}$/i.test(process.env.VITE_SOURCE_REVISION ?? "")) throw new Error("VITE_SOURCE_REVISION must be the deployed commit SHA");

@@ -142,9 +142,10 @@ describe("texts of the Test mode (D236, D245)", () => {
     const done = await finish(await begin(), 200, PRINTED, 0.15);
     expect(done.accuracy).toBeGreaterThanOrEqual(0.85);
     expect(done.accuracy).toBeLessThan(0.9);
-    const board = (await raw(app, "GET", "/api/v1/top?board=test", { jar })).body;
+    const board = (await raw(app, "GET", "/api/v1/top/test", { jar })).body;
     expect(board.rows).toHaveLength(1);
-    expect(board.rows[0].wpm).toBe(done.wpm);
+    expect(board.rows[0].tests.books.extra.wpm).toBe(done.wpm);
+    expect(board.rows[0].ranks).toEqual({ "books-all": 1, "books-extra": 1, "average-all": 1, "average-extra": 1 });
   });
 
   it("gives words alone when the site has no books, and takes no passage then", async () => {

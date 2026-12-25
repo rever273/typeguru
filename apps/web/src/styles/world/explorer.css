@@ -1,0 +1,207 @@
+/* the explorer's notebook: local statistics of what was seen in the world, in the album's warm look */
+.world-explorer-open i {
+    color: var(--tone-mint);
+}
+.world-explorer {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: grid;
+    place-items: center;
+    padding: 1rem;
+    overflow-y: auto;
+    background: radial-gradient(ellipse at 50% 35%, rgba(255, 210, 140, 0.18), transparent 60%), rgba(14, 10, 22, 0.78);
+    backdrop-filter: blur(6px);
+    animation: world-album-in 0.35s ease-out;
+    color: #fbefd6;
+}
+.world-explorer-book {
+    position: relative;
+    width: min(46rem, 100%);
+    padding: 1.1rem 1.25rem 0.9rem;
+    border: 2px solid #c99a4a;
+    border-radius: 0.5rem;
+    background: repeating-linear-gradient(0deg, transparent 0 1.7rem, rgba(255, 216, 119, 0.05) 1.7rem calc(1.7rem + 1px)), #2c1b10f2;
+    box-shadow:
+        0 6px 0 #140c06,
+        0 18px 40px rgba(0, 0, 0, 0.45);
+}
+.world-explorer-head {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 0.9rem;
+}
+.world-explorer-head > .pi {
+    font-size: 1.7rem;
+    color: #ffd877;
+}
+.world-explorer-head h2 {
+    margin: 0;
+    font-size: 1.35rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #ffd877;
+    text-shadow: 0 2px 0 #5a2a12;
+}
+.world-explorer-head p {
+    margin: 0.1rem 0 0;
+    font-size: 0.86rem;
+    color: #e6d2ad;
+}
+.world-explorer-close {
+    margin-left: auto;
+    align-self: flex-start;
+}
+.world-explorer-tiles {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.6rem;
+    margin: 0 0 0.9rem;
+    padding: 0;
+    list-style: none;
+}
+.world-explorer-tiles li {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.65rem 0.4rem 0.55rem;
+    border: 2px solid #8a6330;
+    border-radius: 0.4rem;
+    background: #3a2516;
+    box-shadow: inset 0 -3px 0 #24160c;
+    text-align: center;
+}
+.world-explorer-tiles .pi {
+    color: #ffcf6a;
+}
+.world-explorer-tiles strong {
+    font-size: 1.25rem;
+    font-weight: 800;
+    color: #fff3d6;
+    font-variant-numeric: tabular-nums;
+}
+.world-explorer-tiles span {
+    font-size: 0.75rem;
+    line-height: 1.25;
+    color: #e6d2ad;
+}
+.world-explorer-section h3 {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.4rem;
+    margin: 0 0 0.45rem;
+    font-size: 0.95rem;
+    font-weight: 800;
+    color: #ffd877;
+}
+.world-explorer-count {
+    margin-left: auto;
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: #e6d2ad;
+}
+.world-explorer-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin: 0 0 0.9rem;
+    padding: 0;
+    list-style: none;
+}
+.world-explorer-chips li {
+    padding: 0.2rem 0.55rem;
+    border: 1px solid #a07a3c;
+    border-radius: 0.3rem;
+    background: #4a3019;
+    font-size: 0.82rem;
+    color: #fbefd6;
+}
+.world-explorer-chips li b {
+    margin-left: 0.2rem;
+    color: #ffd877;
+    font-variant-numeric: tabular-nums;
+}
+.world-explorer-chips li.unseen {
+    border-style: dashed;
+    border-color: #6e5a43;
+    background: transparent;
+    color: #8f7a5c;
+    letter-spacing: 0.15em;
+}
+.world-explorer-columns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.9rem 1.2rem;
+}
+.world-explorer-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.86rem;
+}
+.world-explorer-table tr:nth-child(odd) {
+    background: rgba(255, 216, 119, 0.06);
+}
+.world-explorer-table th {
+    padding: 0.22rem 0.45rem;
+    font-weight: 500;
+    text-align: left;
+    color: #f1e2c3;
+}
+.world-explorer-table td {
+    padding: 0.22rem 0.45rem;
+    text-align: right;
+    font-weight: 700;
+    color: #ffd877;
+    font-variant-numeric: tabular-nums;
+}
+.world-explorer-table tr.none th,
+.world-explorer-table tr.none td {
+    color: #8f7a5c;
+    font-weight: 500;
+}
+.world-explorer-longest {
+    margin: 0.4rem 0.45rem 0;
+    font-size: 0.86rem;
+    color: #f1e2c3;
+}
+.world-explorer-longest b {
+    margin-left: 0.25rem;
+    letter-spacing: 0.12em;
+    color: #ffd877;
+}
+.world-explorer-secret {
+    margin: 0;
+    padding: 0.5rem 0.6rem;
+    border: 1px dashed #a07a3c;
+    border-radius: 0.3rem;
+    font-size: 0.84rem;
+    font-style: italic;
+    color: #e6d2ad;
+}
+.world-explorer-note {
+    margin: 0.9rem 0 0;
+    font-size: 0.76rem;
+    text-align: center;
+    color: #b8a17c;
+}
+@media (max-width: 640px) {
+    .world-explorer {
+        place-items: start center;
+    }
+    .world-explorer-tiles,
+    .world-explorer-columns {
+        grid-template-columns: 1fr 1fr;
+    }
+    .world-explorer-columns {
+        grid-template-columns: 1fr;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .world-explorer {
+        animation: none;
+    }
+}

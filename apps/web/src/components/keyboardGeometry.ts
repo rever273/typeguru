@@ -29,8 +29,10 @@ export interface KeyDef {
  * so the rows move 0.5, 0.25 and 0.5 u to the right. Finger zones are the diagonal columns 1-Q-A-Z, 2-W-S-X ... 7-U-J-M.
  */
 const ROW_FINGERS: Finger[] = ["lp", "lp", "lr", "lm", "li", "li", "ri", "ri", "rm", "rr", "rp", "rp", "rp"];
-/** the angle mod on a staggered board (see withAngle): the bottom-left keys move one finger over, and so does the digit row */
-const ANGLE_ROW_FINGERS: Finger[] = ["lp", "lp", "lr", "lm", "lm", "li", "li", "ri", "ri", "rm", "rr", "rp", "rp"];
+/**
+ * The angle mod on a staggered board (see withAngle): the bottom-left keys move one finger over, as the Colemak community publishes it
+ * (https://colemakmods.github.io/ergonomic-mods/angle.html); every other row keeps its fingers.
+ */
 const ANGLE_BOTTOM_FINGERS: Finger[] = ["lr", "lm", "li", "li", "li", "ri", "ri", "rm", "rr", "rp"];
 /**
  * Symmetric finger zones on a staggered board: the bottom row moves one finger over as with the angle mod, and the digit row is split
@@ -82,7 +84,7 @@ function standardKeys(rows: Rows, iso = false, angle = false, symmetric = false)
   const { keys, add } = builder();
   const run = (chars: string, row: number, startU: number, fingers: Finger[]) =>
     chars.split("").forEach((ch, i) => add(ch, ch, startU + i, row, 1, fingers[i]!));
-  run(rows.digits, 0, 0, symmetric ? SYMMETRIC_ROW_FINGERS : angle ? ANGLE_ROW_FINGERS : ROW_FINGERS);
+  run(rows.digits, 0, 0, symmetric ? SYMMETRIC_ROW_FINGERS : ROW_FINGERS);
   add("backspace", "⌫", 13, 0, 2, null);
   add("tab", "Tab", 0, 1, 1.5, null);
   run(rows.top, 1, 1.5, LETTER_FINGERS);

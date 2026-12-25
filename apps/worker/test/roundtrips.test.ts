@@ -40,7 +40,7 @@ async function measure(kind: "guest" | "account"): Promise<Trips> {
   const second = await t("start", "POST", "/api/v1/keys/start", {});
   await t("abort", "POST", `/api/v1/keys/${second.body.lessonId}/abort`, {});
   await t("stats", "GET", "/api/v1/stats?timezone=UTC");
-  await t("top", "GET", "/api/v1/top?board=level");
+  await t("top", "GET", "/api/v1/top/practice");
   return out;
 }
 

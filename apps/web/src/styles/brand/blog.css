@@ -1,0 +1,343 @@
+/* The guides: the page, the list and an article. */
+.blog-page {
+    max-width: 1040px;
+    margin: 1.5rem auto;
+    padding: 0 clamp(1rem, 4vw, 2rem) 2rem;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+}
+/* an article keeps a readable line; its figures may use the full width of the page */
+.blog-article > article {
+    max-width: 860px;
+    margin: 0 auto;
+}
+.blog-page h1 {
+    line-height: 1.2;
+}
+.blog-page h2 {
+    margin-top: 1.7rem;
+    line-height: 1.3;
+}
+.blog-page a {
+    color: var(--link);
+}
+.blog-page a.btn-primary,
+.blog-page a.btn-primary:hover {
+    color: var(--on-accent);
+}
+.blog-page > article h2 {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+}
+.blog-page > article h2 .pi {
+    align-self: flex-start;
+    margin: 0.15em 0 0;
+    color: var(--text-icon);
+    --icon-detail: var(--tone-cyan);
+}
+.blog-sources {
+    margin: 2rem 0;
+    border-top: 1px solid var(--border);
+}
+.blog-sources h2 {
+    font-size: 1rem;
+}
+.blog-sources li {
+    margin: 0.45rem 0;
+    overflow-wrap: anywhere;
+}
+.blog-intro {
+    font-size: 1.1rem;
+    color: var(--muted);
+}
+.blog-crumbs {
+    margin: 0 0 0.5rem;
+    font-size: 0.95rem;
+}
+.blog-hero {
+    display: block;
+    width: 100%;
+    height: auto;
+    margin: 1.25rem 0 0.5rem;
+    border-radius: 0.9rem;
+    background: var(--surface);
+}
+.blog-heading {
+    margin-bottom: 1.25rem;
+}
+.blog-heading h1 {
+    margin: 0;
+    font-size: clamp(1.75rem, 4vw, 2.25rem);
+}
+.blog-heading p {
+    color: var(--muted);
+    margin: 0.5rem 0 0;
+}
+
+/* the list: a row of topic links, then one section per topic with its guides as full-width rows */
+.blog-topics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0 0 1.5rem;
+}
+.blog-topics a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.35rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--text);
+    text-decoration: none;
+    font-size: 0.95rem;
+}
+.blog-topics a:hover {
+    border-color: color-mix(in srgb, var(--text-icon) 45%, transparent);
+}
+.blog-topics .pi,
+.blog-topic h2 .pi {
+    color: var(--text-icon);
+}
+.blog-count {
+    color: var(--muted);
+    font-size: 0.85em;
+}
+.blog-topic {
+    margin: 0 0 2.25rem;
+    scroll-margin-top: 5rem;
+}
+.blog-topic h2 {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    margin: 0 0 0.25rem;
+    font-size: 1.35rem;
+}
+.blog-topic-intro {
+    margin: 0 0 0.9rem;
+    color: var(--muted);
+}
+.blog-list {
+    display: grid;
+    gap: 0.75rem;
+}
+/* the title link covers its row, so a row is one tab stop */
+.blog-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: 11rem 1fr;
+    gap: 1.1rem;
+    align-items: center;
+    padding: 0.8rem;
+    border: 1px solid transparent;
+    border-radius: 0.85rem;
+    background: var(--surface);
+    transition:
+        background-color 150ms ease,
+        border-color 150ms ease;
+}
+.blog-row:hover {
+    background: color-mix(in srgb, var(--text-icon) 7%, var(--surface));
+    border-color: color-mix(in srgb, var(--text-icon) 35%, transparent);
+}
+.blog-row:focus-within {
+    border-color: var(--focus);
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+}
+.blog-row-image,
+.blog-row-icon {
+    width: 100%;
+    aspect-ratio: 3 / 2;
+    height: auto;
+    border-radius: 0.6rem;
+    object-fit: cover;
+}
+.blog-row-icon {
+    display: grid;
+    place-items: center;
+    background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 22%, var(--surface-2)), color-mix(in srgb, var(--text-icon) 22%, var(--surface-2)));
+    color: var(--text-icon);
+    font-size: 2rem;
+}
+.blog-row-text {
+    display: grid;
+    gap: 0.3rem;
+    min-width: 0;
+}
+.blog-row h3 {
+    margin: 0;
+    font-size: 1.125rem;
+    line-height: 1.35;
+}
+.blog-row h3 a {
+    color: var(--text);
+    text-decoration: none;
+}
+.blog-row h3 a::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+}
+.blog-row h3 a:focus-visible {
+    outline: none;
+}
+.blog-row p {
+    color: var(--muted);
+    margin: 0;
+    font-size: 0.95rem;
+    line-height: 1.55;
+}
+.blog-read {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: var(--text-icon);
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+.blog-read .pi {
+    font-size: 0.75rem;
+    transition: transform 150ms ease;
+}
+.blog-row:hover .blog-read .pi {
+    transform: translateX(3px);
+}
+@media (max-width: 560px) {
+    .blog-row {
+        grid-template-columns: 5.5rem 1fr;
+        gap: 0.8rem;
+        align-items: start;
+    }
+    .blog-row-icon {
+        font-size: 1.4rem;
+    }
+    .blog-row .blog-read {
+        display: none;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .blog-row,
+    .blog-read .pi {
+        transition: none;
+    }
+}
+
+/* a guide written as blocks */
+.blog-page .blog-guide h2 {
+    font-size: 1.4rem;
+}
+.blog-type-line {
+    margin: 1rem 0;
+    padding: 0.7rem 1rem;
+    border-left: 3px solid var(--tone-cyan);
+    border-radius: 0 0.5rem 0.5rem 0;
+    background: var(--surface);
+    white-space: pre-wrap;
+    font-size: 1rem;
+    line-height: 1.6;
+}
+.blog-source {
+    font-size: 0.95rem;
+}
+.blog-source .pi {
+    color: var(--text-icon);
+}
+.blog-table-wrap {
+    overflow-x: auto;
+}
+.blog-table {
+    border-collapse: collapse;
+    min-width: 100%;
+}
+.blog-table th,
+.blog-table td {
+    padding: 0.45rem 0.7rem;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+}
+.blog-practice {
+    margin: 2rem 0 1.5rem;
+    padding: 1rem 1.25rem;
+    border: 1px solid color-mix(in srgb, var(--tone-cyan) 35%, var(--border));
+    border-radius: 0.85rem;
+    background: color-mix(in srgb, var(--tone-cyan) 6%, var(--surface));
+}
+.blog-page .blog-practice h2 {
+    margin-top: 0.2rem;
+    font-size: 1.2rem;
+}
+.blog-practice summary {
+    cursor: pointer;
+    color: var(--link);
+}
+.blog-practice details p {
+    margin: 0.4rem 0;
+    color: var(--muted);
+}
+/* an empty field for typing the article's examples: nothing is saved or sent */
+.blog-pad {
+    display: grid;
+    gap: 0.45rem;
+    margin: 1.25rem 0;
+}
+.blog-pad label {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-weight: 600;
+}
+.blog-pad label .pi {
+    color: var(--text-icon);
+    --icon-detail: var(--tone-cyan);
+}
+.blog-pad textarea {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 5.5rem;
+    padding: 0.7rem 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: 0.6rem;
+    background: var(--surface);
+    color: var(--text);
+    font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+    font-size: 1.05rem;
+    line-height: 1.6;
+    resize: vertical;
+}
+.blog-pad textarea:focus-visible {
+    outline: 2px solid var(--tone-cyan);
+    outline-offset: 1px;
+}
+.blog-pad-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.9rem;
+    color: var(--muted);
+    font-size: 0.88rem;
+}
+.blog-pad-bar > span:first-child {
+    flex: 1 1 16rem;
+}
+.blog-pad-count {
+    font-variant-numeric: tabular-nums;
+}
+.blog-practice-note {
+    color: var(--muted);
+    font-size: 0.92rem;
+}
+.blog-related {
+    margin: 1.5rem 0;
+}
+.blog-page .blog-related h2 {
+    font-size: 1.05rem;
+}
+.blog-related ul {
+    margin: 0.3rem 0 0;
+    padding-left: 1.2rem;
+}

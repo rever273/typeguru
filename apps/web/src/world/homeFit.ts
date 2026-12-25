@@ -62,9 +62,9 @@ export interface FitWorld {
   known(x: number, z: number): boolean;
 }
 
-export type FitTone = "ok" | "warn" | "bad" | "unknown";
+type FitTone = "ok" | "warn" | "bad" | "unknown";
 
-export interface Obstruction {
+interface Obstruction {
   kind: "plot" | "occupied" | "foreign" | "monument" | "yard" | "support";
   x: number;
   y: number;
@@ -136,6 +136,46 @@ export function centreOf(plan: Pick<TryPlan, "land" | "optionalLand">): [number,
   const xs = all.map((p) => p[0]);
   const zs = all.map((p) => p[1]);
   return [Math.floor((Math.min(...xs) + Math.max(...xs)) / 2), Math.floor((Math.min(...zs) + Math.max(...zs)) / 2)];
+}
+
+/** missing ground: a missing area is reachable when a cell of it touches existing ground (land grows from the shore, one cell at a time) */
+function detachedAreas(missing: ReadonlySet<string>, missingYard: ReadonlySet<string>, world: FitWorld): number {
+  const missingAll = new Set([...missing]);
+  const seen = new Set<string>();
+  let detached = 0;
+  for (const start of missingAll) {
+    if (seen.has(start)) continue;
+    let touches = false;
+    const stack = [start];
+    while (stack.length) {
+      const k = stack.pop()!;
+      if (seen.has(k) || !(missingAll.has(k) || missingYard.has(k))) continue;
+      seen.add(k);
+      const [x, z] = k.split(",").map(Number) as [number, number];
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        if (world.ground(x + dx, z + dz) && world.known(x + dx, z + dz)) touches = true;
+        stack.push(`${x + dx},${z + dz}`);
+      }
+    }
+    if (!touches) detached++;
+  }
+  return detached;
+}
+
+/** the tree: any yard cell with ground and nothing standing on it (or one that only lacks ground) */
+function treeState(plan: TryPlan, ox: number, oz: number, bad: ReadonlySet<string>, world: FitWorld): FitReport["tree"] {
+  let tree: FitReport["tree"] = plan.treeCells.length ? "blocked" : "none";
+  for (const [x, z] of plan.treeCells) {
+    const wx = x + ox;
+    const wz = z + oz;
+    if (!world.known(wx, wz) || world.reserved(wx, wz) || bad.has(`${wx},${wz}`)) continue;
+    if (world.ground(wx, wz)) {
+      tree = "ready";
+      break;
+    }
+    tree = "needsLand";
+  }
+  return tree;
 }
 
 export function evaluateFit(plan: TryPlan, anchor: PlanAnchor, world: FitWorld, balance: number): FitReport {
@@ -226,39 +266,8 @@ export function evaluateFit(plan: TryPlan, anchor: PlanAnchor, world: FitWorld, 
     ghost.push({ x: wx, y: wy, z: wz, type: e.type, rot: e.rot, required: e.required });
   }
 
-  // missing ground: a missing area is reachable when a cell of it touches existing ground (land grows from the shore, one cell at a time)
-  const missingAll = new Set([...missing]);
-  const seen = new Set<string>();
-  let detached = 0;
-  for (const start of missingAll) {
-    if (seen.has(start)) continue;
-    let touches = false;
-    const stack = [start];
-    while (stack.length) {
-      const k = stack.pop()!;
-      if (seen.has(k) || !(missingAll.has(k) || missingYard.has(k))) continue;
-      seen.add(k);
-      const [x, z] = k.split(",").map(Number) as [number, number];
-      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        if (world.ground(x + dx, z + dz) && world.known(x + dx, z + dz)) touches = true;
-        stack.push(`${x + dx},${z + dz}`);
-      }
-    }
-    if (!touches) detached++;
-  }
-
-  // the tree: any yard cell with ground and nothing standing on it (or one that only lacks ground)
-  let tree: FitReport["tree"] = plan.treeCells.length ? "blocked" : "none";
-  for (const [x, z] of plan.treeCells) {
-    const wx = x + ox;
-    const wz = z + oz;
-    if (!world.known(wx, wz) || world.reserved(wx, wz) || bad.has(`${wx},${wz}`)) continue;
-    if (world.ground(wx, wz)) {
-      tree = "ready";
-      break;
-    }
-    tree = "needsLand";
-  }
+  const detached = detachedAreas(missing, missingYard, world);
+  const tree = treeState(plan, ox, oz, bad, world);
 
   const marks: FitReport["marks"] = [];
   const tone = (col: string, lacksGround: boolean): FitTone => (bad.has(col) ? "bad" : unknown.has(col) ? "unknown" : lacksGround ? "warn" : "ok");

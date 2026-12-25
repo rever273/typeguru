@@ -6,7 +6,7 @@ import { speedValue } from "../src/components/statsSpeed";
 import { readUnit, saveUnit } from "../src/components/KeyMeters";
 import { KeyboardSection } from "../src/pages/TypingKeyboardAnalytics";
 import type { TypingKeyboardAnalytics } from "@typeguru/contracts";
-import { keyState, lessonKeys } from "@typeguru/core";
+import { emptyTally, foldKey, keyFiguresOf, keyState, lessonKeysOf } from "@typeguru/core";
 
 // Exercise the real charts with the reviewed synthetic fixture, without a browser or a Worker.
 const fixture = JSON.parse(readFileSync(new URL("../../../packages/core/test/fixtures/scenario-default.json", import.meta.url), "utf8"));
@@ -33,7 +33,8 @@ describe("statistics speed units", () => {
   it("shows that a key still needs speed when rounding makes it look on target", async () => {
     vi.stubGlobal("window", { addEventListener() {}, removeEventListener() {} });
     const { KeyChips } = await import("../src/components/KeyChips");
-    const [key] = lessonKeys(["e"], [{ letter: "e", lessonIndex: 0, at: 0, hits: 20, misses: 0, meanMs: 60_000 / 199.6 }], { targetCpm: 200 });
+    const tally = foldKey(emptyTally(), { index: 0, at: 0, hits: 20, misses: 0, meanMs: 60_000 / 199.6 });
+    const [key] = lessonKeysOf(["e"], (letter) => keyFiguresOf(letter, tally), { targetCpm: 200 });
     const state = keyState(key!, 375);
     expect(state).toMatchObject({ cpm: 200, readiness: 1, speedReady: false });
     const html = renderToStaticMarkup(React.createElement(KeyChips, { keys: [state], targetCpm: 200, goalCpm: 375, unit: "cpm" }));

@@ -11,7 +11,7 @@ export const DAY0 = Date.parse("2026-01-05T08:00:00Z");
 
 export async function seedLessons(n: number, cookie = "a".repeat(64), opts: { start?: number; every?: number; spacingMs?: number; prefix?: string; owner?: string; kind?: "guest" | "user"; openStart?: number; activeMs?: number } = {}): Promise<string> {
   const owner = opts.owner ?? (await guestOwnerId(cookie));
-  const letters = keyData().lettersByFrequency;
+  const letters = keyData().letterOrder;
   const start = opts.start ?? DAY0;
   const spacing = opts.spacingMs ?? 300_000;
   const every = opts.every ?? 8;

@@ -1,14 +1,14 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { emptyState } from "@typeguru/core";
-import { TopProfileSchema, TopResponseSchema, TYPING_KEYS_XP_VERSION } from "@typeguru/contracts";
+import { PracticeBoardSchema, PRACTICE_ORDERS, TEST_FILTERS, TEST_KINDS, TestBoardSchema, TopProfileSchema, TYPING_KEYS_XP_VERSION } from "@typeguru/contracts";
 import { sha256Hex } from "../src/guest.js";
 import { TOP_CACHE_SECONDS } from "../src/topRoutes.js";
-import { ownRowSql, topSql, Store, upsertLeaderboardStatements } from "../src/store.js";
+import { practiceAheadSql, practiceSql, Store, testAheadSql, testBoardSql, upsertLeaderboardStatements } from "../src/store.js";
 import { publicSeed } from "../src/seed.js";
 import type { TopCache } from "../src/types.js";
 import { Jar, raw, signInByEmail } from "./authHelpers.js";
-import { count, makeApp, typed, type Clock } from "./helpers.js";
+import { applyRest, count, makeApp, resetDb, typed, type App, type Clock } from "./helpers.js";
 import { seedLessons } from "./seed.js";
 
 const start = (): Clock => ({ ms: Date.parse("2026-03-02T12:00:00Z") });
@@ -109,21 +109,22 @@ describe("XP rule v2 through the API", () => {
 });
 
 describe("the projection of an account", () => {
-  it("shows overall Level speed and accuracy after one lesson without qualifying for Speed", async () => {
+  it("shows the totals after one lesson, with a place by XP and time but none by speed and accuracy", async () => {
     const clock = start();
     const app = makeApp(clock, { topCache: memoryCache() });
     const jar = await signInByEmail(app, clock, "early@example.test");
     const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
     const result = typed(clock, plan, 200);
     expect((await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: result })).status).toBe(200);
-    const level = (await raw(app, "GET", "/api/v1/top?board=level", { jar })).body.rows[0];
-    expect(level.wpm).toBeCloseTo(60, 1);
-    expect(level.accuracy).toBe(100);
-    expect((await raw(app, "GET", "/api/v1/top?board=speed", { jar })).body.rows).toHaveLength(0);
-    // a Speed row also says how many lessons its layout has, from the stored state
-    await env.DB.prepare("UPDATE leaderboard_lang SET speed_wpm = 60, speed_acc = 98, speed_at = '2026-03-02' WHERE user_id = ?1").bind(await userIdOf("early@example.test")).run();
-    const fresh = makeApp(clock, { topCache: memoryCache() });
-    expect((await raw(fresh, "GET", "/api/v1/top?board=speed&lang=en", { jar })).body.rows[0].lessons).toBe(1);
+    for (const path of ["/api/v1/top/practice", "/api/v1/top/practice?lang=en"]) {
+      const board = (await raw(app, "GET", path, { jar })).body;
+      const row = board.rows[0];
+      expect(row.wpm).toBeCloseTo(60, 1);
+      expect(row).toMatchObject({ accuracy: 100, lessons: 1, activeMs: result.activeMs, langs: ["en"], ranks: { xp: 1, time: 1 } });
+      // the own row says that two places are still missing
+      expect(board.me.ranks).toEqual({ xp: 1, time: 1 });
+    }
+    expect((await raw(app, "GET", "/api/v1/top/practice?lang=ru", { jar })).body).toMatchObject({ rows: [], me: null });
   });
 
   it("does not recreate Level when the owner is deleting or the rebuild sequence is stale", async () => {
@@ -156,15 +157,14 @@ describe("the projection of an account", () => {
       env.DB.prepare("UPDATE owner_state SET rules_version = 'keys-guided-v4' WHERE owner_id = ?1").bind(owner),
       env.DB.prepare("UPDATE leaderboard_lang SET speed_wpm = NULL, acc_acc = NULL WHERE user_id = ?1").bind(owner),
     ]);
-    const before = await raw(app, "GET", "/api/v1/top?board=speed");
-    expect(before.body.rows).toHaveLength(0);
+    await env.DB.prepare("DELETE FROM leaderboard_practice").run();
     expect((await raw(app, "GET", "/api/v1/stats?timezone=UTC", { jar })).status).toBe(200);
     expect(await lbRow(owner)).toMatchObject({ speed_open: 8, acc_open: 8 });
     cache.store.clear();
-    for (const board of ["speed", "accuracy"]) {
-      const response = await raw(app, "GET", `/api/v1/top?board=${board}`);
-      expect(response.body.rows).toEqual([expect.objectContaining({ open: 8, guest: false })]);
-    }
+    // the finished rebuild writes the Practice rows too, one of the layout and one of all: ten lessons give every place
+    const response = await raw(app, "GET", "/api/v1/top/practice");
+    expect(response.body.rows).toEqual([expect.objectContaining({ lessons: 10, guest: false, ranks: { xp: 1, time: 1, speed: 1, accuracy: 1 } })]);
+    expect(await count("leaderboard_practice")).toBe(2);
     expect(await count("key_lessons")).toBe(10);
     expect(await count("xp_events")).toBe(10);
   });
@@ -177,15 +177,15 @@ describe("the projection of an account", () => {
     const gplan = (await raw(app, "POST", "/api/v1/keys/start", { jar: gjar, body: {} })).body;
     expect((await raw(app, "POST", `/api/v1/keys/${gplan.lessonId}/complete`, { jar: gjar, body: typed(clock, gplan, 200) })).status).toBe(200);
     expect(await count("leaderboard")).toBe(1);
-    const guestTop = await raw(app, "GET", "/api/v1/top?board=level", { jar: gjar });
+    const guestTop = await raw(app, "GET", "/api/v1/top/practice", { jar: gjar });
     expect(guestTop.body.rows[0]).toMatchObject({ guest: true, demo: false, name: expect.stringMatching(/^Guest-[A-F0-9]{10}$/), wpm: expect.any(Number), accuracy: 100 });
     expect(guestTop.body.mySeed).toBe(guestTop.body.rows[0].seed);
-    expect((await raw(app, "GET", "/api/v1/top?board=speed")).body.rows).toHaveLength(0);
-    expect((await raw(app, "GET", "/api/v1/top?board=accuracy")).body.rows).toHaveLength(0);
     const guestId = (await sha256Hex(gjar.get("tg_guest")!)).slice(0, 32);
     expect(JSON.stringify(guestTop.body)).not.toContain(guestId);
     await env.DB.prepare("UPDATE owners SET deleting_at = '2026-03-02' WHERE id = ?1").bind(guestId).run();
     expect(await count("leaderboard")).toBe(0);
+    // the Practice rows go with it (foreign key)
+    expect(await count("leaderboard_practice")).toBe(0);
 
     const jar = await signInByEmail(app, clock, "ada@example.test");
     const u = await userIdOf("ada@example.test");
@@ -219,6 +219,26 @@ describe("the projection of an account", () => {
     const { updated_at: _a, ...a } = incremental!;
     const { updated_at: _b, ...b } = rebuilt!;
     expect(b).toEqual(a);
+  });
+
+  it("hides the Practice rows of every layout with the lesson that is flagged", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const jar = await signInByEmail(app, clock, "flag@example.test");
+    const id = await userIdOf("flag@example.test");
+    const lesson = async () => {
+      const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+      expect((await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: typed(clock, plan, 200) })).status).toBe(200);
+      clock.ms += 60_000;
+    };
+    const hidden = async () => (await env.DB.prepare("SELECT lang, hidden FROM leaderboard_practice WHERE user_id = ?1 ORDER BY lang").bind(id).all<{ lang: string; hidden: number }>()).results.map((r) => `${r.lang}:${r.hidden}`);
+    await lesson();
+    await raw(app, "PUT", "/api/v1/settings", { jar, body: { typingLanguage: "ru" } });
+    await lesson();
+    expect(await hidden()).toEqual([":0", "en:0", "ru:0"]);
+    await env.DB.prepare("UPDATE owner_state SET state_json = json_set(state_json, '$.l.flagged', json('true')) WHERE owner_id = ?1 AND lang = 'ru'").bind(id).run();
+    await lesson();
+    expect(await hidden()).toEqual([":1", "en:1", "ru:1"]);
   });
 
   it("changes the speed and accuracy columns only on an improvement", async () => {
@@ -256,6 +276,46 @@ describe("the projection of an account", () => {
     expect(ledger).toBeGreaterThan(0);
     expect((await lbRow(u))!.xp_total).toBe(ledger);
     expect(await count("leaderboard")).toBe(1);
+    expect((await env.DB.prepare("SELECT user_id, lang, xp, lessons FROM leaderboard_practice ORDER BY lang").all()).results).toEqual(["", "en"].map((lang) => ({ user_id: u, lang, xp: ledger, lessons: 3 })));
+  });
+
+  it("a merged guest gets the row of every layout, whichever is rebuilt last", async () => {
+    const clock = start();
+    const app = makeApp(clock, { ...BIG, merge: { pageSize: 50, pages: 1 } });
+    const jar = new Jar();
+    for (const lang of ["en", "ru"]) {
+      const settings = (await raw(app, "GET", "/api/v1/settings/practice", { jar })).body;
+      await raw(app, "PUT", "/api/v1/settings/practice", { jar, body: { revision: settings.revision ?? null, values: { typingLanguage: lang } } });
+      const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+      expect(plan.lang ?? "en").toBe(lang);
+      await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: typed(clock, plan, 200) });
+      clock.ms += 60_000;
+    }
+    await signInByEmail(app, clock, "ada@example.test", jar);
+    for (let i = 0; i < 8; i++) await raw(app, "GET", "/api/v1/me", { jar });
+    const u = await userIdOf("ada@example.test");
+    expect((await env.DB.prepare("SELECT lang, lessons FROM leaderboard_practice WHERE user_id = ?1 ORDER BY lang").bind(u).all()).results).toEqual([{ lang: "", lessons: 2 }, { lang: "en", lessons: 1 }, { lang: "ru", lessons: 1 }]);
+  });
+
+  it("a flagged lesson hides the person at once, also while another layout is being rebuilt", async () => {
+    const clock = start();
+    const app = makeApp(clock, BIG);
+    const jar = await signInByEmail(app, clock, "ada@example.test");
+    const u = await userIdOf("ada@example.test");
+    const lesson = async () => {
+      const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
+      expect((await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: typed(clock, plan, 200) })).status).toBe(200);
+      clock.ms += 60_000;
+    };
+    await lesson();
+    const hidden = async () => (await env.DB.prepare("SELECT hidden FROM leaderboard_practice WHERE user_id = ?1 UNION ALL SELECT hidden FROM leaderboard WHERE user_id = ?1").bind(u).all<{ hidden: number }>()).results.map((r) => r.hidden);
+    expect(await hidden()).toEqual([0, 0, 0]);
+    // a second layout in the middle of its rebuild, and an implausible run in this one
+    const columns = (await env.DB.prepare("SELECT group_concat(name) AS names FROM pragma_table_info('owner_state')").first<{ names: string }>())!.names;
+    await env.DB.prepare(`INSERT INTO owner_state(${columns}) SELECT ${columns.split(",").map((name) => (name === "lang" ? "'ru'" : name === "rebuild_cursor" ? "'x'" : name)).join(",")} FROM owner_state WHERE owner_id = ?1 AND lang = 'en'`).bind(u).run();
+    await env.DB.prepare("UPDATE owner_state SET state_json = json_set(state_json, '$.l.flagged', json('true')) WHERE owner_id = ?1 AND lang = 'en'").bind(u).run();
+    await lesson();
+    expect(await hidden()).toEqual([1, 1, 1]);
   });
 
   it("is removed with the account, and the profile with it", async () => {
@@ -270,15 +330,23 @@ describe("the projection of an account", () => {
     const del = await raw(app, "POST", "/api/v1/account/delete", { jar, body: { confirm: "DELETE" } });
     expect(del.body.done).toBe(true);
     expect(await count("leaderboard")).toBe(0);
+    expect(await count("leaderboard_practice")).toBe(0);
     expect(await count("user_profile")).toBe(0);
   });
 });
+
+/** the Practice rows of a person as ready figures: over all layouts and in English */
+const practice = (id: string, seed: string, v: { xp: number; at?: string; lessons?: number; ms?: number; wpm?: number; acc?: number; hidden?: number }) =>
+  ["", "en"].map((lang) => env.DB.prepare("INSERT OR REPLACE INTO leaderboard_practice(user_id, lang, seed, xp, at, lessons, active_ms, wpm, acc, hidden) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)")
+    .bind(id, lang, seed, v.xp, v.at ?? "2026-02-01T00:00:00.000Z", v.lessons ?? 10, v.ms ?? 60_000, v.wpm ?? 30, v.acc ?? 95, v.hidden ?? 0));
+/** the seeds of an order, the first place first */
+const listed = (body: any, order: string): string[] => body.rows.filter((r: any) => r.ranks[order]).sort((a: any, b: any) => a.ranks[order] - b.ranks[order]).map((r: any) => r.seed);
 
 /** an account with a ready row, written straight into the tables */
 async function account(n: number, row: Partial<Record<string, unknown>> = {}, o: { id?: string; name?: string; country?: string | null; show?: number } = {}): Promise<string> {
   const id = o.id ?? `user-${String(n).padStart(4, "0")}`;
   const seed = (await publicSeed(env as never, id))!;
-  const base = { xp_total: 1000, xp_reached_at: "2026-02-01T00:00:00.000Z", speed_wpm: null, speed_acc: null, speed_open: null, speed_at: null, acc_acc: null, acc_wpm: null, acc_open: null, acc_at: null, hidden: 0, ...row };
+  const base = { xp_total: 1000, xp_reached_at: "2026-02-01T00:00:00.000Z", speed_wpm: null, speed_acc: null, speed_open: null, speed_at: null, acc_acc: null, acc_wpm: null, acc_open: null, acc_at: null, hidden: 0, lessons: 10, ms: 60_000, wpm: 30, acc: 95, ...row };
   await env.DB.batch([
     env.DB.prepare('INSERT INTO "user"(id, name, email, emailVerified, createdAt, updatedAt) VALUES (?1, ?2, ?3, 1, ?4, ?4)').bind(id, o.name ?? `Typist ${n}`, `${id}@secret.example`, "2026-01-01T00:00:00.000Z"),
     env.DB.prepare("INSERT INTO owners(id, kind, created_at, last_seen_at) VALUES (?1, 'user', ?2, ?2)").bind(id, "2026-01-01T00:00:00.000Z"),
@@ -289,19 +357,19 @@ async function account(n: number, row: Partial<Record<string, unknown>> = {}, o:
       "INSERT INTO leaderboard_lang(user_id, lang, seed, speed_wpm, speed_acc, speed_open, speed_at, acc_acc, acc_wpm, acc_open, acc_at, hidden, updated_at) VALUES (?1,'en',?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
     ).bind(id, seed, base.speed_wpm, base.speed_acc, base.speed_open, base.speed_at, base.acc_acc, base.acc_wpm, base.acc_open, base.acc_at, base.hidden, "2026-02-01T00:00:00.000Z"),
     env.DB.prepare("INSERT INTO user_profile(user_id, country, show_country, updated_at) VALUES (?1, ?2, ?3, ?4)").bind(id, o.country ?? null, o.show ?? 1, "2026-01-01T00:00:00.000Z"),
+    ...practice(id, seed, { xp: Number(base.xp_total), at: String(base.xp_reached_at), lessons: Number(base.lessons), ms: Number(base.ms), wpm: Number(base.wpm), acc: Number(base.acc), hidden: Number(base.hidden) }),
   ]);
   return id;
 }
 
-describe("GET /api/v1/top", () => {
+describe("GET /api/v1/top/practice", () => {
   it("marks seed profiles on each board and on cache hits, independently of display names", async () => {
     const cache = memoryCache();
     const app = makeApp(start(), { topCache: cache });
-    const qualified = { speed_wpm: 40, speed_acc: 98, speed_open: 15, speed_at: "t", acc_wpm: 40, acc_acc: 98, acc_open: 15, acc_at: "t" };
-    const id = await account(1, qualified, { id: "typeguru-temp-fixture-01", name: "Example Typist" });
-    await account(2, qualified, { name: "Demo" });
-    for (const query of ["level", "level&hideGuests=1", "speed", "accuracy"]) {
-      const path = `/api/v1/top?board=${query}`;
+    const id = await account(1, {}, { id: "typeguru-temp-fixture-01", name: "Example Typist" });
+    await account(2, {}, { name: "Demo" });
+    for (const query of ["", "?hideGuests=1", "?lang=en", "?lang=en&hideGuests=1"]) {
+      const path = `/api/v1/top/practice${query}`;
       const cold = await raw(app, "GET", path);
       expect(cold.status).toBe(200);
       expect(cold.body.rows).toHaveLength(2);
@@ -323,24 +391,19 @@ describe("GET /api/v1/top", () => {
       const id = `visitor-${i}`;
       const seed = `g${i.toString(16).padStart(24, "0")}`;
       rows.push(env.DB.prepare("INSERT INTO owners(id,kind,created_at,last_seen_at) VALUES (?1,'guest','t','t')").bind(id));
-      rows.push(env.DB.prepare("INSERT INTO leaderboard(user_id,seed,xp_total,xp_reached_at,updated_at) VALUES (?1,?2,100,'t','t')").bind(id, seed));
+      rows.push(env.DB.prepare("INSERT INTO leaderboard(user_id,seed,xp_total,xp_reached_at,updated_at) VALUES (?1,?2,100,'t','t')").bind(id, seed), ...practice(id, seed, { xp: 100 }));
     }
     await env.DB.batch(rows);
-    await env.DB.prepare("DROP INDEX leaderboard_level_registered").run();
-    const create = await env.DB.prepare("CREATE INDEX leaderboard_level_registered ON leaderboard(xp_total DESC, xp_reached_at ASC, seed ASC) WHERE hidden = 0 AND xp_total > 0 AND substr(seed, 1, 1) <> 'g'").run();
-    console.log("registered Top index build:", JSON.stringify({ rowsRead: create.meta.rows_read, rowsWritten: create.meta.rows_written }));
-    const all = await raw(app, "GET", "/api/v1/top?board=level");
-    expect(all.body.rows).toHaveLength(100);
-    expect(all.body.rows.every((row: { guest: boolean }) => row.guest)).toBe(true);
+    const all = await raw(app, "GET", "/api/v1/top/practice");
+    expect(listed(all.body, "xp")).toHaveLength(100);
+    expect(listed(all.body, "xp").every((seed) => seed.startsWith("g"))).toBe(true);
     for (let i = 0; i < 2; i++) {
-      const registered = await raw(app, "GET", "/api/v1/top?board=level&hideGuests=1");
+      const registered = await raw(app, "GET", "/api/v1/top/practice?hideGuests=1");
       expect(registered.body.rows).toHaveLength(1);
-      expect(registered.body.rows[0]).toMatchObject({ seed: await publicSeed(env as never, accountId), rank: 1, guest: false });
+      expect(registered.body.rows[0]).toMatchObject({ seed: await publicSeed(env as never, accountId), ranks: { xp: 1, time: 1, speed: 1, accuracy: 1 }, guest: false });
     }
-    expect((await raw(app, "GET", "/api/v1/top?board=level")).body.rows).toHaveLength(100);
-    expect((await raw(app, "GET", "/api/v1/top?hideGuests=yes")).status).toBe(400);
-    const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${topSql("level", true)}`).bind(100).all<{ detail: string }>();
-    expect(plan.results.some((row) => row.detail.includes("leaderboard_level_registered"))).toBe(true);
+    expect(listed((await raw(app, "GET", "/api/v1/top/practice")).body, "xp")).toHaveLength(100);
+    expect((await raw(app, "GET", "/api/v1/top/practice?hideGuests=yes")).status).toBe(400);
   });
 
   it("orders the Level board by XP, then the earlier time the total was reached, then the seed; hidden rows are not shown", async () => {
@@ -352,79 +415,83 @@ describe("GET /api/v1/top", () => {
     await account(4, { xp_total: 9999, hidden: 1 });
     await account(5, { xp_total: 0 });
     const d = await account(6, { xp_total: 3000, xp_reached_at: "2026-02-02T00:00:00.000Z" });
-    const r = await raw(app, "GET", "/api/v1/top?board=level");
+    const r = await raw(app, "GET", "/api/v1/top/practice");
     expect(r.status).toBe(200);
-    TopResponseSchema.parse(r.body);
-    const seeds = r.body.rows.map((x: { seed: string }) => x.seed);
+    PracticeBoardSchema.parse(r.body);
+    const seeds = listed(r.body, "xp");
     const sa = (await publicSeed(env as never, a))!, sb = (await publicSeed(env as never, b))!, sc = (await publicSeed(env as never, c))!, sd = (await publicSeed(env as never, d))!;
     const tied = [sc, sd].sort();
     expect(seeds).toEqual([sa, ...tied, sb]);
-    expect(r.body.rows.map((x: { rank: number }) => x.rank)).toEqual([1, 2, 3, 4]);
+    expect(r.body.rows.map((x: any) => x.ranks.xp).sort()).toEqual([1, 2, 3, 4]);
     expect(r.body.mySeed).toBeNull();
     expect(r.body.me).toBeNull();
-    // the default board is Level; an unknown board is a validation error
-    expect((await raw(app, "GET", "/api/v1/top")).body.board).toBe("level");
-    expect((await raw(app, "GET", "/api/v1/top?board=nope")).status).toBe(400);
+    expect((await raw(app, "GET", "/api/v1/top/practice?lang=nope")).status).toBe(400);
   });
 
-  it("orders Speed by speed then accuracy and Accuracy by accuracy then speed, and shows the open keys", async () => {
-    const clock = start();
-    const app = makeApp(clock, { topCache: memoryCache() });
-    const w = (wpm: number, acc: number, open = 15) => ({ speed_wpm: wpm, speed_acc: acc, speed_open: open, speed_at: "2026-02-10T00:00:00.000Z", acc_acc: acc, acc_wpm: wpm, acc_open: open, acc_at: "2026-02-10T00:00:00.000Z" });
-    await account(1, w(60, 90));
-    await account(2, w(60, 97));
-    await account(3, w(45, 99, 17));
-    await account(4, w(80, 80, 20));
-    const speed = (await raw(app, "GET", "/api/v1/top?board=speed")).body.rows;
-    expect(speed.map((x: { wpm: number; accuracy: number }) => [x.wpm, x.accuracy])).toEqual([[80, 80], [60, 97], [60, 90], [45, 99]]);
-    expect(speed[0].open).toBe(20);
-    const acc = (await raw(app, "GET", "/api/v1/top?board=accuracy")).body.rows;
-    expect(acc.map((x: { wpm: number; accuracy: number }) => [x.wpm, x.accuracy])).toEqual([[45, 99], [60, 97], [60, 90], [80, 80]]);
+  it("numbers each order by itself; places by speed and accuracy need ten lessons", async () => {
+    const app = makeApp(start(), { topCache: memoryCache() });
+    const seedOf = async (id: string) => (await publicSeed(env as never, id))!;
+    const a = await seedOf(await account(1, { xp_total: 400, ms: 1000, wpm: 60, acc: 90 }));
+    const b = await seedOf(await account(2, { xp_total: 300, ms: 4000, wpm: 60, acc: 97 }));
+    const c = await seedOf(await account(3, { xp_total: 200, ms: 3000, wpm: 45, acc: 99 }));
+    const d = await seedOf(await account(4, { xp_total: 100, ms: 2000, wpm: 150, acc: 100, lessons: 9 }));
+    const body = (await raw(app, "GET", "/api/v1/top/practice")).body;
+    expect(listed(body, "xp")).toEqual([a, b, c, d]);
+    expect(listed(body, "time")).toEqual([b, c, d, a]);
+    expect(listed(body, "speed")).toEqual([b, a, c]);
+    expect(listed(body, "accuracy")).toEqual([c, b, a]);
   });
 
-  it("tells a typist how many on the Speed board of a layout are slower, and nobody without a history", async () => {
+  it("shows the leaders of every order, not only the first hundred by XP", async () => {
+    const app = makeApp(start(), { topCache: memoryCache() });
+    for (let i = 0; i < 101; i++) await account(i, { xp_total: 5000 + i });
+    const fast = await publicSeed(env as never, await account(500, { xp_total: 10, wpm: 120 }));
+    const body = (await raw(app, "GET", "/api/v1/top/practice")).body;
+    expect(listed(body, "speed")[0]).toBe(fast);
+    expect(listed(body, "xp")).toHaveLength(100);
+    expect(listed(body, "xp")).not.toContain(fast);
+  });
+
+  it("tells a typist how many on a layout are slower and the shares of people behind, and nobody without a history", async () => {
     const clock = start();
     const app = makeApp(clock, { topCache: memoryCache() });
-    for (let i = 1; i <= 3; i++) await account(i, { speed_wpm: 10 * i, speed_acc: 95, speed_open: 15, speed_at: "2026-02-10T00:00:00.000Z" });
+    for (let i = 1; i <= 19; i++) await account(i, { wpm: i, acc: 80 + i, ms: i * 1000 });
+    // too few lessons: not among the people compared with
+    await account(90, { wpm: 1, lessons: 9 });
     const at = "/api/v1/top/standing?lang=en";
     expect((await raw(app, "GET", at)).body).toBeNull();
-    const jar = new Jar();
-    jar.set("tg_guest", "d".repeat(64));
-    await seedLessons(12, "d".repeat(64), { start: clock.ms - 10_000_000 });
-    // the seeded lessons have facts but no state yet: the statistics build it
-    await raw(app, "GET", "/api/v1/stats?days=7&timezone=UTC", { jar });
-    const mine = (await env.DB.prepare("SELECT 12000.0 * chars_correct_total / active_ms_total AS wpm FROM owner_state").first<{ wpm: number }>())!.wpm;
-    expect((await raw(app, "GET", at, { jar })).body).toEqual({ faster: [10, 20, 30].filter((v) => v < mine).length });
-    expect((await raw(app, "GET", "/api/v1/top/standing?lang=zz", { jar })).status).toBe(400);
-  });
-
-  it("does not count the caller's own older speed among the slower typists", async () => {
-    const clock = start();
-    const app = makeApp(clock, { topCache: memoryCache() });
-    for (let i = 1; i <= 2; i++) await account(i, { speed_wpm: 10 * i, speed_acc: 95, speed_open: 15, speed_at: "2026-02-10T00:00:00.000Z" });
     const jar = await signInByEmail(app, clock, "ada@example.test");
-    const id = (await env.DB.prepare('SELECT id FROM "user" WHERE email = ?1').bind("ada@example.test").first<{ id: string }>())!.id;
-    await env.DB.prepare("INSERT OR REPLACE INTO leaderboard_lang(user_id, lang, seed, speed_wpm, speed_acc, speed_open, speed_at, hidden, updated_at) VALUES (?1, 'en', ?2, 15, 95, 15, 'x', 0, 'x')").bind(id, (await publicSeed(env as never, id))!).run();
-    const faster = async () => (await raw(app, "GET", "/api/v1/top/standing?lang=en", { jar })).body.faster;
-    expect(await faster()).toBe(1);
-    // faster than both now, while the kept speeds still hold the old 15
-    await env.DB.prepare("UPDATE leaderboard_lang SET speed_wpm = 40 WHERE user_id = ?1").bind(id).run();
-    expect(await faster()).toBe(2);
+    const id = await userIdOf("ada@example.test");
+    const seed = (await publicSeed(env as never, id))!;
+    await env.DB.prepare("INSERT OR IGNORE INTO owners(id, kind, created_at, last_seen_at) VALUES (?1, 'user', 't', 't')").bind(id).run();
+    await env.DB.prepare("INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at) VALUES (?1, ?2, 5, 't', 0, 't')").bind(id, seed).run();
+    await env.DB.batch(practice(id, seed, { xp: 5, lessons: 9, wpm: 10.5, acc: 85.5, ms: 15_500 }));
+    expect((await raw(app, "GET", at, { jar })).body).toBeNull();
+    await env.DB.batch(practice(id, seed, { xp: 5, wpm: 10.5, acc: 85.5, ms: 15_500 }));
+    // 19 others are too few for a share
+    expect((await raw(app, "GET", at, { jar })).body).toEqual({ faster: 10, percent: null });
+    await account(20, { wpm: 20, acc: 100, ms: 20_000 });
+    const fresh = makeApp(clock, { topCache: memoryCache() });
+    expect((await raw(fresh, "GET", at, { jar })).body).toEqual({ faster: 10, percent: { speed: 50, accuracy: 25, time: 75 } });
+    // faster than all now, while the kept figures still hold the own older ones: the own row is no other person
+    await env.DB.batch(practice(id, seed, { xp: 5, wpm: 90, acc: 85.5, ms: 15_500 }));
+    expect((await raw(fresh, "GET", at, { jar })).body).toMatchObject({ faster: 20, percent: { speed: 100 } });
+    expect((await raw(app, "GET", "/api/v1/top/standing?lang=zz", { jar })).status).toBe(400);
   });
 
   it("leaks no e-mail and no id, honours the country opt-out and shows no flag for an unknown country", async () => {
     const clock = start();
     const app = makeApp(clock, { topCache: memoryCache() });
     const ids = [await account(1, { xp_total: 400 }, { country: "DE" }), await account(2, { xp_total: 300 }, { country: "FR", show: 0 }), await account(3, { xp_total: 200 }, { country: null })];
-    const r = await raw(app, "GET", "/api/v1/top?board=level");
+    const r = await raw(app, "GET", "/api/v1/top/practice");
     const text = JSON.stringify(r.body);
     expect(text).not.toContain("@secret.example");
     for (const id of ids) expect(text).not.toContain(id);
-    expect(r.body.rows.map((x: { country: string | null }) => x.country)).toEqual(["DE", null, null]);
-    expect(Object.keys(r.body.rows[0]).sort()).toEqual(["accuracy", "at", "country", "demo", "guest", "hasAvatar", "langs", "level", "name", "open", "rank", "seed", "wpm", "xp"]);
+    expect([...r.body.rows].sort((a: any, b: any) => a.ranks.xp - b.ranks.xp).map((x: any) => x.country)).toEqual(["DE", null, null]);
+    expect(Object.keys(r.body.rows[0]).sort()).toEqual(["accuracy", "activeMs", "country", "demo", "guest", "hasAvatar", "langs", "lessons", "level", "name", "ranks", "seed", "totalXp", "wpm", "xp"]);
   });
 
-  it("reflects a country opt-out immediately for other visitors on all three boards", async () => {
+  it("reflects a country opt-out immediately for other visitors on both variants of the board", async () => {
     const clock = start();
     const app = makeApp(clock, { topCache: memoryCache() });
     const otherRegion = makeApp(clock, { topCache: memoryCache() });
@@ -432,21 +499,21 @@ describe("GET /api/v1/top", () => {
     const id = await userIdOf("privacy@example.test");
     const seed = (await publicSeed(env as never, id))!;
     await env.DB.prepare("INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at) VALUES (?1, ?2, 500, '2026-02-01', 0, 't')").bind(id, seed).run();
-    await env.DB.prepare("INSERT INTO leaderboard_lang(user_id, lang, seed, speed_wpm, speed_acc, speed_open, speed_at, acc_wpm, acc_acc, acc_open, acc_at, hidden, updated_at) VALUES (?1, 'en', ?2, 60, 98, 15, '2026-02-01', 60, 98, 15, '2026-02-01', 0, 't')").bind(id, seed).run();
-    for (const board of ["level", "speed", "accuracy"]) {
-      const response = await raw(app, "GET", `/api/v1/top?board=${board}`);
+await env.DB.batch(practice(id, seed, { xp: 500 }));
+    for (const query of ["", "?lang=en"]) {
+      const response = await raw(app, "GET", `/api/v1/top/practice${query}`);
       expect(response.body.rows[0].country).toBe("AU");
       expect(response.res.headers.get("Cache-Control")).toBe("no-store");
-      expect((await raw(otherRegion, "GET", `/api/v1/top?board=${board}`)).body.rows[0].country).toBe("AU");
+      expect((await raw(otherRegion, "GET", `/api/v1/top/practice${query}`)).body.rows[0].country).toBe("AU");
     }
     expect((await raw(app, "PUT", "/api/v1/profile/privacy", { jar, body: { showCountry: false } })).status).toBe(200);
-    for (const board of ["level", "speed", "accuracy"]) {
-      expect((await raw(app, "GET", `/api/v1/top?board=${board}`)).body.rows[0].country).toBeNull();
-      expect((await raw(app, "GET", `/api/v1/top?board=${board}`, { jar })).body.rows[0].country).toBeNull();
-      expect((await raw(otherRegion, "GET", `/api/v1/top?board=${board}`)).body.rows[0].country).toBeNull();
+    for (const query of ["", "?lang=en"]) {
+      expect((await raw(app, "GET", `/api/v1/top/practice${query}`)).body.rows[0].country).toBeNull();
+      expect((await raw(app, "GET", `/api/v1/top/practice${query}`, { jar })).body.rows[0].country).toBeNull();
+      expect((await raw(otherRegion, "GET", `/api/v1/top/practice${query}`)).body.rows[0].country).toBeNull();
     }
     expect((await raw(app, "PUT", "/api/v1/profile/privacy", { jar, body: { showCountry: true } })).status).toBe(200);
-    expect((await raw(app, "GET", "/api/v1/top?board=level")).body.rows[0].country).toBe("AU");
+    expect((await raw(app, "GET", "/api/v1/top/practice")).body.rows[0].country).toBe("AU");
   });
 
   it("shows a renamed account immediately to other visitors", async () => {
@@ -459,15 +526,16 @@ describe("GET /api/v1/top", () => {
     const id = await userIdOf("rename@example.test");
     const seed = (await publicSeed(env as never, id))!;
     await env.DB.prepare("INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at) VALUES (?1, ?2, 500, '2026-02-01T00:00:00.000Z', 0, 't')").bind(id, seed).run();
-    const before = await raw(app, "GET", "/api/v1/top?board=level");
+    await env.DB.batch(practice(id, seed, { xp: 500 }));
+    const before = await raw(app, "GET", "/api/v1/top/practice");
     expect(before.body.rows[0].name).not.toBe("New Name");
-    await raw(otherRegion, "GET", "/api/v1/top?board=level");
-    await raw(app, "GET", "/api/v1/top?board=level");
+    await raw(otherRegion, "GET", "/api/v1/top/practice");
+    await raw(app, "GET", "/api/v1/top/practice");
     expect(cacheA.puts).toBe(1);
     expect(cacheB.puts).toBe(1);
     expect((await raw(app, "PUT", "/api/v1/profile", { jar, body: { name: "New Name" } })).status).toBe(200);
-    expect((await raw(app, "GET", "/api/v1/top?board=level")).body.rows[0].name).toBe("New Name");
-    expect((await raw(otherRegion, "GET", "/api/v1/top?board=level")).body.rows[0].name).toBe("New Name");
+    expect((await raw(app, "GET", "/api/v1/top/practice")).body.rows[0].name).toBe("New Name");
+    expect((await raw(otherRegion, "GET", "/api/v1/top/practice")).body.rows[0].name).toBe("New Name");
     expect(cacheA.puts).toBe(2);
     expect(cacheB.puts).toBe(2);
   });
@@ -481,12 +549,12 @@ describe("GET /api/v1/top", () => {
     };
     const app = makeApp(clock, { topCache: cache });
     const id = await account(1, { xp_total: 400 });
-    expect((await raw(app, "GET", "/api/v1/top?board=level")).body.rows[0].xp).toBe(400);
-    await env.DB.prepare("UPDATE leaderboard SET xp_total = 700 WHERE user_id = ?1").bind(id).run();
+    expect((await raw(app, "GET", "/api/v1/top/practice")).body.rows[0].xp).toBe(400);
+    await env.DB.prepare("UPDATE leaderboard_practice SET xp = 700 WHERE user_id = ?1").bind(id).run();
     clock.ms += (TOP_CACHE_SECONDS - 1) * 1000;
-    expect((await raw(app, "GET", "/api/v1/top?board=level")).body.rows[0].xp).toBe(400);
+    expect((await raw(app, "GET", "/api/v1/top/practice")).body.rows[0].xp).toBe(400);
     clock.ms += 1000;
-    expect((await raw(app, "GET", "/api/v1/top?board=level")).body.rows[0].xp).toBe(700);
+    expect((await raw(app, "GET", "/api/v1/top/practice")).body.rows[0].xp).toBe(700);
   });
 
   it("invalidates across caches for country changes and account deletion, but not unchanged profiles", async () => {
@@ -496,23 +564,23 @@ describe("GET /api/v1/top", () => {
     const appA = makeApp(clock, { topCache: cacheA });
     const appB = makeApp(clock, { topCache: cacheB });
     const id = await account(1, { xp_total: 400 }, { country: "AU" });
-    await raw(appA, "GET", "/api/v1/top?board=level");
-    await raw(appB, "GET", "/api/v1/top?board=level");
+    await raw(appA, "GET", "/api/v1/top/practice");
+    await raw(appB, "GET", "/api/v1/top/practice");
     await env.DB.prepare("UPDATE user_profile SET country = 'AU' WHERE user_id = ?1").bind(id).run();
-    await raw(appA, "GET", "/api/v1/top?board=level");
+    await raw(appA, "GET", "/api/v1/top/practice");
     expect(cacheA.puts).toBe(1);
     await env.DB.prepare("UPDATE user_profile SET country = 'FR' WHERE user_id = ?1").bind(id).run();
-    expect((await raw(appA, "GET", "/api/v1/top?board=level")).body.rows[0].country).toBe("FR");
-    expect((await raw(appB, "GET", "/api/v1/top?board=level")).body.rows[0].country).toBe("FR");
+    expect((await raw(appA, "GET", "/api/v1/top/practice")).body.rows[0].country).toBe("FR");
+    expect((await raw(appB, "GET", "/api/v1/top/practice")).body.rows[0].country).toBe("FR");
     await env.DB.prepare('DELETE FROM "user" WHERE id = ?1').bind(id).run();
-    expect((await raw(appA, "GET", "/api/v1/top?board=level")).body.rows).toHaveLength(0);
-    expect((await raw(appB, "GET", "/api/v1/top?board=level")).body.rows).toHaveLength(0);
+    expect((await raw(appA, "GET", "/api/v1/top/practice")).body.rows).toHaveLength(0);
+    expect((await raw(appB, "GET", "/api/v1/top/practice")).body.rows).toHaveLength(0);
   });
 
   it("does not invalidate cached boards for a profile without a leaderboard row", async () => {
     const app = makeApp(start(), { topCache: memoryCache() });
     await account(1, { xp_total: 400 });
-    await raw(app, "GET", "/api/v1/top?board=level");
+    await raw(app, "GET", "/api/v1/top/practice");
     const epoch = async () => (await env.DB.prepare("SELECT epoch FROM top_cache_epoch WHERE id = 1").first<{ epoch: number }>())!.epoch;
     const before = await epoch();
     await env.DB.prepare('INSERT INTO "user"(id, name, email, emailVerified, createdAt, updatedAt) VALUES (?1, ?2, ?3, 1, ?4, ?4)').bind("new-user", "New User", "new-user@example.test", "2026-01-01").run();
@@ -525,9 +593,9 @@ describe("GET /api/v1/top", () => {
   it("invalidates the cached board when a leaderboard row is deleted before its profile", async () => {
     const app = makeApp(start(), { topCache: memoryCache() });
     const id = await account(1, { xp_total: 400 }, { country: "AU" });
-    expect((await raw(app, "GET", "/api/v1/top?board=level")).body.rows).toHaveLength(1);
+    expect((await raw(app, "GET", "/api/v1/top/practice")).body.rows).toHaveLength(1);
     await env.DB.prepare("DELETE FROM leaderboard WHERE user_id = ?1").bind(id).run();
-    expect((await raw(app, "GET", "/api/v1/top?board=level")).body.rows).toHaveLength(0);
+    expect((await raw(app, "GET", "/api/v1/top/practice")).body.rows).toHaveLength(0);
   });
 
   it("rolls back the cache epoch when a profile transaction fails", async () => {
@@ -542,7 +610,7 @@ describe("GET /api/v1/top", () => {
     expect((await env.DB.prepare("SELECT show_country FROM user_profile WHERE user_id = ?1").bind(id).first<{ show_country: number }>())!.show_country).toBe(1);
   });
 
-  it("gives a signed-in caller outside the top its own row and the entry requirement (no rank), and highlights it by seed when inside", async () => {
+  it("gives a signed-in caller outside the top its own row with its real places, and highlights it by seed when inside", async () => {
     const clock = start();
     const app = makeApp(clock, { topCache: memoryCache(), ...BIG });
     const jar = await signInByEmail(app, clock, "ada@example.test");
@@ -553,29 +621,31 @@ describe("GET /api/v1/top", () => {
       const seed = (await publicSeed(env as never, id))!;
       rows.push(env.DB.prepare('INSERT INTO "user"(id, name, email, emailVerified, createdAt, updatedAt) VALUES (?1, ?2, ?3, 1, ?4, ?4)').bind(id, `Bulk ${i}`, `${id}@secret.example`, "2026-01-01T00:00:00.000Z"));
       rows.push(env.DB.prepare("INSERT INTO owners(id, kind, created_at, last_seen_at) VALUES (?1, 'user', ?2, ?2)").bind(id, "2026-01-01T00:00:00.000Z"));
-      rows.push(env.DB.prepare("INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at) VALUES (?1, ?2, ?3, '2026-02-01T00:00:00.000Z', 0, 't')").bind(id, seed, 100000 - i));
+      rows.push(env.DB.prepare("INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at) VALUES (?1, ?2, ?3, '2026-02-01T00:00:00.000Z', 0, 't')").bind(id, seed, 100000 - i), ...practice(id, seed, { xp: 100000 - i, wpm: 200 - i, acc: 99, ms: 1_000_000 - i }));
     }
     await env.DB.batch(rows);
     await env.DB.prepare("INSERT INTO owners(id, kind, created_at, last_seen_at) VALUES (?1, 'user', 't', 't') ON CONFLICT(id) DO NOTHING").bind(me).run();
     await env.DB.prepare("INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at) VALUES (?1, ?2, 5, '2026-02-01T00:00:00.000Z', 0, 't')").bind(me, (await publicSeed(env as never, me))!).run();
-    const r = await raw(app, "GET", "/api/v1/top?board=level", { jar });
-    expect(r.body.rows).toHaveLength(100);
-    expect(r.body.me.row.rank).toBe(0);
-    expect(r.body.me.row.xp).toBe(5);
-    // the figure of the 100th row (XP 100000 - 99)
-    expect(r.body.me.entryRequirement).toBe(99901);
-    expect(r.body.me).not.toHaveProperty("rankCapped");
-    TopResponseSchema.parse(r.body);
-    expect(r.body.mySeed).toBe(await publicSeed(env as never, me));
-    // inside the top: no extra row, the seed finds it
-    await env.DB.prepare("UPDATE leaderboard SET xp_total = 999999 WHERE user_id = ?1").bind(me).run();
-    const cacheless = makeApp(clock, { topCache: memoryCache() });
-    const r2 = await raw(cacheless, "GET", "/api/v1/top?board=level", { jar });
+    const mine = (await publicSeed(env as never, me))!;
+    // third by speed, last by the rest
+    await env.DB.batch(practice(me, mine, { xp: 5, wpm: 198.5, acc: 50, ms: 1 }));
+    // cold, then from the cache
+    for (let i = 0; i < 2; i++) {
+      const r = await raw(app, "GET", "/api/v1/top/practice", { jar });
+      PracticeBoardSchema.parse(r.body);
+      expect(listed(r.body, "xp")).toHaveLength(100);
+      expect(listed(r.body, "speed")[2]).toBe(mine);
+      expect(r.body.me).toMatchObject({ xp: 5, seed: mine, ranks: { xp: 106, time: 106, speed: 3, accuracy: 106 } });
+      expect(r.body.mySeed).toBe(mine);
+    }
+    // inside the top in every order: no extra row, the seed finds it
+    await env.DB.batch(practice(me, mine, { xp: 999999, wpm: 300, acc: 100, ms: 2_000_000 }));
+    const r2 = await raw(makeApp(clock, { topCache: memoryCache() }), "GET", "/api/v1/top/practice", { jar });
     expect(r2.body.me).toBeNull();
-    expect(r2.body.rows[0].seed).toBe(r2.body.mySeed);
+    expect(listed(r2.body, "xp")[0]).toBe(r2.body.mySeed);
     // hidden rows have no own row either
-    await env.DB.prepare("UPDATE leaderboard SET xp_total = 1, hidden = 1 WHERE user_id = ?1").bind(me).run();
-    const r3 = await raw(makeApp(clock, { topCache: memoryCache() }), "GET", "/api/v1/top?board=level", { jar });
+    await env.DB.batch(practice(me, mine, { xp: 1, hidden: 1 }));
+    const r3 = await raw(makeApp(clock, { topCache: memoryCache() }), "GET", "/api/v1/top/practice", { jar });
     expect(r3.body.me).toBeNull();
   });
 
@@ -588,18 +658,19 @@ describe("GET /api/v1/top", () => {
     for (let i = 0; i < 110; i++) await account(i, { xp_total: 1000 + i });
     await env.DB.prepare("INSERT INTO owners(id, kind, created_at, last_seen_at) VALUES (?1, 'user', 't', 't') ON CONFLICT(id) DO NOTHING").bind(me).run();
     await env.DB.prepare("INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at) VALUES (?1, ?2, 5, '2026-02-01T00:00:00.000Z', 0, 't')").bind(me, (await publicSeed(env as never, me))!).run();
+    await env.DB.batch(practice(me, (await publicSeed(env as never, me))!, { xp: 5 }));
     const vars = { LOG_DB_META: "1" };
-    const cold = await raw(app, "GET", "/api/v1/top?board=level", { jar, vars });
-    expect(cold.body.me.row.xp).toBe(5);
+    const cold = await raw(app, "GET", "/api/v1/top/practice", { jar, vars });
+    expect(cold.body.me.xp).toBe(5);
     const coldRows = /read=(\d+);written=(\d+);queries=(\d+)/.exec(cold.res.headers.get("X-Db-Rows") ?? "")!;
-    // one batch; D1 counts the index entry, the leaderboard row and the user row of each of the 100 rows (+ the profile row), and the caller's own row
+    // two round trips: four index walks of 100, the rows of the people in them, and the people ahead of the caller in four orders
     expect(Number(coldRows[3])).toBe(2);
-    expect(Number(coldRows[1])).toBeLessThanOrEqual(3 * 100 + 10);
-    const warm = await raw(app, "GET", "/api/v1/top?board=level", { jar, vars });
+    expect(Number(coldRows[1])).toBeLessThanOrEqual(2000);
+    const warm = await raw(app, "GET", "/api/v1/top/practice", { jar, vars });
     const warmRows = /read=(\d+);written=(\d+);queries=(\d+)/.exec(warm.res.headers.get("X-Db-Rows") ?? "")!;
     expect(Number(warmRows[3])).toBe(2);
-    expect(Number(warmRows[1])).toBeLessThanOrEqual(5);
-    expect(warm.body.me.entryRequirement).toBe(cold.body.me.entryRequirement);
+    expect(Number(warmRows[1])).toBeLessThanOrEqual(4 * 111 + 10);
+    expect(warm.body.me).toEqual(cold.body.me);
   });
 });
 
@@ -610,7 +681,7 @@ describe("GET /api/v1/top/profile", () => {
     const gjar = new Jar();
     const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar: gjar, body: {} })).body;
     expect((await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar: gjar, body: typed(clock, plan, 200) })).status).toBe(200);
-    const seed = (await raw(app, "GET", "/api/v1/top?board=level", { jar: gjar })).body.mySeed;
+    const seed = (await raw(app, "GET", "/api/v1/top/practice", { jar: gjar })).body.mySeed;
     expect(seed).toMatch(/^g[0-9a-f]{24}$/);
     // anyone may open it, a visitor without any cookie as well
     const card = await raw(app, "GET", `/api/v1/top/profile?seed=${seed}`);
@@ -645,7 +716,7 @@ describe("GET /api/v1/top/profile during a rebuild", () => {
     jar.set("tg_guest", cookie);
     const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
     expect((await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: typed(clock, plan, 200) })).status).toBe(200);
-    const seed = (await raw(app, "GET", "/api/v1/top?board=level", { jar })).body.mySeed;
+    const seed = (await raw(app, "GET", "/api/v1/top/practice", { jar })).body.mySeed;
     const owner = (await sha256Hex(cookie)).slice(0, 32);
     const endpoint = `/api/v1/top/profile?seed=${seed}`;
     // active days: the distinct calendar days of the completed lessons (the seeded ones, and today's lesson played through the API)
@@ -654,7 +725,12 @@ describe("GET /api/v1/top/profile during a rebuild", () => {
     expect(days.size).toBeGreaterThan(10);
     const before = TopProfileSchema.parse((await raw(app, "GET", endpoint)).body);
     expect(before).toMatchObject({ completed: 35, attempts: 35, activeDays: days.size });
+    // less than 30 lessons in the last week: the latest 30 are drawn
     expect(before.keyProgress).toHaveLength(30);
+    // the current speed and the open keys are the ones the person sees in Statistics
+    const own = (await raw(app, "GET", "/api/v1/stats?timezone=UTC", { jar })).body.summary.keyBuilder;
+    expect(before).toMatchObject({ currentCpm: own.currentCpm, openKeys: own.openKeys });
+    expect(before.currentCpm).not.toBe(125);
 
     expect((await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).status).toBe(201);
     await env.DB.prepare("UPDATE owner_state SET interrupted = 8 WHERE owner_id = ?1").bind(owner).run();
@@ -705,7 +781,8 @@ describe("Top and country settings", () => {
     expect((await raw(app, "PUT", "/api/v1/profile/privacy", { jar, body: { showCountry: "no" } })).status).toBe(400);
     await env.DB.prepare("INSERT INTO owners(id, kind, created_at, last_seen_at) VALUES (?1, 'user', 't', 't') ON CONFLICT(id) DO NOTHING").bind(u).run();
     await env.DB.prepare("INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at) VALUES (?1, ?2, 50, 't', 0, 't')").bind(u, (await publicSeed(env as never, u))!).run();
-    expect((await raw(app, "GET", "/api/v1/top?board=level")).body.rows[0].country).toBeNull();
+    await env.DB.batch(practice(u, (await publicSeed(env as never, u))!, { xp: 50 }));
+    expect((await raw(app, "GET", "/api/v1/top/practice")).body.rows[0].country).toBeNull();
     // the same hide survives the next sign-in (only the country is replaced)
     await signInByEmail(app, clock, "ada@example.test", new Jar(), { cf: { country: "FR" } });
     expect((await raw(app, "GET", "/api/v1/me", { jar })).body.user).toMatchObject({ country: "FR", showCountry: false });
@@ -723,20 +800,160 @@ describe("Top and country settings", () => {
 
 describe("query plans of the boards", () => {
   const plan = async (sql: string, ...params: unknown[]): Promise<string[]> => (await env.DB.prepare(`EXPLAIN QUERY PLAN ${sql}`).bind(...params).all<{ detail: string }>()).results.map((x) => x.detail);
-  const boards = [
-    ["level", "leaderboard_level"],
-    ["speed", "leaderboard_lang_speed"],
-    ["accuracy", "leaderboard_lang_accuracy"],
-  ] as const;
+  // the lists of at most 100 ids are sorted to be put together; no list itself may need a sort
+  const sortedLists = (lines: string[]) => lines.filter((l, i) => /TEMP B-TREE/.test(l) && !(lines[i - 1] ?? "").startsWith("SCAN (subquery"));
 
-  it("walk the index of their board with no temp b-tree and no table scan", async () => {
-    for (const [board, index] of boards) {
-      const lines = await plan(topSql(board), 100);
-      expect(lines.join("\n"), `${board} top`).toContain(`USING INDEX ${index}`);
-      expect(lines.filter((l) => /TEMP B-TREE/.test(l) || /^SCAN leaderboard\b(?! USING)/.test(l)), `${board} top`).toEqual([]);
-      const own = await plan(ownRowSql(board), "u");
-      expect(own.filter((l) => /TEMP B-TREE/.test(l)), `${board} own`).toEqual([]);
-      expect(own.filter((l) => /^SCAN leaderboard(?! USING)/.test(l)), `${board} own`).toEqual([]);
+  it("walk the index of each order, and count the people ahead inside its range", async () => {
+    const scan = /^SCAN leaderboard\w*\b(?! USING)/;
+    for (const hideGuests of [false, true]) {
+      const lines = await plan(practiceSql(hideGuests), "", 100);
+      for (const order of PRACTICE_ORDERS) {
+        expect(lines.join("\n"), order).toMatch(new RegExp(`INDEX leaderboard_practice_${order} \\(lang=\\?`));
+        const ahead = await plan(practiceAheadSql(order, hideGuests), "", 1, ...(order === "time" ? [] : [1]), "x");
+        expect(ahead.join("\n"), order).toMatch(new RegExp(`COVERING INDEX leaderboard_practice_${order} \\(lang=\\? AND \\w+>\\?\\)`));
+      }
+      expect([...lines.filter((l) => scan.test(l)), ...sortedLists(lines)]).toEqual([]);
+    }
+    for (const byLayout of [false, true]) {
+      const index = byLayout ? "leaderboard_tests_layout (lang=? AND kind=? AND has_extra=?" : "leaderboard_tests_rank (kind=? AND has_extra=?";
+      const lines = await plan(testBoardSql(byLayout), 100, ...(byLayout ? ["en"] : []));
+      expect(lines.filter((l) => l.includes(index))).toHaveLength(4);
+      // the averages alone read the whole board, once per filter
+      expect(lines.filter((l) => /^(SCAN|SEARCH) leaderboard_tests/.test(l) && !l.includes(index)).length).toBeLessThanOrEqual(3);
+      for (const kind of TEST_KINDS) for (const filter of TEST_FILTERS) {
+        expect((await plan(testAheadSql(kind, filter, byLayout), 1, 1, "x", ...(byLayout ? ["en"] : []))).join("\n")).toContain(`${index} AND wpm>?`);
+      }
+    }
+  });
+});
+
+describe("the activity of the site", () => {
+  it("is offered and given to administrators alone: not to guests, accounts or moderators, nor after a sign-out", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const access = async (jar?: Jar) => [(await raw(app, "GET", "/api/v1/admin/activity-access", { jar })).body.admin, (await raw(app, "GET", "/api/v1/admin/activity", { jar })).status];
+    const jar = await signInByEmail(app, clock, "ada@example.test");
+    const id = await userIdOf("ada@example.test");
+    expect(await access()).toEqual([false, 404]);
+    expect(await access(new Jar())).toEqual([false, 404]);
+    expect(await access(jar)).toEqual([false, 404]);
+    await env.DB.prepare("INSERT INTO user_roles(user_id, role) VALUES (?1, 'moderator')").bind(id).run();
+    expect(await access(jar)).toEqual([false, 404]);
+    await env.DB.prepare("UPDATE user_roles SET role = 'admin' WHERE user_id = ?1").bind(id).run();
+    expect(await access(jar)).toEqual([true, 200]);
+    await raw(app, "POST", "/api/auth/sign-out", { jar, body: {} });
+    expect(await access(jar)).toEqual([false, 404]);
+  });
+});
+
+describe("migration 0070", () => {
+  it("puts people with a state still being rebuilt on the Practice board, from their lessons", async () => {
+    await resetDb("0070");
+    const clock = start();
+    const cookie = await seedLessons(12, "f".repeat(64), { start: clock.ms - 10_000_000 });
+    const id = (await sha256Hex(cookie)).slice(0, 32);
+    const seed = "g" + "f".repeat(24);
+    const xp = (await env.DB.prepare("SELECT SUM(amount) AS n FROM xp_events").first<{ n: number }>())!.n;
+    await env.DB.prepare("INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at) VALUES (?1, ?2, ?3, 't', 0, 't')").bind(id, seed, xp).run();
+    expect(await count("leaderboard_practice")).toBe(0);
+    await applyRest();
+    const rows = (await env.DB.prepare("SELECT lang, xp, lessons, wpm FROM leaderboard_practice ORDER BY lang").all<{ lang: string; xp: number; lessons: number; wpm: number }>()).results;
+    expect(rows).toEqual(["", "en"].map((lang) => ({ lang, xp, lessons: 12, wpm: rows[0]!.wpm })));
+    const jar = new Jar();
+    jar.set("tg_guest", cookie);
+    const body = (await raw(makeApp(clock, { topCache: memoryCache() }), "GET", "/api/v1/top/practice", { jar })).body;
+    expect(body.mySeed).toBe(seed);
+    expect(body.rows[0].ranks).toEqual({ xp: 1, time: 1, speed: 1, accuracy: 1 });
+    // the rebuild gives the same figures
+    await raw(makeApp(clock, BIG), "GET", "/api/v1/stats?timezone=UTC", { jar });
+    const after = (await env.DB.prepare("SELECT lang, xp, lessons, wpm FROM leaderboard_practice ORDER BY lang").all()).results;
+    expect(after).toEqual(rows);
+  });
+});
+
+describe("GET /api/v1/top/test", () => {
+  const cell = (id: string, seed: string, lang: string, kind: string, extra: number, wpm: number, acc = 95, tests = 1) =>
+    env.DB.prepare("INSERT INTO leaderboard_tests(user_id, lang, kind, has_extra, seed, wpm, acc, at, tests) VALUES (?1,?2,?3,?4,?5,?6,?7,'t',?8)").bind(id, lang, kind, extra, seed, wpm, acc, tests);
+
+  it("puts words and books of a person and layout in one row, with places for each kind and group of texts", async () => {
+    const app = makeApp(start(), { topCache: memoryCache() });
+    const ids = [await account(1), await account(2), await account(3, { hidden: 1 })];
+    const seeds = await Promise.all(ids.map(async (id) => (await publicSeed(env as never, id))!));
+    await env.DB.batch([
+      cell(ids[0]!, seeds[0]!, "en", "words", 0, 50), cell(ids[0]!, seeds[0]!, "en", "words", 1, 40), cell(ids[0]!, seeds[0]!, "en", "books", 1, 30),
+      cell(ids[0]!, seeds[0]!, "ru", "words", 0, 20),
+      cell(ids[1]!, seeds[1]!, "en", "words", 1, 45),
+      cell(ids[2]!, seeds[2]!, "en", "words", 0, 99),
+    ]);
+    const body = TestBoardSchema.parse((await raw(app, "GET", "/api/v1/top/test")).body);
+    const row = (seed: string, lang: string) => body.rows.find((r) => r.seed === seed && r.langs[0] === lang)!;
+    expect(body.rows).toHaveLength(3);
+    expect(row(seeds[0]!, "en")).toMatchObject({ level: expect.any(Number), tests: { words: { plain: { wpm: 50, accuracy: 95, tests: 1 }, extra: { wpm: 40 } }, books: { plain: null, extra: { wpm: 30 } } } });
+    expect(row(seeds[0]!, "en").ranks).toEqual({ "words-all": 1, "words-plain": 1, "words-extra": 2, "books-all": 1, "books-extra": 1, "average-all": 2, "average-plain": 1, "average-extra": 2 });
+    expect(row(seeds[1]!, "en").ranks).toEqual({ "words-all": 2, "words-extra": 1, "average-all": 1, "average-extra": 1 });
+    expect(row(seeds[0]!, "ru").ranks).toEqual({ "words-all": 3, "words-plain": 2, "average-all": 3, "average-plain": 2 });
+    const ru = (await raw(app, "GET", "/api/v1/top/test?lang=ru")).body;
+    expect(ru.rows).toHaveLength(1);
+    expect(ru.rows[0].ranks).toEqual({ "words-all": 1, "words-plain": 1, "average-all": 1, "average-plain": 1 });
+    // a Worker that does not know the table deletes the owner alone: the rows go with it
+    await env.DB.prepare("DELETE FROM owners WHERE id = ?1").bind(ids[1]).run();
+    expect(await count("leaderboard_tests")).toBe(5);
+  });
+
+  it("weighs the best words and the best books by the number of tests, in the list and in the own place", async () => {
+    const clock = start();
+    const app = makeApp(clock, { topCache: memoryCache() });
+    const jar = await signInByEmail(app, clock, "ada@example.test");
+    const me = await userIdOf("ada@example.test");
+    const mine = (await publicSeed(env as never, me))!;
+    const other = await account(1);
+    const seed = (await publicSeed(env as never, other))!;
+    // other: (100 x 1 + 50 x 9) / 10 = 55; me: (80 x 1 + 50 x 1) / 2 = 65
+    await env.DB.batch([cell(other, seed, "en", "words", 0, 100, 95, 1), cell(other, seed, "en", "books", 1, 50, 95, 9), cell(me, mine, "en", "words", 0, 80), cell(me, mine, "en", "books", 1, 50)]);
+    const place = async (a: App) => TestBoardSchema.parse((await raw(a, "GET", "/api/v1/top/test", { jar })).body).rows.find((r) => r.seed === mine)!.ranks;
+    expect(await place(app)).toMatchObject({ "average-all": 1, "words-all": 2 });
+    // a hundred others at 60 push the other one out of the list; it is 102nd by the same count
+    const cells: D1PreparedStatement[] = [];
+    for (let i = 2; i < 102; i++) { const id = await account(i); cells.push(cell(id, (await publicSeed(env as never, id))!, "en", "words", 0, 90)); }
+    await env.DB.batch(cells);
+    await env.DB.prepare("UPDATE leaderboard_tests SET tests = 9 WHERE user_id = ?1 AND kind = 'books'").bind(me).run();
+    const body = TestBoardSchema.parse((await raw(makeApp(clock, { topCache: memoryCache() }), "GET", "/api/v1/top/test", { jar })).body);
+    // (80 + 450) / 10 = 53 is behind the hundred and the other's 55
+    expect(body.me[0]!.ranks["average-all"]).toBe(102);
+  });
+
+  it("finds the leader by the average who is among the first of neither kind", async () => {
+    const app = makeApp(start(), { topCache: memoryCache() });
+    const cells: D1PreparedStatement[] = [];
+    for (let i = 0; i < 202; i++) {
+      const id = await account(i);
+      const seed = (await publicSeed(env as never, id))!;
+      cells.push(cell(id, seed, "en", "words", 0, i % 2 ? 100 : 10), cell(id, seed, "en", "books", 1, i % 2 ? 10 : 100));
+    }
+    const both = await account(900);
+    const seed = (await publicSeed(env as never, both))!;
+    await env.DB.batch([...cells, cell(both, seed, "en", "words", 0, 90), cell(both, seed, "en", "books", 1, 80)]);
+    const row = TestBoardSchema.parse((await raw(app, "GET", "/api/v1/top/test")).body).rows.find((r) => r.seed === seed);
+    expect(row!.ranks).toEqual({ "average-all": 1 });
+  });
+
+  it("gives an account outside the first hundred its own row with its real place", async () => {
+    const clock = start();
+    const app = makeApp(clock, { topCache: memoryCache() });
+    const jar = await signInByEmail(app, clock, "ada@example.test");
+    const me = await userIdOf("ada@example.test");
+    for (let i = 0; i < 102; i++) {
+      const id = await account(i);
+      const seed = (await publicSeed(env as never, id))!;
+      // ten of them have both groups: one place all the same
+      await env.DB.batch([cell(id, seed, "en", "words", 0, 60 + i), ...(i < 10 ? [cell(id, seed, "en", "words", 1, 60 + i)] : [])]);
+    }
+    await env.DB.batch([cell(me, (await publicSeed(env as never, me))!, "en", "words", 0, 20), cell(me, (await publicSeed(env as never, me))!, "ru", "words", 1, 25)]);
+    for (let i = 0; i < 2; i++) {
+      const body = TestBoardSchema.parse((await raw(app, "GET", "/api/v1/top/test", { jar })).body);
+      expect(body.rows.filter((r) => r.ranks["words-all"])).toHaveLength(100);
+      // the best of the two layouts has the place over all texts
+      expect(body.me.map((r) => [r.langs[0], r.ranks])).toEqual(expect.arrayContaining([["en", { "words-plain": 103, "average-plain": 103 }], ["ru", { "words-all": 103, "average-all": 103 }]]));
     }
   });
 });

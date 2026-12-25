@@ -4,6 +4,7 @@ import { chunkOf, communityBuilding, type Runs, type SharedBuilding } from "@typ
 // the monuments' data stays out of the web bundle: a subpath of its own
 import { KEPT_BUILDS, WONDER_PARTS, monument, monumentCells, monumentFootprint, monumentOpening, monumentPrice, MONUMENTS } from "@typeguru/core/community";
 import { readBatch } from "./owner.js";
+import { n, type Row } from "./routes/rows.js";
 import type { Store } from "./store.js";
 import { ideasOf } from "./worldCommunityIdeas.js";
 import type { AppEnv } from "./types.js";
@@ -17,7 +18,6 @@ import type { AppEnv } from "./types.js";
 /** a run takes at most this many queued lessons and places at most this many blocks (the rest waits for the next minute) */
 const COMMUNITY_LIMITS = { lessonsPerRun: 400, blocksPerRun: 1500 } as const;
 
-const n = (v: unknown): number => Number(v ?? 0);
 /** columns per statement when a design's columns are reserved */
 const RESERVE_CHUNK = 2000;
 
@@ -89,14 +89,9 @@ interface CommunityRun {
   finished?: string;
 }
 
-/**
- * One queue run. Starts the next monument when none is being built (only one whose design is approved: core `ready`), then places the
- * blocks the queued characters pay for. `ready` can be widened by tests.
- */
-export async function runCommunity(s: Store, now: Date, ready: (slug: string) => boolean = (slug) => monument(slug)?.ready === true): Promise<CommunityRun> {
-  const out: CommunityRun = { placed: 0, lessons: 0 };
-  const rows = (await s.prepare("SELECT slug, ord, total, price, placed, run, reserved_at, started_at, finished_at FROM community_builds ORDER BY ord").all<Record<string, unknown>>()).results;
-  // every approved design reserves the columns it stands on, and only those (the rest of its rectangle opens): all in the first run
+/** every approved design reserves the columns it stands on, and only those (the rest of its rectangle opens): all in the first run. Returns their slugs. */
+async function reserveDesigns(s: Store, rows: Row[], ready: (slug: string) => boolean, now: Date): Promise<string[]> {
+  const reserved: string[] = [];
   for (const unreserved of rows.filter((r) => r.reserved_at == null && r.finished_at == null && ready(String(r.slug)) && monumentCells(String(r.slug)).length > 0)) {
     const slug = String(unreserved.slug);
     const columns = monumentFootprint(slug);
@@ -112,29 +107,74 @@ export async function runCommunity(s: Store, now: Date, ready: (slug: string) =>
     reserve.push(s.prepare("UPDATE community_builds SET reserved_at = ?2 WHERE slug = ?1 AND reserved_at IS NULL", slug, now.toISOString()));
     await s.batch(reserve);
     unreserved.reserved_at = now.toISOString();
-    out.reserved = [...(out.reserved ?? []), slug];
+    reserved.push(slug);
   }
-  let current = rows.find((r) => r.started_at != null && r.finished_at == null);
+  return reserved;
+}
+
+/** starts the next monument of the campaign, when its design is approved and reserved; null when nothing can start */
+async function startNext(s: Store, rows: Row[], ready: (slug: string) => boolean, now: Date): Promise<Row | null> {
+  const next = rows.find((r) => r.started_at == null);
+  const def = next ? monument(String(next.slug)) : undefined;
+  if (!next) {
+    // the campaign is over: lessons no longer queue; the few queued just before the last block are dropped
+    await s.prepare("DELETE FROM community_queue").run();
+    return null;
+  }
+  if (!def || !ready(def.slug) || next.reserved_at == null) return null;
+  const total = monumentCells(def.slug).length;
+  if (total === 0) return null;
+  const price = monumentPrice(def, total);
+  const iso = now.toISOString();
+  await s.batch([
+    s.prepare("UPDATE community_builds SET run = ?2 WHERE slug = ?1", def.slug, n(next.run) + 1),
+    s.prepare("UPDATE community_builds SET total = ?2, price = ?3, started_at = ?4 WHERE slug = ?1 AND started_at IS NULL", def.slug, total, price, iso),
+    s.prepare("UPDATE world_meta SET community = ?1 WHERE id = 1", def.slug),
+  ]);
+  return { ...next, total, price, placed: 0, run: n(next.run) + 1, started_at: iso };
+}
+
+/** what the queued lessons pay for: the characters and blocks of each typist and the blocks in their order; `carry` is moved on to the new remainders */
+function spendQueue(queue: Row[], carry: Map<string, number>, price: number, placed: number, total: number) {
+  const given = new Map<string, { chars: number; blocks: number; last?: number }>();
+  const blocks: Array<{ owner: string; seq: number }> = [];
+  let lastId = 0;
+  let lessons = 0;
+  for (const q of queue) {
+    // a lesson is taken whole or not at all; the run stops before one that would go past its block limit
+    const owner = String(q.owner_id);
+    // the monument is complete: the rest of the queue waits for the next one
+    if (total - placed - blocks.length <= 0) break;
+    const avail = (carry.get(owner) ?? 0) + n(q.chars);
+    const count = Math.min(Math.floor(avail / price), total - placed - blocks.length);
+    if (blocks.length + count > COMMUNITY_LIMITS.blocksPerRun && blocks.length > 0) break;
+    for (let i = 0; i < count; i++) blocks.push({ owner, seq: placed + blocks.length });
+    carry.set(owner, count === Math.floor(avail / price) ? avail % price : 0);
+    const g = given.get(owner) ?? { chars: 0, blocks: 0 };
+    g.chars += n(q.chars);
+    g.blocks += count;
+    if (count > 0) g.last = placed + blocks.length - 1;
+    given.set(owner, g);
+    lastId = n(q.id);
+    lessons++;
+  }
+  return { given, blocks, lastId, lessons };
+}
+
+/**
+ * One queue run. Starts the next monument when none is being built (only one whose design is approved: core `ready`), then places the
+ * blocks the queued characters pay for. `ready` can be widened by tests.
+ */
+export async function runCommunity(s: Store, now: Date, ready: (slug: string) => boolean = (slug) => monument(slug)?.ready === true): Promise<CommunityRun> {
+  const out: CommunityRun = { placed: 0, lessons: 0 };
+  const rows = (await s.prepare("SELECT slug, ord, total, price, placed, run, reserved_at, started_at, finished_at FROM community_builds ORDER BY ord").all<Row>()).results;
+  const reserved = await reserveDesigns(s, rows, ready, now);
+  if (reserved.length) out.reserved = reserved;
+  let current: Row | null | undefined = rows.find((r) => r.started_at != null && r.finished_at == null);
   if (!current) {
-    const next = rows.find((r) => r.started_at == null);
-    const def = next ? monument(String(next.slug)) : undefined;
-    if (!next) {
-      // the campaign is over: lessons no longer queue; the few queued just before the last block are dropped
-      await s.prepare("DELETE FROM community_queue").run();
-      return out;
-    }
-    if (!def || !ready(def.slug) || next.reserved_at == null) return out;
-    const total = monumentCells(def.slug).length;
-    if (total === 0) return out;
-    const price = monumentPrice(def, total);
-    const iso = now.toISOString();
-    await s.batch([
-      s.prepare("UPDATE community_builds SET run = ?2 WHERE slug = ?1", def.slug, n(next.run) + 1),
-      s.prepare("UPDATE community_builds SET total = ?2, price = ?3, started_at = ?4 WHERE slug = ?1 AND started_at IS NULL", def.slug, total, price, iso),
-      s.prepare("UPDATE world_meta SET community = ?1 WHERE id = 1", def.slug),
-    ]);
-    out.started = def.slug;
-    current = { ...next, total, price, placed: 0, run: n(next.run) + 1, started_at: iso };
+    current = await startNext(s, rows, ready, now);
+    if (!current) return out;
+    out.started = String(current.slug);
   }
   const slug = String(current.slug);
   const cells = monumentCells(slug);
@@ -157,14 +197,14 @@ export async function runCommunity(s: Store, now: Date, ready: (slug: string) =>
   // blocks placed before keep the price they were paid with (world_actions.price), the carried remainders are characters and stay
   const def = monument(slug);
   const price = def ? monumentPrice(def, total) : n(current.price);
-  const queue = (await s.prepare("SELECT id, owner_id, chars FROM community_queue ORDER BY id LIMIT ?1", COMMUNITY_LIMITS.lessonsPerRun).all<Record<string, unknown>>()).results;
+  const queue = (await s.prepare("SELECT id, owner_id, chars FROM community_queue ORDER BY id LIMIT ?1", COMMUNITY_LIMITS.lessonsPerRun).all<Row>()).results;
   if (queue.length === 0 || price <= 0) return out;
   const owners = [...new Set(queue.map((q) => String(q.owner_id)))];
   // the remainder each owner carries in this monument, and whether it is an account (a guest's block has no author)
   const known = (
     await s
       .prepare("SELECT o.id, o.kind, s.carry FROM owners o LEFT JOIN community_shares s ON s.owner_id = o.id AND s.slug = ?1 WHERE o.id IN (SELECT value FROM json_each(?2))", slug, JSON.stringify(owners))
-      .all<Record<string, unknown>>()
+      .all<Row>()
   ).results;
   const carry = new Map<string, number>();
   const user = new Set<string>();
@@ -173,27 +213,8 @@ export async function runCommunity(s: Store, now: Date, ready: (slug: string) =>
     if (r.kind === "user") user.add(String(r.id));
   }
 
-  const given = new Map<string, { chars: number; blocks: number; last?: number }>();
-  const blocks: Array<{ owner: string; seq: number }> = [];
-  let lastId = 0;
-  for (const q of queue) {
-    // a lesson is taken whole or not at all; the run stops before one that would go past its block limit
-    const owner = String(q.owner_id);
-    // the monument is complete: the rest of the queue waits for the next one
-    if (total - placed - blocks.length <= 0) break;
-    const avail = (carry.get(owner) ?? 0) + n(q.chars);
-    const count = Math.min(Math.floor(avail / price), total - placed - blocks.length);
-    if (blocks.length + count > COMMUNITY_LIMITS.blocksPerRun && blocks.length > 0) break;
-    for (let i = 0; i < count; i++) blocks.push({ owner, seq: placed + blocks.length });
-    carry.set(owner, count === Math.floor(avail / price) ? avail % price : 0);
-    const g = given.get(owner) ?? { chars: 0, blocks: 0 };
-    g.chars += n(q.chars);
-    g.blocks += count;
-    if (count > 0) g.last = placed + blocks.length - 1;
-    given.set(owner, g);
-    lastId = n(q.id);
-    out.lessons++;
-  }
+  const { given, blocks, lastId, lessons } = spendQueue(queue, carry, price, placed, total);
+  out.lessons = lessons;
   if (out.lessons === 0) return out;
 
   const iso = now.toISOString();
@@ -252,12 +273,11 @@ export async function runCommunity(s: Store, now: Date, ready: (slug: string) =>
 
 /** the two small tables that say how far every shared building is ('blocked': its place was taken, it is nowhere; for a batch, `sharedFrom` reads the answers) */
 export const SHARED_SQL = ["SELECT slug, reserved_at, finished_at, x0, z0, x1, z1 FROM community_builds", "SELECT id, x, z, status FROM community_ideas WHERE status IN ('waiting', 'active', 'done')"] as const;
-type Rows = ReadonlyArray<Record<string, unknown>>;
 /**
  * D237: every building that everybody shares, for the one rule of core (sharedBuildings.ts). A wonder the campaign has no row for keeps nothing; one
  * not reserved yet keeps its whole rectangle, as the world trigger does.
  */
-export function sharedFrom(builds: Rows, ideas: Rows): SharedBuilding[] {
+export function sharedFrom(builds: readonly Row[], ideas: readonly Row[]): SharedBuilding[] {
   const wonders = builds.flatMap((r): SharedBuilding[] => {
     const id = String(r.slug);
     const parts = WONDER_PARTS[id] ?? { island: [], walls: [], ring: [] };
@@ -299,7 +319,7 @@ export function communityRoutes(app: Hono<AppEnv>): void {
       s.prepare("SELECT blocks, carry, last_x, last_y, last_z FROM community_shares WHERE owner_id = ?1 AND slug = (SELECT slug FROM community_builds WHERE started_at IS NOT NULL AND finished_at IS NULL ORDER BY ord LIMIT 1)", o),
       s.prepare("SELECT SUM(chars) AS chars FROM community_queue WHERE owner_id = ?1", o),
     ]);
-    const row = owner ? results[0]!.results[0] : (await s.prepare(active).first<Record<string, unknown>>()) ?? undefined;
+    const row = owner ? results[0]!.results[0] : (await s.prepare(active).first<Row>()) ?? undefined;
     if (!row) return c.json({ active: null } satisfies CommunityStatus);
     const def = monument(String(row.slug));
     const total = Math.max(1, n(row.total));

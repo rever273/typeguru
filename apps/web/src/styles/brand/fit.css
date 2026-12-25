@@ -1,0 +1,322 @@
+/* The lesson on every screen: phones and touch, focus mode, low laptop screens, narrow tiles. */
+/* the field that takes a phone's keyboard: invisible, and large enough text that iOS does not zoom into it */
+.keys-touch-input {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    border: 0;
+    opacity: 0;
+    font-size: 16px;
+    pointer-events: none;
+}
+.keys-tap {
+    display: block;
+    width: 100%;
+    margin-top: 0.6rem;
+}
+.typing-page:has(> .keys-touch-input:focus) .keys-tap {
+    display: none;
+}
+
+/* phones, upright or turned: a short header that scrolls away, and the words first */
+@media (max-width: 640px), (max-height: 500px) and (pointer: coarse) {
+    .shell {
+        padding: 0.6rem 0.6rem 2rem;
+    }
+    .typing-game-bar {
+        gap: 0.25rem 0.6rem;
+        margin-bottom: 0.35rem;
+        font-size: 0.85rem;
+    }
+    .kbar-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.4rem;
+    }
+    .kbar-tile {
+        padding: 0.35rem 0.55rem;
+    }
+    .kbar-value {
+        font-size: 1.05rem;
+    }
+    .kbar-letter {
+        flex-direction: row;
+        flex-wrap: wrap;
+        gap: 0 0.5rem;
+    }
+    .kbar-big {
+        font-size: 1.6rem;
+    }
+    .kbar-letter .kbar-sub {
+        display: block;
+        flex-basis: 100%;
+    }
+    .kbar-marks {
+        display: none;
+    }
+    .kbar-foot .kbar-sub {
+        font-size: 0.78rem;
+        line-height: 1.4rem;
+        white-space: normal;
+    }
+    .kbar-now b {
+        font-size: 1.05rem;
+        white-space: nowrap;
+    }
+}
+/* with a phone's own keyboard the drawn one only takes room */
+@media (max-width: 900px) and (pointer: coarse) {
+    .typing-keyboard {
+        display: none;
+    }
+    .keys-text + .lesson-progress {
+        margin-top: 0.4rem;
+    }
+}
+/* turned sideways there is little height: only what is typed */
+@media (max-height: 500px) and (pointer: coarse) {
+    .typing-game .keys-chips,
+    .typing-daily-goal,
+    .typing-live,
+    .typing-game > p,
+    .xp-tracks {
+        display: none;
+    }
+    .brand-wordmark {
+        display: none;
+    }
+    .typing-game-bar .actions label {
+        display: none;
+    }
+    .keys-word {
+        font-size: calc(1.05rem * var(--typing-font-scale, 1));
+        line-height: 1.3;
+    }
+    .keys-text {
+        padding: 0.5rem 0.7rem;
+        row-gap: 0.15rem;
+    }
+    .keys-token {
+        padding-bottom: 0.1rem;
+    }
+}
+
+@media (max-width: 640px), (max-height: 500px) and (pointer: coarse) {
+    .typing-game-bar .btn {
+        padding: 0.25rem 0.6rem;
+        font-size: 0.85rem;
+    }
+    .typing-game-bar .actions {
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.35rem 0.6rem;
+    }
+    /* the phone's keyboard covers the bottom of the screen */
+    .toasts {
+        top: 0.5rem;
+        bottom: auto;
+    }
+}
+/* focus mode on a computer (KeyBuilder.tsx): after a click on the text, the words, the progress and the drawn keyboard only */
+body.typing-focus:has(.keys-game) :is(.topbar, .site-footer, .typing-game-bar, .typing-game .keys-chips, .sign-in-reminder) {
+    display: none;
+}
+body.typing-focus:has(.keys-game) .shell {
+    padding-top: max(1rem, 10vh);
+    padding-bottom: 0;
+}
+/* the practice page in focus mode never scrolls: the shell and the page are exactly the window, whatever the hidden blocks hold */
+html:has(body.typing-focus .keys-game) {
+    overflow: hidden;
+}
+body.typing-focus:has(.keys-game) .app {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+}
+/* the room of the hidden parts goes to the drawn keyboard (more specific than the compact rules of short screens) */
+body.typing-focus:has(.keys-game) .typing-keyboard {
+    margin-top: 2rem;
+}
+body.typing-focus:has(.keys-game) .typing-keyboard .tk-svg {
+    max-height: max(9rem, calc(84vh - 16rem));
+}
+.keys-game .keys-text {
+    cursor: text;
+}
+/* while the phone's keyboard is open: the words and the progress, nothing else. A tap outside brings the page back. */
+@media (pointer: coarse) {
+    body:has(.keys-touch-input:focus) :is(.topbar, .site-footer, .about, .typing-game-bar, .typing-game > p, .sign-in-reminder) {
+        display: none;
+    }
+    body:has(.keys-touch-input:focus) :is(.typing-game .keys-chips, .community-strip, .community-pin, .world-goal-strip) {
+        display: none !important;
+    }
+    body:has(.keys-touch-input:focus) .shell {
+        padding-top: 0.4rem;
+        padding-bottom: 50vh;
+    }
+}
+/* a large touch screen (a tablet, a touch laptop) shows the drawn keyboard and has room for everything: like focus mode on a computer,
+   the page fits the window and does not scroll */
+@media (pointer: coarse) and (min-width: 901px) {
+    html:has(.keys-touch-input:focus) {
+        overflow: hidden;
+    }
+    body:has(.keys-touch-input:focus) .shell {
+        padding-top: max(1rem, 10vh);
+        padding-bottom: 0;
+    }
+}
+/* the lesson progress stays but in quiet greys, so it does not pull the eye from the words: in focus mode on a computer and while the
+   phone's keyboard is open (not for a desktop dead key, which also focuses the touch field) */
+body.typing-focus:has(.keys-game) .lesson-progress-fill {
+    background: linear-gradient(90deg, #5b6474 0%, #747d8d 100%);
+    box-shadow: none;
+}
+body.typing-focus:has(.keys-game) .lesson-progress-spark {
+    background: #9aa3b2;
+}
+@media (pointer: coarse) {
+    body:has(.keys-touch-input:focus) .lesson-progress-fill {
+        background: linear-gradient(90deg, #5b6474 0%, #747d8d 100%);
+        box-shadow: none;
+    }
+    body:has(.keys-touch-input:focus) .lesson-progress-spark {
+        background: #9aa3b2;
+    }
+}
+
+/* laptop screens (wide but short): the lesson, its bar and the keyboard fit on one screen without scrolling */
+@media (min-width: 641px) and (max-height: 900px) {
+    .shell:has(.keys-game) {
+        padding-top: 1rem;
+        padding-bottom: 1rem;
+    }
+    .typing-game-bar {
+        gap: 0.35rem;
+        margin-bottom: 0.3rem;
+    }
+    .kbar-grid {
+        gap: 0.45rem;
+    }
+    .kbar-tile {
+        padding: 0.4rem 0.65rem;
+    }
+    .practice-loading .kbar-tile {
+        min-height: 6.65rem;
+    }
+    .kbar-tile.kbar-mini {
+        padding: 0.2rem 0.55rem;
+    }
+    .kbar-mini .kbar-big {
+        font-size: 1.35rem;
+    }
+    .kbar-value {
+        font-size: 1.1rem;
+    }
+    .kbar-tile .kmeter {
+        margin: 0.1rem 0;
+    }
+    .kbar-report-open {
+        gap: 0.2rem;
+        padding-top: 0.35rem;
+    }
+    .kbar-report-open .pi {
+        font-size: 1.2rem;
+    }
+    .typing-game .keys-chips {
+        margin: 0.55rem 0 0.4rem;
+    }
+    .keys-chips-row .keys-chip.keys-heat-key {
+        aspect-ratio: 1 / 0.94;
+    }
+    .typing-stage {
+        margin-top: 0.9rem;
+    }
+    .keys-text {
+        padding: 0.7rem 1rem;
+    }
+    .practice-layout .keys-text {
+        min-height: 6rem;
+    }
+    .keys-word {
+        font-size: calc(1.4rem * var(--typing-font-scale, 1));
+    }
+    .lesson-progress {
+        margin-top: 0.5rem;
+    }
+    .typing-keyboard {
+        margin-top: 1.2rem;
+    }
+    /* the drawn keyboard gives up height first: it keeps its shape and shrinks to the room left */
+    .typing-keyboard .tk-svg {
+        max-height: max(9rem, calc(100vh - 28rem));
+    }
+    .site-footer:has(> .about) {
+        padding: 0.5rem 1rem 0.6rem;
+    }
+}
+@media (min-width: 641px) and (max-height: 760px) {
+    /* one line under the meter: where the marks do not fit beside this lesson, they are left out */
+    .kbar-foot {
+        height: 1.6rem;
+        overflow: hidden;
+    }
+    .keys-word {
+        font-size: calc(1.25rem * var(--typing-font-scale, 1));
+        line-height: 1.25;
+    }
+    .typing-stage {
+        margin-top: 0.6rem;
+    }
+    .typing-keyboard {
+        margin-top: 0.8rem;
+    }
+}
+
+/* the speed and error tiles measure themselves: in a narrow one the texts shrink with it, so the unit switch and the marks are never cut */
+.kbar-speed,
+.kbar-errors {
+    container: kbar / inline-size;
+}
+.kbar-tile[data-tip]:hover {
+    z-index: 20;
+}
+@container kbar (max-width: 17rem) {
+    .kbar-foot {
+        column-gap: 0.6rem;
+    }
+    .kbar-foot .kbar-sub {
+        font-size: clamp(0.68rem, 6.6cqi, 0.92rem);
+        line-height: 1.25rem;
+    }
+    .kbar-foot .kbar-hint {
+        font-size: clamp(0.68rem, 6.6cqi, 0.85rem);
+        line-height: 1.25rem;
+    }
+    .kbar-now b {
+        font-size: clamp(0.9rem, 8.4cqi, 1.05rem);
+    }
+    .kbar-marks {
+        flex-wrap: wrap;
+        gap: 0 0.5rem;
+    }
+    .kbar-tile > .kbar-label {
+        gap: 0.3rem;
+        font-size: clamp(0.6rem, 6.2cqi, 0.72rem);
+        letter-spacing: 0;
+    }
+    .kbar-units {
+        flex: none;
+    }
+    .kbar-units.speed-unit-switch button {
+        padding-inline: 0.25rem;
+        font-size: 0.62rem;
+    }
+    .kbar-units.speed-unit-switch .pi.unit-icon {
+        display: none;
+    }
+}

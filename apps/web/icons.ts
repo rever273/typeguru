@@ -1,10 +1,13 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
 
 const src = fileURLToPath(new URL("./src/", import.meta.url));
-const catalog = path.join(src, "icons/catalog.json");
+// the drawings are private content (private/site/icons.json); without them the free PrimeIcons font stands in
+const catalog = fileURLToPath(new URL("../../private/site/icons.json", import.meta.url));
+export const hasOwnIcons = existsSync(catalog);
 const stylesheet = path.join(src, "icons/typeguru.css");
 const brands = new Set(["github", "google", "telegram", "discord", "facebook", "twitter"]);
 type Glyph = [outline: string, detail?: string, solid?: boolean];
@@ -48,11 +51,19 @@ export function iconRules(names: string[]) {
   };
   return names.map(name => {
     const icon = icons.get(name);
-    if (!icon) throw Error(`Missing pi-${name} in icons/catalog.json`);
+    if (!icon) throw Error(`Missing pi-${name} in private/site/icons.json`);
     const [outline, detail, solid] = icon.paths;
     const second = detail ? `--detail:${mask(["", detail])};` : "";
     return `.pi-${name}{--glyph:${mask([outline, "", solid])};${second}}`;
   }).join("\n");
+}
+
+/** without the own drawings: the font's glyph where it has the name, its plain circle for every other */
+export function fontRules(names: string[]) {
+  const font = readFileSync(createRequire(import.meta.url).resolve("primeicons/primeicons.css"), "utf8");
+  const known = new Set([...font.matchAll(/\.pi-([a-z0-9-]+):before/g)].map((match) => match[1]!));
+  const circle = /\.pi-circle-fill:before\s*\{\s*content:\s*("[^"]+")/.exec(font)![1]!;
+  return names.filter((name) => !known.has(name)).map((name) => `.pi-${name}::before{content:${circle}}`).join("\n");
 }
 
 export function typeGuruIcons(): Plugin {
@@ -62,8 +73,10 @@ export function typeGuruIcons(): Plugin {
     enforce: "pre",
     transform(code, id) {
       if (path.normalize(id.split("?")[0]!) !== stylesheet) return;
-      this.addWatchFile(catalog);
       const names = usedIcons();
+      selected = names.join();
+      if (!hasOwnIcons) return fontRules(names);
+      this.addWatchFile(catalog);
       selected = names.join();
       return code + "\n" + iconRules(names);
     },

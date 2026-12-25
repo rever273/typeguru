@@ -5,8 +5,10 @@ import { ApiError } from "./errors.js";
 import { decodeLetters } from "./factsCodec.js";
 import { hit, LIMITS } from "./limits.js";
 import { accountOf } from "./owner.js";
+import { n, type Row } from "./routes/rows.js";
 import type { Store } from "./store.js";
 import type { AppEnv, Deps } from "./types.js";
+import { ruleError } from "./world/worldRules.js";
 
 /**
  * TG_014: the letter album (migration 0047). The cron folds the completed lessons of accounts with a finished home into per-letter carries
@@ -14,14 +16,13 @@ import type { AppEnv, Deps } from "./types.js";
  * picks it up into the album. Everything is derived from the append-only lesson facts; nothing a client sends is counted.
  */
 
-const n = (v: unknown): number => Number(v ?? 0);
 /** accounts and languages folded per cron run, and lessons per account and language (the rest waits for the next run) */
 const LETTER_FOLD_ROWS = 40;
 const LETTER_FOLD_LESSONS = 200;
 /** lessons folded in one run in all (a backlog after an outage is worked off over several runs, the oldest cursors first) */
 const LETTER_RUN_LESSONS = 300;
 
-const drops = (rows: Array<Record<string, unknown>>): Array<[number, LetterLang, string]> =>
+const drops = (rows: Array<Row>): Array<[number, LetterLang, string]> =>
   rows.flatMap((r) => (isLetterLang(r.lang) ? [[n(r.id), r.lang, String(r.letter)] as [number, LetterLang, string]] : []));
 
 /** one run: expired drops go, then new lessons of due accounts become letters. Returns how many letters were dropped (for tests and logs) */
@@ -57,7 +58,7 @@ export async function runLetters(s: Store, now: Date): Promise<number> {
   return made;
 }
 
-async function foldOne(s: Store, row: Record<string, unknown>, nowMs: number, nowIso: string, limit: number): Promise<{ made: number; lessons: number }> {
+async function foldOne(s: Store, row: Row, nowMs: number, nowIso: string, limit: number): Promise<{ made: number; lessons: number }> {
   const owner = String(row.owner_id);
   const lang = row.lang as LetterLang;
   if (row.cursor_at == null) {
@@ -70,7 +71,7 @@ async function foldOne(s: Store, row: Record<string, unknown>, nowMs: number, no
       "SELECT ended_at, facts_json FROM key_lessons WHERE owner_id = ?1 AND lang = ?2 AND ended_at > ?3 AND status = 'completed' ORDER BY ended_at LIMIT ?4",
       owner, lang, cursor, limit,
     )
-    .all<Record<string, unknown>>();
+    .all<Row>();
   if (!lessons.results.length) return { made: 0, lessons: 0 };
   let carry: Record<string, number> = {};
   try {
@@ -133,7 +134,42 @@ async function albumOf(s: Store, owner: string | null, nowMs: number): Promise<W
   return { home: status === "completed" || status === "building" ? status : "none", pages, total, waiting: drops(waitingRes!.results) };
 }
 
-export function letterRoutes(app: Hono<AppEnv>, deps: Deps, ruleError: (code: string) => ApiError): void {
+/**
+ * D191: a rare piece's letters leave the album in the build's own batch, after the action insert. A letter the album no longer has is
+ * written as -1 and an overdraft goes below zero: either breaks `CHECK (count >= 0)` and the whole build is rolled back. What was paid is
+ * kept for an undo. `paid` is "lang:letter" -> count (letterPayment).
+ */
+export const letterDebit = (s: Store, owner: string, requestId: string, paid: Record<string, number>, nowMs: number): D1PreparedStatement[] => {
+  const json = JSON.stringify(paid);
+  return [
+    s.prepare(
+      `INSERT INTO world_letter_album(owner_id, lang, letter, count)
+       SELECT ?1, substr(j.key, 1, 2), substr(j.key, 4), -1 FROM json_each(?2) j
+       WHERE NOT EXISTS (SELECT 1 FROM world_letter_album a WHERE a.owner_id = ?1 AND a.lang = substr(j.key, 1, 2) AND a.letter = substr(j.key, 4))`,
+      owner, json,
+    ),
+    s.prepare(
+      `UPDATE world_letter_album SET count = count - (SELECT j.value FROM json_each(?2) j WHERE j.key = world_letter_album.lang || ':' || world_letter_album.letter)
+       WHERE owner_id = ?1 AND lang || ':' || letter IN (SELECT key FROM json_each(?2))`,
+      owner, json,
+    ),
+    s.prepare("INSERT INTO world_letter_spends(action_id, owner_id, paid_json, created_ms) SELECT id, owner_id, ?3, ?4 FROM world_actions WHERE owner_id = ?1 AND request_id = ?2", owner, requestId, json, nowMs),
+  ];
+};
+/** D191: an undo of a rare piece's build gives its letters back to whoever paid them (nothing for any other build) */
+export const letterRefund = (s: Store, actionId: number): D1PreparedStatement[] => [
+  s.prepare(
+    `UPDATE world_letter_album SET count = count + (SELECT j.value FROM world_letter_spends p, json_each(p.paid_json) j WHERE p.action_id = ?1 AND j.key = world_letter_album.lang || ':' || world_letter_album.letter)
+     WHERE owner_id = (SELECT owner_id FROM world_letter_spends WHERE action_id = ?1)
+       AND lang || ':' || letter IN (SELECT j.key FROM world_letter_spends p, json_each(p.paid_json) j WHERE p.action_id = ?1)`,
+    actionId,
+  ),
+  s.prepare("DELETE FROM world_letter_spends WHERE action_id = ?1", actionId),
+];
+/** the album's own CHECK (count >= 0) broken by a debit; any other constraint failure stays an error */
+export const isOverdraft = (e: unknown): boolean => /CHECK constraint failed: count >= 0/i.test(e instanceof Error ? e.message : String(e));
+
+export function letterRoutes(app: Hono<AppEnv>, deps: Deps): void {
   app.get("/api/v1/world/letters", async (c) => {
     const account = await accountOf(c);
     return c.json(await albumOf(c.get("store"), account?.id ?? null, deps.now().getTime()), 200, { "Cache-Control": "no-store" });
@@ -162,7 +198,7 @@ export function letterRoutes(app: Hono<AppEnv>, deps: Deps, ruleError: (code: st
     const r = drop!.results[0];
     let picked: WorldLetterCollect["picked"] = null;
     if (r && isLetterLang(r.lang)) {
-      const row = await s.prepare("SELECT count FROM world_letter_album WHERE owner_id = ?1 AND lang = ?2 AND letter = ?3", account.id, r.lang, r.letter).first<Record<string, unknown>>();
+      const row = await s.prepare("SELECT count FROM world_letter_album WHERE owner_id = ?1 AND lang = ?2 AND letter = ?3", account.id, r.lang, r.letter).first<Row>();
       picked = { lang: r.lang, letter: String(r.letter), count: n(row?.count) };
     }
     return c.json({ picked, total: n(total!.results[0]?.total) } satisfies WorldLetterCollect);

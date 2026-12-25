@@ -1,0 +1,261 @@
+/* The Ideas window: plans as cards, the shared building. */
+/* D155: ideas for building, only to look at */
+.world-ideas-backdrop {
+    position: absolute;
+    inset: 0;
+}
+.world-ideas {
+    position: absolute;
+    top: 0.75rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 7;
+    width: min(44rem, 94%);
+    max-height: calc(100% - 5rem);
+    overflow: auto;
+    display: grid;
+    gap: 0.5rem;
+    align-content: start;
+    background: rgb(var(--glass-rgb) / 0.96);
+    border: 1px solid var(--border);
+    padding: 0.6rem 0.9rem;
+    font-size: 0.88rem;
+}
+.world-ideas p {
+    margin: 0;
+}
+.world-ideas .world-admin-head .btn .pi-times {
+    color: inherit;
+    margin: 0;
+}
+.world-ideas-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+}
+.world-ideas-list li + li {
+    border-top: 1px solid var(--border);
+}
+.world-idea {
+    display: flex;
+    gap: 0.8rem;
+    align-items: center;
+    width: 100%;
+    padding: 0.55rem 0.2rem;
+    background: none;
+    border: 0;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.world-idea:hover {
+    background: rgb(var(--tint-rgb) / 0.04);
+}
+.world-idea img,
+.world-idea-wait {
+    flex: none;
+    width: 150px;
+    height: 105px;
+    border-radius: 0.5rem;
+    background: rgba(120, 170, 210, 0.12);
+}
+.world-idea-text {
+    display: grid;
+    min-width: 0;
+    gap: 0.4rem;
+}
+@media (max-width: 520px) {
+    .world-idea img,
+    .world-idea-wait {
+        width: 88px;
+        height: 62px;
+    }
+}
+
+/* TG_013 stage 1: the Ideas tabs and the home invitation */
+.world-ideas-tabs {
+    display: flex;
+    gap: 0.3rem;
+    flex-wrap: wrap;
+}
+.world-ideas-tab {
+    padding: 0.3rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+.world-ideas-tab.active {
+    border-color: var(--accent);
+    background: var(--info-bg);
+    color: var(--info-fg);
+}
+.world-ideas-panel {
+    display: grid;
+    gap: 0.5rem;
+}
+.world-designer .world-idea :is(img, .world-idea-wait) {
+    width: min(32%, 16rem);
+    height: auto;
+    aspect-ratio: 10 / 7;
+    object-fit: contain;
+}
+.world-idea-text strong {
+    font-size: 1rem;
+}
+@container (max-width: 32rem) {
+    .world-designer .world-idea {
+        flex-direction: column;
+    }
+    .world-designer .world-idea :is(img, .world-idea-wait) {
+        width: 100%;
+        max-height: 10rem;
+    }
+}
+/* Ideas: the Simple and Complex plans as cards like the home designer, with a column of what a plan takes */
+.world-designer .world-ideas-list {
+    gap: 0.55rem;
+}
+.world-designer .world-ideas-list li + li {
+    border-top: 0;
+}
+.world-designer .world-idea {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr) 12.5rem;
+    gap: 0.9rem;
+    align-items: stretch;
+    padding: 0.6rem;
+    background: rgb(var(--tint-rgb) / 0.025);
+    border: 1px solid var(--border);
+    border-radius: 0.8rem;
+    transition:
+        border-color 0.15s,
+        background 0.15s;
+    position: relative;
+}
+.world-designer .world-idea:hover,
+.world-designer .world-idea:focus-within {
+    border-color: var(--accent);
+    background: rgba(120, 170, 210, 0.07);
+}
+.world-idea-picture {
+    display: grid;
+    place-items: center;
+    border-radius: 0.6rem;
+    background: radial-gradient(ellipse at center, var(--render-1), var(--render-2));
+    overflow: hidden;
+}
+.world-designer .world-idea img,
+.world-designer .world-idea-wait {
+    width: 100%;
+    height: 150px;
+    object-fit: contain;
+    background: none;
+}
+.world-designer .world-idea-text {
+    align-content: start;
+    gap: 0.35rem;
+    padding-top: 0.15rem;
+}
+.world-designer .world-idea-text strong {
+    font-size: 1.02rem;
+}
+.world-idea-try {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    font: inherit;
+    text-align: start;
+    margin-top: auto;
+    color: var(--info-fg);
+    font-size: 0.82rem;
+}
+.world-idea-try::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+}
+.world-idea-stats {
+    display: grid;
+    align-content: center;
+    gap: 0.45rem;
+    padding-left: 0.9rem;
+    border-left: 1px solid var(--border);
+}
+.world-idea-stats > span {
+    display: grid;
+    gap: 0.05rem;
+}
+.world-idea-stats small {
+    color: var(--muted);
+    font-size: 0.74rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+.world-idea-stats b {
+    font-variant-numeric: tabular-nums;
+}
+@container (max-width: 50rem) {
+    .world-designer .world-idea {
+        grid-template-columns: 120px minmax(0, 1fr);
+    }
+    .world-designer .world-idea img,
+    .world-designer .world-idea-wait {
+        height: 90px;
+    }
+    .world-idea-stats {
+        grid-column: 1 / -1;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        overflow-wrap: anywhere;
+        gap: 0.55rem;
+        padding: 0.45rem 0 0;
+        border-left: 0;
+        border-top: 1px solid var(--border);
+    }
+}
+
+.world-ideas-list .world-goal-button {
+    display: flex;
+    position: relative;
+    grid-column: 1 / -1;
+    justify-content: center;
+    align-items: center;
+    gap: 0.25rem;
+    white-space: normal;
+    margin: 0.15rem 0 0;
+    font-size: 0.8rem;
+    padding: 0.32rem 0.65rem;
+}
+.world-goal-button[aria-pressed='true'] {
+    background: var(--ok-bg);
+    color: var(--ok-fg);
+    border-color: var(--ok);
+}
+.world-ideas-list li:has(.world-goal-button[aria-pressed='true']) .world-idea {
+    border-color: var(--accent);
+}
+
+.world-ideas-list .world-featured .world-idea {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+
+/* D211: the community idea's card in the Ideas window */
+.world-community-card {
+    display: grid;
+    gap: 0.3rem;
+    margin: 0.4rem 0;
+    padding: 0.5rem 0.75rem;
+    border: 2px solid var(--go);
+    font-size: 0.9rem;
+}
+.world-community-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}

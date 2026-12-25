@@ -1,0 +1,114 @@
+/* encouragement after a lesson */
+.toasts {
+    position: fixed;
+    z-index: 60;
+    bottom: 1rem;
+    right: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    width: min(22rem, calc(100vw - 2rem));
+    pointer-events: none;
+}
+.toast {
+    --toast: #6ea8fe;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.7rem 0.9rem;
+    border: 1px solid var(--border);
+    border-inline-start: 3px solid var(--toast);
+    border-radius: 0.75rem;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    box-shadow: 0 8px 24px rgb(var(--shadow-rgb) / calc(35% * var(--shadow-k)));
+    cursor: pointer;
+    pointer-events: auto;
+}
+.toast-icon {
+    font-size: 1.8rem;
+    line-height: 1;
+}
+.toast strong {
+    display: block;
+    font-size: 0.95rem;
+}
+.toast-text {
+    display: block;
+    color: var(--muted);
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+}
+.toast-key {
+    --toast: #2fd39a;
+}
+.toast-record {
+    --toast: #ff8a4c;
+}
+.toast-accuracy {
+    --toast: #4cc3ff;
+}
+.toast-level {
+    --toast: #f5c542;
+}
+.toast-milestone {
+    --toast: #a98bff;
+}
+.toast-goal {
+    --toast: #ff6b9d;
+}
+.toasts .toast-home {
+    padding: 0.65rem 0.45rem 0.65rem 0.6rem;
+    gap: 0.25rem;
+}
+.toast-home button {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+.toast-home-open {
+    display: grid;
+    grid-template-columns: 3.25rem 1fr;
+    align-items: center;
+    gap: 0.55rem;
+    flex: 1;
+}
+.toast-home-open img {
+    width: 100%;
+    height: auto;
+}
+.toast-home-open .toast-text {
+    display: block;
+    margin-top: 0.35rem;
+}
+.toast-home-open:hover strong {
+    text-decoration: underline;
+}
+.toast-home .toast-home-close {
+    align-self: flex-start;
+    padding: 0.3rem;
+    color: var(--muted);
+}
+.toast-home .toast-home-close:hover {
+    color: var(--text);
+}
+.toast-world {
+    --toast: #3fa7ff;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .toast {
+        animation: toast-in 0.25s ease-out;
+    }
+}
+@keyframes toast-in {
+    from {
+        opacity: 0;
+        transform: translateX(1.5rem);
+    }
+}

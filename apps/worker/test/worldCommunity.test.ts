@@ -461,7 +461,8 @@ describe("community ideas (D211)", () => {
     const inside = meter.reset();
     console.log(`D1 of community routes: cells first ${cellsFirst.read} / again ${cellsAgain.read}; list ${list.read} read / ${list.written} written; opt-out ${left.read} / ${left.written}; a build in the area ${inside.read} / ${inside.written}`);
     // the progress follows a change by one (no read of the area), so a build in the area costs a handful of rows more than any build
-    expect(inside.read).toBeLessThanOrEqual(60);
+    // (about one request in eight also sweeps expired counters, limits.ts: by the random id of the account, a few rows more)
+    expect(inside.read).toBeLessThanOrEqual(70);
     // the build made a new version: the list is made again, then served again
     expect(await cellsAsk()).toBe(200);
     meter.reset();

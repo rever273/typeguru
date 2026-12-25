@@ -1,0 +1,147 @@
+/* The page: the bar with the figures and points, and the text under the world. */
+.shell-wide {
+    max-width: none;
+    padding: 0.75rem 1rem 1rem;
+}
+
+.world {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+.world-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1.25rem;
+    position: relative;
+}
+.world-title {
+    margin: 0;
+    font-size: 1.25rem;
+    letter-spacing: 0.01em;
+}
+.world-figures {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 1.1rem;
+    margin: 0;
+    flex: 1 1 auto;
+}
+.world-figures div,
+.world-details div {
+    display: flex;
+    gap: 0.35rem;
+    align-items: baseline;
+}
+.world-figures dt,
+.world-details dt {
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+.world-figures dd,
+.world-details dd {
+    margin: 0;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+.world-wallet {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+}
+.world-points {
+    display: flex;
+    gap: 0.45rem;
+    align-items: center;
+    background: linear-gradient(135deg, var(--points-bg-1), var(--points-bg-2));
+    border: 1px solid var(--points-border);
+    color: var(--points-btn-fg);
+    cursor: pointer;
+}
+.world-points:hover:not(:disabled) {
+    background: linear-gradient(135deg, var(--points-bg-2), var(--points-bg-3));
+    color: var(--points-btn-hover-fg);
+}
+.world-points strong {
+    font-size: 1.15rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+}
+.world-details {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem 1.2rem;
+    margin: 0;
+    padding: 0.6rem 0.8rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+}
+.world-earn {
+    flex-basis: 100%;
+    margin: 0.2rem 0 0;
+    font-size: 0.85rem;
+}
+
+.world-main {
+    display: grid;
+    grid-template-columns: 19rem 1fr;
+    gap: 0.6rem;
+    min-height: 0;
+}
+
+.world-figures dt .pi {
+    font-size: 1rem;
+    margin-right: 0.15rem;
+    color: var(--accent);
+}
+
+.world-figures,
+.world-details,
+.world-cats,
+.world-about-ideas,
+.world-modes {
+    --icon-detail: var(--tone-cyan);
+}
+.world-about-ideas .pi,
+.world-details dt .pi,
+.world-cat .pi {
+    font-size: 1rem;
+    margin-right: 0.15rem;
+    color: var(--text-icon);
+    vertical-align: -0.2em;
+}
+
+/* the description of TypeWorld under the world */
+.world-about-ideas {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+    gap: 0.35rem 1.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.world-about-ideas li {
+    margin: 0;
+}
+/* the world never pins the header: the page scrolls away from it, the map keeps the screen */
+body:has(.shell-wide) .topbar {
+    position: static;
+}
+@media (max-height: 820px), (max-width: 760px) {
+    .world-bar {
+        gap: 0.35rem 0.65rem;
+    }
+    .world-cats {
+        flex-shrink: 0;
+        max-height: 6.5rem;
+        overflow-y: auto;
+        scrollbar-width: thin;
+    }
+}
+/* a one-row list inside never widens the page's column */
+.world-main > * {
+    min-width: 0;
+}

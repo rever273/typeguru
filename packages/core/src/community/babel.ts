@@ -121,23 +121,21 @@ const theme = (k: number, band: number, sector: number): Theme => {
 /** the whole tower as designed now, from the ground: babel() takes only the levels above the frozen plinth */
 function tower(): MonumentCell[] {
   const c = new Cells();
-  const cx = CX;
-  const cz = CZ;
-  const shore = island(c, cx, cz, 40, 1.7);
+  const shore = island(c, CX, CZ, 40, 1.7);
   const ring = (d: number, outer: number, inner: number) => d <= outer && d > inner;
   const span = Math.ceil(radius(0)) + 4;
   const top = TIERS * H + 1;
-  for (let x = cx - span; x <= cx + span; x++)
-    for (let z = cz - span; z <= cz + span; z++) {
-      const d = Math.hypot(x - cx, z - cz);
-      const th = Math.atan2(z - cz, x - cx);
+  for (let x = CX - span; x <= CX + span; x++)
+    for (let z = CZ - span; z <= CZ + span; z++) {
+      const d = Math.hypot(x - CX, z - CZ);
+      const th = Math.atan2(z - CZ, x - CX);
       // the square around the foot of the tower
       if (d <= radius(0) + 3.5 && d > radius(0)) c.put(x, 1, z, hash(x, z, 9) < 0.5 ? "paving_grey" : "cobble_pavers");
       for (let k = 0; k < TIERS; k++) {
         const r = radius(k);
         const y0 = k * H + 1;
         const { floor, rows } = storey(k);
-        const wall = tierWall(k, x - cx, z - cz);
+        const wall = tierWall(k, x - CX, z - CZ);
         if (d <= r - 1) {
           // the solid plinth under the first hall
           if (k === 0) for (let y = 1; y <= floor; y++) c.put(x, y, z, "stone");
@@ -151,7 +149,7 @@ function tower(): MonumentCell[] {
           else if (d > RAIL) c.put(x, ceiling, z, k % 2 ? "oak_planks" : "dark_planks");
           else if (d > WELL) c.put(x, ceiling, z, "marble");
           // the walls of the rooms
-          const at = place(k, x - cx, z - cz);
+          const at = place(k, x - CX, z - CZ);
           const low = floor + 1;
           if (wall) {
             // the tier's wall, below
@@ -187,43 +185,62 @@ function tower(): MonumentCell[] {
         }
       }
     }
-  // inside every door above the first hall a step down to the floor two levels below the sill
+  doorSteps(c);
+  spiralStair(c, top);
+  temple(c, top);
+  furnish(c);
+  FILLED.babel = c.fillEnclosed(() => "stone");
+  dressing(c, shore, span);
+  return c.list(CX, CZ);
+}
+
+/** inside every door above the first hall a step down to the floor two levels below the sill */
+function doorSteps(c: Cells): void {
   for (let k = 1; k < TIERS; k++) {
     const dr = door(k);
     const r = radius(k) - 1.5;
-    const x = Math.round(cx + Math.cos(dr.th) * r);
-    const z = Math.round(cz + Math.sin(dr.th) * r);
+    const x = Math.round(CX + Math.cos(dr.th) * r);
+    const z = Math.round(CZ + Math.sin(dr.th) * r);
     c.put(x, k * H + 1, z, "stairs_stone", riseRot(Math.cos(dr.th), Math.sin(dr.th)));
   }
-  // the pillar in the well and the spiral stair round it, a step a level from the first hall's floor to the temple's
+}
+
+/** the pillar in the well and the spiral stair round it, a step a level from the first hall's floor to the temple's (`top`) */
+function spiralStair(c: Cells, top: number): void {
   for (let y = storey(0).floor + 1; y < top; y++) {
-    c.put(cx, y, cz, "stone_bricks");
+    c.put(CX, y, CZ, "stone_bricks");
     const i = y - storey(0).floor - 1;
     const [px, pz] = SPIRAL[i % 8]!;
     const [nx, nz] = SPIRAL[(i + 1) % 8]!;
-    c.put(cx + px, y, cz + pz, "stairs_stone", riseRot(nx - px, nz - pz));
+    c.put(CX + px, y, CZ + pz, "stairs_stone", riseRot(nx - px, nz - pz));
     // a step on a corner of the pillar rests on a block under it, joined to the step before through a face
-    if (px !== 0 && pz !== 0 && y > storey(0).floor + 1) c.put(cx + px, y - 1, cz + pz, "stone_bricks");
+    if (px !== 0 && pz !== 0 && y > storey(0).floor + 1) c.put(CX + px, y - 1, CZ + pz, "stone_bricks");
   }
-  // the temple on the roof: columns, a roof and a golden dome
+}
+
+/** the temple on the roof: columns, a roof and a golden dome */
+function temple(c: Cells, top: number): void {
   const roof = Math.ceil(radius(TIERS - 1));
-  for (let x = cx - roof; x <= cx + roof; x++)
-    for (let z = cz - roof; z <= cz + roof; z++) {
-      const d = Math.hypot(x - cx, z - cz);
+  for (let x = CX - roof; x <= CX + roof; x++)
+    for (let z = CZ - roof; z <= CZ + roof; z++) {
+      const d = Math.hypot(x - CX, z - CZ);
       if (d <= 4.5 && d > 3.5 && (x + z) % 2 === 0) for (let y = top; y < top + 3; y++) c.put(x, y, z, "column_white");
       if (d <= 4.5) c.put(x, top + 3, z, "marble");
     }
-  c.put(cx, top + 4, cz, "dome_gold");
-  for (const [dx, dz] of [[3, 0], [-3, 0], [0, 3], [0, -3]] as const) c.put(cx + dx, top + 4, cz + dz, "spire_red");
-  c.put(cx, top, cz, "great_bell");
-  furnish(c);
-  FILLED.babel = c.fillEnclosed(() => "stone");
-  // the dressing: gardens of flowers and bushes on the terraces with a torch here and there, obelisks and torches round the square,
-  // palms on the island
-  for (let x = cx - span; x <= cx + span; x++)
-    for (let z = cz - span; z <= cz + span; z++) {
-      const d = Math.hypot(x - cx, z - cz);
-      const th = Math.atan2(z - cz, x - cx);
+  c.put(CX, top + 4, CZ, "dome_gold");
+  for (const [dx, dz] of [[3, 0], [-3, 0], [0, 3], [0, -3]] as const) c.put(CX + dx, top + 4, CZ + dz, "spire_red");
+  c.put(CX, top, CZ, "great_bell");
+}
+
+/**
+ * the dressing: gardens of flowers and bushes on the terraces with a torch here and there, obelisks and torches round the square,
+ * palms on the island
+ */
+function dressing(c: Cells, shore: (x: number, z: number) => number, span: number): void {
+  for (let x = CX - span; x <= CX + span; x++)
+    for (let z = CZ - span; z <= CZ + span; z++) {
+      const d = Math.hypot(x - CX, z - CZ);
+      const th = Math.atan2(z - CZ, x - CX);
       const n = hash(x, z, 61);
       for (let k = 0; k < TIERS - 1; k++)
         if (d <= radius(k) - 1.5 && d > radius(k + 1) + 1.6) {
@@ -237,14 +254,13 @@ function tower(): MonumentCell[] {
         if (Math.abs(((th + Math.PI) * 16) / Math.PI - step) < 0.08) c.dress(x, z, step % 8 === 0 ? "obelisk" : "torch");
       }
     }
-  for (let x = cx - 48; x <= cx + 48; x++)
-    for (let z = cz - 48; z <= cz + 48; z++)
+  for (let x = CX - 48; x <= CX + 48; x++)
+    for (let z = CZ - 48; z <= CZ + 48; z++)
       if (c.top(x, z) === 0 && shore(x, z) > 3) {
         const n = hash(x, z, 62);
         if (n < 0.03) c.dress(x, z, "palm_tree");
         else if (n < 0.045) c.dress(x, z, "flowers_yellow");
       }
-  return c.list(cx, cz);
 }
 
 const SOLID = new Set(["stone_bricks", "limestone", "sandstone", "window_wood"]);
@@ -254,18 +270,16 @@ const SOLID = new Set(["stone_bricks", "limestone", "sandstone", "window_wood"])
  * achievement's piece: those are earned)
  */
 function furnish(c: Cells): void {
-  const cx = CX;
-  const cz = CZ;
   for (let k = 0; k < TIERS; k++) {
     const { floor, rows } = storey(k);
     const low = floor + 1;
     const inner = radius(k) - 1;
     const span = Math.ceil(inner);
-    for (let x = cx - span; x <= cx + span; x++)
-      for (let z = cz - span; z <= cz + span; z++) {
-        const d = Math.hypot(x - cx, z - cz);
-        if (d > inner || d <= RAIL || tierWall(k, x - cx, z - cz)) continue;
-        const at = place(k, x - cx, z - cz);
+    for (let x = CX - span; x <= CX + span; x++)
+      for (let z = CZ - span; z <= CZ + span; z++) {
+        const d = Math.hypot(x - CX, z - CZ);
+        if (d > inner || d <= RAIL || tierWall(k, x - CX, z - CZ)) continue;
+        const at = place(k, x - CX, z - CZ);
         if (at.kind !== "room" || c.has(x, low, z) || !c.has(x, floor, z)) continue;
         // the wall next to this cell (a wall of the room, the tier's wall or a ring wall), if any
         const wall = SIDES.find(([dx, dz]) => SOLID.has(c.typeAt(x + dx, low, z + dz) ?? ""));

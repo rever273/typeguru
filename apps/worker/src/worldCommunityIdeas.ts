@@ -1,12 +1,14 @@
 import type { Context, Hono } from "hono";
 import { CommunityOptOutRequestSchema, type CommunityIdeaState } from "@typeguru/contracts";
 import { communityArea, communityBlueprint, communityPlaced, communityWant, inCommunityArea, chunkOf, wallColumns, type CommunityBlueprint, type CommunityOrigin } from "@typeguru/core";
-import type { ZodType } from "zod";
 import { ApiError } from "./errors.js";
 import { hit, LIMITS } from "./limits.js";
 import { accountOf, readOwner, writeOwner } from "./owner.js";
+import { n, type Row } from "./routes/rows.js";
 import { ensureOwnerStatement, type Store } from "./store.js";
 import type { AppEnv, Deps } from "./types.js";
+import { smallBody } from "./world/worldRequest.js";
+import { ruleError } from "./world/worldRules.js";
 
 /**
  * D211: community ideas. A blueprint of the core registry (communityIdeas.ts) is built by everybody on a fixed place, one shared idea that
@@ -19,24 +21,23 @@ import type { AppEnv, Deps } from "./types.js";
  * community_reserved (the trigger refuses any change there). The batch that writes a finish activates the next one and frees its columns.
  */
 
-const n = (v: unknown): number => Number(v ?? 0);
 /** how close to the total the count is checked against the blocks that stand */
 const NEAR_END = 20;
 /** how often the cron counts a nearly finished blueprint again (a count reads its area) */
 const RECOUNT_MINUTES = 5;
 
-export interface ActiveIdea {
+interface ActiveIdea {
   blueprint: CommunityBlueprint;
   origin: CommunityOrigin;
 }
 
 /** the blueprints being built now (active ones that the registry knows): one read of a table of a few rows */
 export async function activeIdeas(s: Store): Promise<ActiveIdea[]> {
-  return ideasOf((await s.prepare("SELECT id, x, z, status FROM community_ideas WHERE status = 'active'").all<Record<string, unknown>>()).results);
+  return ideasOf((await s.prepare("SELECT id, x, z, status FROM community_ideas WHERE status = 'active'").all<Row>()).results);
 }
 
 /** the blueprints among rows of community_ideas that are built or finished (a retry of a build must be recognised after the idea is done) */
-export const ideasOf = (rows: ReadonlyArray<Record<string, unknown>>): Array<ActiveIdea & { active: boolean }> =>
+export const ideasOf = (rows: ReadonlyArray<Row>): Array<ActiveIdea & { active: boolean }> =>
   rows.flatMap((r) => {
     const blueprint = r.status === "active" || r.status === "done" ? communityBlueprint(String(r.id)) : undefined;
     return blueprint ? [{ blueprint, origin: { x: n(r.x), z: n(r.z) }, active: r.status === "active" }] : [];
@@ -63,7 +64,7 @@ const activationStatements = (s: Store): D1PreparedStatement[] => [
  * older release that did not know the building, could leave the number too low to ever come near the end.
  */
 export async function advanceIdeas(s: Store, nowIso: string): Promise<void> {
-  const rows = (await s.prepare("SELECT id, status, placed, counted_rev FROM community_ideas WHERE status IN ('active', 'waiting')").all<Record<string, unknown>>()).results;
+  const rows = (await s.prepare("SELECT id, status, placed, counted_rev FROM community_ideas WHERE status IN ('active', 'waiting')").all<Row>()).results;
   const active = rows.find((r) => r.status === "active");
   if (!active && !rows.length) return;
   if (active && n(active.counted_rev) > 0) {
@@ -79,34 +80,25 @@ export async function advanceIdeas(s: Store, nowIso: string): Promise<void> {
 /** the blueprints whose area holds a column */
 export const ideasAt = (ideas: readonly ActiveIdea[], x: number, z: number): ActiveIdea[] => ideas.filter((i) => inCommunityArea(i.blueprint, i.origin, x, z));
 
+/** the chunks from one column to another, as a list of integers computed here (never text of a request), so the planner can seek the chunk index for every pair */
+const chunkList = (lo: number, hi: number): string => {
+  const out: number[] = [];
+  for (let c = chunkOf(lo); c <= chunkOf(hi); c++) out.push(c);
+  return out.join(", ");
+};
+/** the blocks standing in an idea's area (above the land): one indexed read of the few chunks of the area */
+const areaRead = (s: Store, a: ReturnType<typeof communityArea>): D1PreparedStatement =>
+  s.prepare(`SELECT x, y, z, type, rot FROM world_blocks WHERE cx IN (${chunkList(a.x0, a.x1)}) AND cz IN (${chunkList(a.z0, a.z1)}) AND y > 0 AND x BETWEEN ?1 AND ?2 AND z BETWEEN ?3 AND ?4`, a.x0, a.x1, a.z0, a.z1);
+const byCell = (rows: Row[]): Map<string, { type: string; rot: number }> => new Map(rows.map((r) => [`${n(r.x)},${n(r.y)},${n(r.z)}`, { type: String(r.type), rot: n(r.rot) }]));
 
 /**
  * Counts the blocks of a blueprint that stand (one indexed read of the few chunks of its area) and stores the number with the world revision
  * it was counted at (an older count never overwrites a newer one). When every block stands the idea is done: it leaves everybody's list and the
  * area opens like any other land.
  */
-/** the blocks standing in an idea's area (above the land), by cell: one indexed read of the few chunks of the area */
-async function standingIn(s: Store, idea: ActiveIdea): Promise<Map<string, { type: string; rot: number }>> {
-  const a = communityArea(idea.blueprint, idea.origin);
-  const chunks = (lo: number, hi: number): string => {
-    const out: number[] = [];
-    for (let c = chunkOf(lo); c <= chunkOf(hi); c++) out.push(c);
-    return out.join(", ");
-  };
-  const rows = (await s.prepare(`SELECT x, y, z, type, rot FROM world_blocks WHERE cx IN (${chunks(a.x0, a.x1)}) AND cz IN (${chunks(a.z0, a.z1)}) AND y > 0 AND x BETWEEN ?1 AND ?2 AND z BETWEEN ?3 AND ?4`, a.x0, a.x1, a.z0, a.z1).all<Record<string, unknown>>()).results;
-  return new Map(rows.map((r) => [`${n(r.x)},${n(r.y)},${n(r.z)}`, { type: String(r.type), rot: n(r.rot) }]));
-}
-
-export async function recountIdea(s: Store, idea: ActiveIdea, nowIso: string): Promise<{ placed: number; done: boolean }> {
-  const a = communityArea(idea.blueprint, idea.origin);
-  const chunks = (lo: number, hi: number): string => {
-    const out: number[] = [];
-    for (let c = chunkOf(lo); c <= chunkOf(hi); c++) out.push(c);
-    return out.join(", ");
-  };
-  // cx and cz in lists of integers computed here (never text of a request), so the planner can seek the chunk index for every pair
+async function recountIdea(s: Store, idea: ActiveIdea, nowIso: string): Promise<{ placed: number; done: boolean }> {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const done = await recountOnce(s, idea, nowIso, a, chunks);
+    const done = await recountOnce(s, idea, nowIso);
     if (done !== null) return done;
   }
   // blocks of the area kept going under the count: the idea stays active, and those removals' own changes count again
@@ -114,12 +106,13 @@ export async function recountIdea(s: Store, idea: ActiveIdea, nowIso: string): P
 }
 
 /** one count; null when a block of the area went between the read and the write (the finish is then not written and the count is made again) */
-async function recountOnce(s: Store, idea: ActiveIdea, nowIso: string, a: { x0: number; z0: number; x1: number; z1: number }, chunks: (lo: number, hi: number) => string): Promise<{ placed: number; done: boolean } | null> {
+async function recountOnce(s: Store, idea: ActiveIdea, nowIso: string): Promise<{ placed: number; done: boolean } | null> {
+  const a = communityArea(idea.blueprint, idea.origin);
   const [meta, rows] = await s.batch([
     s.prepare("SELECT revision FROM world_meta WHERE id = 1"),
-    s.prepare(`SELECT x, y, z, type, rot FROM world_blocks WHERE cx IN (${chunks(a.x0, a.x1)}) AND cz IN (${chunks(a.z0, a.z1)}) AND y > 0 AND x BETWEEN ?1 AND ?2 AND z BETWEEN ?3 AND ?4`, a.x0, a.x1, a.z0, a.z1),
+    areaRead(s, a),
   ]);
-  const standing = new Map(rows!.results.map((r) => [`${n(r.x)},${n(r.y)},${n(r.z)}`, { type: String(r.type), rot: n(r.rot) }]));
+  const standing = byCell(rows!.results);
   const placed = communityPlaced(idea.blueprint, idea.origin, (x, y, z) => standing.get(`${x},${y},${z}`));
   const total = idea.blueprint.blocks.length;
   // D237: the walls of a finished building are reserved for good (the trigger refuses any change there but an administrator's, D228); the row
@@ -151,7 +144,7 @@ async function recountOnce(s: Store, idea: ActiveIdea, nowIso: string, a: { x0: 
     ...(placed >= total ? activationStatements(s) : []),
   ]);
   if (placed < total) return { placed, done: false };
-  const row = await s.prepare("SELECT status FROM community_ideas WHERE id = ?1", idea.blueprint.id).first<Record<string, unknown>>();
+  const row = await s.prepare("SELECT status FROM community_ideas WHERE id = ?1", idea.blueprint.id).first<Row>();
   if (row?.status !== "done") return null;
   // the next one of the queue is counted at once
   for (const next of await activeIdeas(s)) if (next.blueprint.id !== idea.blueprint.id) await recountIdea(s, next, nowIso);
@@ -159,8 +152,7 @@ async function recountOnce(s: Store, idea: ActiveIdea, nowIso: string, a: { x0: 
 }
 
 /** a block that appeared (+1) or went (-1) */
-
-export interface IdeaChange {
+interface IdeaChange {
   x: number;
   y: number;
   z: number;
@@ -184,7 +176,7 @@ export async function bumpIdeas(s: Store, ideas: readonly ActiveIdea[], changes:
     const total = i.blueprint.blocks.length;
     const row = await s
       .prepare("UPDATE community_ideas SET placed = MAX(0, MIN(?3, placed + ?2)), cells_ver = cells_ver + 1 WHERE id = ?1 AND status = 'active' RETURNING placed", i.blueprint.id, delta, total)
-      .first<Record<string, unknown>>();
+      .first<Row>();
     // near the end the stored number is checked against the world: a lost step of the count must not leave the idea stuck one block short
     if (row && n(row.placed) >= total - NEAR_END) await recountIdea(s, i, nowIso);
   }
@@ -194,15 +186,6 @@ export async function bumpIdeas(s: Store, ideas: readonly ActiveIdea[], changes:
 export async function bumpAround(s: Store, changes: readonly IdeaChange[], nowIso: string): Promise<void> {
   const ideas = await activeIdeas(s);
   if (ideas.length) await bumpIdeas(s, ideas, changes, nowIso);
-}
-
-/** recounts the blueprints whose area holds one of the columns (nothing when none does: one read of the small table) */
-export async function recountAround(s: Store, columns: ReadonlyArray<readonly [number, number]>, nowIso: string): Promise<void> {
-  const ideas = await activeIdeas(s);
-  if (!ideas.length) return;
-  const hit = new Set<ActiveIdea>();
-  for (const [x, z] of columns) for (const i of ideasAt(ideas, x, z)) hit.add(i);
-  for (const i of hit) await recountIdea(s, i, nowIso);
 }
 
 /** runs after the answer where the platform allows (the page does not wait for a count); in tests there is no context, so it is awaited */
@@ -215,7 +198,7 @@ export async function afterAnswer(c: Context<AppEnv>, work: Promise<unknown>): P
   }
 }
 
-export function communityIdeaRoutes(app: Hono<AppEnv>, deps: Deps, smallBody: <T>(c: Context<AppEnv>, schema: ZodType<T>, max?: number) => Promise<T>): void {
+export function communityIdeaRoutes(app: Hono<AppEnv>, deps: Deps): void {
   // the ideas this person sees: the active ones they have not left (everybody, a visitor too), with the stored progress
   app.get("/api/v1/world/community-ideas", async (c) => {
     const s = c.get("store");
@@ -246,7 +229,7 @@ export function communityIdeaRoutes(app: Hono<AppEnv>, deps: Deps, smallBody: <T
     const ip = c.req.header("CF-Connecting-IP");
     if (ip && !(await hit(s, LIMITS.communityCellsPerIp, ip, deps.now().getTime(), c.env.BETTER_AUTH_SECRET))) throw new ApiError(429, "RATE_LIMITED", "Too many requests. Try again later.");
     c.header("Cache-Control", "public, max-age=60");
-    const row = await s.prepare("SELECT id, x, z, cells_ver FROM community_ideas WHERE status = 'active' ORDER BY created_at, id LIMIT 1").first<Record<string, unknown>>();
+    const row = await s.prepare("SELECT id, x, z, cells_ver FROM community_ideas WHERE status = 'active' ORDER BY created_at, id LIMIT 1").first<Row>();
     const blueprint = row && communityBlueprint(String(row.id));
     if (!row || !blueprint) return c.json({ id: null, missing: [] });
     const key = `https://cache.typeguru.invalid/community-cells/${blueprint.id}/${n(row.x)}/${n(row.z)}/${n(row.cells_ver)}`;
@@ -255,7 +238,7 @@ export function communityIdeaRoutes(app: Hono<AppEnv>, deps: Deps, smallBody: <T
       if (cached) return c.json(await cached.json());
     } catch { /* no cache: the list is made again */ }
     const origin = { x: n(row.x), z: n(row.z) };
-    const standing = await standingIn(s, { blueprint, origin });
+    const standing = byCell((await areaRead(s, communityArea(blueprint, origin)).all<Row>()).results);
     const missing: number[] = [];
     blueprint.blocks.forEach((b, i) => {
       const have = standing.get(`${b.x + origin.x},${b.y},${b.z + origin.z}`);
@@ -276,7 +259,7 @@ export function communityIdeaRoutes(app: Hono<AppEnv>, deps: Deps, smallBody: <T
     const account = await accountOf(c);
     const ip = c.req.header("CF-Connecting-IP");
     // a visitor with no cookie becomes a guest here: the same per-address limit as any guest write of the world
-    if (!account && ip && !(await hit(s, LIMITS.worldGuestPerIp, ip, now.getTime(), c.env.BETTER_AUTH_SECRET))) throw new ApiError(429, "WORLD_RATE_LIMITED", "Too many changes at once. Slow down a little.");
+    if (!account && ip && !(await hit(s, LIMITS.worldGuestPerIp, ip, now.getTime(), c.env.BETTER_AUTH_SECRET))) throw ruleError("WORLD_RATE_LIMITED");
     const owner = await writeOwner(c);
     const known = await s.prepare("SELECT 1 AS yes FROM community_ideas WHERE id = ?1", body.id).first();
     if (!known) throw new ApiError(404, "NOT_FOUND", "Unknown community idea");

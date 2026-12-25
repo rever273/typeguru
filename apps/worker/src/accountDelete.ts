@@ -54,7 +54,11 @@ export async function deleteAccount(c: Context<AppEnv>, account: Account, nowIso
     ...worldForgetStatements(s, id),
     s.prepare("DELETE FROM leaderboard_lang WHERE user_id = ?1", id),
     s.prepare("DELETE FROM leaderboard_test WHERE user_id = ?1", id),
+    s.prepare("DELETE FROM leaderboard_tests WHERE user_id = ?1", id),
+    // takes the Practice board rows along (foreign key)
     s.prepare("DELETE FROM leaderboard WHERE user_id = ?1", id),
+    // an account with tests alone has no row there whose trigger would do it: the cached boards forget the person at once
+    s.prepare("UPDATE top_cache_epoch SET epoch = epoch + 1 WHERE id = 1"),
     s.prepare("DELETE FROM user_profile WHERE user_id = ?1", id),
     s.prepare("DELETE FROM user_roles WHERE user_id = ?1", id),
     s.prepare("DELETE FROM session WHERE userId = ?1", id),

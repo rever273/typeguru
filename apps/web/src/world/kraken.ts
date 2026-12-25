@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { soundAt } from "./worldSounds";
 import { explorer } from "./explorer";
+import { FoamRings } from "./foamRings";
 
 /**
  * D230: the rarest sight of the sea. The water boils and something growls below, six arms and a head with two yellow eyes come up, look at the
@@ -31,7 +32,7 @@ export class Kraken {
   private readonly eye = new THREE.MeshBasicMaterial({ color: 0xffd23a });
   private readonly materials: THREE.Material[] = [this.eye];
   private readonly geometries: THREE.BufferGeometry[] = [];
-  private readonly rings: Array<{ mesh: THREE.Mesh; material: THREE.MeshBasicMaterial; age: number; life: number; size: number }> = [];
+  private readonly rings: FoamRings;
   private readonly shape: Array<{ angle: number; curl: number; phase: number; delay: number; length: number }> = [];
   private visit: { t: number; up: boolean[]; growls: number; foam: number } | null = null;
   /** seconds left of the answer to a click: it growls, rears up and beats the water */
@@ -78,15 +79,7 @@ export class Kraken {
       this.lids.push(lid);
     }
     this.group.add(this.head);
-    const ring = geometry(new THREE.RingGeometry(0.72, 1, 28).rotateX(-Math.PI / 2));
-    for (let i = 0; i < 8; i++) {
-      const material = new THREE.MeshBasicMaterial({ color: 0xf4fbff, transparent: true, opacity: 0, depthWrite: false });
-      this.materials.push(material);
-      const mesh = new THREE.Mesh(ring, material);
-      mesh.visible = false;
-      this.group.add(mesh);
-      this.rings.push({ mesh, material, age: 0, life: 1, size: 1 });
-    }
+    this.rings = new FoamRings(this.group, 0.72, 0.3, 0.7);
     this.group.visible = false;
   }
 
@@ -112,11 +105,8 @@ export class Kraken {
 
   /** a widening ring of foam round a point `far` from the middle */
   private foam(angle: number, far: number, size: number, life: number): void {
-    const r = this.rings.find((r) => !r.mesh.visible);
-    if (!r) return;
-    r.mesh.position.set(Math.cos(angle) * far, 0.02 + this.rings.indexOf(r) * 0.002, Math.sin(angle) * far);
-    r.mesh.visible = true;
-    Object.assign(r, { age: 0, life, size });
+    const i = this.rings.free();
+    if (i >= 0) this.rings.show(i, Math.cos(angle) * far, 0.02 + i * 0.002, Math.sin(angle) * far, size, life);
   }
 
   /** `place`: a point of open sea in the view, or null; `facing`: the way from the view's middle to the camera (an angle about y, 0 along +z) */
@@ -209,17 +199,7 @@ export class Kraken {
     });
     this.arms.instanceMatrix.needsUpdate = this.suckers.instanceMatrix.needsUpdate = true;
 
-    for (const r of this.rings) {
-      if (!r.mesh.visible) continue;
-      r.age += dt;
-      const k = r.age / r.life;
-      if (k >= 1) {
-        r.mesh.visible = false;
-        continue;
-      }
-      r.mesh.scale.setScalar(r.size * (0.3 + 0.9 * k));
-      r.material.opacity = 0.7 * (1 - k) * (1 - k);
-    }
+    this.rings.update(dt);
   }
 
   /** gone at once; one that was up comes again later */
@@ -228,11 +208,12 @@ export class Kraken {
     this.visit = null;
     this.roar = 0;
     this.group.visible = false;
-    for (const r of this.rings) r.mesh.visible = false;
+    this.rings.clear();
   }
   dispose(): void {
     this.arms.dispose();
     this.suckers.dispose();
+    this.rings.dispose();
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();
   }

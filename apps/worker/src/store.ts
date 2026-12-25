@@ -1,4 +1,4 @@
-import { KEY_FACTS_VERSION, TEST_TOP_MIN_ACCURACY, TYPING_KEYS_RULES_VERSION, TYPING_LANGUAGES, TYPING_KEYS_STATE_RULES_VERSION, TypingSettingsSchema, type TopBoard, type TypingLanguage, type TypingSettings } from "@typeguru/contracts";
+import { KEY_FACTS_VERSION, PRACTICE_MIN_LESSONS, PRACTICE_ORDERS, TEST_FILTERS, TEST_KINDS, TEST_TOP_MIN_ACCURACY, TYPING_KEYS_RULES_VERSION, TYPING_LANGUAGES, TYPING_KEYS_STATE_RULES_VERSION, TypingSettingsSchema, type PracticeOrder, type TestFilter, type TestScore, type TypingLanguage, type TypingSettings } from "@typeguru/contracts";
 import { deserializeState, emptyState, scalarsOf, serializeState, STATE_FORMAT_VERSION, type ActiveLesson, type DailyRow, type LessonRecord, type LetterFact, type OwnerState, type PairFact } from "@typeguru/core";
 import type { Env } from "./env.js";
 import { decodeKeys, decodeLetters, decodePairs, encodeKeys, encodeLetters, encodePairs } from "./factsCodec.js";
@@ -88,10 +88,22 @@ export const practisedStatement = (s: Store, owner: string): D1PreparedStatement
  * The latest finished lessons (completed and interrupted) of an owner, newest first, with their letter facts but not the pair facts
  * (the pair totals are in the state). Walks key_lessons_owner_finished: no sort, no other owner's rows.
  */
-export const latestFinishedSql = (lang: string, completedOnly = false): string => `SELECT ${LESSON_COLUMNS} FROM key_lessons WHERE owner_id = ?1 AND lang = ${lang} AND status ${completedOnly ? "= 'completed'" : "<> 'active'"} ORDER BY ended_at DESC, id DESC LIMIT ?2`;
-export const latestFinishedStatement = (s: Store, owner: string, ref: LangRef, limit = STATS_LESSONS, completedOnly = false): D1PreparedStatement => {
+export const latestFinishedSql = (lang: string): string => `SELECT ${LESSON_COLUMNS} FROM key_lessons WHERE owner_id = ?1 AND lang = ${lang} AND status <> 'active' ORDER BY ended_at DESC, id DESC LIMIT ?2`;
+export const latestFinishedStatement = (s: Store, owner: string, ref: LangRef, limit = STATS_LESSONS): D1PreparedStatement => {
   const l = langSql(ref, 3);
-  return s.prepare(latestFinishedSql(l.sql, completedOnly), owner, limit, ...l.params);
+  return s.prepare(latestFinishedSql(l.sql), owner, limit, ...l.params);
+};
+
+/**
+ * The completed lessons the chart of a Top card draws (D246): the 7 days up to the person's latest one, or the latest `least` lessons when the
+ * week has fewer; `most` at the most.
+ */
+export const cardLessonsStatement = (s: Store, owner: string, lang: TypingLanguage, least: number, most: number): D1PreparedStatement => {
+  const mine = "FROM key_lessons WHERE owner_id = ?1 AND lang = ?2 AND status = 'completed'";
+  return s.prepare(`SELECT ${LESSON_COLUMNS} ${mine} AND ended_at >= MIN(
+      COALESCE((SELECT ended_at ${mine} ORDER BY ended_at DESC, id DESC LIMIT 1 OFFSET ?3), ''),
+      COALESCE((SELECT strftime('%Y-%m-%dT%H:%M:%fZ', ended_at, '-7 days') ${mine} ORDER BY ended_at DESC, id DESC LIMIT 1), ''))
+    ORDER BY ended_at DESC, id DESC LIMIT ?4`, owner, lang, least - 1, most);
 };
 
 /**
@@ -569,6 +581,32 @@ export function upsertLeaderboardStatements(s: Store, userId: string, seed: stri
   ];
 }
 
+/**
+ * The Practice board rows of an owner (D246): the totals of one layout and of all layouts, read from the stored states. Goes AFTER the Level row
+ * in the same batch: seed and hidden mark are its, and without one (an owner being deleted, a guest merged) nothing is written. A state still
+ * being rebuilt is left out; the rebuild that finishes writes it. `markAll`: the hidden mark of the person may have changed (a lesson can only set
+ * it, a rebuild can also lift it), so the rows of the other layouts take it too; an ordinary lesson does not pay for that. It also writes every
+ * complete layout: after a merge the first ones finish before the account has its Level row. `flagged`: the lesson has set the mark of its layout:
+ * the person is hidden at once, even while another layout is being rebuilt and the Level row has to wait.
+ */
+export function practiceBoardStatements(s: Store, owner: string, lang: TypingLanguage, { markAll, flagged }: { markAll: boolean; flagged: boolean }): D1PreparedStatement[] {
+  const columns = (sum: (column: string) => string) => `${sum("lessons_done")}, ${sum("active_ms_total")},
+      CASE WHEN ${sum("active_ms_total")} > 0 THEN 12000.0 * ${sum("chars_correct_total")} / ${sum("active_ms_total")} END,
+      CASE WHEN ${sum("chars_total")} > 0 THEN 100.0 * ${sum("chars_correct_total")} / ${sum("chars_total")} END`;
+  return [
+    ...(flagged ? [s.prepare("UPDATE leaderboard SET hidden = 1 WHERE user_id = ?1 AND hidden = 0", owner)] : []),
+    s.prepare(`INSERT INTO leaderboard_practice(user_id, lang, seed, xp, at, lessons, active_ms, wpm, acc, hidden)
+      SELECT l.user_id, s.lang, l.seed, s.xp_total, COALESCE(json_extract(s.state_json, '$.l.xpReachedAt'), ''), ${columns((c) => `s.${c}`)}, MAX(l.hidden, COALESCE(json_extract(s.state_json, '$.l.flagged'), 0))
+      FROM owner_state s JOIN leaderboard l ON l.user_id = s.owner_id WHERE s.owner_id = ?1 AND (s.lang = ?2${markAll ? " OR TRUE" : ""}) AND s.lessons_done > 0 AND s.rebuild_cursor IS NULL
+      UNION ALL
+      SELECT l.user_id, '', l.seed, SUM(s.xp_total), COALESCE(l.xp_reached_at, ''), ${columns((c) => `SUM(s.${c})`)}, l.hidden
+      FROM owner_state s JOIN leaderboard l ON l.user_id = s.owner_id WHERE s.owner_id = ?1 AND s.lessons_done > 0 AND ${NO_PARTIAL_STATE} GROUP BY l.user_id
+      ON CONFLICT(user_id, lang) DO UPDATE SET seed = excluded.seed, xp = excluded.xp, at = excluded.at, lessons = excluded.lessons,
+        active_ms = excluded.active_ms, wpm = excluded.wpm, acc = excluded.acc, hidden = excluded.hidden`, owner, lang),
+    ...(markAll || flagged ? [s.prepare("UPDATE leaderboard_practice SET hidden = l.hidden FROM leaderboard l WHERE l.user_id = ?1 AND leaderboard_practice.user_id = ?1 AND leaderboard_practice.hidden <> l.hidden", owner)] : []),
+  ];
+}
+
 /** A guest has a random public seed and only a Level projection. */
 export function upsertGuestLevelStatement(s: Store, owner: string, lang: TypingLanguage, state: OwnerState, nowIso: string): D1PreparedStatement {
   return s.prepare(`INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at, langs, speed_wpm, speed_acc, speed_open)
@@ -586,40 +624,87 @@ export function upsertGuestLevelStatement(s: Store, owner: string, lang: TypingL
       speed_wpm = excluded.speed_wpm, speed_acc = excluded.speed_acc, speed_open = NULL`, owner, lang, state.seq, nowIso);
 }
 
+// ---------- Top (D246) ----------
+
+/** what a row shows of its person, joined to `r` (user_id): no id or e-mail is selected. Seed accounts use reserved internal ids. */
+const PERSON_COLUMNS = `u.name AS name, u.image IS NOT NULL AS has_avatar, p.country AS country, p.show_country AS show_country,
+  COALESCE(u.id GLOB 'typeguru-temp-*', 0) AS is_demo, substr(r.seed, 1, 1) = 'g' AS is_guest`;
+const PERSON_JOIN = `LEFT JOIN "user" u ON u.id = r.user_id LEFT JOIN user_profile p ON p.user_id = r.user_id`;
+const PERSON_KNOWN = `(u.id IS NOT NULL OR substr(r.seed, 1, 1) = 'g')`;
+/** guests have a seed that begins with g */
+const NO_GUESTS = " AND substr(seed, 1, 1) <> 'g'";
+
 /**
- * Per board: the table it walks, the columns (renamed to one shape), the condition that is exactly the partial index of the board, and the
- * order of that index. The Level board has one row per account; its `wpm`/`acc` are the time-weighted speed and character-weighted accuracy across all languages
- * (averaged across completed lessons) and its `at` is when the XP total was reached. Speed and Accuracy have one row per account and language.
+ * The orders of the Practice board: the condition and the order of the partial index each one walks, and who is ahead of given figures
+ * (`>=` on the first column keeps the count inside the index range). `lang` is '' for all layouts together.
  */
-const BOARDS: Record<TopBoard, { from: string; select: string; where: string; order: string }> = {
-  level: { from: "leaderboard", select: "xp_total AS xp, xp_reached_at AS at, langs, speed_wpm AS wpm, speed_acc AS acc, speed_open AS open", where: "hidden = 0 AND xp_total > 0", order: "xp_total DESC, xp_reached_at ASC, seed ASC" },
-  speed: { from: "leaderboard_lang", select: "xp_total AS xp, speed_at AS at, speed_wpm AS wpm, speed_acc AS acc, speed_open AS open, lang AS langs", where: "hidden = 0 AND speed_wpm IS NOT NULL", order: "speed_wpm DESC, speed_acc DESC, seed ASC" },
-  accuracy: { from: "leaderboard_lang", select: "xp_total AS xp, acc_at AS at, acc_wpm AS wpm, acc_acc AS acc, acc_open AS open, lang AS langs", where: "hidden = 0 AND acc_acc IS NOT NULL", order: "acc_acc DESC, acc_wpm DESC, seed ASC" },
-  // the Test board walks its own index; the XP comes from the account's Level row, and an account hidden there is hidden here too
-  test: { from: "leaderboard_test", select: "COALESCE((SELECT l.xp_total FROM leaderboard l WHERE l.user_id = leaderboard_test.user_id), 0) AS xp, at, wpm, acc, NULL AS open, lang AS langs", where: "NOT EXISTS (SELECT 1 FROM leaderboard l WHERE l.user_id = leaderboard_test.user_id AND l.hidden = 1)", order: "wpm DESC, acc DESC, seed ASC" },
+const PRACTICE: Record<PracticeOrder, { where: string; order: string; ahead: string }> = {
+  xp: { where: "", order: "xp DESC, at ASC, seed ASC", ahead: "xp >= ?2 AND (xp > ?2 OR at < ?3 OR (at = ?3 AND seed < ?4))" },
+  time: { where: "", order: "active_ms DESC, seed ASC", ahead: "active_ms >= ?2 AND (active_ms > ?2 OR seed < ?3)" },
+  speed: { where: ` AND lessons >= ${PRACTICE_MIN_LESSONS}`, order: "wpm DESC, acc DESC, seed ASC", ahead: "wpm >= ?2 AND (wpm > ?2 OR acc > ?3 OR (acc = ?3 AND seed < ?4))" },
+  accuracy: { where: ` AND lessons >= ${PRACTICE_MIN_LESSONS}`, order: "acc DESC, wpm DESC, seed ASC", ahead: "acc >= ?2 AND (acc > ?2 OR wpm > ?3 OR (wpm = ?3 AND seed < ?4))" },
 };
+const PRACTICE_SHOWN = "lang = ?1 AND hidden = 0 AND xp > 0";
+/** the index is named: `xp > 0` would draw the planner to the XP one for every order */
+const practiceBy = (order: PracticeOrder): string => `leaderboard_practice INDEXED BY leaderboard_practice_${order}`;
+const PRACTICE_COLUMNS = "r.seed, r.xp, r.at, r.lessons, r.active_ms, r.wpm, r.acc, l.xp_total, l.langs";
 
-const PROFILE_JOIN = `JOIN "user" u ON u.id = t.user_id LEFT JOIN user_profile p ON p.user_id = t.user_id`;
-// Seed accounts use reserved internal IDs. The public schema can run without the optional user.status column.
-const PUBLIC_COLUMNS = "t.seed AS seed, t.xp AS xp, t.at AS at, t.wpm AS wpm, t.acc AS acc, t.open AS open, t.langs AS langs, u.name AS name, u.image IS NOT NULL AS has_avatar, p.country AS country, p.show_country AS show_country, COALESCE(u.id GLOB 'typeguru-temp-*', 0) AS is_demo";
+/** everybody among the first `limit` of any order, once: four index walks, then the names of those people */
+export const practiceSql = (hideGuests: boolean): string =>
+  `WITH ids AS (${PRACTICE_ORDERS.map((o) => `SELECT user_id FROM (SELECT user_id FROM ${practiceBy(o)} WHERE ${PRACTICE_SHOWN}${PRACTICE[o].where}${hideGuests ? NO_GUESTS : ""} ORDER BY ${PRACTICE[o].order} LIMIT ?2)`).join(" UNION ")})
+  SELECT ${PRACTICE_COLUMNS}, ${PERSON_COLUMNS} FROM ids JOIN leaderboard_practice r ON r.user_id = ids.user_id AND r.lang = ?1 JOIN leaderboard l ON l.user_id = r.user_id ${PERSON_JOIN} WHERE ${PERSON_KNOWN}`;
+export const practiceStatement = (s: Store, lang: TypingLanguage | undefined, hideGuests: boolean, limit: number): D1PreparedStatement => s.prepare(practiceSql(hideGuests), lang ?? "", limit);
 
-/** the completed lessons of a Speed / Accuracy row's layout: one primary-key read of the stored state per row */
-const LAYOUT_LESSONS = ", (SELECT s.lessons_done FROM owner_state s WHERE s.owner_id = t.user_id AND s.lang = t.langs) AS lessons";
+export const practiceOwnStatement = (s: Store, owner: string, lang: TypingLanguage | undefined): D1PreparedStatement =>
+  s.prepare(`SELECT ${PRACTICE_COLUMNS}, ${PERSON_COLUMNS} FROM leaderboard_practice r JOIN leaderboard l ON l.user_id = r.user_id ${PERSON_JOIN} WHERE r.user_id = ?2 AND r.lang = ?1 AND r.hidden = 0 AND r.xp > 0`, lang ?? "", owner);
 
-/** the rows of `inner` (a board in its order, limited) with the names */
-const joined = (inner: string, board: TopBoard): string => board === "level"
-  ? `SELECT ${PUBLIC_COLUMNS}, substr(t.seed, 1, 1) = 'g' AS is_guest FROM (${inner}) t LEFT JOIN "user" u ON u.id = t.user_id LEFT JOIN user_profile p ON p.user_id = t.user_id WHERE u.id IS NOT NULL OR substr(t.seed, 1, 1) = 'g'`
-  : `SELECT ${PUBLIC_COLUMNS}, 0 AS is_guest${board === "test" ? "" : LAYOUT_LESSONS} FROM (${inner}) t ${PROFILE_JOIN}`;
-
-/** the best `limit` rows of a board in the board's order (an index walk with a LIMIT; the name and country of those rows are joined afterwards) */
-export function topSql(board: TopBoard, hideGuests = false, byLayout = false): string {
-  const b = BOARDS[board];
-  const filter = board === "level" && hideGuests ? " AND substr(seed, 1, 1) <> 'g'" : "";
-  const layout = byLayout && board !== "level" ? " AND lang = ?2" : "";
-  return joined(`SELECT user_id, seed, ${b.select} FROM ${b.from} WHERE ${b.where}${filter}${layout} ORDER BY ${b.order} LIMIT ?1`, board);
+/** how many are ahead of a person in an order: `row` is what practiceOwnStatement gave. Reads one index entry per person ahead. */
+export const practiceAheadSql = (order: PracticeOrder, hideGuests: boolean): string =>
+  `SELECT COUNT(*) AS n FROM ${practiceBy(order)} WHERE ${PRACTICE_SHOWN}${PRACTICE[order].where} AND ${PRACTICE[order].ahead}${hideGuests ? NO_GUESTS : ""}`;
+export function practiceAheadStatement(s: Store, order: PracticeOrder, lang: TypingLanguage | undefined, hideGuests: boolean, row: Record<string, unknown>): D1PreparedStatement {
+  const figures = order === "xp" ? [row.xp, row.at] : order === "time" ? [row.active_ms] : order === "speed" ? [row.wpm, row.acc] : [row.acc, row.wpm];
+  return s.prepare(practiceAheadSql(order, hideGuests), lang ?? "", ...figures, row.seed);
 }
-export const topStatement = (s: Store, board: TopBoard, limit: number, hideGuests = false, lang?: TypingLanguage): D1PreparedStatement =>
-  lang && board !== "level" ? s.prepare(topSql(board, hideGuests, true), limit, lang) : s.prepare(topSql(board, hideGuests), limit);
+
+/** the figures of everybody a person is compared with on a layout, the fastest `limit` */
+export const peopleStatement = (s: Store, lang: TypingLanguage, limit: number): D1PreparedStatement =>
+  s.prepare(`SELECT wpm, acc, active_ms, seed FROM ${practiceBy("speed")} WHERE ${PRACTICE_SHOWN}${PRACTICE.speed.where} ORDER BY ${PRACTICE.speed.order} LIMIT ?2`, lang, limit);
+
+/** an account hidden on the Practice board is hidden on the Test board too */
+const TEST_SHOWN = "NOT EXISTS (SELECT 1 FROM leaderboard h WHERE h.user_id = leaderboard_tests.user_id AND h.hidden = 1)";
+const TEST_COLUMNS = `r.user_id, r.lang, r.kind, r.has_extra, r.seed, r.wpm, r.acc, r.tests, COALESCE(l.xp_total, 0) AS xp_total, ${PERSON_COLUMNS}`;
+
+/** the tests of a filter */
+const testGroup = (filter: TestFilter): string => (filter === "all" ? "" : ` AND has_extra = ${filter === "plain" ? 0 : 1}`);
+/**
+ * The best words and the best books of every row, weighed by the number of tests of each kind, or the one there is. No index can hold it, so it reads the whole board: one row per
+ * account, layout, kind and group, a small table, for a list that is kept for a minute and for the place of a person outside the first hundred.
+ */
+const testAverages = (filter: TestFilter, lang: string | null): string =>
+  `SELECT user_id, lang, MIN(seed) AS seed, SUM(wpm * tests) / SUM(tests) AS wpm, SUM(acc * tests) / SUM(tests) AS acc FROM (SELECT user_id, lang, seed, MAX(wpm) AS wpm, acc, SUM(tests) AS tests FROM leaderboard_tests
+    WHERE ${lang ? `lang = ${lang} AND ` : ""}${TEST_SHOWN}${testGroup(filter)} GROUP BY user_id, lang, kind) GROUP BY user_id, lang`;
+
+/**
+ * Every test cell of the rows (person and layout) that are among the first `limit` of any order. The best of both groups of a kind needs no walk of
+ * its own: whoever is among the first by it is among the first of the group that test belongs to. In two parts: D1 takes five terms in a UNION.
+ */
+export const testBoardSql = (byLayout: boolean): string =>
+  `WITH kinds AS (${TEST_KINDS.flatMap((kind) => [0, 1].map((extra) => `SELECT user_id, lang FROM (SELECT user_id, lang FROM leaderboard_tests WHERE ${byLayout ? "lang = ?2 AND " : ""}kind = '${kind}' AND has_extra = ${extra} AND ${TEST_SHOWN} ORDER BY wpm DESC, acc DESC, seed ASC LIMIT ?1)`)).join(" UNION ")}),
+  averages AS (${TEST_FILTERS.map((filter) => `SELECT user_id, lang FROM (SELECT user_id, lang FROM (${testAverages(filter, byLayout ? "?2" : null)}) ORDER BY wpm DESC, acc DESC, seed ASC LIMIT ?1)`).join(" UNION ")}),
+  ids AS (SELECT user_id, lang FROM kinds UNION SELECT user_id, lang FROM averages)
+  SELECT ${TEST_COLUMNS} FROM ids JOIN leaderboard_tests r ON r.user_id = ids.user_id AND r.lang = ids.lang LEFT JOIN leaderboard l ON l.user_id = r.user_id ${PERSON_JOIN} WHERE u.id IS NOT NULL`;
+export const testBoardStatement = (s: Store, lang: TypingLanguage | undefined, limit: number): D1PreparedStatement => s.prepare(testBoardSql(lang !== undefined), limit, ...(lang ? [lang] : []));
+
+export const testOwnStatement = (s: Store, user: string, lang: TypingLanguage | undefined): D1PreparedStatement =>
+  s.prepare(`SELECT ${TEST_COLUMNS} FROM leaderboard_tests r LEFT JOIN leaderboard l ON l.user_id = r.user_id ${PERSON_JOIN} WHERE r.user_id = ?1${lang ? " AND r.lang = ?2" : ""} AND COALESCE(l.hidden, 0) = 0 AND u.id IS NOT NULL`, user, ...(lang ? [lang] : []));
+
+/** how many rows (person and layout) are ahead of a result: an index range per group, or the averages of the whole board */
+export const testAheadSql = (score: TestScore, filter: TestFilter, byLayout: boolean): string => score === "average"
+  ? `SELECT COUNT(*) AS n FROM (${testAverages(filter, byLayout ? "?4" : null)}) WHERE seed <> ?3 AND (wpm > ?1 OR (wpm = ?1 AND (acc > ?2 OR (acc = ?2 AND seed < ?3))))`
+  : `SELECT COUNT(DISTINCT user_id || '|' || lang) AS n FROM leaderboard_tests WHERE ${byLayout ? "lang = ?4 AND " : ""}kind = '${score}' AND has_extra ${filter === "all" ? "IN (0, 1)" : filter === "plain" ? "= 0" : "= 1"}
+    AND wpm >= ?1 AND (wpm > ?1 OR acc > ?2 OR (acc = ?2 AND seed < ?3)) AND ${TEST_SHOWN}`;
+export const testAheadStatement = (s: Store, score: TestScore, filter: TestFilter, lang: TypingLanguage | undefined, best: { wpm: number; acc: number; seed: string }): D1PreparedStatement =>
+  s.prepare(testAheadSql(score, filter, lang !== undefined), best.wpm, best.acc, best.seed, ...(lang ? [lang] : []));
 
 /**
  * The builders board (second table of Top): blocks placed, from the wallet's own index (built DESC), joined to the Level row that holds the
@@ -633,48 +718,44 @@ export const buildersStatement = (s: Store, limit: number, owner?: string): D1Pr
     WHERE u.id IS NOT NULL OR substr(t.seed, 1, 1) = 'g'`;
   return owner ? s.prepare(sql, limit, owner) : s.prepare(sql, limit);
 };
-
-/** the caller's own best row on a board (none when it has no figures there or is hidden): primary-key reads, no rank is counted (TG_006b, D93) */
-export function ownRowSql(board: TopBoard, byLayout = false): string {
-  const b = BOARDS[board];
-  // SQLite takes the other columns from the MAX row when selecting across layouts.
-  const best = board === "level" || byLayout ? "" : `, MAX(${board === "speed" ? "speed_wpm" : board === "test" ? "wpm" : "acc_acc"}) AS best`;
-  const layout = byLayout && board !== "level" ? " AND lang = ?2" : "";
-  return joined(`SELECT user_id, seed, ${b.select}${best} FROM ${b.from} WHERE user_id = ?1 AND ${b.where}${layout}`, board);
-}
-export const ownRowStatement = (s: Store, board: TopBoard, userId: string, lang?: TypingLanguage): D1PreparedStatement =>
-  lang && board !== "level" ? s.prepare(ownRowSql(board, true), userId, lang) : s.prepare(ownRowSql(board), userId);
+/** how many shown builders are ahead of an owner, in the order of buildersStatement; no row when the owner has built nothing */
+export const buildersAheadStatement = (s: Store, owner: string): D1PreparedStatement =>
+  s.prepare(`SELECT (SELECT COUNT(*) FROM world_wallet w JOIN leaderboard l ON l.user_id = w.owner_id
+    WHERE w.built >= m.built AND w.built > 0 AND (w.built > m.built OR w.owner_id < m.owner_id) AND l.hidden = 0) AS n FROM world_wallet m WHERE m.owner_id = ?1`, owner);
 
 /**
- * The Test board row of an account (D135): per layout its best completed test (speed, then accuracy) with at least TEST_TOP_MIN_ACCURACY.
- * After a test only that one test is compared with the row (primary-key reads); a guest merge recomputes from all the account's tests once.
+ * The Test board rows of an account (D135, D246): its best completed test (speed, then accuracy) with at least TEST_TOP_MIN_ACCURACY, per layout,
+ * kind of text and group. After a test only that one test is compared with its row (primary-key reads); a guest merge recomputes from all the
+ * account's tests once.
  */
-export const testBoardFromTestStatement = (s: Store, userId: string, seed: string, testId: string, nowIso: string): D1PreparedStatement =>
+export const testBoardFromTestStatement = (s: Store, userId: string, seed: string, testId: string): D1PreparedStatement =>
   s.prepare(
-    `INSERT INTO leaderboard_test(user_id, lang, seed, wpm, acc, at, updated_at)
-     SELECT ?1, lang, ?2, wpm, accuracy * 100, ended_at, ?3 FROM typing_tests
-     WHERE id = ?5 AND owner_id = ?1 AND status = 'completed' AND plausible = 1 AND accuracy * 100 >= ?4
+    // the tests are counted anew, not added up: a repeated request changes nothing
+    `INSERT INTO leaderboard_tests(user_id, lang, kind, has_extra, seed, wpm, acc, at, tests)
+     SELECT ?1, t.lang, t.kind, t.has_extra, ?2, t.wpm, t.accuracy * 100, t.ended_at, (SELECT COUNT(*) FROM typing_tests c
+         WHERE c.owner_id = ?1 AND c.lang = t.lang AND c.has_extra = t.has_extra AND c.kind = t.kind AND c.status = 'completed' AND c.plausible = 1 AND c.accuracy * 100 >= ?3)
+     FROM typing_tests t WHERE t.id = ?4 AND t.owner_id = ?1 AND t.status = 'completed' AND t.plausible = 1 AND t.accuracy * 100 >= ?3
        AND EXISTS (SELECT 1 FROM owners WHERE id = ?1 AND kind = 'user' AND deleting_at IS NULL)
-     ON CONFLICT(user_id, lang) DO UPDATE SET seed = excluded.seed, wpm = excluded.wpm, acc = excluded.acc, at = excluded.at, updated_at = excluded.updated_at
-       WHERE excluded.wpm > leaderboard_test.wpm OR (excluded.wpm = leaderboard_test.wpm AND excluded.acc > leaderboard_test.acc)`,
+     ON CONFLICT(user_id, lang, kind, has_extra) DO UPDATE SET seed = excluded.seed, tests = excluded.tests,
+       (wpm, acc, at) = (SELECT excluded.wpm, excluded.acc, excluded.at WHERE excluded.wpm > leaderboard_tests.wpm OR (excluded.wpm = leaderboard_tests.wpm AND excluded.acc > leaderboard_tests.acc)
+         UNION ALL SELECT leaderboard_tests.wpm, leaderboard_tests.acc, leaderboard_tests.at LIMIT 1)`,
     userId,
     seed,
-    nowIso,
     TEST_TOP_MIN_ACCURACY,
     testId,
   );
-export const upsertTestBoardStatement = (s: Store, userId: string, seed: string, nowIso: string): D1PreparedStatement =>
+export const upsertTestBoardStatement = (s: Store, userId: string, seed: string): D1PreparedStatement =>
   s.prepare(
-    `INSERT INTO leaderboard_test(user_id, lang, seed, wpm, acc, at, updated_at)
-     SELECT ?1, lang, ?2, wpm, acc, ended_at, ?3 FROM (
-       SELECT lang, wpm, accuracy * 100 AS acc, ended_at, ROW_NUMBER() OVER (PARTITION BY lang ORDER BY wpm DESC, accuracy DESC, ended_at ASC) AS n
-       FROM typing_tests WHERE owner_id = ?1 AND status = 'completed' AND plausible = 1 AND accuracy * 100 >= ?4
+    `INSERT INTO leaderboard_tests(user_id, lang, kind, has_extra, seed, wpm, acc, at, tests)
+     SELECT ?1, lang, kind, has_extra, ?2, wpm, acc, ended_at, tests FROM (
+       SELECT lang, kind, has_extra, wpm, accuracy * 100 AS acc, ended_at, ROW_NUMBER() OVER (PARTITION BY lang, kind, has_extra ORDER BY wpm DESC, accuracy DESC, ended_at ASC) AS n,
+         COUNT(*) OVER (PARTITION BY lang, kind, has_extra) AS tests
+       FROM typing_tests WHERE owner_id = ?1 AND status = 'completed' AND plausible = 1 AND accuracy * 100 >= ?3
      ) WHERE n = 1 AND EXISTS (SELECT 1 FROM owners WHERE id = ?1 AND kind = 'user' AND deleting_at IS NULL)
-     ON CONFLICT(user_id, lang) DO UPDATE SET seed = excluded.seed, wpm = excluded.wpm, acc = excluded.acc, at = excluded.at, updated_at = excluded.updated_at
-       WHERE leaderboard_test.wpm IS NOT excluded.wpm OR leaderboard_test.acc IS NOT excluded.acc OR leaderboard_test.seed IS NOT excluded.seed`,
+     ON CONFLICT(user_id, lang, kind, has_extra) DO UPDATE SET seed = excluded.seed, wpm = excluded.wpm, acc = excluded.acc, at = excluded.at, tests = excluded.tests
+       WHERE leaderboard_tests.tests IS NOT excluded.tests OR leaderboard_tests.wpm IS NOT excluded.wpm OR leaderboard_tests.acc IS NOT excluded.acc OR leaderboard_tests.seed IS NOT excluded.seed`,
     userId,
     seed,
-    nowIso,
     TEST_TOP_MIN_ACCURACY,
   );
 

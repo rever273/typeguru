@@ -1,0 +1,167 @@
+/* Pages of text: what the trainer is, licences and legal pages, the page that is not there. */
+/* what the trainer is, under the practice: one closed row until asked for */
+.about {
+    margin-top: 2rem;
+    line-height: 1.55;
+}
+.about summary {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    list-style: none;
+    cursor: pointer;
+    color: var(--text);
+}
+.about summary::-webkit-details-marker {
+    display: none;
+}
+.about summary > .pi:first-child {
+    color: var(--text-icon);
+}
+.about summary h1,
+.about summary h3 {
+    flex: 1;
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 600;
+}
+.about summary h1 {
+    color: var(--muted);
+}
+.about summary:hover h1 {
+    color: var(--text);
+}
+.about-chevron {
+    color: var(--muted);
+    font-size: 0.8rem;
+    transition: transform 0.15s;
+}
+details[open] > summary > .about-chevron {
+    transform: rotate(180deg);
+}
+.about-intro {
+    margin: 0.9rem 0 0;
+    color: var(--muted);
+}
+.about-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+    gap: 0 2rem;
+}
+.about h2 {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 1.2rem 0 0.5rem;
+    font-size: 1.05rem;
+}
+.about h2 .pi {
+    color: var(--text-icon);
+}
+.about ol {
+    margin: 0;
+    padding-left: 1.25rem;
+}
+.about-features {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.about-features li {
+    display: flex;
+    gap: 0.6rem;
+}
+.about-features .pi {
+    margin-top: 0.3rem;
+    color: var(--text-icon);
+}
+.about li {
+    margin: 0.25rem 0;
+}
+.about-q {
+    border-top: 1px solid var(--border);
+    padding: 0.55rem 0;
+}
+.about-q:last-child {
+    padding-bottom: 0;
+}
+.about-q p {
+    margin: 0.4rem 0 0;
+    color: var(--muted);
+}
+/* licences and legal pages: a reading column like the guides, not a full-width card */
+.card.licenses {
+    width: 100%;
+    max-width: 780px;
+    margin: 1.5rem auto;
+    padding: 0 clamp(1rem, 4vw, 2rem) 2rem;
+    background: transparent;
+    border-color: transparent;
+    line-height: 1.65;
+}
+.licenses > h2 {
+    margin: 0 0 0.5rem;
+    font-size: clamp(1.75rem, 4vw, 2rem);
+    line-height: 1.2;
+}
+.licenses h3 {
+    margin: 1.5rem 0 0.25rem;
+    font-size: 1.125rem;
+}
+.licenses p {
+    margin: 0.25rem 0;
+}
+a.btn {
+    display: inline-block;
+    text-decoration: none;
+}
+
+/* the page that is not there: the address typed as three keys, then the way back */
+.not-found {
+    display: grid;
+    justify-items: center;
+    gap: 0.75rem;
+    max-width: 36rem;
+    margin: clamp(2rem, 8vh, 5rem) auto;
+    padding: 0 1rem;
+    text-align: center;
+}
+.not-found-keys {
+    display: flex;
+    gap: 0.6rem;
+    margin-bottom: 0.75rem;
+}
+.not-found-keys span {
+    display: grid;
+    place-items: center;
+    width: clamp(3.5rem, 14vw, 5rem);
+    aspect-ratio: 1;
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+    border-bottom-width: 5px;
+    border-radius: 0.8rem;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 14%, var(--surface-2)), var(--surface));
+    color: var(--accent);
+    font:
+        700 clamp(1.8rem, 7vw, 2.6rem) ui-monospace,
+        'Cascadia Mono',
+        Consolas,
+        monospace;
+}
+/* the middle key is "pressed": the one that missed */
+.not-found-keys span:nth-child(2) {
+    transform: translateY(3px);
+    border-bottom-width: 2px;
+    border-color: color-mix(in srgb, var(--text-icon) 55%, var(--border));
+    background: linear-gradient(180deg, color-mix(in srgb, var(--text-icon) 16%, var(--surface-2)), var(--surface));
+    color: var(--text-icon);
+}
+.not-found h2 {
+    margin: 0;
+    font-size: clamp(1.6rem, 4vw, 2rem);
+}
+.not-found p {
+    margin: 0;
+}
+.not-found .btn {
+    margin-top: 0.75rem;
+}

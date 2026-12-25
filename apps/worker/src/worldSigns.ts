@@ -1,13 +1,13 @@
 import type { Context, Hono } from "hono";
 import { WorldSignRequestSchema, type WorldSign, type WorldSignTexts } from "@typeguru/contracts";
 import { isNameBoard } from "@typeguru/core";
-import type { ZodType } from "zod";
 import { isAdmin } from "./admin.js";
 import { ApiError } from "./errors.js";
 import { hit, LIMITS } from "./limits.js";
 import { accountOf, type Account } from "./owner.js";
 import { checkSignText } from "@typeguru/core/bad-words";
 import type { AppEnv, Deps } from "./types.js";
+import { smallBody } from "./world/worldRequest.js";
 
 /**
  * D196: the texts of name boards (migration 0051). Anybody reads them; the first signed-in account with a confirmed address writes a board's
@@ -20,7 +20,7 @@ const SIGN_TEXTS_PER_REQUEST = 60;
 
 const ID = /^[1-9][0-9]{0,15}$/;
 
-export function signRoutes(app: Hono<AppEnv>, deps: Deps, smallBody: <T>(c: Context<AppEnv>, schema: ZodType<T>) => Promise<T>): void {
+export function signRoutes(app: Hono<AppEnv>, deps: Deps): void {
   const perIp = async (c: Context<AppEnv>): Promise<void> => {
     const ip = c.req.header("CF-Connecting-IP");
     if (ip && !(await hit(c.get("store"), LIMITS.worldInfoPerIp, ip, deps.now().getTime(), c.env.BETTER_AUTH_SECRET))) throw new ApiError(429, "WORLD_RATE_LIMITED", "Too many requests");

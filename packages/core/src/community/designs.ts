@@ -22,7 +22,7 @@ const DESIGNS: Record<string, { draw: () => MonumentCell[]; bounds: Monument["zo
 };
 
 /** a design's cells where it was drawn (for placing it) */
-export function designCells(slug: string): MonumentCell[] {
+function designCells(slug: string): MonumentCell[] {
   const d = DESIGNS[slug];
   if (!d) return [];
   const b = d.bounds;

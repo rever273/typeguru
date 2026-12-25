@@ -1,0 +1,220 @@
+/* The place of the lesson: the daily goal, loading, pause, the short message over the text and the handle of focus mode. */
+.typing-daily-goal {
+    display: inline-flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    margin-top: 0.2rem;
+}
+.typing-daily-goal-track {
+    height: 2px;
+    background: var(--border);
+}
+.typing-daily-goal-track > span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+}
+.typing-stage {
+    position: relative;
+    margin-top: 2.5rem;
+}
+.practice-ring {
+    display: inline-block;
+    flex: 0 0 auto;
+    width: 1.25rem;
+    height: 1.25rem;
+    border: 2px solid var(--border);
+    border-top-color: var(--kc, var(--accent));
+    border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .practice-ring {
+        animation: practice-spin 0.85s linear infinite;
+    }
+}
+@keyframes practice-spin {
+    to {
+        transform: rotate(1turn);
+    }
+}
+/* about as high as the lesson's own tiles, which take the height of what is in them */
+.practice-loading .kbar-tile {
+    min-height: 7.9rem;
+    justify-content: space-between;
+    cursor: default;
+}
+.practice-loading .kbar-tile .practice-ring {
+    margin: auto;
+}
+.typing-game .kbar-head {
+    min-height: 1.8rem;
+}
+.practice-loading-keys {
+    position: relative;
+}
+.practice-loading-keys > .practice-ring {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+}
+.practice-layout .keys-text {
+    min-height: 7.75rem;
+}
+.practice-loading .practice-loading-text {
+    justify-content: center;
+    align-items: center;
+}
+.practice-loading-keyboard {
+    aspect-ratio: 4.684; /* 712 x 152, the viewBox of TypingKeyboard */
+}
+.practice-loading .practice-loading-tap {
+    display: none;
+}
+@media (pointer: coarse) {
+    .practice-loading .practice-loading-tap {
+        display: block;
+    }
+}
+.practice-finishing .keys-text {
+    opacity: 0.3;
+}
+.practice-transition {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    gap: 0.65rem;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    font-weight: 600;
+}
+@media (max-width: 640px) {
+    .practice-loading .kbar-tile {
+        min-height: 5.65rem;
+    }
+    .practice-loading .kbar-speed {
+        min-height: 7.9rem;
+    }
+    .practice-layout .keys-text {
+        min-height: 15.5rem;
+    }
+    .practice-loading .kbar-letter .practice-ring {
+        margin: 0;
+    }
+}
+.typing-paused {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    max-width: min(30rem, 90%);
+    padding: 0.9rem 1.4rem;
+    border-radius: 0.8rem;
+    background: linear-gradient(135deg, #2c4a86, #4b2f7d);
+    border: 1px solid #8fb8ff;
+    color: #fff;
+    font-weight: 600;
+    text-align: left;
+    box-shadow:
+        0 0 0 4px rgb(110 168 254 / 22%),
+        0 14px 40px rgb(var(--shadow-rgb) / calc(70% * var(--shadow-k)));
+}
+.typing-paused .pi {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 50%;
+    background: rgb(255 255 255 / 18%);
+    font-size: 0.9rem;
+}
+/* the words behind the pause step back, so the message stands out */
+.typing-stage:has(.typing-paused) .keys-text {
+    filter: blur(2px);
+    opacity: 0.45;
+    transition:
+        filter 0.15s,
+        opacity 0.15s;
+}
+.typing-result .stat-grid {
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    overflow: visible;
+}
+
+.typing-toast {
+    position: absolute;
+    top: 0.6rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 2;
+    padding: 0.35rem 0.8rem;
+    border-radius: 999px;
+    font-size: 0.85rem;
+    background: rgb(var(--glass-navy-rgb) / 0.85);
+    border: 1px solid var(--border);
+    color: var(--text);
+    pointer-events: none;
+    animation: typing-toast-in 0.2s ease-out;
+}
+@keyframes typing-toast-in {
+    from {
+        opacity: 0;
+        transform: translate(-50%, -6px);
+    }
+}
+[data-intro-done] .practice-loading-intro {
+    display: none;
+}
+/* a pause covers the whole stage: a click or a tap anywhere on it resumes */
+.typing-paused-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+/* focus mode: the handle above the text that moves the lesson up or down (double click puts it back) */
+.focus-move {
+    position: absolute;
+    top: -1.9rem;
+    left: 50%;
+    transform: translateX(-50%);
+    display: grid;
+    place-items: center;
+    width: 3rem;
+    height: 1.5rem;
+    padding: 0;
+    /* the theme's muted colour: a visible outline on the dark and the light theme alike */
+    border: 1px solid color-mix(in srgb, var(--muted) 10%, transparent);
+    border-radius: 0.5rem;
+    background: color-mix(in srgb, var(--muted) 5%, transparent);
+    color: var(--muted);
+    cursor: grab;
+    opacity: 0.7;
+    touch-action: none;
+    transition: opacity 0.15s;
+}
+.focus-move:hover,
+.focus-move:active {
+    opacity: 1;
+    border-color: var(--accent);
+    color: var(--accent);
+}
+.focus-move:active {
+    cursor: grabbing;
+}
+.focus-move .pi {
+    transform: rotate(90deg);
+}

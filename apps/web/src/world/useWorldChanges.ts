@@ -1,18 +1,23 @@
-import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
-import { WORLD_LEAVE_MAX, type WorldActionResult, type WorldBlockInfo, type WorldChangeRequest, type WorldFigures, type WorldHomeState, type WorldState, type WorldWallet } from '@typeguru/contracts';
-import { WORLD_GUEST_BUILD_LIMIT, blockType, buildFactor, floatingAfter, isLandBump, buildPrice, chunkOf, destroyPrice, isProtectedType, isWallDecor, letterPayment, mayTakeOffBuilding, placementError, removalError, removalKind, removalPrice, REMOVAL_FACTOR, wallBehind, wallRot, wallRotAt, WORLD, type LetterPrice, type NeighbourAt, type UnlockProgress, type TreeSpecies } from '@typeguru/core';
-import { ApiRequestError, fetchWorldHome, fetchWorldState, worldBuild, worldDestroy, worldLeave, worldUndo } from '../api';
+import type { WorldActionResult, WorldBlockInfo, WorldHomeState, WorldState } from '@typeguru/contracts';
+import { WORLD_GUEST_BUILD_LIMIT, blockType, chunkOf, letterPayment, WORLD, type LetterPrice, type UnlockProgress } from '@typeguru/core';
+import { ApiRequestError, fetchWorldHome, fetchWorldState, worldBuild, worldDestroy, worldUndo } from '../api';
 import { useDailyTask, previewDaily } from './goals/useDailyTask';
 import { placementSound, playBlockSound } from './blockSounds';
-import { currentLocale } from '../i18n';
 import { WorldEngine, type Block, type Hover } from './engine';
-import { communityHint, communityOptedOut, communityTurn, inActiveCommunity, restrictionOf } from './communityView';
+import { communityHint } from './communityView';
 import { isPendingId, PENDING_BASE, WorldSync, type SyncBlock } from './sync';
 import { centreOf, liftOf, type TryPlan } from './homeFit';
 import type { GuideProject } from './guide';
-import { buildsInPlaceOf, undoInTurn, UndoSteps, type Step } from './undoSteps';
-import { PreviewHome, type HoverLine, type LiveView, type Target, type Notice, RECENT_BLOCKS, RECENT_KEY, DESTROY_KEY, FIRST_KEY, type TryTarget, REMOVAL_WAIT_MS, SEND_GAP_MS, UNDO_SECONDS, UNDO_STEPS, store, requestId, NO_PROGRESS } from './worldPageConfig';
+import { changeRequest, flashBlockers, refusedNotice, withRetry } from './page/changeAnswers';
+import { useChangeHistory } from './page/useChangeHistory';
+import { useChangePreview } from './page/useChangePreview';
+import { useChangeQuotes } from './page/useChangeQuotes';
+import type { WorldPlots } from './page/useWorldPlots';
+import type { WorldWallets } from './page/useWorldWallet';
+import { undoInTurn, type Step } from './undoSteps';
+import { PreviewHome, type HoverLine, type LiveView, type Target, type Notice, RECENT_BLOCKS, RECENT_KEY, DESTROY_KEY, FIRST_KEY, type TryTarget, REMOVAL_WAIT_MS, store, requestId, NO_PROGRESS } from './worldPageConfig';
 
 type Setter<T> = Dispatch<SetStateAction<T>>;
 
@@ -31,11 +36,7 @@ export interface WorldChangesDeps {
     setPriceTag: (v: { text: string; bad: boolean } | null) => void;
     infosRef: RefObject<Record<number, WorldBlockInfo | 'gone'>>;
     // the wallet and the order of answers
-    seq: RefObject<{ sent: number; applied: number }>;
-    owed: RefObject<number>;
-    serverWallet: RefObject<WorldWallet | null>;
-    showBalance: () => void;
-    applyServer: (stamp: number, wallet: WorldWallet, figures: WorldFigures) => void;
+    wallets: WorldWallets;
     mine: RefObject<Set<number>>;
     inFlight: RefObject<Set<string>>;
     // notices
@@ -53,7 +54,7 @@ export interface WorldChangesDeps {
     // homes, letters, goals and guides
     home: WorldHomeState | null;
     setHome: Setter<WorldHomeState | null>;
-    plotTrees: ReadonlyArray<{ species: TreeSpecies; stage: number; x: number; z: number }>;
+    plotTrees: WorldPlots['plotTrees'];
     refreshPlots: RefObject<(force?: boolean) => void>;
     albumHaveRef: RefObject<Record<string, number>>;
     setAlbumHave: Setter<Record<string, number>>;
@@ -67,226 +68,20 @@ export interface WorldChangesDeps {
 }
 
 /**
- * TypeWorld's paid changes (D127, D144, D148, D151, D152): what the pointer would build or remove and at what price, the preview of it,
- * the click that makes it, the queue that sends changes to the server one after another, the delayed removal, and Undo (also Ctrl+Z).
+ * TypeWorld's paid changes (D127, D144, D148, D151, D152): the click that makes one, its request and the server's answer, and
+ * Undo (also Ctrl+Z). What a change would be and cost is in useChangeQuotes.ts, how it is shown before the click in useChangePreview.ts, the
+ * queue, the delayed removal and the history in useChangeHistory.ts.
  */
 export function useWorldChanges(deps: WorldChangesDeps) {
     const { t } = useTranslation();
-    const { albumHaveRef, applyServer, cursor, daily, dismissInvite, engineRef, fmt, guidePlan, home, inFlight, infosRef, inviteDismissed, lastHover, live, lockOf, mine, onHover, ordinaryGuide, owed, plotTrees, projectBuild, rareShort, refreshOwnLetters, refreshPlots, restoreProject, seq, serverWallet, setAlbumHave, setEditedWorld, setFirstBlock, setHome, setHoverLine, setPriceTag, setRecent, setState, setWarnDestroy, shiftRef, show, showBalance, soundRef, syncRef, tryTarget } = deps;
-    // D243: the last own changes, builds and removals, are taken back one after another (count: how many are left; at: restarts the countdown)
-    const [undo, setUndo] = useState<{ kind: 'build' | 'destroy'; left: number; count: number; at: number } | null>(null);
-    const [steps] = useState(() => new UndoSteps(UNDO_STEPS));
-    const queue = useRef<Promise<unknown>>(Promise.resolve());
-    const lastSent = useRef(0);
+    const { albumHaveRef, cursor, daily, dismissInvite, engineRef, fmt, guidePlan, home, inFlight, infosRef, inviteDismissed, lastHover, live, lockOf, mine, onHover, ordinaryGuide, plotTrees, projectBuild, rareShort, refreshOwnLetters, refreshPlots, restoreProject, setAlbumHave, setEditedWorld, setFirstBlock, setHome, setHoverLine, setPriceTag, setRecent, setState, setWarnDestroy, shiftRef, show, soundRef, syncRef, tryTarget, wallets } = deps;
+    const { applyServer, owed, seq, serverWallet, showBalance } = wallets;
+    const quotes = useChangeQuotes({ engineRef, live, shiftRef, infosRef, mine, home, plotTrees });
+    const { targetOf, refusal, isMine, supportOf, quoteOf, ownBuilt, revisedRemovalPrices, takenUp } = quotes;
+    const { placeTag, preview } = useChangePreview({ engineRef, live, cursor, albumHaveRef, quotes, setHoverLine, setPriceTag, fmt });
+    const { undo, setUndo, steps, unanswered, showUndo, refreshUndo, bringBack, sendGap, enqueue } = useChangeHistory(syncRef);
     const pendingSeq = useRef(0);
 
-
-    const targetOf = (h: Hover): Target | null => {
-        const { mode: m } = live.current;
-        if (!h) return null;
-        if (m === 'build' && !live.current.typeId) return null;
-        if (m === 'destroy') return h.kind === 'block' ? { kind: 'destroy', block: h.block } : null;
-        const { rot: r, typeId: id } = live.current;
-        if (h.kind === 'water') return { kind: 'build', x: h.x, y: 0, z: h.z, rot: r };
-        const cell = (x: number, y: number, z: number, facing: number | null): Target => {
-            // D143: wall decor faces away from the wall it was pointed at, or turns to a wall next to the cell
-            const engine = engineRef.current;
-            // D211: the right block of the community idea's cell takes the blueprint's turn by itself
-            const turn = id ? communityTurn(x, y, z, id) : null;
-            if (turn !== null) return { kind: 'build', x, y, z, rot: turn };
-            if (!isWallDecor(id ?? undefined) || !engine) return { kind: 'build', x, y, z, rot: r };
-            const map = { has: engine.has, typeAt: (a: number, b: number, c: number) => engine.blockAt(a, b, c)?.type };
-            return { kind: 'build', x, y, z, rot: facing ?? wallRotAt(map, x, y, z, r, id ?? undefined) };
-        };
-        // Shift: the cell under the block (under a canopy, which the camera cannot see from below)
-        if (shiftRef.current) return h.block.y >= 2 ? cell(h.block.x, h.block.y - 1, h.block.z, null) : null;
-        const [nx, ny, nz] = h.normal;
-        const y = h.block.y + ny;
-        if (y < 0 || y > WORLD.maxY) return null;
-        // a cutaway: building goes on in the layers shown, never in the hidden ones above
-        const cut = engineRef.current?.cut;
-        if (cut != null && y > cut) return null;
-        return cell(h.block.x + nx, y, h.block.z + nz, ny === 0 ? wallRot(nx, nz) : null);
-    };
-
-    /** why the target cannot be done (null: it can), from what this page knows; the server decides */
-    const refusal = (target: Target): string | null => {
-        const engine = engineRef.current;
-        const { typeId: id, state: s } = live.current;
-        if (!engine || !s) return 'LOADING';
-        if (target.kind === 'build' && !id) return 'LOADING';
-        const cell = target.kind === 'build' ? target : target.block;
-        if (target.kind === 'build' || cell.y === 0) {
-            const atTree = (tree: { x: number; z: number }) => tree.x === cell.x && tree.z === cell.z;
-            if ((home?.tree && atTree(home.tree)) || plotTrees.some(atTree)) return 'HOME_FIXTURE';
-        }
-        const map = {
-            has: engine.has,
-            land: s.figures.land,
-            typeAt: (x: number, y: number, z: number) => engine.blockAt(x, y, z)?.type,
-            rotAt: (x: number, y: number, z: number) => engine.blockAt(x, y, z)?.rot,
-            decorRots: engine.decorRots,
-        };
-        // D237: the one rule of the shared buildings, the Worker's too
-        const shared = restrictionOf(live.current.adminOn, { kind: target.kind, x: cell.x, y: cell.y, z: cell.z, type: target.kind === 'build' ? id! : target.block.type, ...(target.kind === 'destroy' ? { rot: target.block.rot } : {}) });
-        // (one's own block of the last minute goes free as an undo, there too)
-        if (shared && !(target.kind === 'destroy' && freeRemoval(target.block))) return shared.code;
-        // D215, D219: a protected piece goes only by its builder, the owner of the building it stands on, or admin mode (the Worker's rule)
-        if (target.kind === 'destroy' && !live.current.adminOn && isProtectedType(target.block.type) && !isMine(target.block.id) && !isPendingId(target.block.id)) {
-            const under = engine.blockAt(cell.x, cell.y - 1, cell.z);
-            const below = neighbours(cell.x, cell.y - 1, cell.z);
-            if (!mayTakeOffBuilding(target.block, below && under && { ...below, type: under.type })) return 'PROTECTED_BLOCK';
-        }
-        // D226: a newcomer's land on top of land is nearly always a bump left by mistake (the Worker's rule)
-        if (target.kind === 'build' && !live.current.adminOn && !inActiveCommunity(target.x, target.z) && isLandBump(id!, target.y, s.wallet.built)) return 'LAND_ON_LAND';
-        if (target.kind === 'build') return placementError(map, id!, target.x, target.y, target.z, blockType(id!)?.rotatable ? target.rot : 0, live.current.adminOn);
-        return removalError(map, target.block.x, target.block.y, target.block.z);
-    };
-    /** D148: one's own block of the last minute is taken back for free (the server allows a little more, for the wait before sending) */
-    const ownBuilt = useRef(new Map<number, number>());
-    const revisedRemovalPrices = useRef(new Map<number, number>());
-    const freeRemoval = (block: Block): boolean => {
-        // a block still on its way to the server: it is only dropped
-        if (isPendingId(block.id)) return true;
-        const built = ownBuilt.current.get(block.id);
-        if (built !== undefined) return Date.now() - built < WORLD.freeRemovalMs;
-        const known = infosRef.current[block.id];
-        return Boolean(known && known !== 'gone' && known.mine && Date.now() - Date.parse(known.createdAt) < WORLD.freeRemovalMs);
-    };
-    const isMine = (id: number): boolean => {
-        if (mine.current.has(id) || ownBuilt.current.has(id)) return true;
-        const known = infosRef.current[id];
-        return Boolean(known && known !== 'gone' && known.mine);
-    };
-    /** D151: the blocks around a change as this person sees them (whose they are and in which order they were built) */
-    const neighbours: NeighbourAt = (x, y, z) => {
-        const b = engineRef.current?.blockAt(x, y, z);
-        // a block still waiting for its answer (a pending id) is this person's own: the server will have it as theirs when the next one arrives
-        return b ? { id: b.id, mine: isPendingId(b.id) || isMine(b.id) } : undefined;
-    };
-    /** D226: a building its author left, as far as this page has looked at the block (the server charges the plain price whatever is shown) */
-    const isOpen = (block: { id: number } | undefined): boolean => {
-        const known = block && !takenUp.current.has(block.id) && infosRef.current[block.id];
-        return Boolean(known && known !== 'gone' && known.open);
-    };
-    /** the blocks whose author turned out to be back: the server refused the plain price of a build on them */
-    const takenUp = useRef(new Set<number>());
-    /** the block a build is priced by (core buildFactor): the wall a decoration hangs on, for anything else the block under it */
-    const supportOf = (typeId: string, x: number, y: number, z: number, rot: number): Block | undefined => {
-        const [dx, dz] = wallBehind(rot);
-        return isWallDecor(typeId) ? engineRef.current?.blockAt(x + dx, y, z + dz) : engineRef.current?.blockAt(x, y - 1, z);
-    };
-    /** the price this page expects and its multiplier of the build price (null: free or admin, no multiplier shown) */
-    const quoteOf = (target: Target): { price: number; factor: number | null } => {
-        if (live.current.adminOn) return { price: 0, factor: null };
-        if (target.kind === 'destroy') {
-            const bt = blockType(target.block.type);
-            if (freeRemoval(target.block)) return { price: 0, factor: null };
-            if (!bt) return { price: 0, factor: null };
-            const revised = revisedRemovalPrices.current.get(target.block.id);
-            if (revised !== undefined) return { price: revised, factor: null };
-            const kind = removalKind(target.block, isMine(target.block.id), neighbours);
-            if (kind === 'foreign' && isOpen(target.block)) return { price: bt.cost, factor: 1 };
-            return { price: removalPrice(bt, kind), factor: REMOVAL_FACTOR[kind] };
-        }
-        const bt = live.current.typeId ? blockType(live.current.typeId) : undefined;
-        if (!bt) return { price: 0, factor: null };
-        // D211: a cell of the community idea costs the plain price (everybody builds it together)
-        const rot = bt.rotatable ? target.rot : 0;
-        const factor = inActiveCommunity(target.x, target.z) || isOpen(supportOf(bt.id, target.x, target.y, target.z, rot)) ? 1 : buildFactor(bt.id, target.x, target.y, target.z, rot, neighbours);
-        return { price: buildPrice(bt) * factor, factor };
-    };
-    const priceOf = (target: Target): number => quoteOf(target).price;
-    const factorText = (f: number) => (f === 0.5 ? '\u00bd' : String(f));
-    const placeTag = (el: HTMLElement) => {
-        const at = cursor.current;
-        if (!at) return;
-        el.style.transform = `translate(${at.x + 14}px, ${at.y + 14}px)`;
-    };
-
-    const preview = (target: Target | null) => {
-        const engine = engineRef.current;
-        if (!engine) return;
-        if (!target) {
-            engine.setGhost(null);
-            setHoverLine(null);
-            setPriceTag(null);
-            return;
-        }
-        const why = refusal(target);
-        const { price, factor } = quoteOf(target);
-        // D191: a rare piece is paid with album letters (and 1 point)
-        const rare = target.kind === 'build' && !live.current.adminOn ? blockType(live.current.typeId ?? '')?.letters : undefined;
-        const short = (live.current.state?.wallet.balance ?? 0) < price || (!!rare && !letterPayment(albumHaveRef.current, rare));
-        // D151: the real price at the pointer, the multiplier in brackets (an admin's change shows "admin")
-        setPriceTag(
-            why || !cursor.current
-                ? null
-                : rare
-                  ? { text: t('world.rare.tag', { total: fmt(rare.total) }), bad: short }
-                  : { text: `${fmt(price)}${live.current.adminOn ? ' (admin)' : factor !== null ? ` (\u00d7${factorText(factor)})` : ''}`, bad: short },
-        );
-        if (target.kind === 'build') {
-            engine.setGhost({
-                x: target.x,
-                y: target.y,
-                z: target.z,
-                type: live.current.typeId ?? undefined,
-                rot: target.rot,
-                tone: why || short ? 'bad' : 'ok',
-            });
-            setHoverLine(
-                why
-                    ? why === 'COMMUNITY_BLUEPRINT'
-                        ? communityHint(target.x, target.y, target.z, t)
-                        : { key: `world.errors.${why}`, bad: true, at: [target.x, target.y, target.z] }
-                    : rare
-                      ? {
-                            key: 'world.hover.buildLetters',
-                            values: { name: t(`worldBlocks.${live.current.typeId ?? ''}`), total: fmt(rare.total), kinds: fmt(rare.kinds), x: target.x, y: target.y, z: target.z },
-                            bad: short,
-                        }
-                      : {
-                          key: 'world.hover.build',
-                          values: { name: t(`worldBlocks.${live.current.typeId ?? ''}`), price: fmt(price), x: target.x, y: target.y, z: target.z },
-                          bad: short,
-                      },
-            );
-        } else {
-            const b = target.block;
-            engine.setGhost({ x: b.x, y: b.y, z: b.z, rot: b.rot, tone: why ? 'bad' : 'destroy' });
-            setHoverLine(
-                why
-                    ? { key: `world.errors.${why}`, bad: true, at: [b.x, b.y, b.z] }
-                    : price === 0
-                      ? { key: 'world.hover.destroyFree', values: { name: t(`worldBlocks.${b.type}`), x: b.x, y: b.y, z: b.z }, bad: false }
-                      : { key: 'world.hover.destroy', values: { name: t(`worldBlocks.${b.type}`), price: fmt(price), x: b.x, y: b.y, z: b.z }, bad: true },
-            );
-        }
-    };
-
-    /** a removal refused (by this page or by the server): the blocks in the way flash with the light-blue frame, whichever of the three reasons it was */
-    const flashBlockers = (block: Block, code: string) => {
-        const engine = engineRef.current;
-        if (!engine) return;
-        const { x, y, z } = block;
-        if (code === 'WOULD_FLOAT') {
-            const hanging = floatingAfter(
-                { has: (a, b, c) => Boolean(engine.blockAt(a, b, c)) },
-                x, y, z,
-                (a, c) => syncRef.current?.isLoaded(chunkOf(a), chunkOf(c)) ?? true,
-            );
-            for (const [fx, fy, fz] of hanging) engine.flash({ x: fx, y: fy, z: fz });
-        } else if (code === 'FOUNDATION_IN_USE') {
-            for (let h = y + 1; h <= WORLD.maxY + 1; h++) if (engine.blockAt(x, h, z)) engine.flash({ x, y: h, z });
-        } else if (code === 'HOLDS_DECOR') {
-            for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-                const d = engine.blockAt(x + dx, y, z + dz);
-                const [bx, bz] = d && isWallDecor(d.type) ? wallBehind(d.rot) : [NaN, NaN];
-                if (d && bx === -dx && bz === -dz) engine.flash({ x: d.x, y: d.y, z: d.z });
-            }
-        }
-    };
     const act = async (target: Target) => {
         if (previewDaily || PreviewHome) return;
         const engine = engineRef.current;
@@ -309,7 +104,7 @@ export function useWorldChanges(deps: WorldChangesDeps) {
         }
         const why = refusal(target);
         if (why) {
-            if (target.kind === 'destroy') flashBlockers(target.block, why);
+            if (target.kind === 'destroy') flashBlockers(engine, sync, target.block, why);
             if (why === 'COMMUNITY_BLUEPRINT' && target.kind === 'build') {
                 const hint = communityHint(target.x, target.y, target.z, t);
                 return show({ key: hint.key, values: hint.values, tone: 'bad' });
@@ -326,7 +121,7 @@ export function useWorldChanges(deps: WorldChangesDeps) {
         if (lock) return show(lock);
         // Tile snapshots already supply owned IDs. The ordered server request validates the
         // quoted price and can recognise a free removal even if the block details were never opened.
-        const price = priceOf(target);
+        const price = quoteOf(target).price;
         if (!live.current.adminOn && s.wallet.balance < price)
             return show({
                 key: 'world.notEnough',
@@ -349,91 +144,65 @@ export function useWorldChanges(deps: WorldChangesDeps) {
         if (rare) refreshOwnLetters.current();
     };
 
-
-    // ---------- D243: the history of the last changes ----------
-    // the removals that wait leave when the countdown ends, or each at its own latest time while the person goes on
-    const idleAt = useRef(0);
-    const leave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-    const arm = () => {
-        clearTimeout(leave.current);
-        const next = steps.nextSendBy();
-        if (next === Infinity) return;
-        leave.current = setTimeout(() => {
-            steps.release(Date.now() >= idleAt.current ? Infinity : Date.now());
-            leave.current = undefined;
-            // (what was let go is sent in a moment and leaves the list; the rest is looked at again)
-            if (Date.now() < idleAt.current) leave.current = setTimeout(arm, 250);
-        }, Math.max(0, Math.min(next, idleAt.current) - Date.now()));
-    };
-    /** after a change or an undo: the button as the history is now, its countdown from the start */
-    const showUndo = () => {
-        const now = Date.now();
-        const open = steps.open(now);
-        const top = open[open.length - 1];
-        idleAt.current = now + UNDO_SECONDS * 1000;
-        setUndo(top ? { kind: top.kind, left: UNDO_SECONDS, count: open.length, at: now } : null);
-        arm();
-    };
-    /** the history changed by itself (an answer came): a button on the screen follows, its countdown goes on */
-    const refreshUndo = () => {
-        const open = steps.open(Date.now());
-        const top = open[open.length - 1];
-        setUndo((u) => (u && top ? { ...u, kind: top.kind, count: open.length } : null));
-    };
-    /** the changes without an answer yet, in their order, as a closing page hands them over (an undo has its own key: its step is a build) */
-    const unanswered = useRef(new Map<Step | string, WorldChangeRequest>());
-    /** the server refused to take a block away: it comes back, and what was built in its place meanwhile goes (the server would refuse that too) */
-    const bringBack = (block: SyncBlock) => {
-        for (const step of buildsInPlaceOf([...unanswered.current.keys()].filter((key) => typeof key !== 'string'), block)) steps.drop(step);
-        syncRef.current?.unhide(block);
+    /** a build the server has stored: whose it is, what it finishes and what is said about it */
+    const placed = ({ target, tid, res, sync, step, startedTask, admin }: {
+        target: Extract<Target, { kind: 'build' }>;
+        tid: string;
+        res: WorldActionResult;
+        sync: WorldSync;
+        step: Step;
+        startedTask: ReturnType<typeof daily.capture>;
+        admin: boolean;
+    }) => {
+        const blockId = res.change[7];
+        ownBuilt.current.set(blockId, Date.now());
+        mine.current.add(blockId);
         refreshUndo();
+        if (!res.replayed) {
+            if (!inviteDismissed) dismissInvite();
+            if (ordinaryGuide && guidePlan && !tryTarget) {
+                const [cx, cz] = centreOf(guidePlan);
+                if (guidePlan.elements.some(e => e.required && e.y + liftOf(guidePlan, ordinaryGuide.anchor) === target.y
+                    && e.x === target.x - ordinaryGuide.anchor.x + cx && e.z === target.z - ordinaryGuide.anchor.z + cz)) {
+                    projectBuild.current = { project: ordinaryGuide, id: blockId };
+                }
+            }
+            if (!admin) daily.placed(step.block, startedTask, p =>
+                sync.isLoaded(chunkOf(p.x), chunkOf(p.z)) && engineRef.current?.blockById(p.id) == null);
+        }
+        // D151: after a person's very first block, a word about points and about other people's buildings (once)
+        if (!res.replayed && !admin && res.wallet.built === 1 && !store.get<boolean>(FIRST_KEY, false)) {
+            store.set(FIRST_KEY, true);
+            setFirstBlock(true);
+        }
+        const core = home?.core;
+        if (!admin && home?.status === 'pending' && core && target.x >= core[0] && target.x <= core[2] && target.z >= core[1] && target.z <= core[3]) {
+            void fetchWorldHome().then(updated => {
+                setHome(current => current?.status === 'pending' && current.key === home.key ? updated : current);
+                refreshPlots.current();
+            }).catch(() => {});
+        }
+        setRecent((list) => {
+            const next = [tid, ...list.filter((x) => x !== tid)].slice(0, RECENT_BLOCKS);
+            store.set(RECENT_KEY, next);
+            return next;
+        });
     };
-    const releaseAll = useRef(() => {});
-    releaseAll.current = () => {
-        clearTimeout(leave.current);
-        steps.release(Infinity);
-    };
-    const handOver = useRef(() => {});
-    // a closing page has no time for one answer after another: the server gets all of it in one request and applies it in order, at the pace
-    // it allows. If the page lives on, the queue sends it again under the same request ids, and the server answers with what it stored
-    handOver.current = () => {
-        releaseAll.current();
-        const handed = [...unanswered.current].slice(0, WORLD_LEAVE_MAX);
-        if (!handed.length) return;
-        void worldLeave({ changes: handed.map(([, change]) => change) }).catch(() => {});
-        // the page may come back (the browser's Back): the server has these now, so they cannot be dropped here as if they had never gone
-        for (const [step] of handed) if (typeof step !== 'string' && step.state === 'waiting') steps.sent(step);
+    /** a removal the server has made */
+    const removed = (block: Block, res: WorldActionResult, balanceBefore: number | undefined, sync: WorldSync) => {
+        // D191: a rare piece taken back within its minute gives its letters back
+        if (blockType(block.type)?.letters) refreshOwnLetters.current();
+        sync.forget(block.id);
+        daily.removed(block.id);
+        restoreProject.current(block.id);
+        ownBuilt.current.delete(block.id);
+        revisedRemovalPrices.current.delete(block.id);
+        steps.forgetBlock(block.id);
         refreshUndo();
+        // the refund as the server made it (the price once paid), not as this page guessed it (builds still unanswered left aside)
+        const refund = res.wallet.balance - (balanceBefore ?? res.wallet.balance);
+        if (!res.replayed && refund > 0) show({ key: 'world.freeRemoved', values: { points: fmt(refund) }, tone: 'info' });
     };
-    // leaving or hiding the page sends a waiting removal at once
-    useEffect(() => {
-        const onHide = () => {
-            if (document.visibilityState === 'hidden') releaseAll.current();
-        };
-        const onLeave = () => handOver.current();
-        document.addEventListener('visibilitychange', onHide);
-        window.addEventListener('pagehide', onLeave);
-        return () => {
-            document.removeEventListener('visibilitychange', onHide);
-            releaseAll.current();
-            // the queue goes on after the map is left for another page of the site: until it is empty a closing tab still hands it over
-            void queue.current.finally(() => window.removeEventListener('pagehide', onLeave));
-        };
-    }, []);
-
-    /** the server takes no more than 8 changes in 2 s from one person */
-    const sendGap = async () => {
-        const gap = lastSent.current + SEND_GAP_MS - Date.now();
-        if (gap > 0) await new Promise((ok) => setTimeout(ok, gap));
-        lastSent.current = Date.now();
-    };
-    /** D152: runs the server part of changes one after another, in the order they were made */
-    const enqueue = <T,>(job: () => Promise<T>): Promise<T> => {
-        const next = queue.current.then(job, job);
-        queue.current = next.catch(() => {});
-        return next;
-    };
-
     /**
      * sends one change and applies the answer. D152: a build is shown at once (a block with a temporary id, its price taken off the balance)
      * and goes only if the server refuses it; a refused removal brings its block back
@@ -453,7 +222,6 @@ export function useWorldChanges(deps: WorldChangesDeps) {
         const id = requestId();
         const startedTask = daily.capture();
         const now = Date.now();
-        // D151: an admin change names the plain price (the server charges nothing for it)
         const rot = target.kind === 'build' && blockType(tid!)?.rotatable ? target.rot : 0;
         // D152: the build appears now; the server's answer replaces it with the stored block or takes it away
         let shown: SyncBlock | null = null;
@@ -487,22 +255,7 @@ export function useWorldChanges(deps: WorldChangesDeps) {
             owed.current -= debit;
             if (debit) showBalance();
         };
-        const requestOf = (quotedPrice = price): Extract<WorldChangeRequest, { kind: 'build' | 'destroy' }> =>
-            target.kind === 'build'
-                ? { kind: 'build', body: {
-                      requestId: id,
-                      x: target.x,
-                      y: target.y,
-                      z: target.z,
-                      type: tid!,
-                      rot,
-                      price: admin ? buildPrice(blockType(tid!)!) : price,
-                      ...(admin ? { admin: true } : {}),
-                  } }
-                : admin
-                  ? { kind: 'destroy', body: { requestId: id, blockId: target.block.id, x: target.block.x, y: target.block.y, z: target.block.z, price: blockType(target.block.type)?.cost ?? 1, admin: true } }
-                  : // a free removal (D148) still names the own price: the server takes it back for free, or charges that if the minute has passed
-                    { kind: 'destroy', body: { requestId: id, blockId: target.block.id, x: target.block.x, y: target.block.y, z: target.block.z, price: quotedPrice || destroyPrice(blockType(target.block.type)!, true) } };
+        const requestOf = (quotedPrice = price) => changeRequest(target, { requestId: id, type: tid, rot, price, admin }, quotedPrice);
         const send = (quotedPrice = price): Promise<WorldActionResult> => {
             const request = requestOf(quotedPrice);
             return request.kind === 'build' ? worldBuild(request.body) : worldDestroy(request.body);
@@ -533,16 +286,7 @@ export function useWorldChanges(deps: WorldChangesDeps) {
             const balanceBefore = serverWallet.current?.balance;
             let attemptedPrice = price;
             try {
-                const sendWithRetry = async (quotedPrice: number): Promise<WorldActionResult> => {
-                    try {
-                        return await send(quotedPrice);
-                    } catch (e) {
-                        // A lost answer can be replayed with the same request ID.
-                        if (!(e instanceof ApiRequestError) || e.status !== 0) throw e;
-                        await new Promise((ok) => setTimeout(ok, 1500));
-                        return send(quotedPrice);
-                    }
-                };
+                const sendWithRetry = (quotedPrice: number) => withRetry(() => send(quotedPrice));
                 const res = await sendWithRetry(price).catch((e: unknown) => {
                     const revised = e instanceof ApiRequestError && e.code === 'PRICE_CHANGED'
                         ? (e.details as { price?: unknown } | null)?.price
@@ -565,57 +309,8 @@ export function useWorldChanges(deps: WorldChangesDeps) {
                 sync.applyOwn(res.change);
                 applyServer(stamp, res.wallet, res.figures);
                 setEditedWorld(true);
-                if (target.kind === 'build') {
-                    const blockId = res.change[7];
-                    ownBuilt.current.set(blockId, Date.now());
-                    mine.current.add(blockId);
-                    refreshUndo();
-                    if (!res.replayed) {
-                        if (!inviteDismissed) dismissInvite();
-                        if (ordinaryGuide && guidePlan && !tryTarget) {
-                            const [cx, cz] = centreOf(guidePlan);
-                            if (guidePlan.elements.some(e => e.required && e.y + liftOf(guidePlan, ordinaryGuide.anchor) === target.y
-                                && e.x === target.x - ordinaryGuide.anchor.x + cx && e.z === target.z - ordinaryGuide.anchor.z + cz)) {
-                                projectBuild.current = { project: ordinaryGuide, id: blockId };
-                            }
-                        }
-                        if (!admin) daily.placed(step.block, startedTask, p =>
-                            sync.isLoaded(chunkOf(p.x), chunkOf(p.z)) && engineRef.current?.blockById(p.id) == null);
-                    }
-                    // D151: after a person's very first block, a word about points and about other people's buildings (once)
-                    if (!res.replayed && !admin && res.wallet.built === 1 && !store.get<boolean>(FIRST_KEY, false)) {
-                        store.set(FIRST_KEY, true);
-                        setFirstBlock(true);
-                    }
-                }
-                if (target.kind === 'destroy') {
-                    // D191: a rare piece taken back within its minute gives its letters back
-                    if (blockType(target.block.type)?.letters) refreshOwnLetters.current();
-                    sync.forget(target.block.id);
-                    daily.removed(target.block.id);
-                    restoreProject.current(target.block.id);
-                    ownBuilt.current.delete(target.block.id);
-                    revisedRemovalPrices.current.delete(target.block.id);
-                    steps.forgetBlock(target.block.id);
-                    refreshUndo();
-                    // the refund as the server made it (the price once paid), not as this page guessed it (builds still unanswered left aside)
-                    const refund = res.wallet.balance - (balanceBefore ?? res.wallet.balance);
-                    if (!res.replayed && refund > 0) show({ key: 'world.freeRemoved', values: { points: fmt(refund) }, tone: 'info' });
-                }
-                if (target.kind === 'build') {
-                    const core = home?.core;
-                    if (!admin && home?.status === 'pending' && core && target.x >= core[0] && target.x <= core[2] && target.z >= core[1] && target.z <= core[3]) {
-                        void fetchWorldHome().then(updated => {
-                            setHome(current => current?.status === 'pending' && current.key === home.key ? updated : current);
-                            refreshPlots.current();
-                        }).catch(() => {});
-                    }
-                    setRecent((list) => {
-                        const next = [tid!, ...list.filter((x) => x !== tid)].slice(0, RECENT_BLOCKS);
-                        store.set(RECENT_KEY, next);
-                        return next;
-                    });
-                }
+                if (target.kind === 'build') placed({ target, tid: tid!, res, sync, step, startedTask, admin });
+                else removed(target.block, res, balanceBefore, sync);
                 onHover.current(lastHover.current);
                 return true;
             } catch (e) {
@@ -625,7 +320,7 @@ export function useWorldChanges(deps: WorldChangesDeps) {
                 const sync = syncNow();
                 if (!sync) return false;
                 const code = e instanceof ApiRequestError ? e.code : 'NETWORK';
-                const d = (e instanceof ApiRequestError ? e.details : null) as { balance?: number; retryAt?: string; price?: number; solid?: boolean; limit?: number } | null;
+                const d = (e instanceof ApiRequestError ? e.details : null) as { price?: number } | null;
                 if (target.kind === 'destroy') {
                     if (code === 'PRICE_CHANGED' && typeof d?.price === 'number' && Number.isSafeInteger(d.price) && d.price > 0)
                         revisedRemovalPrices.current.set(target.block.id, d.price);
@@ -635,42 +330,9 @@ export function useWorldChanges(deps: WorldChangesDeps) {
                     if (support) takenUp.current.add(support.id);
                 }
                 onHover.current(lastHover.current);
-                if (code === 'NOT_ENOUGH_POINTS')
-                    show({
-                        key: 'world.notEnough',
-                        values: { price: fmt(attemptedPrice), balance: fmt(d?.balance ?? 0), missing: fmt(attemptedPrice - (d?.balance ?? 0)) },
-                        tone: 'bad',
-                        practice: true,
-                    });
-                else if (code === 'DESTROY_LIMIT')
-                    show({
-                        key: d?.solid ? 'world.errors.DESTROY_LIMIT_SOLID' : 'world.errors.DESTROY_LIMIT_AT',
-                        values: {
-                            n: fmt(d?.limit ?? 0),
-                            time: d?.retryAt
-                                ? new Date(d.retryAt).toLocaleString(currentLocale(), { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })
-                                : '—',
-                        },
-                        tone: 'bad',
-                    });
-                else if (code === 'COMMUNITY_BLUEPRINT') {
-                    const wanted = e instanceof ApiRequestError ? (e.details as { type?: string } | null)?.type : '';
-                    if (communityOptedOut()) show({ key: 'world.errors.COMMUNITY_OPTED', tone: 'bad' });
-                    else show({ key: wanted ? 'world.errors.COMMUNITY_BLUEPRINT' : 'world.errors.COMMUNITY_EMPTY', values: { name: wanted ? t(`worldBlocks.${wanted}`) : '' }, tone: 'bad' });
-                }
-                // D211 round 4: two people placed the same blueprint cell; the other one was first (this page's block was rolled back above)
-                else if (code === 'CELL_OCCUPIED' && target.kind === 'build' && inActiveCommunity(target.x, target.z)) show({ key: 'world.errors.COMMUNITY_TAKEN', tone: 'bad' });
-                else if (code === 'GUEST_BUILD_LIMIT') show({ key: 'world.guestLimit', tone: 'info', login: true });
-                else if (code === 'GUEST_FOREIGN_DESTROY') show({ key: 'world.guestOwnOnly', tone: 'info' });
-                else if (code === 'SIGN_IN_REQUIRED' && !live.current.state?.signedIn)
-                    show({ key: 'world.guestPractise', tone: 'info', practice: true });
-                else if (code === 'BLOCK_LOCKED') {
-                    const lockInfo = e instanceof ApiRequestError ? (e.details as { progress?: UnlockProgress } | null) : null;
-                    const known = lockInfo?.progress;
-                    if (known) setState((s) => (s ? { ...s, progress: known } : s));
-                    show(lockOf(tid, { progress: lockInfo?.progress ?? NO_PROGRESS }) ?? { key: 'world.errors.BLOCK_LOCKED', tone: 'bad' });
-                }
-                else show({ key: t(`world.errors.${code}`, { defaultValue: '' }) ? `world.errors.${code}` : 'world.errors.generic', tone: 'bad' });
+                const progress = code === 'BLOCK_LOCKED' && e instanceof ApiRequestError ? (e.details as { progress?: UnlockProgress } | null)?.progress : undefined;
+                if (progress) setState((s) => (s ? { ...s, progress } : s));
+                show(refusedNotice(code, e, { target, price: attemptedPrice, signedIn: !!live.current.state?.signedIn, lock: () => lockOf(tid, { progress: progress ?? NO_PROGRESS }), fmt, t }));
                 // the map was not what this page thought: catch up
                 if (
                     ['CELL_OCCUPIED', 'STALE_TARGET', 'FOUNDATION_IN_USE', 'NO_ADJACENT_LAND', 'NO_FOUNDATION', 'NO_SUPPORT', 'FIRST_BLOCK_AT_CENTRE'].includes(
@@ -678,7 +340,7 @@ export function useWorldChanges(deps: WorldChangesDeps) {
                     )
                 )
                     void sync.poll().catch(() => {});
-                if (target.kind === 'destroy') flashBlockers(target.block, code);
+                if (target.kind === 'destroy') flashBlockers(engineRef.current, sync, target.block, code);
                 // D151: the price depends on whose blocks are around; a mismatch means this page missed something: learn the map again
                 if (code === 'PRICE_CHANGED') void sync.poll().catch(() => {});
                 if (code === 'PLOT_TAKEN') { fetchWorldHome().then(setHome).catch(() => {}); refreshPlots.current(); }
@@ -697,15 +359,6 @@ export function useWorldChanges(deps: WorldChangesDeps) {
         return step.done;
     };
 
-    // the undo button counts down and goes
-    useEffect(() => {
-        if (!undo) return;
-        const timer = setTimeout(() => setUndo((u) => {
-            const left = Math.ceil((idleAt.current - Date.now()) / 1000);
-            return u && (left > 0 ? { ...u, left } : null);
-        }), 1000);
-        return () => clearTimeout(timer);
-    }, [undo]);
     const takeBack = async () => {
         const sync = syncRef.current;
         const open = steps.open(Date.now());

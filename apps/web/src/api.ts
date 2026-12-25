@@ -2,7 +2,7 @@ import { rememberKeys } from "./offline/lastKeys";
 import type { ChatSurveyQuestion, ChatSurveySummary } from "@typeguru/contracts";
 import { sendFirstArrival } from "./arrival";
 import type { RecommendationAction, SocialProvider } from "@typeguru/contracts";
-import type { BuildersResponse, CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldHomePlots, WorldHomePlant, WorldHomePlaque, WorldTower, WorldRecap, WorldLastBuild, WorldHomeSettings, WorldHomeStart, WorldHomeState, WorldChunks, WorldDestroyRequest, WorldTile, WorldTileIndex, WorldState, WorldUndoRequest, WorldLeaveRequest, WorldAdminRemover, WorldAdminUser, WorldLost, WorldPlaceRestoreRequest, WorldRestoreResult, WorldClearBlocksResult, CommunityIdeaState, WorldPerfReport, WorldPerfReportRow, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, TopBoard, TopProfile, TopResponse, TypingLanguage, TypingTestResult, TypingTestCompleteRequest, TypingTestStartResponse } from "@typeguru/contracts";
+import type { BuildersResponse, CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldHomePlots, WorldHomePlant, WorldHomePlaque, WorldTower, WorldRecap, WorldLastBuild, WorldHomeSettings, WorldHomeStart, WorldHomeState, WorldChunks, WorldDestroyRequest, WorldTile, WorldTileIndex, WorldState, WorldUndoRequest, WorldLeaveRequest, WorldAdminRemover, WorldAdminUser, WorldLost, WorldPlaceRestoreRequest, WorldRestoreResult, WorldClearBlocksResult, CommunityIdeaState, WorldPerfReport, WorldPerfReportRow, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, PracticeBoard, Standing, TestBoard, TopProfile, TypingLanguage, TypingTestResult, TypingTestCompleteRequest, TypingTestStartResponse } from "@typeguru/contracts";
 
 /** The API client: same-origin JSON calls; the guest cookie is sent by the browser and never touched here. */
 
@@ -130,14 +130,19 @@ export const announceAuth = (): void => {
 export const startTest = () => settled(() => send<TypingTestStartResponse>("POST", "/api/v1/tests/start", {}));
 export const sendTestComplete = (testId: string, body: TypingTestCompleteRequest) => send<TypingTestResult>("POST", `/api/v1/tests/${encodeURIComponent(testId)}/complete`, body);
 export const fetchTopProfile = (seed: string, lang?: TypingLanguage) => send<TopProfile>("GET", `/api/v1/top/profile?seed=${encodeURIComponent(seed)}${lang ? `&lang=${lang}` : ""}`);
-export const fetchTop = (board: TopBoard, hideGuests = false, lang?: TypingLanguage) => send<TopResponse>("GET", `/api/v1/top?board=${board}${hideGuests ? "&hideGuests=1" : ""}${lang && board !== "level" ? "&lang=" + lang : ""}`);
+const query = (values: Record<string, string | undefined>): string => {
+  const set = Object.entries(values).filter((e): e is [string, string] => e[1] !== undefined);
+  return set.length ? `?${new URLSearchParams(set).toString()}` : "";
+};
+export const fetchPracticeBoard = (hideGuests: boolean, lang?: TypingLanguage) => send<PracticeBoard>("GET", `/api/v1/top/practice${query({ hideGuests: hideGuests ? "1" : undefined, lang })}`);
+export const fetchTestBoard = (lang?: TypingLanguage) => send<TestBoard>("GET", `/api/v1/top/test${query({ lang })}`);
 export const fetchBuilders = () => send<BuildersResponse>("GET", "/api/v1/top/builders");
 export const saveShowCountry = (showCountry: boolean) => send<{ showCountry: boolean }>("PUT", "/api/v1/profile/privacy", { showCountry });
 
 export const fetchChatHistory = (before?: number) => send<ChatHistory>("GET", `/api/v1/chat/history${before ? `?before=${before}` : ""}`);
 
-/** how many typists of the Speed board are slower than the caller on a layout; null = nothing to compare */
-export const fetchStanding = (lang: TypingLanguage) => send<{ faster: number } | null>("GET", `/api/v1/top/standing?lang=${lang}`);
+/** how many people the caller is ahead of on a layout, and their shares; null = nothing to compare */
+export const fetchStanding = (lang: TypingLanguage) => send<Standing | null>("GET", `/api/v1/top/standing?lang=${lang}`);
 export const fetchStats = (days: StatsDays, lang?: TypingLanguage) => send<Stats>("GET", `/api/v1/stats?days=${days}&timezone=${encodeURIComponent(browserTimeZone())}${lang ? `&lang=${lang}` : ""}`);
 
 /** the header listens for this to reload the XP after a lesson */
@@ -145,7 +150,7 @@ export const announceXp = (): void => {
   window.dispatchEvent(new Event("tg:xp"));
 };
 
-export type { BuilderRow, BuildersResponse, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysResult, TypingKeysStartResponse, TypingKeyState, TypingKeyToken, TypingSettings, KeysOverview, TypingKeyboardAnalytics, TopBoard, TopProfile, TopResponse, TopRow, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
+export type { BuilderRow, BuildersResponse, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysResult, TypingKeysStartResponse, TypingKeyState, TypingKeyToken, TypingSettings, KeysOverview, TypingKeyboardAnalytics, PracticeBoard, PracticeRow, Standing, TestBoard, TestRow, TopProfile, TypingTestResult, TypingTestStartResponse } from "@typeguru/contracts";
 
 // ---------- TypeWorld (D126) ----------
 

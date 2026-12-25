@@ -1,0 +1,160 @@
+/* The last of the styles of the world: they win over the files before them. */
+/* D218: the workspace on every screen. The panels over the map are placed by measured sizes (useStageLayout.ts sets --tools-h, --stack-w,
+   --corner-w and the two classes), so a bar that wraps into two rows is never covered. */
+.world-stage .world-left-stack,
+.world-stage .world-help,
+.world-stage .world-undo {
+    bottom: calc(var(--tools-h, 2.8rem) + 1.1rem);
+}
+.world-stage .world-left-stack {
+    max-height: calc(100% - var(--tools-h, 2.8rem) - 4.6rem);
+}
+/* the arc under the cube is light: by eye the picture stands in the middle a little lower */
+.pi-turn-block {
+    position: relative;
+    top: 1px;
+}
+/* D244: at the right side, away from the middle, where the hand goes for the button that turns a block */
+.world-stage .world-tools .world-undo {
+    bottom: calc(100% + 0.5rem);
+    left: auto;
+    right: 0;
+    transform: none;
+}
+/* room for both in one row: the panels stand beside the tools, and the tools centre in what is left */
+.world-stage.world-stack-beside .world-left-stack {
+    bottom: 0.6rem;
+    max-height: calc(100% - 4.4rem);
+}
+.world-stage.world-stack-beside .world-tools {
+    left: calc(var(--stack-w) + 1.2rem);
+}
+/* the note at the top, where its middle place would cover the buttons of the corner */
+.world-stage.world-note-side .world-guest {
+    left: auto;
+    right: 0.4rem;
+    transform: none;
+    max-width: calc(100% - var(--corner-w) - 1.6rem);
+}
+
+/* smaller buttons: the corner, the points and the way to practice */
+.world-admin-tools .btn {
+    min-height: 0;
+    padding: 0.28rem 0.5rem;
+    font-size: 1rem;
+}
+.world-wallet .btn {
+    min-height: 0;
+    padding-block: 0.28rem;
+}
+@media (min-width: 761px) {
+    .world-palette,
+    .world-stage {
+        height: calc(100dvh - var(--topbar-h, 4.25rem) - 7.9rem);
+        min-height: 24rem;
+    }
+    /* the blocks always keep about two rows: with less room than that (large text) the whole palette scrolls */
+    .world-palette {
+        overflow-y: auto;
+        scrollbar-width: thin;
+    }
+    .world-palette .world-grid {
+        min-height: 12rem;
+    }
+}
+@media (max-height: 820px) and (min-width: 761px) {
+    .world-palette,
+    .world-stage {
+        height: calc(100dvh - var(--topbar-h, 4.25rem) - 4.4rem);
+        min-height: 24rem;
+    }
+}
+/* a narrow map (a phone, a tablet beside the palette): icons only in the corner, a small note */
+@container (max-width: 46rem) {
+    .world-admin-tools .world-tool-label {
+        display: none;
+    }
+    .world-admin-tools .btn {
+        padding: 0.35rem 0.5rem;
+    }
+    .world-guest {
+        gap: 0.5rem;
+        padding: 0.3rem 0.4rem 0.3rem 0.6rem;
+        font-size: 0.8rem;
+        line-height: 1.25;
+    }
+    .world-guest .btn {
+        min-height: 0;
+        padding: 0.25rem 0.6rem;
+        font-size: 0.8rem;
+    }
+}
+/* the bars over the map are one surface: their buttons stay flat (the shared button has a gradient and a shadow) */
+.world-tools .btn:not(.world-ideas-main, .btn-primary),
+.world-admin-tools .btn {
+    background-image: none;
+    box-shadow: none;
+}
+
+/* D221: every box of the World has the shape of its buttons (.btn: 0.8rem and 0.35rem by turns). A bar that hugs its buttons is rounder by its
+   padding, so its corners run parallel to theirs. */
+.world-stage,
+.world-palette {
+    border-radius: 1.1rem 0.5rem;
+}
+.world-details,
+.world-empty,
+.world-guest,
+.world-help,
+.world-warn,
+.world-notice,
+.world-status,
+.world-tip,
+.world-admin,
+.world-cut,
+.world-minimap,
+.world-ideas,
+.world-welcome,
+.world-try,
+.world-guide,
+.world-home-card,
+.world-recap-tour,
+.world-daily,
+.world-community-card {
+    border-radius: 0.9rem 0.45rem;
+}
+.world-mode,
+.world-collapse,
+.world-search,
+.world-card,
+.world-chip,
+.world-idea {
+    border-radius: 0.7rem 0.3rem;
+}
+
+/* D221: a narrow map (a phone): the three groups of tools share one row, the buttons share its width */
+@container (max-width: 36rem) {
+    .world-tools {
+        flex-wrap: nowrap;
+        gap: 0.25rem;
+    }
+    .world-tools .world-ideas-main .world-tool-label {
+        display: none;
+    }
+    .world-tool-group {
+        flex: 0 1 auto;
+        min-width: 0;
+        padding: 0.15rem;
+        border-radius: 0.9rem 0.45rem;
+    }
+    .world-tools .world-tool-group .btn {
+        flex: 0 1 auto;
+        width: 2.1rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 0;
+        height: 2.1rem;
+        padding: 0;
+    }
+}

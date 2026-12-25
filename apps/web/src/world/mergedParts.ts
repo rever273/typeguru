@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { BlockType } from "@typeguru/core";
 import { MERGED_MOTIONS, MERGED_TINT, motionOf } from "./sky";
 import { underside } from "./shapes";
+import { copyGroups, perSource } from "./sourceParts";
 import { mergedMaterial, mergedSurface, surfaceLayer } from "./textures";
 
 /**
@@ -42,27 +43,6 @@ export interface Template {
   /** the rest of the shape, and the face each of its groups shows */
   rest: { geometry: THREE.BufferGeometry; faces: number[] } | null;
 }
-const templates = new WeakMap<THREE.BufferGeometry, Map<string, Template | null>>();
-
-/** the parts of `source` the shared material draws, or null when there are none; kept by geometry and surfaces */
-export function mergeTemplate(t: BlockType, source: THREE.BufferGeometry): Template | null {
-  let byType = templates.get(source);
-  if (!byType) {
-    templates.set(source, (byType = new Map()));
-    const made = byType;
-    const drop = () => {
-      source.removeEventListener("dispose", drop);
-      for (const one of made.values()) one?.rest?.geometry.dispose();
-      templates.delete(source);
-    };
-    source.addEventListener("dispose", drop);
-  }
-  const key = `${t.shape}|${t.faces.map((f) => `${f.p}:${f.c}:${f.a ?? ""}`).join("|")}`;
-  let made = byType.get(key);
-  if (made === undefined) byType.set(key, (made = split(t, source)));
-  return made;
-}
-
 function split(t: BlockType, source: THREE.BufferGeometry): Template | null {
   if (source.index) return null;
   const [position, normal, uv] = ["position", "normal", "uv"].map((name) => source.getAttribute(name)!) as [THREE.BufferAttribute, THREE.BufferAttribute, THREE.BufferAttribute];
@@ -93,29 +73,23 @@ function split(t: BlockType, source: THREE.BufferGeometry): Template | null {
 
 /** a geometry of some of the groups, numbered from 0 */
 function only(source: THREE.BufferGeometry, groups: THREE.BufferGeometry["groups"]): THREE.BufferGeometry {
-  const count = groups.reduce((n, g) => n + g.count, 0);
-  const geometry = new THREE.BufferGeometry();
-  for (const [name, from] of Object.entries(source.attributes)) {
-    const data = new Float32Array(count * from.itemSize);
-    let at = 0;
-    for (const g of groups) for (let v = g.start; v < g.start + g.count; v++) for (let k = 0; k < from.itemSize; k++) data[at++] = from.getComponent(v, k);
-    geometry.setAttribute(name, new THREE.BufferAttribute(data, from.itemSize));
-  }
+  const geometry = copyGroups(source, groups);
   let start = 0;
   groups.forEach((g, i) => {
     geometry.addGroup(start, g.count, i);
     start += g.count;
   });
-  geometry.boundingBox = source.boundingBox?.clone() ?? null;
-  geometry.boundingSphere = source.boundingSphere?.clone() ?? null;
   return geometry;
 }
+
+/** the parts of `source` the shared material draws, or null when there are none; kept by geometry and surfaces */
+export const mergeTemplate = perSource(split, (template) => template.rest?.geometry);
 
 /** the attributes of the joined mesh: values per vertex (every one a multiple of four bytes) */
 const PARTS = { position: 3, place: 4, uv: 2, normal: 4, look: 4, layerOf: 2 } as const;
 type Part = keyof typeof PARTS;
 /** vertices written out, ready to be joined with others */
-export interface Written {
+interface Written {
   count: number;
   box: THREE.Box3;
   data: Record<Part, Float32Array | Int8Array | Uint8Array | Uint16Array>;

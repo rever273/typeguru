@@ -137,21 +137,27 @@ describe("rows per operation", () => {
        INSERT INTO leaderboard_lang(user_id, lang, seed, speed_wpm, speed_acc, speed_open, speed_at, acc_acc, acc_wpm, acc_open, acc_at, hidden, updated_at)
        SELECT 'u' || i, 'en', printf('seed%04d', i), 20 + i * 0.3, 96.5, 12, ?1, 99.0 - i * 0.01, 25, 12, ?1, 0, ?1 FROM n`,
     ).bind(nowIso).run();
+    await env.DB.prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 150)
+       INSERT INTO leaderboard_practice(user_id, lang, seed, xp, at, lessons, active_ms, wpm, acc, hidden)
+       SELECT 'u' || i, l.value, printf('seed%04d', i), i * 10, ?1, 20, 60000 * (1 + i * 37 % 150), 20 + (i * 53 % 150) * 0.3, 90 + (i * 71 % 150) * 0.05, 0 FROM n, json_each('["","en"]') l`,
+    ).bind(nowIso).run();
     const vars = { DB: meter.binding } as unknown as Record<string, string>;
     const cold = makeApp(clk, { topCache: noCache });
-    note("guest: Top (cold, one board)", await cost(meter, async () => raw(cold, "GET", "/api/v1/top?board=level", { vars })));
+    note("guest: Top (cold, one board)", await cost(meter, async () => raw(cold, "GET", "/api/v1/top/practice", { vars })));
     const cache = memoryCache();
     const warm = makeApp(clk, { topCache: cache });
-    await raw(warm, "GET", "/api/v1/top?board=level", { vars });
-    note("guest: Top (cached, one board)", await cost(meter, async () => raw(warm, "GET", "/api/v1/top?board=level", { vars })));
+    await raw(warm, "GET", "/api/v1/top/practice", { vars });
+    note("guest: Top (cached, one board)", await cost(meter, async () => raw(warm, "GET", "/api/v1/top/practice", { vars })));
     // a signed-in caller with a row of its own outside the first 100
     const jar = await signInByEmail(warm, clk, "ada@example.test");
     const id = await userId("ada@example.test");
     await env.DB.prepare("INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at) VALUES (?1, 'seedzzzz', 1, ?2, 0, ?2)").bind(id, nowIso).run();
-    await raw(warm, "GET", "/api/v1/top?board=level", { vars });
-    note("account: Top (cached public part, own row)", await cost(meter, async () => raw(warm, "GET", "/api/v1/top?board=level", { jar, vars })));
-    note("account: Top (cold, own row)", await cost(meter, async () => raw(makeApp(clk, { topCache: noCache }), "GET", "/api/v1/top?board=level", { jar, vars })));
-    for (const [label, max] of [["guest: Top (cold, one board)", 210], ["guest: Top (cached, one board)", 2], ["account: Top (cached public part, own row)", 10]] as const) {
+    await env.DB.prepare("INSERT INTO leaderboard_practice(user_id, lang, seed, xp, at, lessons, active_ms, wpm, acc, hidden) VALUES (?1, '', 'seedzzzz', 1, ?2, 12, 1000, 5, 50, 0)").bind(id, nowIso).run();
+    await raw(warm, "GET", "/api/v1/top/practice", { vars });
+    note("account: Top (cached public part, own row)", await cost(meter, async () => raw(warm, "GET", "/api/v1/top/practice", { jar, vars })));
+    note("account: Top (cold, own row)", await cost(meter, async () => raw(makeApp(clk, { topCache: noCache }), "GET", "/api/v1/top/practice", { jar, vars })));
+    for (const [label, max] of [["guest: Top (cold, one board)", 1400], ["guest: Top (cached, one board)", 2], ["account: Top (cached public part, own row)", 700]] as const) {
       expect(table[label]!.read, label).toBeLessThanOrEqual(max);
       expect(table[label]!.written, label).toBe(0);
       console.log(`${label}: ${table[label]!.read} rows read, ${table[label]!.written} written`);
@@ -271,21 +277,21 @@ describe("rows of the bulk operations", () => {
 
 /** upper bounds: [rows read, rows written]; the measured value plus a margin, so a change that makes an operation dearer fails here */
 const BOUNDS: Record<string, [number, number]> = {
-  "guest: practice lesson (start + complete)": [41, 19], // D202: the shared lesson firework, about 11 reads and 1 write; D181: the site figures day and total rows; D173: the shared celebration clock row when a letter opens; TypeWorld points (D126): the wallet upsert and the world figures row
-  "account: practice lesson (start + complete)": [56, 31], // D202: the shared lesson firework, about 11 reads and 1 write; D181: the site figures day and total rows; D173: the shared celebration clock row; two extra index writes support layout-filtered Speed and Accuracy (0027); one for the admin activity report by day (0030)
+  "guest: practice lesson (start + complete)": [54, 31], // D246: two rows of the Practice board with their index entries, about 9 reads and 10 writes; D202: the shared lesson firework, about 11 reads and 1 write; D181: the site figures day and total rows; D173: the shared celebration clock row when a letter opens; TypeWorld points (D126): the wallet upsert and the world figures row
+  "account: practice lesson (start + complete)": [69, 43], // D246: two rows of the Practice board; D202: the shared lesson firework, about 11 reads and 1 write; D181: the site figures day and total rows; D173: the shared celebration clock row; two extra index writes support layout-filtered Speed and Accuracy (0027); one for the admin activity report by day (0030)
   "guest: me": [3, 0],
   "guest: keys/overview": [3, 0],
   "account: me": [7, 0],
   "guest: stats all time, 2000 lessons": [330, 0],
   "account: first request with a session (me)": [14, 4],
-  "guest: Top (cold, one board)": [210, 0],
+  "guest: Top (cold, one board)": [1400, 0],
   "guest: Top (cached, one board)": [2, 0],
-  "account: Top (cached public part, own row)": [10, 0],
+  "account: Top (cached public part, own row)": [700, 0],
   "guest: first start of a new guest (owner row, state, per-IP limit)": [12, 12],
   "account: sign-in by e-mail code, new person (total)": [36, 30],
   "account: sign-in with Google, new person (total)": [40, 28], // keeping the Google picture adds a session read, a link check and two writes (D112)
   "account: guest merge on sign-in, 2000 lessons (all requests)": [50_000, 6_500],
-  "account: rebuild of the state after a rules bump, 2000 lessons (all requests)": [10_000, 60],
+  "account: rebuild of the state after a rules bump, 2000 lessons (all requests)": [10_000, 75],
   "account: deletion, 2000 lessons (all requests)": [30_000, 4_300],
   "cleanup: 50 idle guests with 10 lessons each (one run)": [11_000, 1_200],
 };
