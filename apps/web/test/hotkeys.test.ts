@@ -45,10 +45,18 @@ describe("which keys may be chosen", () => {
   });
 
   it("no typing key in the practice without Ctrl, also with Shift, Alt or AltGr", () => {
-    for (const key of ["KeyA", "Digit1", "Space", "Semicolon", "BracketLeft", "IntlBackslash", "Numpad4", "NumpadDecimal", "Enter", "Backspace", ","])
+    for (const key of ["KeyA", "Digit1", "Space", "Semicolon", "BracketLeft", "IntlBackslash", "Numpad4", "NumpadDecimal", "Backspace", ","])
       for (const mods of ["", "Shift+", "Alt+", "Ctrl+Alt+"]) expect([mods + key, keysRefused("practice", "restart", mods + key)]).toEqual([mods + key, "typing"]);
     expect(["F2", "Shift+F2", "Ctrl+KeyJ", "Ctrl+Shift+KeyE", "Tab", "Home"].map((c) => keysRefused("practice", "restart", c))).toEqual([null, null, null, null, null, null]);
     expect(keysRefused("world", "rotate", "KeyQ")).toBeNull();
+  });
+
+  it("Enter is free in the practice: no text has a line break", () => {
+    for (const action of hotkeyActions("practice")) expect(keysRefused("practice", action, "Enter")).toBeNull();
+    expect(setHotkey("practice", "newText", "Enter")).toBeNull();
+    expect(hotkeyAction("practice", press("Enter", "Enter"))).toBe("newText");
+    expect(hotkeyAction("practice", press("Enter", "NumpadEnter"))).toBe("newText");
+    expect(parseHotkeys('{"practice":{"newText":"Enter"}}').practice).toEqual({ newText: "Enter" });
   });
 
   it("nothing the browser needs, and Esc only where it is the default", () => {

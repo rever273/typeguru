@@ -9,6 +9,7 @@ import type { TypingKeysStartResponse } from '../../api';
 import { clearDeadKeyInput, focusDeadKeyInput, isTouchDevice, setTouchHandler, typingInputTime, type TypingInputTime } from '../../components/touchTyping';
 import { noticeKeyboard } from '../../components/phone';
 import { isMark, keyFor, typedWithModifier } from '../../components/TypingKeyboard';
+import { isPressable } from '../../components/hotkeys';
 import { hotkeyAction } from '../../hotkeys';
 import { isLayoutSwitching, markTypingStarted } from '../../typingLanguageDefault';
 import { funnelOnce } from './practiceFunnel';
@@ -18,6 +19,18 @@ import type { LessonPause } from './useLessonPause';
 
 /** a started lesson pauses when no key is pressed for this long */
 const IDLE_PAUSE_MS = 30_000;
+
+/** the person walks over the page with Tab: until the next click or typed character */
+let walking = false;
+const stopWalking = () => {
+    walking = false;
+};
+/**
+ * Enter chosen as a shortcut still ends a pause, presses the button a person has moved to with Tab and answers an open window. A button that
+ * only kept the focus after a click of the mouse does not count (nor does :focus-visible, true after any key): the shortcut would seem dead.
+ */
+const enterIsTaken = (ev: KeyboardEvent, paused: boolean): boolean =>
+    ev.key === 'Enter' && (paused || (walking && isPressable(ev.target)) || document.querySelector('dialog[open], [aria-modal="true"]') !== null);
 
 /** a letter of another alphabet is not an error, only a reminder to switch the keyboard layout */
 const isForeignLetter = (key: string, lang: TypingLanguage): boolean => /\p{L}/u.test(key) && !TYPING_PROFILES[lang].script.test(key);
@@ -98,9 +111,10 @@ export function useLessonKeys({
     toggleKeyboardRef.current = onToggleKeyboard;
     useEffect(() => {
         const onKey = (ev: KeyboardEvent) => {
+            if (ev.key === 'Tab') walking = true;
             // the shortcuts of the practice (hotkeys.ts); Esc is below, since it also closes the report and leaves the typing mode
             const action = hotkeyAction('practice', ev);
-            if (action && ev.key !== 'Escape') {
+            if (action && ev.key !== 'Escape' && !enterIsTaken(ev, pausedRef.current)) {
                 const field = (ev.target as Element | null)?.closest?.('input, textarea, select, [contenteditable="true"]');
                 if (reportOpenRef.current || finishing.current || (field && !field.classList.contains('keys-touch-input'))) return;
                 ev.preventDefault();
@@ -152,6 +166,7 @@ export function useLessonKeys({
             ev.stopPropagation();
             if (ev.repeat) return;
             clearDeadKeyInput();
+            stopWalking();
             type(ev.key, typingInputTime(ev.timeStamp), ev.shiftKey);
         };
         // one typed character, from a key or from the on-screen keyboard of a phone
@@ -192,10 +207,12 @@ export function useLessonKeys({
             () => reportOpenRef.current || finishing.current,
         );
         window.addEventListener('keydown', onKey, { capture: true });
+        window.addEventListener('pointerdown', stopWalking, { capture: true });
         return () => {
             setTouchHandler(null);
             leaving.stop();
             window.removeEventListener('keydown', onKey, { capture: true });
+            window.removeEventListener('pointerdown', stopWalking, { capture: true });
         };
     }, [press, togglePause, resume, showLayoutNotice, closeReport, lang, test, text]);
 }

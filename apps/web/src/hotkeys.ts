@@ -61,8 +61,8 @@ const split = (combo: string) => {
     return { ctrl: mods!.includes('Ctrl'), alt: mods!.includes('Alt'), shift: mods!.includes('Shift'), key: key! };
 };
 
-/** a key that types a character, or that a lesson uses while typing */
-const TYPES = /^(.|Key[A-Z]|Digit\d|Numpad.+|Space|Enter|Backspace|Minus|Equal|Bracket(Left|Right)|Backquote|Backslash|Semicolon|Quote|Comma|Period|Slash|Intl\w+)$/;
+/** a key that types a character, or that a lesson uses while typing (Enter does neither: no text has a line break) */
+const TYPES = /^(.|Key[A-Z]|Digit\d|Numpad.+|Space|Backspace|Minus|Equal|Bracket(Left|Right)|Backquote|Backslash|Semicolon|Quote|Comma|Period|Slash|Intl\w+)$/;
 /** with Ctrl: tabs, windows, the address, a reload, the zoom, copy and paste */
 const BROWSER_CTRL = /^(Key[ACHLMNQRTVWX]|Digit\d|Numpad(\d|Add|Subtract)|Minus|Equal|Tab|F4|Enter)$/;
 const LOCKS = /^(CapsLock|NumLock|ScrollLock|ContextMenu|PrintScreen|F5|F11|F12)$/;

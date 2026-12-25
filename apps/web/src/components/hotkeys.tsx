@@ -11,7 +11,7 @@ function isTextField(t: EventTarget | null): boolean {
 }
 
 /** a focused button or link already reacts to Enter by itself */
-const isPressable = (t: EventTarget | null): boolean => t instanceof HTMLElement && t.closest("button, a, summary, [role=button]") !== null;
+export const isPressable = (t: EventTarget | null): boolean => t instanceof HTMLElement && t.closest("button, a, summary, [role=button]") !== null;
 
 /** keydown/keyup listeners that always see the latest render's values, attached once */
 function useKeys(onDown: (e: KeyboardEvent) => void, onUp?: (e: KeyboardEvent) => void, onBlur?: () => void): void {
