@@ -259,7 +259,7 @@ Where to look first in `apps/web/src` (each file opens with a comment saying wha
 | Reports | `pages/KeysResult.tsx` with `pages/report/` (next key, unlocks, figures); `pages/TypingTest.tsx` with `pages/test/` |
 | Drawn keyboard | `components/TypingKeyboard.tsx`, `drawnHands.tsx`, `keyboardMaps.tsx`, `keyboardParts.tsx`, `keyboardGeometry.ts`; also `KeyChips.tsx`, `KeyMeters.tsx` |
 | Settings | `pages/Settings.tsx`; in `pages/settings/`: `useSavedSettings.ts` (server-saved), `MainSettings`, `GoalSettings`, `SettingsDisplay` with `KeyboardSettings`, `TextSettings`, `WordStyleSettings` (kept in the browser), `AccountCard`, `DeleteAccount`, `controls` |
-| Keyboard shortcuts | `hotkeys.ts` (the actions and default keys of the practice and TypeWorld, which keys are refused, the choice kept in the browser), `pages/settings/HotkeySettings.tsx` (its window) |
+| Keyboard shortcuts | `hotkeys.ts` (the actions and default keys of the menu, the practice and TypeWorld, which keys are refused, the choice kept in the browser), `pages/settings/HotkeySettings.tsx` (its window), `components/menuKeys.ts` (opens the pages of the menu; shows their keys while Alt is held) |
 | Chat | `pages/Chat.tsx`, `chat/useChatRoom.ts` (the connection and the messages), `chat/ChatRow.tsx` |
 | Styles | `styles/`, loaded in the order of the numbers, a later file wins. `05-typing.css`, `06-brand.css` and `08-world.css` only list their parts in `typing/`, `brand/` and `world/`; the order of the lists matters (`world/workspace.css` stays last). World styles load with its page |
 | Formatting, i18n | `format.ts` (times, day labels), `i18n/` (every interface text, five locales; TypeWorld texts in `i18n/locales/world/`) |

@@ -31,6 +31,41 @@
 .settings-card label.settings-label {
     flex-direction: row;
 }
+/* the title of the block is its switch; without it everything below is grey */
+.settings-card label.settings-keyboard-switch {
+    align-self: flex-start;
+    gap: 0.5rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.settings-keyboard-switch input[type='checkbox'] {
+    flex: none;
+    width: 1.35rem;
+    height: 1.35rem;
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+.settings-keyboard-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    transition: opacity 0.2s, filter 0.2s;
+}
+.settings-keyboard-body:disabled {
+    opacity: 0.4;
+    filter: grayscale(1);
+}
+.settings-keyboard-body:disabled * {
+    cursor: not-allowed;
+}
+@media (prefers-reduced-motion: reduce) {
+    .settings-keyboard-body { transition: none; }
+}
 /* the keyboard view and, beside it, its size in percent: a small field with arrows */
 .settings-keyboard-row {
     display: flex;

@@ -495,14 +495,28 @@ details summary {
     width: 20px;
     height: 15px;
 }
-/* a wide table scrolls inside its card, the page itself never scrolls sideways */
+/* no scrolling box of its own: the head of the table must stick to the window (a narrower screen shows the list, TopList.tsx) */
 .top-table-card {
     /* the containing block of the visually hidden labels in the cells, so they scroll with the table and never widen the page */
     position: relative;
     display: block;
     min-width: 0;
     max-width: 100%;
-    overflow-x: auto;
+}
+.top-table {
+    /* cuts the round corners as "hidden" does, but lets the head stick */
+    overflow: clip;
+}
+/* another order, chosen while scrolled down, leaves the page where it is; by default the browser follows a row to its new place */
+.top-table-card,
+.top-list {
+    overflow-anchor: none;
+}
+/* the head stays under the site's header while the rows pass */
+.top-table thead {
+    position: sticky;
+    top: calc(var(--topbar-h) + 1px);
+    z-index: 5;
 }
 /* the last table stays, faded, while the next one loads */
 .top-stale {
@@ -920,6 +934,17 @@ main:focus {
     padding: 0.25rem;
     border-radius: 0.8rem;
     background: var(--surface);
+    /* stays under the site's header while the people pass; the ring hides them round its corners */
+    position: sticky;
+    top: calc(var(--topbar-h) + 1px + 0.25rem);
+    z-index: 5;
+    box-shadow: 0 0 0 0.25rem var(--bg);
+}
+/* the site's header scrolls away here (09-header.css) */
+@media (max-width: 640px) {
+    .top-list-orders {
+        top: 0.25rem;
+    }
 }
 .top-list-orders button {
     flex: 1 1 auto;

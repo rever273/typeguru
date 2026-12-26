@@ -13,7 +13,7 @@ import de from "./src/i18n/locales/de.ts";
 import fr from "./src/i18n/locales/fr.ts";
 import pt from "./src/i18n/locales/pt.ts";
 import { TYPING_PROFILES } from "../../packages/contracts/src/typingProfiles.ts";
-import { HOME_PATHS, homePage, HTML_LANG, PERSONAL_PAGES, personalPage, pagesWith, plainPage, type SiteLanguage } from "./src/seo/site.ts";
+import { blogTitle, HOME_PATHS, homePage, HTML_LANG, PERSONAL_PAGES, personalPage, pagesWith, plainPage, type SiteLanguage } from "./src/seo/site.ts";
 import { SearchPageInfo } from "./src/components/SearchPageInfo.tsx";
 import { PracticeLoading } from "./src/components/PracticeLoading.tsx";
 import devConfig, { spaRoutes } from "./vite.dev.config.ts";
@@ -83,7 +83,7 @@ const searchPages = (): Plugin => ({
       return [...files].filter(named).map((name) => `<link rel="modulepreload" crossorigin href="/${name}" />`).join("");
     };
     const localeFile = (lang: SiteLanguage) => (lang === "en" ? [] : [`src/i18n/locales/${lang}.ts`]);
-    const pageFile: Record<string, string> = { "/privacy": "src/pages/Legal.tsx", "/terms": "src/pages/Legal.tsx", "/test": "src/pages/TypingTest.tsx", "/world": "src/world/WorldPage.tsx", "/licenses": "src/pages/Licenses.tsx" };
+    const pageFile: Record<string, string> = { "/privacy": "src/pages/Legal.tsx", "/terms": "src/pages/Legal.tsx", "/test": "src/pages/TypingTest.tsx", "/top": "src/pages/Top.tsx", "/world": "src/world/WorldPage.tsx", "/licenses": "src/pages/Licenses.tsx" };
     // the blog page and its private articles go through Vite's own module runner: the articles are found with import.meta.glob
     const { module: blogPage } = await runnerImport<typeof import("./src/pages/Blog.tsx")>("./src/pages/Blog.tsx", { configFile: false, root: web, logLevel: "error", plugins: [siteContent(), blogIndex()] });
     const { Blog, blogPath, hasBlog, parseBlogPath } = blogPage;
@@ -126,7 +126,7 @@ const searchPages = (): Plugin => ({
       for (const slug of ["", ...text.articles.map((item) => item.slug)]) {
         const address = blogPath(lang, slug);
         const article = text.articles.find((item) => item.slug === slug);
-        const title = `${article?.title ?? text.title} | TypeGuru`;
+        const title = blogTitle(article?.title ?? text.title);
         const description = article?.description ?? text.intro;
         const translations = (Object.keys(HOME_PATHS) as SiteLanguage[]).filter((l) => parseBlogPath(blogPath(l, slug), blog));
         const alternates = translations.length > 1 ? translations.map((l) => `<link rel="alternate" hreflang="${l}" href="https://typeguru.org${blogPath(l, slug)}" />`).join("") + `<link rel="alternate" hreflang="x-default" href="https://typeguru.org${blogPath("en", slug)}" />` : "";

@@ -24,6 +24,10 @@
 
 /* phones, upright or turned: a short header that scrolls away, and the words first */
 @media (max-width: 640px), (max-height: 500px) and (pointer: coarse) {
+    /* about the height of a test, so the footer does not jump down when the text comes */
+    .test-loading {
+        min-height: 44rem;
+    }
     .shell {
         padding: 0.6rem 0.6rem 2rem;
     }
@@ -240,7 +244,7 @@ body.typing-focus:has(.keys-game) .lesson-progress-spark {
 
 /* laptop screens (wide but short): the lesson, its bar and the keyboard fit on one screen without scrolling */
 @media (min-width: 641px) and (max-height: 900px) {
-    .shell:has(.keys-game) {
+    .shell:has(.keys-game, .test-loading) {
         padding-top: 1rem;
         padding-bottom: 1rem;
     }

@@ -66,6 +66,31 @@ describe("which keys may be chosen", () => {
   });
 });
 
+describe("the menu", () => {
+  it("opens its pages with Alt and a letter, in every alphabet; AltGr only types", () => {
+    expect(hotkeyAction("menu", press("w", "KeyW", { alt: true }))).toBe("world");
+    expect(hotkeyAction("menu", press("\u0437", "KeyP", { alt: true }))).toBe("practice");
+    // a Mac types a mark with Option
+    expect(hotkeyAction("menu", press("\u2020", "KeyT", { alt: true }))).toBe("test");
+    expect(hotkeyAction("menu", press("w", "KeyW"))).toBeUndefined();
+    expect(hotkeyAction("menu", press("w", "KeyW", { ctrl: true, alt: true }))).toBeUndefined();
+  });
+
+  it("takes no key that types or moves on a page, nor the ones of the browser", () => {
+    expect(["KeyQ", "Shift+KeyQ", "Ctrl+Alt+KeyQ", "Space"].map((c) => keysRefused("menu", "top", c))).toEqual(["typing", "typing", "typing", "typing"]);
+    expect(["Alt+KeyD", "Alt+KeyF", "Enter", "PageDown", "ArrowUp", "Escape", "Ctrl+KeyT"].map((c) => keysRefused("menu", "top", c))).toEqual(Array(7).fill("reserved"));
+    expect(["Alt+Digit5", "Ctrl+KeyJ", "F2", "Alt+Shift+KeyQ"].map((c) => keysRefused("menu", "top", c))).toEqual([null, null, null, null]);
+  });
+
+  it("shares no keys with the practice or the world", () => {
+    expect(setHotkey("world", "build", "Alt+KeyW")).toEqual({ why: "taken", scope: "menu", by: "world" });
+    expect(setHotkey("menu", "top", "Ctrl+KeyZ")).toEqual({ why: "taken", scope: "world", by: "undo" });
+    expect(setHotkey("menu", "world", "F2")).toBeNull();
+    expect(hotkeyAction("menu", press("F2", "F2"))).toBe("world");
+    expect(setHotkey("world", "build", "Alt+KeyW")).toBeNull();
+  });
+});
+
 describe("the choice", () => {
   it("replaces the default until it is restored", () => {
     expect(setHotkey("practice", "keyboard", "F2")).toBeNull();
@@ -76,7 +101,7 @@ describe("the choice", () => {
   });
 
   it("refuses the keys of another action of the same place, not of the other one", () => {
-    expect(setHotkey("world", "build", "KeyX")).toEqual({ why: "taken", by: "destroy" });
+    expect(setHotkey("world", "build", "KeyX")).toEqual({ why: "taken", scope: "world", by: "destroy" });
     expect(hotkeyOf("world", "build")).toBe("KeyB");
     expect(setHotkey("practice", "restart", "Ctrl+ArrowLeft")).toBeNull();
     expect(setHotkey("world", "up", "Ctrl+ArrowLeft")).toBeNull();
@@ -91,8 +116,8 @@ describe("the choice", () => {
   });
 
   it("a stored choice is checked again", () => {
-    expect(parseHotkeys('{"practice":{"restart":"KeyA","newText":"F4","x":"F6"},"world":{"build":5,"rotate":"KeyQ"}}')).toEqual({ practice: { newText: "F4" }, world: { rotate: "KeyQ" } });
-    expect(parseHotkeys("{")).toEqual({ practice: {}, world: {} });
-    expect(parseHotkeys(null)).toEqual({ practice: {}, world: {} });
+    expect(parseHotkeys('{"practice":{"restart":"KeyA","newText":"F4","x":"F6"},"world":{"build":5,"rotate":"KeyQ"}}')).toEqual({ menu: {}, practice: { newText: "F4" }, world: { rotate: "KeyQ" } });
+    expect(parseHotkeys("{")).toEqual({ menu: {}, practice: {}, world: {} });
+    expect(parseHotkeys(null)).toEqual({ menu: {}, practice: {}, world: {} });
   });
 });

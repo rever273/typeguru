@@ -1,7 +1,6 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import en from "virtual:typeguru-locale/en";
-import { chatSurvey } from "./locales/chatSurvey";
 import { HTML_LANG, LANGUAGE_PREFIXES, pathLanguage } from "../seo/site";
 
 /**
@@ -55,18 +54,22 @@ const applyToDocument = (language: string) => {
 i18n.on("languageChanged", applyToDocument);
 
 void i18n.use(initReactI18next).init({
-  resources: { en: { translation: { ...en, chatSurvey: chatSurvey.en } } },
+  resources: { en: { translation: en } },
   lng: readLanguage(),
   fallbackLng: "en",
   initAsync: false,
   interpolation: { escapeValue: false },
 });
 
+/** the languages whose texts are here (the chat adds its own texts to every language, so a bundle alone does not say so) */
+const loaded = new Set<string>(["en"]);
+
 /** fetches a language's texts once; English is always there */
 export async function loadLanguage(code: string): Promise<void> {
-  if (code === "en" || i18n.hasResourceBundle(code, "translation") || !(code in LOADERS)) return;
+  if (loaded.has(code) || !(code in LOADERS)) return;
   const { default: texts } = await LOADERS[code as keyof typeof LOADERS]();
-  i18n.addResourceBundle(code, "translation", { ...texts, chatSurvey: chatSurvey[code as Language] }, true, true);
+  i18n.addResourceBundle(code, "translation", texts, true, true);
+  loaded.add(code);
 }
 
 /** resolves when the starting language has its texts: main.tsx renders only then, so the page never flashes English first */

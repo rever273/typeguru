@@ -1,7 +1,8 @@
 /** The drawn keyboard: its layout, finger zones, shape, hands and size, with a preview (all kept in this browser). */
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { defaultKeyboardLayout, KEY_ZONES, readAngleMod, saveAngleMod, readKeyZones, saveKeyZones, keyboardLayoutGroups, keyboardLayouts, keyboardViews, readKeyboardLayout, readKeyboardView, saveKeyboardLayout, saveKeyboardView, HandSample, STANDARD_LAYOUT, TypingKeyboard, type KeyboardGeometry, type KeyboardView } from '../../components/TypingKeyboard';
+import { defaultKeyboardLayout, KEY_ZONES, readAngleMod, saveAngleMod, readKeyZones, saveKeyZones, keyboardLayoutGroups, keyboardLayouts, keyboardViews, readKeyboardLayout, readKeyboardView, saveKeyboardLayout, saveKeyboardView, HandSample, STANDARD_LAYOUT, TypingKeyboard, type KeyboardView } from '../../components/TypingKeyboard';
+import { shownKeyboardView, toggleKeyboardView } from '../../components/keyboardGeometry';
 import { KEYBOARD_SIZE_STEP, MAX_KEYBOARD_SIZE, MIN_KEYBOARD_SIZE, readKeyboardHands, readKeyboardHighlight, readKeyboardSize, saveKeyboardHands, saveKeyboardHighlight, saveKeyboardSize } from '../../components/keyboardSize';
 import { keyHeatOf, setKeyboardHeat, useKeyboardHeat, type KeysProgress } from '../../components/keyboardHeat';
 import { NO_DRAWN_QUERY, setRealKeys, TOUCH_QUERY, useMedia, useRealKeys } from '../../components/phone';
@@ -37,7 +38,8 @@ function DrawnKeyboardSettings({ lang, progress }: { lang: TypingLanguage; progr
     const [keyboardSize, setKeyboardSize] = useState(readKeyboardSize);
     const [keyboardHands, setKeyboardHands] = useState(readKeyboardHands);
     const [keyboardHighlight, setKeyboardHighlight] = useState(readKeyboardHighlight);
-    const view = readKeyboardView(lang);
+    const shown = readKeyboardView(lang) !== 'none';
+    const view = shownKeyboardView(lang);
     // the choice is offered once there is some progress on this layout
     const heat = progress ? keyHeatOf(progress, lang) : null;
     const heatOn = useKeyboardHeat();
@@ -45,9 +47,20 @@ function DrawnKeyboardSettings({ lang, progress }: { lang: TypingLanguage; progr
     const angleMod = readAngleMod(lang);
     return (
         <div className="settings-keyboard">
-            <label className="settings-label" htmlFor="set-keyboard-view">
+            <label className="check settings-keyboard-switch">
+                <input
+                    type="checkbox"
+                    checked={shown}
+                    onChange={() => {
+                        toggleKeyboardView(lang);
+                        refreshKeyboardView((v) => v + 1);
+                    }}
+                    data-testid="set-keyboard-shown"
+                />
                 <i className="pi pi-keyboard" aria-hidden="true" /> {t('settings.keyboard')}
             </label>
+            {/* switched off, the choices stay in sight, grey and out of reach */}
+            <fieldset className="settings-keyboard-body" disabled={!shown} aria-label={t('settings.keyboard')}>
             {keyboardLayouts(lang).length > 1 && (
                 <span className="settings-keyboard-row">
                     <select
@@ -98,7 +111,8 @@ function DrawnKeyboardSettings({ lang, progress }: { lang: TypingLanguage; progr
             <span className="settings-keyboard-row">
             <select
                 id="set-keyboard-view"
-                value={readKeyboardView(lang)}
+                value={view}
+                aria-label={t('settings.keyboard')}
                 onChange={(e) => {
                     const view = e.target.value as KeyboardView;
                     saveKeyboardView(view, lang);
@@ -106,7 +120,7 @@ function DrawnKeyboardSettings({ lang, progress }: { lang: TypingLanguage; progr
                 }}
                 data-testid="set-keyboard-view"
             >
-                {keyboardViews(lang).map((view) => (
+                {keyboardViews(lang).filter((view) => view !== 'none').map((view) => (
                     <option key={view} value={view}>
                         <i className={`pi keyboard-view-icon ${keyboardViewIcons[view]}`} aria-hidden="true" />
                         {t(`settings.keyboard_${view}`)}
@@ -139,7 +153,6 @@ function DrawnKeyboardSettings({ lang, progress }: { lang: TypingLanguage; progr
                 <input
                     type="checkbox"
                     checked={keyboardHands}
-                    disabled={readKeyboardView(lang) === 'none'}
                     onChange={(e) => {
                         saveKeyboardHands(e.target.checked);
                         setKeyboardHands(e.target.checked);
@@ -152,7 +165,6 @@ function DrawnKeyboardSettings({ lang, progress }: { lang: TypingLanguage; progr
                 <input
                     type="checkbox"
                     checked={keyboardHighlight}
-                    disabled={readKeyboardView(lang) === 'none'}
                     onChange={(e) => {
                         saveKeyboardHighlight(e.target.checked);
                         setKeyboardHighlight(e.target.checked);
@@ -163,7 +175,7 @@ function DrawnKeyboardSettings({ lang, progress }: { lang: TypingLanguage; progr
             </label>
             {heat && (
                 <label className="check settings-keyboard-hands">
-                    <input type="checkbox" checked={heatOn} disabled={view === 'none'} onChange={(e) => setKeyboardHeat(e.target.checked)} data-testid="set-keyboard-heat" />{' '}
+                    <input type="checkbox" checked={heatOn} onChange={(e) => setKeyboardHeat(e.target.checked)} data-testid="set-keyboard-heat" />{' '}
                     {t('settings.keyboardHeat')}
                 </label>
             )}
@@ -176,7 +188,6 @@ function DrawnKeyboardSettings({ lang, progress }: { lang: TypingLanguage; progr
                     max={MAX_KEYBOARD_SIZE}
                     step={KEYBOARD_SIZE_STEP}
                     value={keyboardSize}
-                    disabled={view === 'none'}
                     aria-label={t('settings.keyboardSize')}
                     title={t('settings.keyboardSize')}
                     onChange={(e) => {
@@ -190,21 +201,20 @@ function DrawnKeyboardSettings({ lang, progress }: { lang: TypingLanguage; progr
                 <span className="muted">%</span>
             </label>
             </span>
-            {readKeyboardView(lang) !== 'none' && (
-                <div className="settings-keyboard-preview" data-testid="keyboard-preview">
-                    <TypingKeyboard
-                        key={`${lang}-${keyboardSize}`}
-                        next={null}
-                        hands={false}
-                        lang={lang}
-                        geometry={readKeyboardView(lang) as KeyboardGeometry}
-                        layout={readKeyboardLayout(lang)}
-                        heat={heatOn ? heat : null}
-                    />
-                    {/* the room on the right is kept either way, so the keys do not move when the hands are switched */}
-                    <span className="settings-keyboard-hand">{keyboardHands && <HandSample />}</span>
-                </div>
-            )}
+            <div className="settings-keyboard-preview" data-testid="keyboard-preview">
+                <TypingKeyboard
+                    key={`${lang}-${keyboardSize}`}
+                    next={null}
+                    hands={false}
+                    lang={lang}
+                    geometry={view}
+                    layout={readKeyboardLayout(lang)}
+                    heat={heatOn ? heat : null}
+                />
+                {/* the room on the right is kept either way, so the keys do not move when the hands are switched */}
+                <span className="settings-keyboard-hand">{keyboardHands && <HandSample />}</span>
+            </div>
+            </fieldset>
         </div>
     );
 }

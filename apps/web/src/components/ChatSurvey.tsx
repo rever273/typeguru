@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import "../i18n/chatTexts";
 import { useTranslation } from "react-i18next";
 import { CHAT_SURVEY_COMMENT_MAX, CHAT_SURVEY_QUESTIONS, CHAT_SURVEY_RETIRED, type ChatSurveyQuestion, type ChatSurveyRecordedQuestion, type ChatSurveySummary } from "@typeguru/contracts";
 import * as api from "../api";

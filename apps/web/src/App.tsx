@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from './components/LanguageSwitcher';
 import './i18n';
 import { AccountBar } from './components/AccountBar';
+import { useMenuKeys } from './components/menuKeys';
 import { useTheme } from './components/useTheme';
 import { WorldAbout } from './world/WorldAbout';
 import { XpBadge } from './components/XpBadge';
@@ -11,12 +12,14 @@ import { ScrollTop } from './components/ScrollTop';
 import { SiteFooter } from './components/SiteFooter';
 import { Toasts } from './components/Toasts';
 import { trackPage } from './analytics';
-import { HOME_PATHS, HTML_LANG, isHomePath, pagesWith, type SiteLanguage } from './seo/site';
+import { blogTitle, HOME_PATHS, HTML_LANG, isHomePath, pagesWith, type SiteLanguage } from './seo/site';
 import pageHeads from 'virtual:typeguru-page-heads';
 import { SITE_NAME } from './config';
+import { ariaKeys, useHotkeys, type HotkeyAction } from './hotkeys';
 import './queue/queueRuntime';
 import { SharedSettingsNotice } from './components/SharedSettingsNotice';
 import { Practice } from './pages/Practice';
+import { endFocusMode } from './pages/lesson/useFocusMode';
 import { blogIndex, parseBlogPath } from './blog/blogIndex';
 import { loadBlogLanguage } from './blog/content';
 import { lazyPage } from './lazyPage';
@@ -51,7 +54,7 @@ type Page =
     | 'notfound';
 
 /** the main menu: more items (Top, Chat, Log in) are added here later without changing the layout */
-const NAV: Array<{ id: Page; label: string; icon: string; path: string }> = [
+const NAV: Array<{ id: HotkeyAction<'menu'>; label: string; icon: string; path: string }> = [
     { id: 'practice', label: 'nav.practice', icon: 'pi-play-circle', path: '/' },
     { id: 'test', label: 'nav.test', icon: 'pi-stopwatch', path: '/test' },
     { id: 'world', label: 'nav.world', icon: 'pi-globe', path: '/world' },
@@ -119,6 +122,13 @@ export function App() {
         if (window.location.pathname + window.location.search !== path) window.history.pushState(null, '', path);
         window.scrollTo(0, 0);
     };
+    const { name: keysOf } = useHotkeys();
+    const showKeys = useMenuKeys((id) => {
+        // the open page stays as it is: a lesson must not begin again
+        if (id === page) return;
+        endFocusMode();
+        go(id === 'practice' ? home : NAV.find((p) => p.id === id)!.path);
+    });
     // the Back and Forward buttons of the browser move between pages
     useEffect(() => {
         const onPop = () => {
@@ -141,7 +151,7 @@ export function App() {
         const text = selected ? blogIndex?.[selected.lang] : undefined;
         const article = selected && text?.articles.find((item) => item.slug === selected.slug);
         document.title = selected
-            ? `${article?.title ?? text?.title} | TypeGuru`
+            ? blogTitle(article?.title ?? text?.title ?? 'Blog')
             : (pagesWith(pageHeads).find((p) => p.path === `/${page}`)?.title ?? t('meta.title'));
         if (selected) {
             document.documentElement.lang = HTML_LANG[selected.lang];
@@ -179,10 +189,13 @@ export function App() {
                                     onClick={link(p.path)}
                                     onPointerEnter={() => void preloadPage(p.path).catch(() => undefined)}
                                     onFocus={() => void preloadPage(p.path).catch(() => undefined)}
-                                    title={t(p.label)}
+                                    title={`${t(p.label)} (${keysOf('menu', p.id)})`}
+                                    aria-keyshortcuts={ariaKeys(keysOf('menu', p.id))}
                                 >
                                     <i className={`pi ${p.icon}`} aria-hidden="true" />
                                     <span className="tab-label">{t(p.label)}</span>
+                                    {/* Alt is held already, so its own name is left out */}
+                                    {showKeys && <kbd className="tab-key" aria-hidden="true">{keysOf('menu', p.id).replace(/^Alt\+/, '')}</kbd>}
                                 </a>
                             ))}
                         </div>

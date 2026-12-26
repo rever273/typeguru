@@ -1,5 +1,5 @@
 /**
- * The keyboard shortcuts of the practice and of TypeWorld: what can be done, with which keys, and which keys a person may choose. The choice
+ * The keyboard shortcuts of the main menu, the practice and TypeWorld: what can be done, with which keys, and which keys a person may choose. The choice
  * is kept in this browser; only what differs from the defaults is stored.
  *
  * A shortcut is a text such as "Ctrl+ArrowLeft" or "KeyR": the modifiers in the order Ctrl, Alt, Shift, then the key.
@@ -26,19 +26,28 @@ const DEFAULTS = {
         up: 'ArrowUp',
         down: 'ArrowDown',
     },
+    menu: {
+        practice: 'Alt+KeyP',
+        test: 'Alt+KeyT',
+        world: 'Alt+KeyW',
+        stats: 'Alt+KeyA',
+        top: 'Alt+KeyO',
+        chat: 'Alt+KeyC',
+        settings: 'Alt+KeyG',
+    },
 } as const;
 
 export type HotkeyScope = keyof typeof DEFAULTS;
 export type HotkeyAction<S extends HotkeyScope = HotkeyScope> = S extends HotkeyScope ? keyof (typeof DEFAULTS)[S] : never;
 type Chosen = { [S in HotkeyScope]: Partial<Record<string, string>> };
 /** why a shortcut cannot be taken; `taken` names the action that has it */
-export type HotkeyRefusal = { why: 'typing' | 'reserved' } | { why: 'taken'; by: string };
+export type HotkeyRefusal = { why: 'typing' | 'reserved' } | { why: 'taken'; scope: HotkeyScope; by: string };
 
 export const HOTKEY_SCOPES = Object.keys(DEFAULTS) as HotkeyScope[];
 export const hotkeyActions = (scope: HotkeyScope): string[] => Object.keys(DEFAULTS[scope]);
 const defaultOf = (scope: HotkeyScope, action: string): string => (DEFAULTS[scope] as Record<string, string>)[action]!;
 
-const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 type KeyPress = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey'> & Partial<Pick<KeyboardEvent, 'getModifierState' | 'isComposing'>>;
 
@@ -73,6 +82,12 @@ export function keysRefused(scope: HotkeyScope, action: string, combo: string): 
     const { ctrl, alt, key } = split(combo);
     // Alt with a character is typing too: AltGr is Ctrl+Alt on Windows, and Option types marks on a Mac
     if (scope === 'practice' && TYPES.test(key) && (!ctrl || alt)) return 'typing';
+    // the menu works on every page, so also where a text is typed (Ctrl+Alt is AltGr); Alt+D, E and F belong to the browser
+    if (scope === 'menu') {
+        if (TYPES.test(key) && ctrl === alt) return 'typing';
+        if (alt && /^Key[DEF]$/.test(key)) return 'reserved';
+        if (!ctrl && !alt && /^(Enter|Tab|Arrow.+|Home|End|Page.+|Delete)$/.test(key)) return 'reserved';
+    }
     if (LOCKS.test(key) || (ctrl && BROWSER_CTRL.test(key))) return 'reserved';
     if (alt && /^(F4|Tab|Space|ArrowLeft|ArrowRight)$/.test(key)) return 'reserved';
     // Esc closes windows and leaves the typing mode, so only the actions that have it from the start may use it
@@ -84,7 +99,7 @@ export function keysRefused(scope: HotkeyScope, action: string, combo: string): 
 
 const STORAGE_KEY = 'tg_hotkeys';
 const EVENT = 'tg:hotkeys';
-const none = (): Chosen => ({ practice: {}, world: {} });
+const none = (): Chosen => ({ menu: {}, practice: {}, world: {} });
 
 /** the stored choice without anything that is not allowed (an older version, a changed storage) */
 export function parseHotkeys(raw: string | null): Chosen {
@@ -145,6 +160,8 @@ const holderOf = (scope: HotkeyScope, combo: string): string | undefined => {
 export function hotkeyAction<S extends HotkeyScope>(scope: S, e: KeyPress): HotkeyAction<S> | undefined {
     const combo = comboOf(e);
     if (!combo) return undefined;
+    // the keys of the menu that a person had given to another place before the menu had any stay there
+    if (scope === 'menu' && HOTKEY_SCOPES.some((other) => other !== 'menu' && Object.values(read()[other]).includes(combo))) return undefined;
     const exact = holderOf(scope, combo);
     if (exact || scope !== 'world' || !e.shiftKey) return exact as HotkeyAction<S> | undefined;
     const shifted = holderOf(scope, combo.replace('Shift+', ''));
@@ -155,8 +172,11 @@ export function hotkeyAction<S extends HotkeyScope>(scope: S, e: KeyPress): Hotk
 export function setHotkey(scope: HotkeyScope, action: string, combo: string): HotkeyRefusal | null {
     const why = keysRefused(scope, action, combo);
     if (why) return { why };
-    const by = hotkeyActions(scope).find((other) => other !== action && hotkeyOf(scope, other) === combo);
-    if (by) return { why: 'taken', by };
+    // the keys of the menu work everywhere, so they are taken for the practice and the world too
+    for (const place of HOTKEY_SCOPES.filter((s) => s === scope || s === 'menu' || scope === 'menu')) {
+        const by = hotkeyActions(place).find((other) => (place !== scope || other !== action) && hotkeyOf(place, other) === combo);
+        if (by) return { why: 'taken', scope: place, by };
+    }
     const chosen = { ...read()[scope] };
     if (combo === defaultOf(scope, action)) delete chosen[action];
     else chosen[action] = combo;
@@ -182,6 +202,8 @@ const subscribe = (changed: () => void) => {
     window.addEventListener(EVENT, changed);
     return () => window.removeEventListener(EVENT, changed);
 };
+/** the keys of an action for the attribute aria-keyshortcuts */
+export const ariaKeys = (name: string): string => name.replace('Ctrl', 'Control').replace('⌘', 'Meta');
 /** the names of the chosen keys, always the current ones */
 export function useHotkeys(): { name: (scope: HotkeyScope, action: string) => string; changed: boolean } {
     useSyncExternalStore(subscribe, read);

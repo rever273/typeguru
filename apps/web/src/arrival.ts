@@ -63,6 +63,8 @@ let memory: Stored | null = null;
 async function post(body: Arrival): Promise<boolean> {
   try {
     const res = await fetch("/api/v1/arrival", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), credentials: "same-origin", keepalive: true, signal: AbortSignal.timeout(5000) });
+    // an answer left unread keeps its request open until the time limit above
+    await res.text();
     return res.ok;
   } catch {
     return false;

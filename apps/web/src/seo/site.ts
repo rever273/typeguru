@@ -99,12 +99,18 @@ export function homePage(template: string, lang: SiteLanguage, texts: PageTexts,
 }
 
 /**
- * a personal page (PERSONAL_PAGES), which search engines must not keep: "noindex" in place of the canonical link to the home page, as the two
+ * a personal page or the chat (PERSONAL_PAGES), which search engines must not keep: "noindex" in place of the canonical link to the home page, as the two
  * together contradict each other. robots.txt must leave these addresses open, or the crawler never sees the tag.
  */
-export const PERSONAL_PAGES: readonly string[] = ["/stats", "/settings", "/login"];
+export const PERSONAL_PAGES: readonly string[] = ["/stats", "/settings", "/login", "/chat"];
 export function personalPage(template: string): string {
   return put(template, /<link rel="canonical" href="[^"]*" \/>/, '<meta name="robots" content="noindex" />');
+}
+
+/** the title of a blog page: with the site's name only where a search result can still show it whole (65 characters) */
+export function blogTitle(title: string): string {
+  const full = `${title} | TypeGuru`;
+  return [...full].length <= 65 ? full : title;
 }
 
 /** a page with its own title and address but no prerendered text (privacy, terms, licences) */
@@ -117,6 +123,7 @@ export const PLAIN_PAGES = [
   { path: "/privacy", title: "Privacy Policy", description: "What is stored about learners and visitors." },
   { path: "/terms", title: "Terms of use", description: "The terms of use and the chat rules." },
   { path: "/test", title: "Typing test", description: "A short typing test." },
+  { path: "/top", title: "Leaderboard", description: "The fastest typists and the best typing tests." },
   { path: "/world", title: "TypeWorld", description: "A shared 3D world built with points from typing lessons." },
   { path: "/licenses", title: "Licences and source code", description: "The licences of this software and of what it uses." },
 ] as const;

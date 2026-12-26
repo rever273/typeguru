@@ -156,7 +156,9 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
             setLayoutSwitching(true);
             setSyncingLayout(true);
             serial = serial.then(async () => {
-                await lessonOnItsWay()?.catch(() => undefined);
+                const plan = await lessonOnItsWay()?.catch(() => undefined);
+                // the lesson that has just come is in this language already: nothing to ask the server about, nothing to wait for
+                if (plan?.lang === typingLanguageOf(code)) return;
                 if (!cancelled && await followInterfaceLanguage(code) && !cancelled && !(await start(false))) setScreen({ kind: 'overview' });
             }).catch((e: unknown) => {
                 if (!cancelled) { setError(errorNote(e)); setDown(serverDown(e)); setScreen({ kind: 'overview' }); }

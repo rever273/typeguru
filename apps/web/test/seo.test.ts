@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { resources } from "../src/i18n/allResources";
-import { canonicalAddress, HOME_PATHS, homePage, isHomePath, pathLanguage, pagesWith, PERSONAL_PAGES, personalPage, PLAIN_PAGES, plainPage, type SiteLanguage } from "../src/seo/site";
+import { blogTitle, canonicalAddress, HOME_PATHS, homePage, isHomePath, pathLanguage, pagesWith, PERSONAL_PAGES, personalPage, PLAIN_PAGES, plainPage, type SiteLanguage } from "../src/seo/site";
 import { blogContent } from "../src/blog/allContent";
 import { blogPath, grossWpm, hasBlog, parseBlogPath } from "../src/pages/Blog";
 
@@ -48,6 +48,12 @@ describe("search pages", () => {
     expect(pages.map((page) => page.path)).toEqual(PLAIN_PAGES.map((page) => page.path));
     expect(pages.find((page) => page.path === "/test")).toEqual({ path: "/test", title: "Own title", description: "Own text" });
     expect(pages.find((page) => page.path === "/terms")!.title).toBe("Terms of use");
+  });
+
+  it("adds the site's name to a blog title only where it still fits into a search result", () => {
+    expect(blogTitle("Home row typing")).toBe("Home row typing | TypeGuru");
+    expect(blogTitle("a".repeat(54))).toHaveLength(65);
+    expect(blogTitle("a".repeat(55))).toBe("a".repeat(55));
   });
 
   it("keeps personal pages out of search: noindex without a canonical link, and open to the crawler that has to read it", () => {

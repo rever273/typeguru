@@ -86,7 +86,7 @@ export function TypingTest({ onNavigate }: { onNavigate: (path: string) => void 
     <section className="typing-page" aria-label={t("nav.test")}>
       <TouchInput label={t("game.textLabel")} />
       {error && <p role="alert" className="notice notice-warning small">{error.text()} <button type="button" className="btn" onClick={() => start()}>{t("common.tryAgain")}</button></p>}
-      {screen.kind === "loading" && !error && <p className="muted">{t("common.loading")}</p>}
+      {screen.kind === "loading" && !error && <div className="muted test-loading">{t("common.loading")}</div>}
       {screen.kind === "test" && plan && (
         <KeysGame
           key={`${screen.issued.testId}-${restarts}`}

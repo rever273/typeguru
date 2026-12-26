@@ -1,4 +1,4 @@
-/** The keyboard shortcuts: a button in the main settings, and the window where every shortcut of the practice and of TypeWorld can be changed. */
+/** The keyboard shortcuts: a button in the main settings, and the window where every shortcut of the menu, the practice and TypeWorld can be changed. */
 import { Fragment, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NO_DRAWN_QUERY, useMedia, useRealKeys } from '../../components/phone';
@@ -7,6 +7,15 @@ import { comboOf, HOTKEY_SCOPES, hotkeyActions, resetHotkeys, setHotkey, useHotk
 
 /** the icon of an action and its colour (a --tone of the theme) */
 const LOOKS: Record<HotkeyScope, Record<string, [icon: string, tone: string]>> = {
+    menu: {
+        practice: ['pi-play-circle', 'blue'],
+        test: ['pi-stopwatch', 'orange'],
+        world: ['pi-globe', 'green'],
+        stats: ['pi-chart-line', 'cyan'],
+        top: ['pi-trophy', 'gold'],
+        chat: ['pi-comments', 'purple'],
+        settings: ['pi-cog', 'blue'],
+    },
     practice: {
         restart: ['pi-refresh', 'blue'],
         newText: ['pi-file-edit', 'green'],
@@ -27,6 +36,12 @@ const LOOKS: Record<HotkeyScope, Record<string, [icon: string, tone: string]>> =
         down: ['pi-arrow-down', 'blue'],
     },
 };
+/** the head of each group */
+const GROUPS: Record<HotkeyScope, { icon: string; tone: string; title: string }> = {
+    menu: { icon: 'pi-bars', tone: 'purple', title: 'settings.hotkeysMenu' },
+    practice: { icon: 'pi-keyboard', tone: 'blue', title: 'settings.hotkeysPractice' },
+    world: { icon: 'pi-globe', tone: 'green', title: 'settings.hotkeysWorld' },
+};
 const toneOf = (tone: string) => ({ '--tone': `var(--tone-${tone})` }) as CSSProperties;
 
 type Row = { scope: HotkeyScope; action: string };
@@ -45,7 +60,7 @@ function HotkeyDialog({ close }: { close: () => void }) {
     const { name, changed } = useHotkeys();
     /** the row that waits for its new keys, and why the last ones were not taken */
     const [waiting, setWaiting] = useState<(Row & { refused: HotkeyRefusal | null }) | null>(null);
-    const nameOf = (scope: HotkeyScope, action: string) => t(`settings.hotkeyNames.${scope}.${action}`);
+    const nameOf = (scope: HotkeyScope, action: string) => t(scope === 'menu' ? `nav.${action}` : `settings.hotkeyNames.${scope}.${action}`);
     const isWaiting = (row: Row) => waiting?.scope === row.scope && waiting.action === row.action;
 
     const take = (row: Row) => (e: KeyboardEvent) => {
@@ -59,17 +74,17 @@ function HotkeyDialog({ close }: { close: () => void }) {
         // Esc gives up the choice, except for the actions that may have it
         setWaiting(refused && combo !== 'Escape' ? { ...row, refused } : null);
     };
-    const reason = (refused: HotkeyRefusal, scope: HotkeyScope) =>
-        refused.why === 'taken' ? t('settings.hotkeyTaken', { name: nameOf(scope, refused.by) }) : t(refused.why === 'typing' ? 'settings.hotkeyTyping' : 'settings.hotkeyReserved');
+    const reason = (refused: HotkeyRefusal) =>
+        refused.why === 'taken' ? t('settings.hotkeyTaken', { name: nameOf(refused.scope, refused.by) }) : t(refused.why === 'typing' ? 'settings.hotkeyTyping' : 'settings.hotkeyReserved');
 
     return (
         <SettingsDialog title={t('settings.hotkeys')} icon="pi-keyboard" close={close}>
             <p className="muted small">{t('settings.hotkeysHelp')}</p>
             {HOTKEY_SCOPES.map((scope) => (
-                <section key={scope} className="hotkey-group" style={toneOf(scope === 'practice' ? 'blue' : 'green')} aria-labelledby={`hotkeys-${scope}`}>
+                <section key={scope} className="hotkey-group" style={toneOf(GROUPS[scope].tone)} aria-labelledby={`hotkeys-${scope}`}>
                     <h4 id={`hotkeys-${scope}`}>
-                        <i className={`pi ${scope === 'practice' ? 'pi-keyboard' : 'pi-globe'}`} aria-hidden="true" />{' '}
-                        {t(scope === 'practice' ? 'settings.hotkeysPractice' : 'settings.hotkeysWorld')}
+                        <i className={`pi ${GROUPS[scope].icon}`} aria-hidden="true" />{' '}
+                        {t(GROUPS[scope].title)}
                     </h4>
                     <ul>
                         {hotkeyActions(scope).map((action) => {
@@ -99,7 +114,7 @@ function HotkeyDialog({ close }: { close: () => void }) {
                                     </button>
                                     {on && waiting?.refused && (
                                         <span className="hotkey-refused" role="alert">
-                                            {reason(waiting.refused, scope)}
+                                            {reason(waiting.refused)}
                                         </span>
                                     )}
                                 </li>

@@ -285,6 +285,9 @@ select {
 
 .analytics-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
 
+/* the place of a board of Top while it loads: longer than the window, as the board will be */
+.board-loading { min-height: 100vh; }
+
 /* the world's place while its own file (Three.js) arrives: the size of .world-stage (08-world.css, which comes with that file) */
 .world-pending {
     display: grid;

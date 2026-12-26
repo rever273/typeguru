@@ -558,19 +558,22 @@ export const saveKeyboardView = (view: KeyboardView, lang: TypingLanguage = "en"
   } catch { /* unavailable */ }
 };
 
+/** the keyboard that is drawn, or while it is hidden the one that comes back */
+export function shownKeyboardView(lang: TypingLanguage, view: KeyboardView = readKeyboardView(lang)): KeyboardGeometry {
+  if (view !== "none") return view;
+  try {
+    const shown = localStorage.getItem(viewKey(SHOWN_VIEW_KEY, lang)) as KeyboardView | null;
+    if (shown && shown !== "none" && keyboardViews(lang).includes(shown)) return shown;
+  } catch { /* unavailable */ }
+  return firstGeometry(lang, readKeyboardLayout(lang));
+}
+
 /**
  * Hides the drawn keyboard, or brings back the one hidden last: the same choice as in the settings. `view` is what the page shows now (without
  * storage only the page knows it). Returns the view that is now chosen.
  */
 export function toggleKeyboardView(lang: TypingLanguage, view: KeyboardView = readKeyboardView(lang)): KeyboardView {
-  let next: KeyboardView = "none";
-  if (view === "none") {
-    next = firstGeometry(lang, readKeyboardLayout(lang));
-    try {
-      const shown = localStorage.getItem(viewKey(SHOWN_VIEW_KEY, lang)) as KeyboardView | null;
-      if (shown && shown !== "none" && keyboardViews(lang).includes(shown)) next = shown;
-    } catch { /* unavailable */ }
-  }
+  const next: KeyboardView = view === "none" ? shownKeyboardView(lang, view) : "none";
   saveKeyboardView(next, lang);
   return next;
 }

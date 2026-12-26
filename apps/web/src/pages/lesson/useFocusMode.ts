@@ -19,6 +19,8 @@ const readFocusShift = (): number => {
 };
 /** whether the next lesson opens in the mode: it was on in the lesson before */
 export const startsInFocusMode = (): boolean => focusModeOn && !isTouchDevice();
+/** a shortcut of the menu leaves the page: the next one opens with its menu, as after a click on the menu */
+export const endFocusMode = (): void => { focusModeOn = false; };
 
 /** the page's side of the mode and the place of the lesson in the window */
 export function useFocusMode(focusMode: boolean, setFocusMode: (on: boolean) => void) {

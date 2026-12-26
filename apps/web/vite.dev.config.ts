@@ -16,7 +16,7 @@ const root = path.resolve(here, "..", "..");
 process.env.X_LOCAL_OBSERVABILITY ??= "false";
 // the blog's addresses exist only with the private articles (src/blog/content.ts); the app itself answers an unknown article
 const blogAddress = existsSync(path.join(root, "private", "blog", "index.ts")) ? /^\/(?:(?:ru|es|zh|hi|de|fr|pt)\/)?blog(?:\/[a-z-]+)?\/?$/ : null;
-export const spaRoutes = ["/stats", "/top", "/chat", "/settings", "/login"];
+export const spaRoutes = ["/stats", "/chat", "/settings", "/login"];
 
 // In development there are no generated HTML assets for these routes yet.
 const devPages = (): Plugin => ({

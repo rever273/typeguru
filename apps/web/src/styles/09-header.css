@@ -78,6 +78,35 @@
     .topbar .tab { transition: none; }
 }
 
+/* the keys of the menu while Alt is held (menuKeys.ts); the short wait leaves out a quick Alt+Tab */
+.topbar .tab {
+    position: relative;
+}
+.tab-key {
+    position: absolute;
+    top: calc(100% - 0.45rem);
+    left: 50%;
+    z-index: 1;
+    min-width: 1.5rem;
+    padding: 0.05rem 0.35rem 0.1rem;
+    transform: translateX(-50%);
+    border: 1px solid var(--accent);
+    border-bottom-width: 3px;
+    border-radius: 0.35rem;
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 700;
+    line-height: 1.2;
+    text-align: center;
+    pointer-events: none;
+    animation: tab-key-in 0.12s ease-out 0.08s backwards;
+}
+@keyframes tab-key-in {
+    from { opacity: 0; }
+}
+
 /* the right side */
 .topbar-side {
     flex: none;

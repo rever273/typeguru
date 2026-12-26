@@ -106,7 +106,8 @@ export function TopBoard<R extends BoardRow, O extends string>({ board: { data, 
   // a second click on the same column turns the list over; ordered by layout, a figure decides inside one
   const [sort, setSort] = useState({ column: first as string, order: first, ascending: false });
   if (error) return <p role="alert">{error.text()}</p>;
-  if (!data) return <p className="muted">{t("common.loading")}</p>;
+  // the place of the list is kept: without it the scrollbar and the footer would move the whole page when the list comes
+  if (!data) return <p className="muted board-loading">{t("common.loading")}</p>;
   // a phone has no button for the layouts
   const byLayout = sort.column === "layout" && !phone;
   const order = byLayout && insideLayout ? insideLayout : sort.order;

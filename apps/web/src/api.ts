@@ -61,11 +61,19 @@ let meListener: ((me: Me) => void) | null = null;
 export const onMe = (listener: (me: Me) => void): void => {
   meListener = listener;
 };
-export const fetchMe = () =>
-  send<Me>("GET", "/api/v1/me").then((me) => {
+let askingMe: Promise<Me> | null = null;
+/**
+ * The header and the page ask at the same moment (on load, after a sign-in or a lesson): those calls share one request. It is shared only
+ * until the browser's next task, so whoever asks after something has changed always gets a new answer.
+ */
+export const fetchMe = (): Promise<Me> => {
+  if (askingMe) return askingMe;
+  setTimeout(() => (askingMe = null), 0);
+  return (askingMe = send<Me>("GET", "/api/v1/me").then((me) => {
     meListener?.(me);
     return me;
-  });
+  }));
+};
 /** the settings changes on their way to the server, one after another; what reads the settings (a lesson, a test, the page itself) waits for them */
 let settingsWrites: Promise<unknown> = Promise.resolve();
 const settled = <T>(request: () => Promise<T>): Promise<T> => settingsWrites.then(request);

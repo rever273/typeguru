@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
 /** true while the keys should type text: an editable field. A read-only field is not one. */
-function isTextField(t: EventTarget | null): boolean {
+export function isTextField(t: EventTarget | null): boolean {
   if (!(t instanceof HTMLElement)) return false;
   if (t.isContentEditable) return true;
   if (t instanceof HTMLTextAreaElement) return !t.readOnly;
