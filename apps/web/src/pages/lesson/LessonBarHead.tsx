@@ -1,4 +1,5 @@
 /** The head line of the lesson's bar: its number, today's goal, the offline notice, the help and the pause. */
+import { GoalBlocks } from '../../components/GoalBlocks';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import type { TypingLanguage } from '@typeguru/contracts';
@@ -120,11 +121,9 @@ export function LessonBarHead({
                         : t('game.dailyGoal', {
                               minutes: Math.floor(dailySeconds / 60),
                               goal: dailyGoal,
-                              percent: Math.round((dailySeconds / (dailyGoal * 60)) * 100),
+                              percent: Math.min(100, Math.round((dailySeconds / (dailyGoal * 60)) * 100)),
                           })}
-                    <span className="typing-daily-goal-track" aria-hidden="true">
-                        <span style={{ width: `${Math.min(100, ((dailySeconds ?? 0) / (dailyGoal * 60)) * 100)}%` }} />
-                    </span>
+                    <GoalBlocks done={dailySeconds} goal={dailyGoal} />
                 </span>
             )}
             {offline && (

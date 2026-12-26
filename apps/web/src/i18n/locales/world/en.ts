@@ -113,6 +113,7 @@ const world = {
     },
     "earnHint": "Every character of a completed lesson gives 1 point. Points never expire.",
     "practice": "Practice",
+    lesson: { earned: "+{{n}} points", full: "Full practice" },
     "toPractice": "Back to Practice",
     "paletteLabel": "Blocks and tools",
     "modeLabel": "Tool",
@@ -347,7 +348,7 @@ const world = {
       "drag": "Drag — move the view (turn it with Rotate on)",
       "pan": "Right-drag — the other of the two",
       "zoom": "Wheel — zoom",
-      "keys": "{{rotate}} turn · {{build}} build and {{destroy}} destroy at the pointer (from the other tool, the first press switches) · {{cancel}} cancel · {{undo}} undo",
+      "keys": "{{rotate}} turn · {{build}} build and {{destroy}} destroy at the pointer (from the other tool, the first press switches) · {{cancel}} cancel · {{undo}} undo · {{practice}} practice",
       "touch": "Phone: 1 finger moves, 2 zoom and turn; tap a cell, then confirm",
       "rules": "Land grows from land; other blocks need land below"
     },
@@ -830,6 +831,10 @@ const world = {
       "manual": "Use Next to move on."
     },
     "invite": {
+      "earnText": "This world is built by typing: 1 character of a lesson = 1 point, and points buy blocks.",
+      "earnStart": "Earn first points",
+      "earnLook": "Look around",
+      "earnLabel": "How building works",
       "guestText": "Try a design for your own home. Sign in when you’re ready to start building.",
       "guestChoose": "Preview a home",
       "label": "Home invitation",

@@ -1,4 +1,4 @@
-import type { TypingLanguage } from "@typeguru/contracts";
+import { TYPING_PROFILES, type TypingLanguage } from "@typeguru/contracts";
 
 /**
  * How the two kinds of words of a lesson look: the colour, bold and italic of real words and of pseudo-words. Kept in this browser only
@@ -19,7 +19,7 @@ export const DEFAULT_WORD_STYLE: WordStyle = {
   cursor: "block",
 };
 /** slanted Cyrillic letters change shape (т, и, д), so Russian pseudo-words are upright unless italic was chosen */
-export const italicOf = (look: WordLook, lang: TypingLanguage): boolean => look.italic ?? lang !== "ru";
+export const italicOf = (look: WordLook, lang: TypingLanguage): boolean => look.italic ?? TYPING_PROFILES[lang].script.test("a");
 
 /** what each theme paints a word with while the colour is not chosen (the colour picker needs some value to show) */
 export const THEME_COLORS = {

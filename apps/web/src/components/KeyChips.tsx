@@ -1,32 +1,12 @@
 /** The row of letter chips: each letter's progress to the speed target, coloured from red to green (Key Builder and Statistics). */
+import { capital, letterClass } from './letterCase';
 import { minKeyLessons } from '@typeguru/core';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TypingKeyState } from '../api';
 import { keyFillStyle } from './keyFillStyle';
+import { keyPercent, keyTone } from './keyTone';
 import { fmtSpeed, type SpeedUnit } from './KeyMeters';
-
-// Keep white letters readable across the scale and reserve a distinct green for completion.
-const chipPalette = [
-    [0, '#d95361'], [35, '#da7040'], [60, '#c78c2a'], [75, '#91a137'],
-    [85, '#6da43d'], [99, '#439e51'], [100, '#10b65c'],
-] as const;
-
-function chipTone(percent: number) {
-    for (let i = 1; i < chipPalette.length; i++) {
-        const [end, to] = chipPalette[i]!;
-        if (percent > end) continue;
-        if (percent === end) return to;
-        const [start, from] = chipPalette[i - 1]!;
-        return `color-mix(in srgb, ${from}, ${to} ${(percent - start) * 100 / (end - start)}%)`;
-    }
-    return chipPalette[0][1];
-}
-
-function chipPercent(key: TypingKeyState, target: number, goal: number) {
-    const readiness = key.goalReadiness ?? ((key.confidence ?? 0) * target) / goal;
-    return key.included && key.cpm !== null ? Math.round(Math.max(0, Math.min(1, readiness)) * 100) : 0;
-}
 
 export function KeyChips({
     keys,
@@ -74,19 +54,19 @@ export function KeyChips({
                     else why = t('chips.needsSpeed');
                 }
                 const title = k.included
-                    ? `${t('chips.title', { letter: k.letter.toUpperCase(), speed: k.cpm == null ? t('chips.noData') : fmtSpeed(k.cpm, unit), accuracy: acc == null ? '—' : `${acc}%`, target: fmtSpeed(targetCpm, unit) })}${why}${showFocus && k.focused ? t('chips.focused') : ''}`
-                    : t('chips.later', { letter: k.letter.toUpperCase() });
-                const percent = chipPercent(k, targetCpm, goalCpm);
+                    ? `${t('chips.title', { letter: capital(k.letter), speed: k.cpm == null ? t('chips.noData') : fmtSpeed(k.cpm, unit), accuracy: acc == null ? '—' : `${acc}%`, target: fmtSpeed(targetCpm, unit) })}${why}${showFocus && k.focused ? t('chips.focused') : ''}`
+                    : t('chips.later', { letter: capital(k.letter) });
+                const percent = keyPercent(k, targetCpm, goalCpm);
                 const previous = previousKeys?.[idx];
-                const before = previous?.letter === k.letter ? chipPercent(previous, targetCpm, goalCpm) : percent;
+                const before = previous?.letter === k.letter ? keyPercent(previous, targetCpm, goalCpm) : percent;
                 const opened = previous?.letter === k.letter && !previous.included && k.included;
                 const style = numbered ? {
                     '--fill': `${percent}%`, '--before': `${before}%`,
-                    '--tone': chipTone(percent),
+                    '--tone': keyTone(percent),
                 } as CSSProperties : keyFillStyle(percent / 100);
                 const chip = (
                     <span
-                        className={`keys-chip keys-heat-key${!k.included ? ' off' : k.cpm === null ? ' fresh' : ''}${showFocus && k.focused ? ' focused' : ''}`}
+                        className={`keys-chip keys-heat-key${!k.included ? ' off' : k.cpm === null ? ' fresh' : ''}${showFocus && k.focused ? ' focused' : ''}${letterClass(k.letter)}`}
                         style={style}
                         title={numbered ? undefined : title}
                         role="img"
@@ -112,8 +92,8 @@ export function KeyChips({
                         <span className="keys-chip-num">{idx + 1}</span>
                         {hover === idx && (
                             <span className="chip-preview" aria-hidden="true" style={{ '--pos': (idx + 0.5) / keys.length } as CSSProperties}>
-                                {!k.included ? (idx === next ? `${t('game.nextLetter')} · ${k.letter.toUpperCase()}` : title) : <>
-                                    <strong>{k.letter.toUpperCase()}{showFocus && k.focused && t('chips.focused')}<b>{k.cpm === null ? t('chips.noData') : `${percent}%`}</b></strong>
+                                {!k.included ? (idx === next ? `${t('game.nextLetter')} · ${capital(k.letter)}` : title) : <>
+                                    <strong>{capital(k.letter)}{showFocus && k.focused && t('chips.focused')}<b>{k.cpm === null ? t('chips.noData') : `${percent}%`}</b></strong>
                                     <span>{t('keyboard.speed')}<b>{k.cpm === null ? '—' : fmtSpeed(k.cpm, unit)}</b></span>
                                     <span>{t('settings.goal')}<b>{fmtSpeed(goalCpm, unit)}</b></span>
                                     <span>{t('common.accuracy')}<b>{acc === null ? '—' : `${acc}%`}</b></span>

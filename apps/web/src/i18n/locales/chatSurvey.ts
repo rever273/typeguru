@@ -1,3 +1,7 @@
+import de from "./chatSurvey/de.ts";
+import fr from "./chatSurvey/fr.ts";
+import pt from "./chatSurvey/pt.ts";
+
 const en = {
   welcome: "Have a question about practice, an idea, or something that gets in the way? Feel free to ask here.",
   dismiss: "Dismiss",
@@ -248,4 +252,4 @@ const hi: typeof en = {
   difficultyScale: { 1: "बहुत आसान", 2: "थोड़ा आसान", 3: "बिल्कुल सही", 4: "थोड़ा कठिन", 5: "बहुत कठिन" },
 };
 
-export const chatSurvey = { en, es, ru, zh, hi };
+export const chatSurvey = { en, es, ru, zh, hi, de, fr, pt };

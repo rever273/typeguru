@@ -1,4 +1,5 @@
-import type { TypingLanguage } from '@typeguru/contracts';
+import { layoutRecord, type TypingLanguage } from '@typeguru/contracts';
+import { LANGUAGE_RULES } from './languages/index.js';
 
 /**
  * The order Key Builder opens the letters in (decisions.md D160). Computed offline from the word lists
@@ -13,11 +14,7 @@ import type { TypingLanguage } from '@typeguru/contracts';
  */
 export const LETTER_ORDER_VERSION = 'touch-v1';
 
-export const LETTER_ORDERS: Readonly<Record<TypingLanguage, string>> = {
-    en: 'etinsharoudyplcgmwfkbjvxqz',
-    ru: 'етанслоивмрпдыязкучьбгйжшхюэцщфъ',
-    es: 'easnildorctupmqbhvygjfzñxkw',
-};
+export const LETTER_ORDERS: Readonly<Record<TypingLanguage, string>> = layoutRecord((lang) => LANGUAGE_RULES[lang].letterOrder);
 
 /**
  * The order for one learner: the letters they have ever had open first (in the order they opened), then the rest in `order`.

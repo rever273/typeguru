@@ -1,5 +1,6 @@
 /** Contracts: TypeWorld (D126). */
 import { z } from "zod";
+import type { TypingLanguage } from "./typingProfiles.js";
 
 const Coord = z.number().int().min(-100_000).max(100_000);
 const Level = z.number().int().min(0).max(63); // blocks above 25 (D129) are refused by the rules but older ones can still be destroyed
@@ -87,14 +88,14 @@ export interface WorldHomePlaque {
 export interface WorldLetters {
   home: "none" | "building" | "completed";
   /** every typing language: its lifetime practised characters (pages open at the most practised one) and the picked-up count per letter */
-  pages: Array<{ lang: "en" | "ru" | "es"; practised: number; letters: Record<string, number> }>;
+  pages: Array<{ lang: TypingLanguage; practised: number; letters: Record<string, number> }>;
   total: number;
   /** the caller's own letters lying around their home: [id, language, letter] */
-  waiting: Array<[number, "en" | "ru" | "es", string]>;
+  waiting: Array<[number, TypingLanguage, string]>;
 }
 /** TG_014: a letter picked up (or null when it is gone: already picked up or expired) and the album total */
 export interface WorldLetterCollect {
-  picked: { lang: "en" | "ru" | "es"; letter: string; count: number } | null;
+  picked: { lang: TypingLanguage; letter: string; count: number } | null;
   total: number;
 }
 /** the answer to a page's report that its own walker went into a home: whether it counted (false: already today, own home, or not allowed) */
@@ -156,7 +157,7 @@ export interface WorldHomePlot {
   /** TG_013 stage 10: the finish of the home's mailboxes, when the owner chose an earned one */
   mailbox?: "bronze" | "silver" | "gold" | "crystal";
   /** TG_014, only for a finished home whose owner is visible: letters lying around it as [id, language, letter] (never who practised) */
-  letters?: Array<[number, "en" | "ru" | "es", string]>;
+  letters?: Array<[number, TypingLanguage, string]>;
 }
 export interface WorldHomePlots {
   plots: WorldHomePlot[];
@@ -189,6 +190,8 @@ export interface WorldSign {
   mine: boolean;
   canWrite: boolean;
   canErase: boolean;
+  /** D261: the board of a finished wonder: its official name, by nobody in particular */
+  shared?: true;
   /** why the session cannot write: a guest, an unconfirmed address, stopped by an administrator, or somebody else wrote it */
   reason?: "SIGN_IN_REQUIRED" | "EMAIL_NOT_VERIFIED" | "WORLD_BLOCKED" | "SIGN_TAKEN";
 }

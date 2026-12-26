@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { WORLD } from '@typeguru/core';
 import type { WorldEngine } from '../engine';
+import { rangeFill } from '../../components/rangeFill';
 
 type Cut = { y: number; max: number };
 
@@ -53,6 +54,7 @@ export function WorldCut({ cut, setCut, panel }: { cut: Cut; setCut: (next: Cut 
                 max={cut.max}
                 step={1}
                 value={cut.y}
+                style={rangeFill(cut.y, 0, cut.max)}
                 onChange={(e) => setCut({ y: Number(e.target.value), max: cut.max })}
                 aria-label={t('world.cut.layer', { layer: cut.y })}
                 aria-valuetext={t('world.cut.layer', { layer: cut.y })}

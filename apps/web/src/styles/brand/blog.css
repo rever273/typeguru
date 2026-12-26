@@ -97,6 +97,14 @@
 .blog-topics a:hover {
     border-color: color-mix(in srgb, var(--text-icon) 45%, transparent);
 }
+.blog-topics a.on {
+    border-color: var(--topic, var(--accent));
+    background: color-mix(in srgb, var(--topic, var(--accent)) 18%, var(--surface));
+}
+.blog-topics img,
+.blog-topic h2 img {
+    object-fit: contain;
+}
 .blog-topics .pi,
 .blog-topic h2 .pi {
     color: var(--text-icon);
@@ -140,8 +148,8 @@
         border-color 150ms ease;
 }
 .blog-row:hover {
-    background: color-mix(in srgb, var(--text-icon) 7%, var(--surface));
-    border-color: color-mix(in srgb, var(--text-icon) 35%, transparent);
+    background: color-mix(in srgb, var(--topic, var(--text-icon)) 9%, var(--surface));
+    border-color: color-mix(in srgb, var(--topic, var(--text-icon)) 55%, transparent);
 }
 .blog-row:focus-within {
     border-color: var(--focus);
@@ -241,12 +249,6 @@
     font-size: 1rem;
     line-height: 1.6;
 }
-.blog-source {
-    font-size: 0.95rem;
-}
-.blog-source .pi {
-    color: var(--text-icon);
-}
 .blog-table-wrap {
     overflow-x: auto;
 }
@@ -270,14 +272,6 @@
 .blog-page .blog-practice h2 {
     margin-top: 0.2rem;
     font-size: 1.2rem;
-}
-.blog-practice summary {
-    cursor: pointer;
-    color: var(--link);
-}
-.blog-practice details p {
-    margin: 0.4rem 0;
-    color: var(--muted);
 }
 /* an empty field for typing the article's examples: nothing is saved or sent */
 .blog-pad {
@@ -327,9 +321,46 @@
 .blog-pad-count {
     font-variant-numeric: tabular-nums;
 }
-.blog-practice-note {
+/* a text to type with its field: the typed letters change colour */
+.blog-drill {
+    padding: clamp(0.75rem, 2.5vw, 1.25rem);
+    border: 1px solid var(--border);
+    border-radius: 0.9rem;
+    background: var(--surface);
+}
+.blog-drill textarea {
+    min-height: 3.6rem;
+    background: var(--bg);
+}
+.blog-page .blog-drill-text {
+    max-height: 16rem;
+    margin: 0;
+    overflow-y: auto;
+    font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+    font-size: 1.1rem;
+    line-height: 1.7;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.blog-drill-text .right {
     color: var(--muted);
-    font-size: 0.92rem;
+}
+.blog-drill-text .wrong {
+    border-radius: 0.2rem;
+    background: color-mix(in srgb, #e5484d 35%, transparent);
+}
+.blog-drill-text .cursor {
+    border-bottom: 2px solid var(--tone-cyan);
+}
+.blog-drill-result {
+    min-height: 1.6em;
+}
+.blog-guide li {
+    margin: 0.35rem 0;
+}
+.blog-page .blog-guide h3 {
+    margin: 1.2rem 0 0.3rem;
+    font-size: 1.1rem;
 }
 .blog-related {
     margin: 1.5rem 0;
@@ -340,4 +371,56 @@
 .blog-related ul {
     margin: 0.3rem 0 0;
     padding-left: 1.2rem;
+}
+
+/*
+ * The column of blocks beside the list: one for every guide, built while the page is scrolled. Two blocks touch when the lower one starts half its
+ * size below the upper one. It stands in the margin of a wide page; a phone, a tablet and a narrow window have none.
+ */
+.blog-tower {
+    --cube: min(41px, calc((100vh - 9rem) * 0.9 / (var(--cubes) * 0.5 + 0.5)));
+    display: none;
+    position: fixed;
+    z-index: 2;
+    top: calc(50% + 2rem);
+    left: calc(50% - 520px - 3.4rem);
+    width: var(--cube);
+    transform: translateY(-50%);
+}
+@media (min-width: 1240px) and (min-height: 480px) and (hover: hover) {
+    .blog-tower {
+        display: block;
+    }
+}
+.blog-cube {
+    position: relative;
+    display: block;
+    width: var(--cube);
+    height: var(--cube);
+    margin-bottom: calc(var(--cube) * -0.5);
+    background: none top / contain no-repeat;
+    opacity: 0.1;
+    filter: grayscale(1);
+    transition: opacity 250ms ease, filter 250ms ease, transform 250ms cubic-bezier(0.3, 1.6, 0.6, 1);
+    transform: translateY(-35%);
+    cursor: pointer;
+}
+.blog-cube.built {
+    opacity: 0.6;
+    filter: none;
+    transform: none;
+}
+/* under the mouse the column stands out */
+.blog-tower:hover .built {
+    opacity: 1;
+}
+.blog-cube.now {
+    opacity: 0.95;
+    filter: brightness(1.15) drop-shadow(0 0 6px var(--tone));
+    transform: scale(1.18);
+}
+@media (prefers-reduced-motion: reduce) {
+    .blog-cube {
+        transition: none;
+    }
 }

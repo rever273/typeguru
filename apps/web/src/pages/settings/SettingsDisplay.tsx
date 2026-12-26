@@ -6,10 +6,11 @@ import { readTypingTextSize, saveTypingTextSize, MIN_TEXT_SIZE, MAX_TEXT_SIZE } 
 import { readShowToasts, saveShowToasts } from '../../components/cheers';
 import { percent, Slider, Title, type Draft } from './controls';
 import { KeyboardSettings } from './KeyboardSettings';
+import type { KeysProgress } from '../../components/keyboardHeat';
 import { WordStyleSettings } from './WordStyleSettings';
 
 /** The display part of the settings: daily goal, sounds, keyboard layout and view, report and notes, text size and word looks (kept in this browser, except the goal and sounds). */
-export function SettingsDisplay({ draft, set, theme }: { draft: Draft; set: (change: Partial<Draft>) => void; theme: Theme }) {
+export function SettingsDisplay({ draft, set, theme, progress }: { draft: Draft; set: (change: Partial<Draft>) => void; theme: Theme; progress?: KeysProgress }) {
     const { t } = useTranslation();
     const [showStats, setShowStats] = useState(readShowStats);
     const [showToasts, setShowToasts] = useState(readShowToasts);
@@ -60,7 +61,7 @@ export function SettingsDisplay({ draft, set, theme }: { draft: Draft; set: (cha
                         />{' '}
                         <i className="pi pi-bell" aria-hidden="true" /> {t('settings.toasts')}
                     </label>
-                    <KeyboardSettings lang={draft.typingLanguage} />
+                    <KeyboardSettings lang={draft.typingLanguage} progress={progress} />
                 </div>
                 <div>
                     <Slider

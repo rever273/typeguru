@@ -85,6 +85,26 @@ kbd {
 .tk-text.on {
     fill: #0b1020;
 }
+/* the keyboard coloured by the person's progress: the open letters stand out from the grey ones that wait */
+.tk-text.tk-open {
+    fill: var(--text);
+}
+.tk-heat-switch {
+    cursor: pointer;
+}
+.tk-heat-area {
+    fill: transparent;
+}
+.tk-heat-face {
+    fill: rgb(var(--tint-rgb) / 0.06);
+    stroke: rgb(var(--tint-rgb) / 0.25);
+}
+.tk-heat-palm {
+    fill: var(--muted);
+}
+.tk-heat-switch:hover .tk-heat-face {
+    stroke: var(--accent);
+}
 .tk-bump {
     fill: var(--muted);
     opacity: 0.7;

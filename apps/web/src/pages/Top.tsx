@@ -1,19 +1,19 @@
 import { AdminActivity } from './AdminActivity';
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { PRACTICE_MIN_LESSONS, TEST_FILTERS, TEST_KINDS, TEST_TOP_MIN_ACCURACY, type PracticeOrder, type TestFilter, type TestKind, type TestScore, type TypingLanguage } from '@typeguru/contracts';
+import { TEST_FILTERS, TEST_KINDS, TEST_TOP_MIN_ACCURACY, TOP_MIN_LESSONS, type BuilderOrder, type PracticeOrder, type TestFilter, type TestKind, type TestScore, type TypingLanguage } from '@typeguru/contracts';
 import * as api from '../api';
 import i18n from '../i18n';
 import { errorNote, type Note } from '../i18n/errors';
 import type { BuilderRow, BuildersResponse, PracticeBoard, PracticeRow, TestBoard, TestRow } from '../api';
 import { Avatar } from '../components/Avatar';
-import { AdminBadge, useAdminSeeds } from '../components/AdminBadge';
-import { Flag } from '../components/Flag';
 import { LayoutSelect } from '../components/LayoutSelect';
 import { LevelEmblem, levelTitle } from '../components/XpBadge';
-import { TYPING, TypingSwitch } from '../components/typingLanguages';
-import { inOrder, ownLast, testAverage, testCell } from '../components/topOrder';
-import { TopList, usePhone, type ListRow } from '../components/TopList';
+import { TypingSwitch } from '../components/typingLanguages';
+import { useOutsideClose } from '../components/outside';
+import { testAverage, testCell } from '../components/topOrder';
+import { TopBoard, usePersonColumns, type BoardColumn } from '../components/TopBoard';
+import { usePhone } from '../components/TopList';
 import { StatsSummary } from '../components/StatsSummary';
 import { KeyBuilderCharts } from './Statistics';
 import { fmtSpeed, useSpeedUnit, type SpeedUnit } from '../components/KeyMeters';
@@ -25,30 +25,6 @@ const timeText = (ms: number): string => {
     return minutes >= 60 ? i18n.t('top.timeHm', { h: Math.floor(minutes / 60), m: minutes % 60 }) : i18n.t('top.timeM', { m: minutes });
 };
 
-/** the typing languages of a row as flags */
-function LayoutsCell({ langs }: { langs: readonly TypingLanguage[] }) {
-    return (
-        <td>
-            <span className="top-layouts">
-                {langs.map((l) => (
-                    <span key={l} title={TYPING[l].name}>
-                        <Flag code={TYPING[l].flag} decorative />
-                        <span className="visually-hidden">{TYPING[l].name}</span>
-                    </span>
-                ))}
-            </span>
-        </td>
-    );
-}
-function LevelCell({ level }: { level: number }) {
-    return (
-        <td className="top-level">
-            <LevelEmblem level={level} />
-            <span className="visually-hidden">{level}</span>
-        </td>
-    );
-}
-
 /** which text a test had: small letters alone, or with capitals, punctuation or numbers */
 function TextBadge({ extra }: { extra: boolean }) {
     const { t } = useTranslation();
@@ -58,10 +34,28 @@ function TextBadge({ extra }: { extra: boolean }) {
 /** the boards loaded lately: a tab opened again shows at once and is read again only after a minute */
 const KEEP_MS = 60_000;
 const kept = new Map<string, { at: number; data: unknown }>();
+/** one request for a board at a time: the mouse over a tab and the click on it share it */
+const asking = new Map<string, Promise<unknown>>();
 // a lesson, a sign-in or a rename changes the own row
 // (an answer asked for before that is of the person before and is not kept)
 let keptSince = 0;
-for (const event of ['tg:auth', 'tg:xp']) window.addEventListener(event, () => { kept.clear(); keptSince++; });
+for (const event of ['tg:auth', 'tg:xp']) window.addEventListener(event, () => { kept.clear(); asking.clear(); keptSince++; });
+
+function read<T>(key: string, load: () => Promise<T>): Promise<T> {
+    const running = asking.get(key) as Promise<T> | undefined;
+    if (running) return running;
+    const since = keptSince;
+    const made = load()
+        .then((data) => { if (since === keptSince) kept.set(key, { at: Date.now(), data }); return data; })
+        .finally(() => { if (asking.get(key) === made) asking.delete(key); });
+    asking.set(key, made);
+    return made;
+}
+/** the mouse or the focus is on a tab: its board is read before the click */
+function warm(key: string, load: () => Promise<unknown>): void {
+    const hit = kept.get(key);
+    if (!hit || Date.now() - hit.at >= KEEP_MS) read(key, load).catch(() => {});
+}
 
 /** a board by its key; while another one of the same table loads, the last one stays (`stale`) */
 function useBoard<T>(key: string, load: () => Promise<T>): { data: T | null; stale: boolean; error: Note | null } {
@@ -75,9 +69,8 @@ function useBoard<T>(key: string, load: () => Promise<T>): { data: T | null; sta
         const hit = kept.get(key);
         if (hit) setState({ key, data: hit.data as T });
         if (hit && Date.now() - hit.at < KEEP_MS) return;
-        const asked = keptSince;
-        loader.current()
-            .then((data) => { if (asked === keptSince) kept.set(key, { at: Date.now(), data }); if (!off) setState({ key, data }); })
+        read(key, () => loader.current())
+            .then((data) => { if (!off) setState({ key, data }); })
             // a board that is on the screen stays when it cannot be read again
             .catch((e) => { if (!off && !hit) setError(errorNote(e)); });
         return () => { off = true; };
@@ -85,79 +78,22 @@ function useBoard<T>(key: string, load: () => Promise<T>): { data: T | null; sta
     return { data: state?.data ?? null, stale: state !== null && state.key !== key, error };
 }
 
-/** the name cell: the name, and under it the country and the title of the level; with `onOpen` it opens the person's card */
-function Person({ row: r, mine, onOpen }: { row: Pick<PracticeRow, 'seed' | 'hasAvatar' | 'name' | 'country' | 'level'> & { demo?: boolean }; mine: boolean; onOpen?: () => void }) {
-    const { t } = useTranslation();
-    const admins = useAdminSeeds();
-    const inner = (
-        <>
-            <Avatar seed={r.seed} hasAvatar={r.hasAvatar} size={36} />
-            <span className="top-person-lines">
-                <span className="top-person-name">
-                    <span>{r.name}</span>
-                    {admins.has(r.seed) && <AdminBadge />}
-                    {mine && <small className="badge top-you">{t('top.you')}</small>}
-                    {r.demo && !r.name.endsWith(' (Demo)') && <small className="badge muted">{t('top.demo')}</small>}
-                </span>
-                <span className="top-person-about">
-                    {r.country ? <Flag code={r.country} /> : <span className="top-no-flag" title={t('top.noCountry')}><i className="pi pi-globe" aria-hidden="true" /></span>}
-                    <span>{levelTitle(r.level)}</span>
-                </span>
-            </span>
-        </>
-    );
-    return (
-        <td className="top-person">
-            {onOpen ? <button type="button" className="top-person-button" onClick={onOpen} title={t('top.cardOpen', { name: r.name })} data-testid="top-person">{inner}</button> : <span className="top-person-button">{inner}</span>}
-        </td>
-    );
-}
+const practiceKey = (hideGuests: boolean, layout?: TypingLanguage) => `practice|${hideGuests}|${layout ?? ''}`;
+const testKey = (layout?: TypingLanguage) => `test|${layout ?? ''}`;
 
+/** Builders of TypeWorld */
 function BuildersTable() {
     const { t } = useTranslation();
-    const { data, error } = useBoard<BuildersResponse>('builders', api.fetchBuilders);
-    const phone = usePhone();
-    const line = (r: BuilderRow, mine: boolean) => (
-        <tr key={`${r.rank}-${r.seed}`} className={mine ? 'top-me' : undefined} data-testid={mine ? 'builder-row-me' : 'builder-row'}>
-            <td>{r.rank > 0 ? r.rank : '—'}</td>
-            <Person row={{ ...r, hasAvatar: r.hasAvatar ?? false }} mine={mine} />
-            <td>{r.blocks}</td>
-            <td>{timeText(r.buildMs)}</td>
-            <td>{r.pace === null ? '—' : r.pace.toFixed(1)}</td>
-            <LayoutsCell langs={r.langs} />
-            <LevelCell level={r.level} />
-        </tr>
-    );
-    if (error) return <p role="alert">{error.text()}</p>;
-    if (!data) return <p className="muted">{t('common.loading')}</p>;
-    if (data.rows.length === 0) return <p className="card muted" data-testid="builders-empty">{t('top.emptyBuilders')}</p>;
-    if (phone) {
-        const item = (r: BuilderRow, mine: boolean): ListRow => ({ ...r, key: r.seed, hasAvatar: r.hasAvatar ?? false, mine, value: r.blocks, note: t('top.blocks'), about: `${timeText(r.buildMs)}${r.pace === null ? '' : ` · ${r.pace.toFixed(1)} ${t('top.pace')}`}` });
-        return <TopList rows={data.rows.map((r) => item(r, r.seed === data.mySeed))} last={data.me && item(data.me, true)} />;
-    }
-    return (
-        <>
-            <div className="card top-table-card">
-                <table className="data-table top-table" data-testid="builders-table">
-                    <thead>
-                        <tr>
-                            <th scope="col">#</th>
-                            <th scope="col">{t('top.boardBuilders')}</th>
-                            <th scope="col">{t('top.blocks')}</th>
-                            <th scope="col">{t('top.buildTime')}</th>
-                            <th scope="col" title={t('top.paceTip')}>{t('top.pace')}</th>
-                            <th scope="col">{t('top.layout')}</th>
-                            <th scope="col">{t('common.level')}</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {data.rows.map((r) => line(r, r.seed === data.mySeed))}
-                        {data.me && line(data.me, true)}
-                    </tbody>
-                </table>
-            </div>
-        </>
-    );
+    const person = usePersonColumns();
+    const blocks = (r: BuilderRow) => `${r.blocks} ${t('top.blocks')}`;
+    const pace = (r: BuilderRow) => (r.pace === null ? '' : `${r.pace.toFixed(1)} ${t('top.pace')}`);
+    const columns: BoardColumn<BuilderRow, BuilderOrder>[] = [
+        { key: 'blocks', order: 'blocks', head: t('top.blocks'), value: (r) => r.blocks, cell: (r) => r.blocks, phone: { note: () => t('top.blocks'), about: (r) => [timeText(r.buildMs), pace(r)].filter(Boolean).join(' · ') } },
+        { key: 'time', order: 'time', head: t('top.buildTime'), value: (r) => r.buildMs, cell: (r) => timeText(r.buildMs), phone: { note: blocks, about: pace } },
+        { key: 'pace', head: t('top.pace'), title: t('top.paceTip'), cell: (r) => (r.pace === null ? '—' : r.pace.toFixed(1)) },
+        person.layout, person.level,
+    ];
+    return <TopBoard board={useBoard<BuildersResponse>('builders', api.fetchBuilders)} columns={columns} first="blocks" personHead={t('top.boardBuilders')} empty={t('top.emptyBuilders')} testId="builders-table" />;
 }
 
 /** a speed of the board (sent in WPM) in the chosen unit */
@@ -177,6 +113,7 @@ function TopCard({ row, onClose }: { row: CardRow; onClose: () => void }) {
     const [layouts, setLayouts] = useState<TypingLanguage[]>(row.langs);
     const [unit] = useSpeedUnit();
     const closeRef = useRef<HTMLButtonElement>(null);
+    const outside = useOutsideClose(onClose);
     useEffect(() => {
         let off = false;
         setProfile(null);
@@ -201,8 +138,8 @@ function TopCard({ row, onClose }: { row: CardRow; onClose: () => void }) {
         return () => window.removeEventListener('keydown', onKey);
     }, [onClose]);
     return (
-        <div className="top-card-backdrop" onClick={onClose}>
-            <div className="card top-card" role="dialog" aria-modal="true" aria-label={row.name} onClick={(e) => e.stopPropagation()} data-testid="top-card">
+        <div className="top-card-backdrop" {...outside}>
+            <div className="card top-card" role="dialog" aria-modal="true" aria-label={row.name} data-testid="top-card">
                 <div className="top-card-head">
                     <Avatar seed={row.seed} hasAvatar={row.hasAvatar} />
                     <strong>
@@ -231,184 +168,59 @@ function TopCard({ row, onClose }: { row: CardRow; onClose: () => void }) {
     );
 }
 
-/** the head of a column that orders the board: the first place on top, a second click turns the list over */
-function SortHead({ label, rowSpan, title, on, ascending, onSort, id }: { label: string; rowSpan?: number; title?: string; on: boolean; ascending: boolean; onSort: () => void; id: string }) {
-    return (
-        <th scope="col" rowSpan={rowSpan} aria-sort={on ? (ascending ? 'ascending' : 'descending') : undefined}>
-            <button type="button" className="top-sort" onClick={onSort} title={title} data-testid={`top-sort-${id}`}>
-                {label} <i className={`pi ${on ? (ascending ? 'pi-sort-up' : 'pi-sort-down') : 'pi-sort-alt'}`} aria-hidden="true" />
-            </button>
-        </th>
-    );
-}
-
-/** the column a table is ordered by; the same column again turns it over */
-function useSort<C extends string>(first: C): { column: C; ascending: boolean; by: (column: C) => void } {
-    const [sort, setSort] = useState({ column: first, ascending: false });
-    const by = (column: C) => setSort((s) => ({ column, ascending: s.column === column && !s.ascending }));
-    return { ...sort, by };
-}
-
-const layoutName = (lang: string): string => TYPING[lang as TypingLanguage].name;
-
 interface BoardProps { layout: TypingLanguage | undefined; unit: SpeedUnit; onCard: (row: CardRow) => void }
 
-/** Practice: the totals of everybody, in four orders; ordered by layout, the speed decides inside one */
+/** Practice: the totals of everybody; ordered by layout, the speed decides inside one */
 function PracticeTable({ layout, unit, hideGuests, onCard }: BoardProps & { hideGuests: boolean }) {
     const { t } = useTranslation();
-    const { column: sort, ascending, by } = useSort<PracticeOrder | 'layout'>('xp');
-    const phone = usePhone();
-    const { data, stale, error } = useBoard<PracticeBoard>(`practice|${hideGuests}|${layout ?? ''}`, () => api.fetchPracticeBoard(hideGuests, layout));
-    if (error) return <p role="alert">{error.text()}</p>;
-    if (!data) return <p className="muted">{t('common.loading')}</p>;
-    const order = sort === 'layout' ? 'speed' : sort;
-    const rows = inOrder(data.rows, order, { ascending, layoutName: sort === 'layout' ? layoutName : undefined });
-    const last = ownLast(rows, data.me ? [data.me] : [], order, data.mySeed);
-    if (data.rows.length === 0 && !last) return <p className="card muted" data-testid="top-empty">{t(hideGuests ? 'top.emptyRegistered' : 'top.emptyLevel')}</p>;
-    const head = (id: PracticeOrder | 'layout', label: string, title?: string) => <SortHead id={id} label={label} title={title} on={sort === id} ascending={ascending} onSort={() => by(id)} />;
-    const from = t('top.rankFrom', { lessons: PRACTICE_MIN_LESSONS });
-    // a place by speed or accuracy needs some lessons: said under the list to whoever it concerns
-    const note = rows.length === 0
-        ? <p className="muted small" data-testid="top-nobody">{t('top.nobodyYet', { lessons: PRACTICE_MIN_LESSONS })}</p>
-        : last && last.ranks[order] === undefined ? <p className="muted small" data-testid="top-lessons-left">{t('top.lessonsLeft', { value: Math.max(1, PRACTICE_MIN_LESSONS - last.lessons) })}</p> : null;
-    if (phone) {
-        const speed = (r: PracticeRow) => `${topSpeed(r.wpm, unit)} ${unit.toUpperCase()}`;
-        const lessons = (r: PracticeRow) => t('top.lessonsCount', { value: r.lessons });
-        // the figure of the order stands on the right, what says most about it beside
-        const item = (r: PracticeRow, mine: boolean): ListRow => ({
-            ...r, key: r.seed, rank: r.ranks[order], mine, onOpen: () => onCard(r),
-            ...(order === 'xp' ? { value: r.xp, note: 'XP', about: timeText(r.activeMs) }
-                : order === 'time' ? { value: timeText(r.activeMs), note: lessons(r), about: `${r.xp} XP` }
-                    : order === 'speed' ? { value: topSpeed(r.wpm, unit), note: unit.toUpperCase(), about: `${percentText(r.accuracy)} · ${lessons(r)}` }
-                        : { value: percentText(r.accuracy), note: speed(r), about: lessons(r) }),
-        });
-        const orders = ([['xp', 'XP'], ['time', t('top.time')], ['speed', unit.toUpperCase()], ['accuracy', t('common.accuracy')]] as const).map(([id, label]) => ({ id, label, on: order === id, onSort: () => by(id) }));
-        return <><TopList rows={rows.map((r) => item(r, r.seed === data.mySeed))} last={last && item(last, true)} orders={orders} ascending={ascending} stale={stale} />{note}</>;
-    }
-    const line = (r: PracticeRow, mine: boolean, foot = false) => (
-        <tr key={foot ? 'me' : r.seed} className={mine ? 'top-me' : undefined} data-testid={foot ? 'top-row-me' : 'top-row'}>
-            <td title={r.ranks[order] === undefined ? from : undefined}>{r.ranks[order] ?? '—'}</td>
-            <Person row={r} mine={mine} onOpen={() => onCard(r)} />
-            <LevelCell level={r.level} />
-            <td>{r.xp}</td>
-            <td>{timeText(r.activeMs)}</td>
-            <td>{topSpeed(r.wpm, unit)}</td>
-            <td>{percentText(r.accuracy)}</td>
-            <td data-testid="top-lessons">{r.lessons}</td>
-            <LayoutsCell langs={r.langs} />
-        </tr>
-    );
-    return (
-        <>
-        <div className={`card top-table-card${stale ? ' top-stale' : ''}`} aria-busy={stale}>
-            <table className="data-table top-table" data-testid="practice-table">
-                <thead>
-                    <tr>
-                        <th scope="col">#</th>
-                        <th scope="col">{t('top.typist')}</th>
-                        <th scope="col">{t('common.level')}</th>
-                        {head('xp', 'XP')}
-                        {head('time', t('top.practiceTime'))}
-                        {head('speed', unit.toUpperCase(), from)}
-                        {head('accuracy', t('common.accuracy'), from)}
-                        <th scope="col">{t('top.lessons')}</th>
-                        {head('layout', t('top.layout'))}
-                    </tr>
-                </thead>
-                <tbody>
-                    {rows.map((r) => line(r, r.seed === data.mySeed))}
-                    {last && line(last, true, true)}
-                </tbody>
-            </table>
-        </div>
-        {note}
-        </>
-    );
+    const person = usePersonColumns();
+    const board = useBoard<PracticeBoard>(practiceKey(hideGuests, layout), () => api.fetchPracticeBoard(hideGuests, layout));
+    const xp = (r: PracticeRow) => `${r.xp} XP`;
+    const time = (r: PracticeRow) => timeText(r.activeMs);
+    const speed = (r: PracticeRow) => topSpeed(r.wpm, unit);
+    const percent = (r: PracticeRow) => percentText(r.accuracy);
+    const lessons = (r: PracticeRow) => t('top.lessonsCount', { value: r.lessons });
+    const columns: BoardColumn<PracticeRow, PracticeOrder>[] = [
+        person.level,
+        { key: 'xp', order: 'xp', head: 'XP', value: (r) => r.xp, cell: (r) => r.xp, phone: { note: () => 'XP', about: time } },
+        { key: 'time', order: 'time', head: t('top.practiceTime'), value: (r) => r.activeMs, cell: time, phone: { label: t('top.time'), note: lessons, about: xp } },
+        { key: 'speed', order: 'speed', head: unit.toUpperCase(), value: (r) => r.wpm, cell: speed, phone: { note: () => unit.toUpperCase(), about: (r) => `${percent(r)} · ${lessons(r)}` } },
+        { key: 'accuracy', order: 'accuracy', head: t('common.accuracy'), value: (r) => r.accuracy, cell: percent, phone: { note: (r) => `${speed(r)} ${unit.toUpperCase()}`, about: lessons } },
+        { key: 'lessons', order: 'lessons', head: t('top.lessons'), value: (r) => r.lessons, cell: (r) => r.lessons, phone: { note: () => t('top.lessons'), about: (r) => `${time(r)} · ${xp(r)}` } },
+        person.layout,
+    ];
+    return <TopBoard board={board} columns={columns} first="xp" insideLayout="speed" personHead={t('top.typist')} empty={t(hideGuests ? 'top.emptyRegistered' : 'top.emptyLevel')} testId="practice-table" onOpen={onCard} />;
 }
 
 /** Test: the best tests of the accounts on random words and on books, side by side; one row per person and layout */
 function TestTable({ layout, unit, filter, onCard, onNavigate }: BoardProps & { filter: TestFilter; onNavigate: (path: string) => void }) {
     const { t } = useTranslation();
-    const { column, ascending, by } = useSort<TestScore | 'layout'>('average');
-    // ordered by layout, the figure chosen last decides inside one
-    const [score, setScore] = useState<TestScore>('average');
-    const byLayout = column === 'layout';
-    const phone = usePhone();
-    const { data, stale, error } = useBoard<TestBoard>(`test|${layout ?? ''}`, () => api.fetchTestBoard(layout));
-    if (error) return <p role="alert">{error.text()}</p>;
-    if (!data) return <p className="muted">{t('common.loading')}</p>;
-    const order = `${score}-${filter}` as const;
-    const scoreHead = (id: TestScore, label: string, more?: { rowSpan?: number; title?: string }) => <SortHead id={id} label={label} {...more} on={column === id} ascending={ascending} onSort={() => { setScore(id); by(id); }} />;
-    const rows = inOrder(data.rows, order, { ascending, layoutName: byLayout ? layoutName : undefined });
-    // a person without a test of this kind has no line at all
-    const last = ownLast(rows, data.me.filter((r) => r.ranks[order] !== undefined), order, data.mySeed);
-    if (phone) {
-        const item = (r: TestRow, mine: boolean): ListRow => {
-            const cell = score === 'average' ? null : testCell(r.tests[score], filter);
-            const mean = testAverage(r.tests, filter);
-            const shown = cell ?? mean;
-            return {
-                ...r, key: `${r.seed}-${r.langs.join()}`, rank: r.ranks[order], mine, onOpen: () => onCard(r), value: topSpeed(shown?.wpm ?? null, unit), note: percentText(shown?.accuracy ?? null),
-                about: score === 'average'
-                    ? TEST_KINDS.flatMap((k) => { const c = testCell(r.tests[k], filter); return c ? [`${t(`top.${k}`)} ${topSpeed(c.wpm, unit)}`] : []; }).join(' · ')
-                    : <>{cell && filter === 'all' && <TextBadge extra={cell.extra} />} {t('top.testsCount', { value: cell?.tests ?? 0 })}</>,
-            };
-        };
-        const orders = ([['average', t('top.average')], ['words', t('top.words')], ['books', t('top.books')]] as const).map(([id, label]) => ({ id, label, on: score === id, onSort: () => { setScore(id); by(id); } }));
-        return <>{!data.mySeed && <GuestHint onNavigate={onNavigate} />}<TopList rows={rows.map((r) => item(r, r.seed === data.mySeed))} last={last && item(last, true)} orders={orders} ascending={ascending} stale={stale} />{rows.length === 0 && !last && <p className="muted small" data-testid="top-empty">{t('top.emptyTest', { accuracy: TEST_TOP_MIN_ACCURACY })}</p>}</>;
-    }
-    const cells = (r: TestRow, k: TestKind) => {
-        const cell = testCell(r.tests[k], filter);
-        return (
-            <>
-                <td className="top-group">{topSpeed(cell?.wpm ?? null, unit)}{cell && filter === 'all' && <TextBadge extra={cell.extra} />}</td>
-                <td>{percentText(cell?.accuracy ?? null)}</td>
-            </>
-        );
+    const person = usePersonColumns('');
+    const board = useBoard<TestBoard>(testKey(layout), () => api.fetchTestBoard(layout));
+    const average = (r: TestRow) => testAverage(r.tests, filter);
+    const speed = (wpm: number | undefined) => topSpeed(wpm ?? null, unit);
+    const kinds = (r: TestRow) => TEST_KINDS.flatMap((k) => { const c = testCell(r.tests[k], filter); return c ? [`${t(`top.${k}`)} ${speed(c.wpm)}`] : []; }).join(' · ');
+    const ofKind = (k: TestKind): BoardColumn<TestRow, TestScore>[] => {
+        const cell = (r: TestRow) => testCell(r.tests[k], filter);
+        const badge = (r: TestRow) => { const c = cell(r); return c && filter === 'all' && <TextBadge extra={c.extra} />; };
+        const percent = (r: TestRow) => percentText(cell(r)?.accuracy ?? null);
+        const about = (r: TestRow) => <>{badge(r)} {t('top.testsCount', { value: cell(r)?.tests ?? 0 })}</>;
+        const group = t(`top.${k}`);
+        return [
+            { key: k, order: k, group, head: unit.toUpperCase(), className: 'top-group', value: (r) => cell(r)?.wpm ?? null, cell: (r) => <>{speed(cell(r)?.wpm)}{badge(r)}</>, phone: { label: group, value: (r) => speed(cell(r)?.wpm), note: (r) => cell(r) && percent(r), about } },
+            { key: `${k}Accuracy`, order: `${k}Accuracy`, group, head: t('common.accuracy'), value: (r) => cell(r)?.accuracy ?? null, cell: percent, phone: { label: `${group} %`, note: (r) => cell(r) && `${speed(cell(r)?.wpm)} ${unit.toUpperCase()}`, about } },
+        ];
     };
-    const line = (r: TestRow, mine: boolean, foot = false) => (
-        <tr key={foot ? 'me' : `${r.seed}-${r.langs.join()}`} className={mine ? 'top-me' : undefined} data-testid={foot ? 'top-row-me' : 'top-row'}>
-            <td>{r.ranks[order]}</td>
-            <Person row={r} mine={mine} onOpen={() => onCard(r)} />
-            <td>{topSpeed(testAverage(r.tests, filter)?.wpm ?? null, unit)}</td>
-            {TEST_KINDS.map((k) => <Fragment key={k}>{cells(r, k)}</Fragment>)}
-            <td className="top-group" title={TEST_KINDS.map((k) => `${t(`top.${k}`)}: ${testCell(r.tests[k], filter)?.tests ?? 0}`).join(', ')}>{testAverage(r.tests, filter)?.tests}</td>
-            <LevelCell level={r.level} />
-            <LayoutsCell langs={r.langs} />
-        </tr>
-    );
+    const columns: BoardColumn<TestRow, TestScore>[] = [
+        { key: 'average', order: 'average', head: t('top.average'), title: t('top.averageTip'), value: (r) => average(r)?.wpm ?? null, cell: (r) => speed(average(r)?.wpm), phone: { note: (r) => percentText(average(r)?.accuracy ?? null), about: kinds } },
+        ...TEST_KINDS.flatMap(ofKind),
+        { key: 'tests', order: 'tests', head: t('top.tests'), title: t('top.testsTip'), className: 'top-group', value: (r) => average(r)?.tests ?? null, cell: (r) => average(r)?.tests, cellTitle: (r) => TEST_KINDS.map((k) => `${t(`top.${k}`)}: ${testCell(r.tests[k], filter)?.tests ?? 0}`).join(', '), phone: { note: () => t('top.tests'), about: kinds } },
+        person.level, person.layout,
+    ];
     return (
         <>
-            {!data.mySeed && <GuestHint onNavigate={onNavigate} />}
-            <div className={`card top-table-card${stale ? ' top-stale' : ''}`} aria-busy={stale}>
-                <table className="data-table top-table" data-testid="test-table">
-                    <thead>
-                        <tr>
-                            <th scope="col" rowSpan={2}>#</th>
-                            <th scope="col" rowSpan={2}>{t('top.typist')}</th>
-                            {scoreHead('average', t('top.average'), { rowSpan: 2, title: t('top.averageTip') })}
-                            {TEST_KINDS.map((k) => <th key={k} scope="colgroup" colSpan={2} className="top-group">{t(`top.${k}`)}</th>)}
-                            <th scope="col" rowSpan={2} className="top-group" title={t('top.testsTip')}>{t('top.tests')}</th>
-                            <th colSpan={2} />
-                        </tr>
-                        <tr>
-                            {TEST_KINDS.map((k) => (
-                                <Fragment key={k}>
-                                    {scoreHead(k, unit.toUpperCase())}
-                                    <th scope="col">{t('common.accuracy')}</th>
-                                </Fragment>
-                            ))}
-                            <th scope="col">{t('common.level')}</th>
-                            <SortHead id="layout" label={t('top.layout')} on={byLayout} ascending={ascending} onSort={() => by('layout')} />
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {rows.map((r) => line(r, r.seed === data.mySeed))}
-                        {last && line(last, true, true)}
-                        {rows.length === 0 && !last && <tr><td colSpan={10} className="muted" data-testid="top-empty">{t('top.emptyTest', { accuracy: TEST_TOP_MIN_ACCURACY })}</td></tr>}
-                    </tbody>
-                </table>
-            </div>
+            {board.data && !board.data.mySeed && <GuestHint onNavigate={onNavigate} />}
+            <TopBoard board={board} columns={columns} first="average" rankOf={(o) => `${o}-${filter}`} personHead={t('top.typist')} empty={t('top.emptyTest', { accuracy: TEST_TOP_MIN_ACCURACY })} testId="test-table" onOpen={onCard} />
         </>
     );
 }
@@ -450,14 +262,19 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
     const { t } = useTranslation();
     const [unit] = useSpeedUnit();
     const phone = usePhone();
-    const hint = t(TABS.find((b) => b.id === tab)!.hint, { accuracy: TEST_TOP_MIN_ACCURACY, lessons: PRACTICE_MIN_LESSONS });
+    const hint = t(TABS.find((b) => b.id === tab)!.hint, { accuracy: TEST_TOP_MIN_ACCURACY, lessons: TOP_MIN_LESSONS });
     const closeCard = useCallback(() => setCard(null), []);
+    const ahead = (id: (typeof TABS)[number]['id']) => {
+        if (id === 'practice') warm(practiceKey(hideGuests, layout), () => api.fetchPracticeBoard(hideGuests, layout));
+        else if (id === 'test') warm(testKey(layout), () => api.fetchTestBoard(layout));
+        else warm('builders', api.fetchBuilders);
+    };
     return (
         <section aria-label={t('nav.top')} className="top-page ym-hide-content">
             {admin && activityOpen && <AdminActivity onClose={() => setActivityOpen(false)} />}
             <div className="tab-group" role="tablist" aria-label={t('top.board')}>
                 {TABS.map((b) => (
-                    <button key={b.id} type="button" role="tab" aria-selected={tab === b.id} className={`tab${tab === b.id ? ' tab-on' : ''}`} onClick={() => setTab(b.id)} data-testid={`top-tab-${b.id}`}>
+                    <button key={b.id} type="button" role="tab" aria-selected={tab === b.id} className={`tab${tab === b.id ? ' tab-on' : ''}`} onClick={() => setTab(b.id)} onPointerEnter={() => ahead(b.id)} onFocus={() => ahead(b.id)} data-testid={`top-tab-${b.id}`}>
                         <i className={`pi ${b.icon}`} aria-hidden="true" /> {t(b.label)}
                     </button>
                 ))}

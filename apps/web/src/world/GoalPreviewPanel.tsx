@@ -9,7 +9,7 @@ export default function GoalPreviewPanel({ reset, idle, finish }: { reset: () =>
                 url.searchParams.set('goalPreview', e.target.value);
                 location.assign(url);
             }}>
-            {['welcome-guest', 'welcome-account', 'welcome-idle', 'daily-path', 'daily-last-slot', 'daily-done', 'home-themes', 'home-tight', 'home-pending'].map(id => <option key={id}>{id}</option>)}
+            {['welcome-guest', 'welcome-account', 'welcome-idle', 'welcome-earn', 'daily-path', 'daily-last-slot', 'daily-done', 'home-themes', 'home-tight', 'home-pending'].map(id => <option key={id}>{id}</option>)}
         </select>
         {idle && <button type="button" onClick={idle}>+8s</button>}
         {finish && <button type="button" data-testid="preview-finish" style={{color:'white',background:'#22633c',padding:'4px 10px'}} onClick={finish}>&#10003; Finish</button>}

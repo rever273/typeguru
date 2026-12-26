@@ -1,25 +1,24 @@
-import { Fragment, use, useState, type MouseEvent, type ReactNode } from "react";
-import { loadBlogLanguage, loadedBlogLanguage, type BlogArticle, type BlogContent, type BlogLanguage, type GuideBlock } from "../blog/content.ts";
+import { use, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { loadBlogLanguage, loadedBlogLanguage, type BlogArticle, type BlogBlock, type BlogContent, type BlogLanguage } from "../blog/content.ts";
 import { BlogFigure, blogUi, TypePad } from "../blog/BlogVisuals";
+import { BlogTower, rowId } from "../blog/BlogTower";
+import { Drill } from "../blog/Drill";
 import type { SiteLanguage } from "../seo/site";
 import { blogPath, hasBlog, parseBlogPath } from "../blog/blogIndex";
 
 export { blogPath, hasBlog, parseBlogPath };
 
-function GuideSection({ section: [heading, body], icon = "pi-book-open" }: { section: readonly [string, string]; icon?: string }) {
-  return <section><h2><i aria-hidden="true" className={`pi ${icon}`} />{heading}</h2><p>{body}</p></section>;
-}
 export function grossWpm(characters: string, seconds: string): number | null {
   const count = Number(characters), duration = Number(seconds);
   return characters !== "" && seconds !== "" && Number.isFinite(count) && Number.isFinite(duration) && count >= 0 && duration > 0 ? count / 5 / (duration / 60) : null;
 }
-/** text with [label](/path) links, the only markup a guide's paragraph has */
+/** text with [label](/path) links and **strong** words, the only markup of a paragraph */
 export function richText(text: string): ReactNode[] {
   const parts: ReactNode[] = [];
   let last = 0;
-  for (const match of text.matchAll(/\[([^\]]+)\]\(([^)\s]+)\)/g)) {
+  for (const match of text.matchAll(/\[([^\]]+)\]\(([^)\s]+)\)|\*\*(.+?)\*\*/g)) {
     parts.push(text.slice(last, match.index));
-    parts.push(<a key={match.index} href={match[2]}>{match[1]}</a>);
+    parts.push(match[3] ? <strong key={match.index}>{match[3]}</strong> : <a key={match.index} href={match[2]}>{match[1]}</a>);
     last = match.index! + match[0].length;
   }
   parts.push(text.slice(last));
@@ -41,7 +40,7 @@ export function richText(text: string): ReactNode[] {
 // pi-trend-down pi-trend-up pi-typing pi-undo pi-volume-up
 
 /** the articles of the list page grouped by topic, in the order of the topics; the ones without a topic come last */
-export function blogGroups(text: BlogLanguage): { id: string; title: string; intro: string; icon?: string; articles: BlogArticle[] }[] {
+export function blogGroups(text: BlogLanguage): { id: string; title: string; intro: string; icon?: string; block?: string; color?: string; articles: BlogArticle[] }[] {
   const topics = text.topics ?? [];
   const known = new Set(topics.map((topic) => topic.id));
   const groups = topics.map((topic) => ({ ...topic, articles: text.articles.filter((article) => article.topic === topic.id) }));
@@ -50,55 +49,36 @@ export function blogGroups(text: BlogLanguage): { id: string; title: string; int
   return groups.filter((group) => group.articles.length > 0);
 }
 
-function Block({ block, lang, icon }: { block: GuideBlock; lang: SiteLanguage; icon?: string }) {
-  if ("h" in block) return <h2>{icon && <i aria-hidden="true" className={`pi ${icon}`} />}{block.h}</h2>;
+function Block({ block, lang }: { block: BlogBlock; lang: SiteLanguage }) {
+  if ("h" in block) return <h2>{block.icon && <i aria-hidden="true" className={`pi ${block.icon}`} />}{block.h}</h2>;
+  if ("h3" in block) return <h3>{block.h3}</h3>;
   if ("p" in block) return <p>{richText(block.p)}</p>;
-  if ("code" in block) return <>
-    <pre className="blog-type-line"><code>{block.code}</code></pre>
-    {block.exercise && <TypePad lang={lang} sample={block.exercise === "copy" ? block.code : undefined} />}
-  </>;
+  if ("list" in block) {
+    const items = block.list.map((item, i) => <li key={i}>{richText(item)}</li>);
+    return block.ordered ? <ol>{items}</ol> : <ul>{items}</ul>;
+  }
+  if ("drill" in block) return <Drill lang={lang} samples={block.drill} minutes={block.minutes} />;
+  if ("free" in block) return <TypePad lang={lang} />;
+  if ("plain" in block) return <pre className="blog-type-line"><code>{block.plain}</code></pre>;
   if ("visual" in block) return <BlogFigure visual={block.visual} captions={block.captions} lang={lang} />;
-  if ("source" in block) return <p className="blog-source"><i className="pi pi-library" aria-hidden="true" /> <a href={block.source.href}>{block.source.label}</a></p>;
+  if ("button" in block) return <p><a className="btn btn-primary" href={block.button.href}>{block.button.label}</a></p>;
   return (
     <div className="blog-table-wrap">
       <table className="blog-table">
-        <thead><tr>{block.table.head.map((cell) => <th key={cell} scope="col">{cell}</th>)}</tr></thead>
-        <tbody>{block.table.rows.map((row, i) => <tr key={i}>{row.map((cell, j) => (j ? <td key={j}>{cell}</td> : <th key={j} scope="row">{cell}</th>))}</tr>)}</tbody>
+        <thead><tr>{block.table.head.map((cell, i) => <th key={i} scope="col">{richText(cell)}</th>)}</tr></thead>
+        <tbody>{block.table.rows.map((row, i) => <tr key={i}>{row.map((cell, j) => (j ? <td key={j}>{richText(cell)}</td> : <th key={j} scope="row">{richText(cell)}</th>))}</tr>)}</tbody>
       </table>
     </div>
   );
 }
 
-/** the blocks of a guide: a heading gets the article's next section icon, and the first figure is followed by a field to type in */
-function GuideBody({ article, lang }: { article: BlogArticle; lang: SiteLanguage }) {
-  const blocks = article.blocks!;
-  const firstFigure = hasExercise(article) ? -1 : blocks.findIndex((block) => "visual" in block);
-  // the headings of the blocks follow the article's sections
-  let heading = article.sections.length;
-  return (
-    <div className="blog-guide">
-      {blocks.map((block, index) => (
-        <Fragment key={index}>
-          <Block block={block} lang={lang} icon={"h" in block ? article.sectionIcons?.[heading++] : undefined} />
-          {index === firstFigure && article.pad !== false && <TypePad lang={lang} />}
-        </Fragment>
-      ))}
-    </div>
-  );
-}
-
-const hasExercise = (article: BlogArticle) => article.blocks?.some((block) => "code" in block && block.exercise);
-
-/** a practice link to the home page of a language (a lesson), not to the test */
-const isHome = (href: string) => /^\/(?:(?:ru|es|zh|hi)\/)?$/.test(href);
-
 function ArticleRow({ article, text, lang }: { article: BlogArticle; text: BlogLanguage; lang: SiteLanguage }) {
   return (
-    <article className="blog-row">
+    <article className="blog-row" id={rowId(article.slug)}>
       {article.image ? (
         <img className="blog-row-image" src={article.image.src} width={article.image.width} height={article.image.height} alt="" loading="lazy" decoding="async" />
       ) : (
-        <span className="blog-row-icon" aria-hidden="true"><i className={`pi ${article.icon ?? "pi-book-open"}`} /></span>
+        <span className="blog-row-icon" aria-hidden="true"><i className="pi pi-book-open" /></span>
       )}
       <div className="blog-row-text">
         <h3><a href={blogPath(lang, article.slug)}>{article.title}</a></h3>
@@ -112,17 +92,21 @@ function ArticleRow({ article, text, lang }: { article: BlogArticle; text: BlogL
 function BlogList({ text, lang }: { text: BlogLanguage; lang: SiteLanguage }) {
   const groups = blogGroups(text);
   const titled = groups.filter((group) => group.title);
+  const [topic, setTopic] = useState(groups[0]?.id);
+  const tower = groups.flatMap(({ block, color, ...group }) => (block && color ? [{ ...group, block, color }] : []));
+  const tone = (color?: string) => (color ? { "--topic": color } as CSSProperties : undefined);
   return (
     <>
+      {tower.length > 0 && <BlogTower groups={tower} onTopic={setTopic} />}
       <header className="blog-heading"><h1>{text.title}</h1><p>{text.intro}</p></header>
       {titled.length > 1 && (
         <nav className="blog-topics" aria-label={blogUi(lang).topics}>
-          {titled.map((group) => <a key={group.id} href={`#${group.id}`}>{group.icon && <i className={`pi ${group.icon}`} aria-hidden="true" />}{group.title} <span className="blog-count">{group.articles.length}</span></a>)}
+          {titled.map((group) => <a key={group.id} href={`#${group.id}`} className={group.id === topic ? "on" : undefined} style={tone(group.color)}>{group.block ? <img src={`/blocks/${group.block}.webp`} alt="" width={22} height={22} /> : group.icon && <i className={`pi ${group.icon}`} aria-hidden="true" />}{group.title} <span className="blog-count">{group.articles.length}</span></a>)}
         </nav>
       )}
       {groups.map((group) => (
-        <section key={group.id} id={group.id} className="blog-topic" aria-labelledby={group.title ? `${group.id}-title` : undefined}>
-          {group.title && <h2 id={`${group.id}-title`}>{group.icon && <i className={`pi ${group.icon}`} aria-hidden="true" />}{group.title}</h2>}
+        <section key={group.id} id={group.id} className="blog-topic" style={tone(group.color)} aria-labelledby={group.title ? `${group.id}-title` : undefined}>
+          {group.title && <h2 id={`${group.id}-title`}>{group.block ? <img src={`/blocks/${group.block}.webp`} alt="" width={40} height={40} /> : group.icon && <i className={`pi ${group.icon}`} aria-hidden="true" />}{group.title}</h2>}
           {group.intro && <p className="blog-topic-intro">{group.intro}</p>}
           <div className="blog-list">{group.articles.map((article) => <ArticleRow key={article.slug} article={article} text={text} lang={lang} />)}</div>
         </section>
@@ -167,30 +151,16 @@ export function Blog({ lang, slug, content, onNavigate }: { lang: SiteLanguage; 
         <label><span><i className="pi pi-clock" aria-hidden="true" /> {text.seconds}</span><input type="number" min="0.01" step="any" inputMode="decimal" value={seconds} onChange={(e) => setSeconds(e.target.value)} /></label>
         <p aria-live="polite"><i className="pi pi-chart-line" aria-hidden="true" /> {speed === null ? text.empty : `${text.result}: ${new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(speed)} WPM`}</p>
       </div>}
-      {article.sections.map((section, index) => <GuideSection key={section[0]} section={section} icon={article.sectionIcons?.[index]} />)}
-      {article.blocks && <GuideBody article={article} lang={lang} />}
-      {article.more && <>
-        {article.more.sections.map((section, index) => <GuideSection key={section[0]} section={section} icon={article.more?.icons?.[index]} />)}
-        <div className="blog-sources"><h2><i className="pi pi-library" aria-hidden="true" />{text.source}</h2><ul>
-          {article.more.sources.map((source) => <li key={source.href}><a href={source.href}>{source.label}</a></li>)}
-        </ul></div>
-      </>}
-      {article.practiceBox && <aside className="blog-practice">
-        <h2><i className="pi pi-keyboard" aria-hidden="true" />{article.practiceBox.title}</h2>
-        {article.practiceBox.text.map((line) => <p key={line}>{richText(line)}</p>)}
-        <details><summary>{article.practiceBox.setupTitle}</summary>{article.practiceBox.setup.map((line) => <p key={line}>{richText(line)}</p>)}</details>
-        {article.pad !== false && !hasExercise(article) && <TypePad lang={lang} />}
-        {isHome(article.practiceBox.cta.href) ? <>
-          {article.pad !== false && <p className="blog-practice-note">{blogUi(lang).toLessonNote}</p>}
-          <p><a className="btn btn-primary" href={article.practiceBox.cta.href}>{blogUi(lang).toLesson}</a></p>
-        </> : <p><a className="btn btn-primary" href={article.practiceBox.cta.href}>{article.practiceBox.cta.label}</a></p>}
-      </aside>}
+      <div className="blog-guide">{article.blocks.map((block, index) => <Block key={index} block={block} lang={lang} />)}</div>
+      <aside className="blog-practice">
+        <h2><i className="pi pi-keyboard" aria-hidden="true" />{article.cta.title}</h2>
+        {article.cta.text.map((line) => <p key={line}>{richText(line)}</p>)}
+        <p><a className="btn btn-primary" href={article.cta.button.href}>{article.cta.button.label}</a></p>
+      </aside>
       {article.related && article.related.length > 0 && <nav className="blog-related" aria-labelledby="blog-related-title">
         <h2 id="blog-related-title">{text.relatedTitle ?? text.back}</h2>
         <ul>{article.related.map((link) => <li key={link.href}><a href={link.href}>{link.label}</a></li>)}</ul>
       </nav>}
-      {article.links?.map((link) => <p key={link.href}><a href={link.href}>{link.label}</a></p>)}
-      {!article.practiceBox && <p><a className="btn btn-primary" href={lang === "en" ? "/" : `/${lang}/`}>{text.practice}</a></p>}
     </article>}
   </section>;
 }

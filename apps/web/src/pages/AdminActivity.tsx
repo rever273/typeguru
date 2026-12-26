@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { currentLocale } from '../i18n';
 import { fetchAdminActivity, type AdminActivityReport } from '../api';
+import { useOutsideClose } from '../components/outside';
 
 export function AdminActivity({ onClose }: { onClose: () => void }) {
     const { t } = useTranslation();
     const [report, setReport] = useState<AdminActivityReport | null>(null);
     const [failed, setFailed] = useState(false);
     const close = useRef<HTMLButtonElement>(null);
+    const outside = useOutsideClose(onClose);
     useEffect(() => { let live = true; fetchAdminActivity().then((r) => { if (live) setReport(r); }).catch(() => { if (live) setFailed(true); }); return () => { live = false; }; }, []);
     useEffect(() => { close.current?.focus(); const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key); }, [onClose]);
     const summary = report?.summary;
@@ -18,7 +20,7 @@ export function AdminActivity({ onClose }: { onClose: () => void }) {
     const x = (index: number) => 30 + index * 420 / 29;
     const y = (ms: number) => 130 - 110 * (ms / 3600000) / maxHours;
     const card = (key: 'total' | 'guests' | 'users' | 'activeNow' | 'activeHour' | 'active1' | 'active7' | 'active30') => <div className="activity-metric" key={key}><span>{t(`activity.${key}`)}</span><strong>{(summary?.[key] ?? 0).toLocaleString(currentLocale())}</strong>{key === 'guests' && <small>{t('activityGuestsCompleted', { count: (summary!.guestsCompleted ?? 0).toLocaleString(currentLocale()) })}</small>}</div>;
-    return <div className="top-card-backdrop" onClick={onClose}><div className="card activity-dialog" role="dialog" aria-modal="true" aria-label={t('activity.title')} onClick={(e) => e.stopPropagation()}>
+    return <div className="top-card-backdrop" {...outside}><div className="card activity-dialog" role="dialog" aria-modal="true" aria-label={t('activity.title')}>
         <div className="activity-heading"><h2>{t('activity.title')}</h2><button ref={close} className="btn top-card-close" type="button" onClick={onClose} aria-label={t('activity.close')}><i className="pi pi-times" aria-hidden="true" /></button></div>
         {failed ? <p role="alert">{t('activity.error')}</p> : !report ? <p>{t('activity.loading')}</p> : <><div className="activity-grid">{(['total', 'guests', 'users'] as const).map(card)}</div><div className="activity-grid activity-grid-active">{(['activeNow', 'activeHour', 'active1', 'active7', 'active30'] as const).map(card)}</div><p>{t('activity.last')}: <strong>{summary?.lastSeen ? new Date(summary.lastSeen).toLocaleString(currentLocale()) : '—'}</strong></p>
         <h3>{t('activity.chart')}</h3>{report.daily.length === 0 ? <p>{t('activity.none')}</p> : <><p className="activity-legend small muted"><span><i className="activity-key-people" aria-hidden="true" /> {t('activity.people')} (0–{max.toLocaleString(currentLocale())})</span><span><i className="activity-key-lessons" aria-hidden="true" /> {t('activity.lessons')} (0–{maxLessons.toLocaleString(currentLocale())})</span></p>

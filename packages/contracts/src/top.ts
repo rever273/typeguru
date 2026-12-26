@@ -7,7 +7,9 @@ import { StatsSchema } from "./statistics.js";
 export const TEST_TOP_MIN_ACCURACY = 85;
 /** rows of a board in each of its orders */
 export const TOP_ROWS = 100;
-/** a place by speed or accuracy on the Practice board, and the comparison with other people, need this many completed lessons */
+/** the Practice board lists people from this many completed lessons (of the layout asked for) */
+export const TOP_MIN_LESSONS = 4;
+/** the comparison with other people needs this many completed lessons */
 export const PRACTICE_MIN_LESSONS = 10;
 /** a share of people is told only against at least this many others */
 export const STANDING_MIN_PEOPLE = 20;
@@ -29,7 +31,7 @@ const topPerson = {
 };
 
 /** the orders of the Practice board; each numbers its own first TOP_ROWS */
-export const PRACTICE_ORDERS = ["xp", "time", "speed", "accuracy"] as const;
+export const PRACTICE_ORDERS = ["xp", "time", "speed", "accuracy", "lessons"] as const;
 export type PracticeOrder = (typeof PRACTICE_ORDERS)[number];
 /** totals over all completed lessons (of the layout asked for) */
 export const PracticeRowSchema = z
@@ -40,7 +42,7 @@ export const PracticeRowSchema = z
     lessons: z.number().int(),
     wpm: z.number().nullable(),
     accuracy: z.number().nullable(),
-    /** the place in each order; absent = not among the first TOP_ROWS of that order (in `me`: no place at all, too few lessons) */
+    /** the place in each order; absent = not among the first TOP_ROWS of that order (`me` has only those `rows` lacks) */
     ranks: z.partialRecord(z.enum(PRACTICE_ORDERS), z.number().int()),
   })
   .strict();
@@ -62,8 +64,8 @@ export type TestKind = (typeof TEST_KINDS)[number];
 /** which tests count: any, small letters alone, or texts with capitals, marks or numbers */
 export const TEST_FILTERS = ["all", "plain", "extra"] as const;
 export type TestFilter = (typeof TEST_FILTERS)[number];
-/** what the board can be ordered by: the best words and the best books weighed by the number of tests of each, or one kind */
-export const TEST_SCORES = ["average", ...TEST_KINDS] as const;
+/** what the board can be ordered by: the speed (the best words and the best books weighed by the number of tests of each, or one kind), the accuracy of the best test of a kind, or the number of tests */
+export const TEST_SCORES = ["average", ...TEST_KINDS, "wordsAccuracy", "booksAccuracy", "tests"] as const;
 export type TestScore = (typeof TEST_SCORES)[number];
 export type TestOrder = `${TestScore}-${TestFilter}`;
 const TestCellSchema = z.object({ wpm: z.number(), accuracy: z.number(), /** the tests of this kind and group that count */ tests: z.number().int() }).strict().nullable();
@@ -91,9 +93,13 @@ export type Standing = z.infer<typeof StandingSchema>;
 
 /** TypeWorld builders (the second table of Top): one row per person, the blocks they placed first */
 export const BUILDERS_MIN_GAPS = 5;
+/** the orders of the Builders board; each numbers its own first TOP_ROWS */
+export const BUILDER_ORDERS = ["blocks", "time"] as const;
+export type BuilderOrder = (typeof BUILDER_ORDERS)[number];
 export const BuilderRowSchema = z
   .object({
-    rank: z.number().int(),
+    /** the place in each order; absent = not among the first TOP_ROWS of that order (`me` has only those `rows` lacks) */
+    ranks: z.partialRecord(z.enum(BUILDER_ORDERS), z.number().int()),
     seed: z.string(),
     hasAvatar: z.boolean().optional(),
     guest: z.boolean().optional(),
@@ -114,8 +120,9 @@ export const BuilderRowSchema = z
 export type BuilderRow = z.infer<typeof BuilderRowSchema>;
 export const BuildersResponseSchema = z
   .object({
+    /** everybody who is among the first TOP_ROWS of any order, in no particular order */
     rows: z.array(BuilderRowSchema),
-    /** the caller's own row with its real place, when it is not among `rows` */
+    /** the caller's own row with its real places, when `rows` lacks it or one of its places */
     me: BuilderRowSchema.nullable(),
     mySeed: z.string().nullable(),
   })

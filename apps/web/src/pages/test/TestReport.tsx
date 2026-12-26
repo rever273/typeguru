@@ -1,4 +1,5 @@
 /** The report of a finished test. */
+import { capital } from "../../components/letterCase";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { TEST_TOP_MIN_ACCURACY } from "@typeguru/contracts";
@@ -111,11 +112,11 @@ export function TestReport({ run, onNext, onDone }: { run: TestRun; onNext: (() 
           labelWidth={18}
           points={keys.map((k) => ({
             key: k.letter,
-            label: k.letter.toUpperCase(),
+            label: capital(k.letter),
             bar: k.best == null ? null : speedValue(k.best, unit),
             bar2: k.mean == null ? null : speedValue(k.mean, unit),
             line2: speedValue(r.cpm, unit),
-            tip: [k.letter.toUpperCase(), t("test.tipBest", { value: k.best == null ? "—" : fmtSpeed(k.best, unit) }), t("test.tipMean", { value: k.mean == null ? "—" : fmtSpeed(k.mean, unit) }), t("test.tipOverall", { value: fmtSpeed(r.cpm, unit) })],
+            tip: [capital(k.letter), t("test.tipBest", { value: k.best == null ? "—" : fmtSpeed(k.best, unit) }), t("test.tipMean", { value: k.mean == null ? "—" : fmtSpeed(k.mean, unit) }), t("test.tipOverall", { value: fmtSpeed(r.cpm, unit) })],
           }))}
           legend={t("test.speedLegend")}
         />
@@ -130,11 +131,11 @@ export function TestReport({ run, onNext, onDone }: { run: TestRun; onNext: (() 
           labelWidth={18}
           points={keys.map((k) => ({
             key: k.letter,
-            label: k.letter.toUpperCase(),
+            label: capital(k.letter),
             bar: k.hits,
             bar2: k.misses,
             line: k.hits + k.misses > 0 ? Math.round((k.hits / (k.hits + k.misses)) * 1000) / 10 : null,
-            tip: [k.letter.toUpperCase(), t("test.tipPresses", { value: k.hits }), t("test.tipWrong", { value: k.misses, percent: k.hits + k.misses > 0 ? Math.round((k.misses / (k.hits + k.misses)) * 1000) / 10 : 0 })],
+            tip: [capital(k.letter), t("test.tipPresses", { value: k.hits }), t("test.tipWrong", { value: k.misses, percent: k.hits + k.misses > 0 ? Math.round((k.misses / (k.hits + k.misses)) * 1000) / 10 : 0 })],
           }))}
           legend={t("test.accLegend")}
         />

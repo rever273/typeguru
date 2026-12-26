@@ -1,3 +1,4 @@
+import { capital } from '../../components/letterCase';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { WorldHomeState, WorldLetters, WorldState } from '@typeguru/contracts';
 import { collectWorldLetter, fetchWorldLetters } from '../../api';
@@ -63,7 +64,7 @@ export function useOwnLetters({ engineRef, state, home, show, fmt }: {
                 const picked = r.picked;
                 if (!picked) return;
                 setAlbumHave((prev) => ({ ...prev, [`${picked.lang}:${picked.letter}`]: picked.count }));
-                show({ key: 'world.album.picked', values: { letter: picked.letter.toUpperCase(), n: fmt(r.total) }, tone: 'info' });
+                show({ key: 'world.album.picked', values: { letter: capital(picked.letter), n: fmt(r.total) }, tone: 'info' });
             })
             .catch(() => refreshOwnLetters.current());
     };

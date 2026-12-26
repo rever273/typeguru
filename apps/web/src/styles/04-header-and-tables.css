@@ -565,6 +565,10 @@ details summary {
     background: var(--surface);
     box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
 }
+.layout-select.to-left .layout-select-list {
+    right: auto;
+    left: 0;
+}
 .layout-select-list li {
     display: flex;
     align-items: center;
@@ -910,6 +914,7 @@ main:focus {
 /* Top on a phone (TopList.tsx): one figure at a time, one line a person */
 .top-list-orders {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.25rem;
     margin: 0.5rem 0;
     padding: 0.25rem;
@@ -929,6 +934,12 @@ main:focus {
     font-weight: 600;
     white-space: nowrap;
     cursor: pointer;
+}
+/* six orders (Test) on a narrow phone: two rows of three */
+@media (max-width: 560px) {
+    .top-list-orders:has(button:nth-child(6)) button {
+        flex-basis: 30%;
+    }
 }
 .top-list-orders button[aria-pressed="true"] {
     background: var(--info-bg);
@@ -973,24 +984,6 @@ main:focus {
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     text-align: center;
-}
-/* the first three on a medal */
-.top-list-rank[class*="rank-"] {
-    display: grid;
-    place-items: center;
-    width: 1.75rem;
-    height: 1.75rem;
-    border-radius: 50%;
-    color: #1d2430;
-}
-.top-list-rank.top-list-rank-1 {
-    background: #f3c94d;
-}
-.top-list-rank.top-list-rank-2 {
-    background: #c9d4e5;
-}
-.top-list-rank.top-list-rank-3 {
-    background: #df9d66;
 }
 .top-list-face {
     position: relative;
@@ -1072,4 +1065,10 @@ main:focus {
 /* the own row from beyond the list stands apart */
 .top-list .top-list-foot {
     margin-top: 1rem;
+}
+
+/* the first three places: a digit of gold, silver or copper blocks */
+.place-blocks {
+    display: inline-block;
+    vertical-align: middle;
 }

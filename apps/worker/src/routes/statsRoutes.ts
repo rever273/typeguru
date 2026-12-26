@@ -7,7 +7,7 @@ import { keyData } from "../keyData.js";
 import { readBatch } from "../owner.js";
 import { resolveState } from "../ownerState.js";
 import { recoverReportedOpen } from "../packReport.js";
-import { dailyOf, dailyWindowStatement, latestFinishedStatement, parseSettings, practisedStatement, recordOf, settingsStatement, stateStatement } from "../store.js";
+import { englishFirst, dailyOf, dailyWindowStatement, latestFinishedStatement, parseSettings, practisedStatement, recordOf, settingsStatement, stateStatement } from "../store.js";
 import type { AppEnv, Deps } from "../types.js";
 
 /** The statistics page of an owner, for one layout and a window of days. */
@@ -32,7 +32,8 @@ export function statsRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const ref = { pick: "practised", wanted } as const;
     const { owner, results: [settings, stateRows, latest, dailyRows, used] } = await readBatch(c, (o) => [settingsStatement(s, o), stateStatement(s, o, ref, parts), latestFinishedStatement(s, o, ref), dailyWindowStatement(s, o, ref, from), practisedStatement(s, o)]);
     if (!owner) return c.json({ ...statsFrom(keyData(wanted ?? "en"), {}, { state: emptyState(), recent: [], daily: null, rebuilding: false }, input), language: wanted ?? "en", languages: [] });
-    const languages = used!.results.map((r) => r.lang as TypingLanguage);
+    // English first, as in the queries
+    const languages = used!.results.map((r) => r.lang as TypingLanguage).sort(englishFirst);
     // the same choice as the queries made: what was asked, else what is practised (English first), else English
     const language: TypingLanguage = wanted ?? languages[0] ?? "en";
     const resolved = await resolveState(s, owner, language, stateRows!.results[0], parts, now.toISOString(), deps.rebuild);

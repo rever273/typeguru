@@ -5,6 +5,7 @@ import { AVERAGE_TYPIST_WPM, onCheer, toastQueue, type Cheer } from "./cheers";
 import { fmtSpeed, useSpeedUnit } from "./KeyMeters";
 import { markHomeToast } from "./worldInvites";
 import { homeCheer } from "./WorldInvite";
+import { LetterMonuments } from "./LetterMonument";
 
 /** the home offer on screen for this long has been seen */
 const OFFER_SEEN_MS = 1500;
@@ -74,7 +75,7 @@ export function Toasts({ onNavigate }: { onNavigate: (path: string) => void }) {
         </div>
       ) : (
         <button key={c.text} type="button" tabIndex={-1} className={`toast toast-${c.kind}`} onClick={() => { drop(c); if (c.to) onNavigate(c.to); }} data-testid={`toast-${c.text}`}>
-          <i className={`pi ${c.icon} toast-icon`} aria-hidden="true" />
+          {c.letters ? <LetterMonuments letters={c.letters.slice(0, 3)} size={64} /> : <i className={`pi ${c.icon} toast-icon`} aria-hidden="true" />}
           <span>
             <strong>{t(`cheers.${c.text}.title`, values(c.values))}</strong>
             <span className="toast-text">{t(`cheers.${c.text}.text`, values(c.values))}</span>

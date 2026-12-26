@@ -77,6 +77,8 @@ interface HandProps {
     position?: number;
     side: 'l' | 'r';
     active: Finger[];
+    /** one colour for the finger to use in place of its zone's own (a keyboard coloured by progress has no zones) */
+    color?: string;
 }
 /** each look is a drawing of its own: a click puts in a new one with new ids, so nothing of the old one's colours or motion is left over */
 export function Hand(props: HandProps) {
@@ -84,7 +86,7 @@ export function Hand(props: HandProps) {
     return <DrawnHand key={skin} skin={skin} {...props} />;
 }
 
-function DrawnHand({ side, active, position = 0, skin }: HandProps & { skin: HandSkin }) {
+function DrawnHand({ side, active, position = 0, color, skin }: HandProps & { skin: HandSkin }) {
     const mirror = side === 'l' ? undefined : `translate(${HAND_W} 0) scale(-1 1)`;
     const uid = useId();
     const clipId = `${uid}-hand-clip`;
@@ -132,7 +134,7 @@ function DrawnHand({ side, active, position = 0, skin }: HandProps & { skin: Han
     if (skin === 'voxel')
         return (
             <g ref={hand} transform={mirror} data-skin={skin} {...click}>
-                <VoxelHand colors={[...fingers, 'th' as Finger].map((finger) => (active.includes(finger) ? FINGER_COLORS[finger] : undefined))} />
+                <VoxelHand colors={[...fingers, 'th' as Finger].map((finger) => (active.includes(finger) ? color ?? FINGER_COLORS[finger] : undefined))} />
             </g>
         );
     return (
@@ -164,10 +166,10 @@ function DrawnHand({ side, active, position = 0, skin }: HandProps & { skin: Han
                 )}
                 {highlighted.map(({ finger, fade: [x1, y1, x2, y2] }) => (
                     <linearGradient key={finger} id={`${uid}-${finger}`} gradientUnits="userSpaceOnUse" x1={x1} y1={y1} x2={x2} y2={y2}>
-                        <stop offset="0%" stopColor={FINGER_COLORS[finger]} stopOpacity={0.68} />
-                        <stop offset="40%" stopColor={FINGER_COLORS[finger]} stopOpacity={0.62} />
-                        <stop offset="76%" stopColor={FINGER_COLORS[finger]} stopOpacity={0.22} />
-                        <stop offset="100%" stopColor={FINGER_COLORS[finger]} stopOpacity={0} />
+                        <stop offset="0%" stopColor={color ?? FINGER_COLORS[finger]} stopOpacity={0.68} />
+                        <stop offset="40%" stopColor={color ?? FINGER_COLORS[finger]} stopOpacity={0.62} />
+                        <stop offset="76%" stopColor={color ?? FINGER_COLORS[finger]} stopOpacity={0.22} />
+                        <stop offset="100%" stopColor={color ?? FINGER_COLORS[finger]} stopOpacity={0} />
                     </linearGradient>
                 ))}
             </defs>

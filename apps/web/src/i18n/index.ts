@@ -2,7 +2,7 @@ import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import en from "virtual:typeguru-locale/en";
 import { chatSurvey } from "./locales/chatSurvey";
-import { pathLanguage } from "../seo/site";
+import { HTML_LANG, LANGUAGE_PREFIXES, pathLanguage } from "../seo/site";
 
 /**
  * The interface language. English is the default (the browser's language is not guessed); the choice is kept in this browser, and the
@@ -15,6 +15,9 @@ export const LANGUAGES = [
   { code: "ru", name: "Русский", flag: "RU", locale: "ru-RU" },
   { code: "zh", name: "中文", flag: "CN", locale: "zh-CN" },
   { code: "es", name: "Español", flag: "ES", locale: "es-ES" },
+  { code: "de", name: "Deutsch", flag: "DE", locale: "de-DE" },
+  { code: "fr", name: "Français", flag: "FR", locale: "fr-FR" },
+  { code: "pt", name: "Português", flag: "BR", locale: "pt-BR" },
 ] as const;
 type Language = (typeof LANGUAGES)[number]["code"];
 
@@ -23,12 +26,16 @@ const LOADERS: Record<Exclude<Language, "en">, () => Promise<{ default: object }
   ru: () => import("virtual:typeguru-locale/ru"),
   zh: () => import("virtual:typeguru-locale/zh"),
   es: () => import("virtual:typeguru-locale/es"),
+  de: () => import("virtual:typeguru-locale/de"),
+  fr: () => import("virtual:typeguru-locale/fr"),
+  pt: () => import("virtual:typeguru-locale/pt"),
   hi: () => import("virtual:typeguru-locale/hi"),
 };
 
 const STORAGE_KEY = "tg_lang";
+const BLOG = new RegExp(`^/(${LANGUAGE_PREFIXES})/blog(?:/|$)`);
 const readLanguage = (): Language => {
-  const named = typeof window === "undefined" ? null : pathLanguage(window.location.pathname) ?? (/^\/(ru|es|zh|hi)\/blog(?:\/|$)/.exec(window.location.pathname)?.[1] as Language | undefined) ?? (window.location.pathname.startsWith("/blog") ? "en" : null);
+  const named = typeof window === "undefined" ? null : pathLanguage(window.location.pathname) ?? (BLOG.exec(window.location.pathname)?.[1] as Language | undefined) ?? (window.location.pathname.startsWith("/blog") ? "en" : null);
   if (named) return named;
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
@@ -41,7 +48,7 @@ const readLanguage = (): Language => {
 /** the page itself follows the language: `lang` (it also picks the right CJK glyphs), the tab title and the description */
 const applyToDocument = (language: string) => {
   if (typeof document === "undefined") return;
-  document.documentElement.lang = language === "zh" ? "zh-CN" : language;
+  document.documentElement.lang = HTML_LANG[language as Language] ?? language;
   document.title = i18n.t("meta.title");
   document.querySelector('meta[name="description"]')?.setAttribute("content", i18n.t("meta.description"));
 };

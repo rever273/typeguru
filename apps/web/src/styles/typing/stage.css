@@ -1,18 +1,54 @@
 /* The place of the lesson: the daily goal, loading, pause, the short message over the text and the handle of focus mode. */
 .typing-daily-goal {
     display: inline-flex;
-    flex-direction: column;
-    gap: 0.2rem;
-    margin-top: 0.2rem;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.2rem 0.7rem;
+    font-variant-numeric: tabular-nums;
 }
-.typing-daily-goal-track {
-    height: 2px;
-    background: var(--border);
+/* the goal of the day: places of one size, empty ones as grey shadows of a block */
+.goal-blocks {
+    display: flex;
+    gap: 2px;
+    height: 16px;
 }
-.typing-daily-goal-track > span {
-    display: block;
-    height: 100%;
-    background: var(--accent);
+.goal-place {
+    position: relative;
+    flex: none;
+    width: 14px;
+    height: 16px;
+}
+.goal-place::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: url('/blocks/marble.webp') center / 16px no-repeat;
+    filter: grayscale(1);
+    opacity: 0.17;
+}
+.goal-place:has(img)::before {
+    display: none;
+}
+.goal-place img {
+    position: absolute;
+    top: 0;
+    left: -1px;
+    width: 16px;
+    height: 16px;
+}
+.goal-blocks.done {
+    filter: drop-shadow(0 0 4px rgb(255 205 80 / 75%));
+}
+@media (prefers-reduced-motion: no-preference) {
+    .goal-place .new {
+        animation: goal-block-lands 420ms cubic-bezier(0.4, 0, 0.7, 1);
+    }
+}
+@keyframes goal-block-lands {
+    from {
+        opacity: 0;
+        transform: translateY(-16px);
+    }
 }
 .typing-stage {
     position: relative;

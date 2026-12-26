@@ -4,7 +4,7 @@
     width: min(28rem, calc(100% - 2rem));
     padding: 0;
     text-align: center;
-    overflow: hidden;
+    overflow: hidden auto;
     border-color: color-mix(in srgb, var(--text-icon) 35%, var(--border));
 }
 .world-invite .keys-report-x {
@@ -131,6 +131,32 @@
     border-color: transparent;
     background: transparent;
     color: var(--muted);
+}
+/* a low screen (phones, also turned sideways): the picture is smaller and the list goes, so the buttons are in reach without scrolling */
+@media (max-height: 700px) {
+    .world-invite-hero {
+        height: 5rem;
+    }
+    .world-invite-main {
+        font-size: 2.4rem;
+    }
+    .world-invite-side {
+        font-size: 1.5rem;
+    }
+    .world-invite-points {
+        display: none;
+    }
+}
+@media (max-height: 420px) {
+    .world-invite-hero {
+        height: 2.6rem;
+    }
+    .world-invite-hero > span {
+        display: none;
+    }
+    .world-invite-actions {
+        grid-template-columns: 1fr 1fr;
+    }
 }
 
 /* the name of a block in its own colour: hue and strength are the block's, the lightness is what the theme can show (contrast 4.5 and more on

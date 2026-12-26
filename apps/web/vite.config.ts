@@ -9,7 +9,11 @@ import es from "./src/i18n/locales/es.ts";
 import ru from "./src/i18n/locales/ru.ts";
 import zh from "./src/i18n/locales/zh.ts";
 import hi from "./src/i18n/locales/hi.ts";
-import { HOME_PATHS, homePage, PERSONAL_PAGES, personalPage, pagesWith, plainPage, type SiteLanguage } from "./src/seo/site.ts";
+import de from "./src/i18n/locales/de.ts";
+import fr from "./src/i18n/locales/fr.ts";
+import pt from "./src/i18n/locales/pt.ts";
+import { TYPING_PROFILES } from "../../packages/contracts/src/typingProfiles.ts";
+import { HOME_PATHS, homePage, HTML_LANG, PERSONAL_PAGES, personalPage, pagesWith, plainPage, type SiteLanguage } from "./src/seo/site.ts";
 import { SearchPageInfo } from "./src/components/SearchPageInfo.tsx";
 import { PracticeLoading } from "./src/components/PracticeLoading.tsx";
 import devConfig, { spaRoutes } from "./vite.dev.config.ts";
@@ -89,14 +93,15 @@ const searchPages = (): Plugin => ({
     const template = readFileSync(path.join(out, "index.html"), "utf8");
     const site = await readSite();
     const own = (lang: SiteLanguage) => site?.siteTexts[lang] ?? NEUTRAL_TEXTS;
-    const texts = { en: withSiteTexts(en, own("en")), ru: withSiteTexts(ru, own("ru")), es: withSiteTexts(es, own("es")), zh: withSiteTexts(zh, own("zh")), hi: withSiteTexts(hi, own("hi")) };
+    const texts = { en: withSiteTexts(en, own("en")), ru: withSiteTexts(ru, own("ru")), es: withSiteTexts(es, own("es")), zh: withSiteTexts(zh, own("zh")), hi: withSiteTexts(hi, own("hi")), de: withSiteTexts(de, own("de")), fr: withSiteTexts(fr, own("fr")), pt: withSiteTexts(pt, own("pt")) };
     for (const lang of Object.keys(HOME_PATHS) as SiteLanguage[]) {
       const dir = path.join(out, HOME_PATHS[lang]);
       mkdirSync(dir, { recursive: true });
-      const layout = lang === "ru" ? "ru" : "en";
+      // the lesson a new visitor gets there: in the language of the page where we have it (Practice.tsx, offerPageLanguage)
+      const typing = lang in TYPING_PROFILES ? (lang as keyof typeof TYPING_PROFILES) : "en";
       // a visitor from a search starts at the first lesson, which has no bar
-      const practice = renderToStaticMarkup(createElement(PracticeLoading, { labels: texts[lang], keyCount: layout === "ru" ? 32 : 26, bar: false, intro: true }));
-      writeFileSync(path.join(dir, "index.html"), homePage(template, lang, texts[lang], practice, hasBlog).replace("</head>", `${preload(...localeFile(lang))}</head>`));
+      const practice = renderToStaticMarkup(createElement(PracticeLoading, { labels: texts[lang], keyCount: TYPING_PROFILES[typing].alphabet.length, bar: false, intro: true }));
+      writeFileSync(path.join(dir, "index.html"), homePage(template, lang, texts[lang], practice, hasBlog && (blog[lang] ? lang : "en")).replace("</head>", `${preload(...localeFile(lang))}</head>`));
     }
     // privacy.html is served at /privacy
     for (const page of pagesWith(site?.pageTexts ?? {})) {
@@ -130,7 +135,7 @@ const searchPages = (): Plugin => ({
         const body = renderToStaticMarkup(createElement(Blog, { lang, slug, content: blog }));
         let page = plainPage(template, address, title, description);
         if (image) page = page.replace(/<meta property="og:image" content="[^"]*" \/>/, `<meta property="og:image" content="${image}" />`).replace(/<meta name="twitter:image" content="[^"]*" \/>/, `<meta name="twitter:image" content="${image}" />`);
-        const html = page.replace(/<html lang="[^"]*">/, `<html lang="${lang === "zh" ? "zh-CN" : lang}">`).replace("</head>", `${alternates}${schema}${preload("src/pages/Blog.tsx", `virtual:typeguru-blog/${lang}`, ...localeFile(lang))}</head>`).replace('<div id="root"></div>', `<div id="root"><main class="shell">${body}</main></div>`);
+        const html = page.replace(/<html lang="[^"]*">/, `<html lang="${HTML_LANG[lang]}">`).replace("</head>", `${alternates}${schema}${preload("src/pages/Blog.tsx", `virtual:typeguru-blog/${lang}`, ...localeFile(lang))}</head>`).replace('<div id="root"></div>', `<div id="root"><main class="shell">${body}</main></div>`);
         const dir = path.join(out, address);
         mkdirSync(dir, { recursive: true });
         writeFileSync(path.join(dir, "index.html"), html);

@@ -145,7 +145,8 @@ describe("texts of the Test mode (D236, D245)", () => {
     const board = (await raw(app, "GET", "/api/v1/top/test", { jar })).body;
     expect(board.rows).toHaveLength(1);
     expect(board.rows[0].tests.books.extra.wpm).toBe(done.wpm);
-    expect(board.rows[0].ranks).toEqual({ "books-all": 1, "books-extra": 1, "average-all": 1, "average-extra": 1 });
+    expect(board.rows[0].ranks).toMatchObject({ "books-all": 1, "books-extra": 1, "average-all": 1, "average-extra": 1 });
+    expect(Object.keys(board.rows[0].ranks).filter((o) => /plain/.test(o))).toEqual([]);
   });
 
   it("gives words alone when the site has no books, and takes no passage then", async () => {

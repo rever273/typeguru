@@ -39,6 +39,7 @@ describe("account avatar", () => {
     const seed = me.user.avatarSeed as string;
     const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
     expect((await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: typed(clock, plan, 200) })).status).toBe(200);
+    await env.DB.prepare("UPDATE leaderboard_practice SET lessons = 4 WHERE lessons < 4").run();
     expect((await raw(app, "GET", "/api/v1/top/practice")).body.rows[0].hasAvatar).toBe(false);
     expect((await raw(app, "PUT", "/api/v1/profile/avatar", { body: { image: JPEG } })).status).toBe(401);
     expect((await raw(app, "PUT", "/api/v1/profile/avatar", { jar, body: { image: "data:image/svg+xml;base64,PHN2Zz4=" } })).status).toBe(400);
@@ -46,6 +47,7 @@ describe("account avatar", () => {
     expect((await raw(app, "PUT", "/api/v1/profile/avatar", { jar, body: { image: JPEG } })).status).toBe(200);
     expect((await raw(app, "GET", "/api/v1/me", { jar })).body.user.hasAvatar).toBe(true);
     expect((await raw(app, "POST", "/api/v1/avatars/lookup", { body: { seeds: [seed] } })).body.seeds).toEqual([seed]);
+    await env.DB.prepare("UPDATE leaderboard_practice SET lessons = 4 WHERE lessons < 4").run();
     expect((await raw(app, "GET", "/api/v1/top/practice")).body.rows[0].hasAvatar).toBe(true);
     const photo = await raw(app, "GET", `/api/v1/avatars/${seed}`);
     expect(photo.status).toBe(200);
@@ -62,6 +64,7 @@ describe("account avatar", () => {
     const gone = await raw(app, "GET", `/api/v1/avatars/${seed}`);
     expect(gone.status).toBe(404);
     expect(gone.res.headers.get("cache-control")).toBe("no-store");
+    await env.DB.prepare("UPDATE leaderboard_practice SET lessons = 4 WHERE lessons < 4").run();
     expect((await raw(app, "GET", "/api/v1/top/practice")).body.rows[0].hasAvatar).toBe(false);
     expect((await env.DB.prepare("SELECT avatar_mode FROM user_profile WHERE avatar_seed = ?1").bind(seed).first<{ avatar_mode: string }>())?.avatar_mode).toBe("default");
   });

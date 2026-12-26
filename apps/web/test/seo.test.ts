@@ -69,8 +69,8 @@ describe("search pages", () => {
 
   it.skipIf(!hasBlog || !hasSitemap)("gives each translated guide a linked, canonical address in the sitemap", () => {
     const sitemap = readFileSync(sitemapFile, "utf8");
-    for (const lang of languages) {
-      const html = homePage(template, lang, resources[lang].translation, "", true);
+    for (const lang of languages.filter((l) => blogContent![l])) {
+      const html = homePage(template, lang, resources[lang].translation, "", lang);
       expect(html).toContain(`href="${blogPath(lang)}"`);
       for (const slug of ["", ...blogContent![lang]!.articles.map((article) => article.slug)]) {
         const address = blogPath(lang, slug);

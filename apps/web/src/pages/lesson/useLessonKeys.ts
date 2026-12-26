@@ -8,7 +8,7 @@ import { trackPracticeFunnel } from '../../analytics';
 import type { TypingKeysStartResponse } from '../../api';
 import { clearDeadKeyInput, focusDeadKeyInput, isTouchDevice, setTouchHandler, typingInputTime, type TypingInputTime } from '../../components/touchTyping';
 import { noticeKeyboard } from '../../components/phone';
-import { isMark, keyFor, typedWithModifier } from '../../components/TypingKeyboard';
+import { isAccentOf, isMark, keyFor, readKeyboardLayout, resolveLayout, takesDeadKey, typedWithModifier } from '../../components/TypingKeyboard';
 import { isPressable } from '../../components/hotkeys';
 import { hotkeyAction } from '../../hotkeys';
 import { isLayoutSwitching, markTypingStarted } from '../../typingLanguageDefault';
@@ -25,12 +25,15 @@ let walking = false;
 const stopWalking = () => {
     walking = false;
 };
+/** a window over the lesson; the window that holds the lesson itself (over TypeWorld) is not one */
+const windowOverLesson = (): boolean =>
+    [...document.querySelectorAll('dialog[open], [aria-modal="true"]')].some((box) => !box.querySelector('.typing-game'));
 /**
  * Enter chosen as a shortcut still ends a pause, presses the button a person has moved to with Tab and answers an open window. A button that
  * only kept the focus after a click of the mouse does not count (nor does :focus-visible, true after any key): the shortcut would seem dead.
  */
 const enterIsTaken = (ev: KeyboardEvent, paused: boolean): boolean =>
-    ev.key === 'Enter' && (paused || (walking && isPressable(ev.target)) || document.querySelector('dialog[open], [aria-modal="true"]') !== null);
+    ev.key === 'Enter' && (paused || (walking && isPressable(ev.target)) || windowOverLesson());
 
 /** a letter of another alphabet is not an error, only a reminder to switch the keyboard layout */
 const isForeignLetter = (key: string, lang: TypingLanguage): boolean => /\p{L}/u.test(key) && !TYPING_PROFILES[lang].script.test(key);
@@ -79,6 +82,7 @@ export function useLessonKeys({
     onToggleKeyboard,
     onRestart,
     onNewText,
+    onLeave,
 }: {
     plan: TypingKeysStartResponse;
     lang: TypingLanguage;
@@ -96,6 +100,8 @@ export function useLessonKeys({
     onToggleKeyboard: () => void;
     onRestart?: () => void;
     onNewText?: () => void;
+    /** the lesson over TypeWorld: its window is closed */
+    onLeave?: () => void;
 }): void {
     const { pausedRef, setPaused, reportOpenRef, togglePause, resume, closeReport } = pause;
     const funnelStarted = useRef(false);
@@ -105,6 +111,8 @@ export function useLessonKeys({
     // the shortcut callbacks change on every render of the parent: read through refs, so the key listener is not set up again each time
     const restartRef = useRef(onRestart);
     const newTextRef = useRef(onNewText);
+    const leaveRef = useRef(onLeave);
+    leaveRef.current = onLeave;
     const toggleKeyboardRef = useRef(onToggleKeyboard);
     restartRef.current = onRestart;
     newTextRef.current = onNewText;
@@ -112,6 +120,18 @@ export function useLessonKeys({
     useEffect(() => {
         const onKey = (ev: KeyboardEvent) => {
             if (ev.key === 'Tab') walking = true;
+            // over TypeWorld the key that opened the lesson closes it: before the first letter or in a pause. While typing it is a letter like any
+            // other (also when the text begins with it, in whichever case it comes: that is a wrong Shift, not a wish to leave). Esc stays the pause, as on the practice page
+            if (leaveRef.current && !ev.repeat && !finishing.current && hotkeyAction('world', ev) === 'practice') {
+                const { pos, errors } = engine.current;
+                const begun = pos > 0 || errors > 0;
+                if (pausedRef.current || (!begun && ev.key.toLowerCase() !== text[pos]?.toLowerCase())) {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    leaveRef.current();
+                    return;
+                }
+            }
             // the shortcuts of the practice (hotkeys.ts); Esc is below, since it also closes the report and leaves the typing mode
             const action = hotkeyAction('practice', ev);
             if (action && ev.key !== 'Escape' && !enterIsTaken(ev, pausedRef.current)) {
@@ -157,7 +177,7 @@ export function useLessonKeys({
                 return;
             } // a wrong key is never accepted: nothing to delete
             // an accent, or a mark that some layouts compose (^, ~, ` and the quotes)
-            if (ev.key === 'Dead' && (Object.keys(TYPING_PROFILES[lang].aliases).length || (expected && isMark(expected)))) {
+            if (ev.key === 'Dead' && takesDeadKey(expected, lang)) {
                 focusDeadKeyInput();
                 return;
             }
@@ -169,6 +189,8 @@ export function useLessonKeys({
             stopWalking();
             type(ev.key, typingInputTime(ev.timeStamp), ev.shiftKey);
         };
+        /** the letter just typed in place of one the board does not have */
+        let afterStandIn: string | null = null;
         // one typed character, from a key or from the on-screen keyboard of a phone
         const type = (char: string, time: TypingInputTime, shift = false) => {
             leaving.onAnyKey();
@@ -187,6 +209,17 @@ export function useLessonKeys({
             if (pausedRef.current) return;
             const typed = char.normalize('NFC');
             const expected = text[engine.current.pos];
+            // a phone may send the accent first and the whole letter after it
+            if (isAccentOf(typed, expected)) return;
+            // the Swiss write ss for ß: its first s types the letter, the second one belongs to it too (before another s, as in Großstadt, the third)
+            if (afterStandIn && typed.toLowerCase() === afterStandIn) {
+                if (expected?.toLowerCase() !== afterStandIn) {
+                    afterStandIn = null;
+                    return;
+                }
+            } else afterStandIn = null;
+            const standIn = expected ? resolveLayout(lang, readKeyboardLayout(lang)).layout.standIn?.[expected] : undefined;
+            if (standIn && typed.toLowerCase() === standIn) afterStandIn = standIn;
             // a mark the drawn layout has no key for (№ on the phonetic Russian one): any other mark passes, so the lesson never stops at it
             press(expected && isMark(expected) && isMark(typed) && !keyFor(expected, lang) ? expected : typed, time, shift);
         };

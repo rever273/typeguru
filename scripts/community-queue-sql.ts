@@ -3,9 +3,8 @@
 //   npx tsx scripts/community-queue-sql.ts > migrations/0062_community_queue.sql
 // 0062 is on production since 2026-12-22: never write it again. A later change of a place or a design is a migration of its own (0063 moved the
 // galleon, so this script prints another file now).
-import { MONUMENTS } from "../packages/core/src/community/index.js";
 import { COMMUNITY_BLUEPRINTS, COMMUNITY_HOME, communityIslandRuns } from "../packages/core/src/communityIdeas.js";
-import { all, placeConditions, sagradaConditions } from "./community-guards.js";
+import { all, placeConditions, sagradaConditions, SIXTH_ZONE } from "./community-guards.js";
 
 /** island blocks of this migration get ids from -21000 down (0058 used -20001 to -20418) */
 const FIRST_ID = -21000;
@@ -112,13 +111,10 @@ WHERE id = 1;
 -- would not protect it. The islands stay locked until the new Worker's cron (every minute) starts the next one.
 `);
 
-const sagrada = MONUMENTS.find((m) => m.slug === "sagrada_familia");
-if (sagrada) {
-  const { x0, z0, x1, z1 } = sagrada.zone;
-  out.push(`-- the sixth monument: not reserved yet, so the world trigger closes its whole rectangle
+const { x0, z0, x1, z1 } = SIXTH_ZONE;
+out.push(`-- the sixth monument: not reserved yet, so the world trigger closes its whole rectangle
 INSERT OR IGNORE INTO community_builds(slug, ord, x0, z0, x1, z1)
 SELECT 'sagrada_familia', 6, ${x0}, ${z0}, ${x1}, ${z1} WHERE ${all(sagradaConditions())};
 `);
-}
 
 process.stdout.write(out.join("\n"));

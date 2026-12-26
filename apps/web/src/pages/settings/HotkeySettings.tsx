@@ -19,6 +19,7 @@ const LOOKS: Record<HotkeyScope, Record<string, [icon: string, tone: string]>> =
         build: ['pi-hammer', 'green'],
         destroy: ['pi-pickaxe', 'red'],
         undo: ['pi-undo', 'gold'],
+        practice: ['pi-keyboard', 'blue'],
         cancel: ['pi-times', 'orange'],
         left: ['pi-arrow-left', 'blue'],
         right: ['pi-arrow-right', 'blue'],

@@ -8,6 +8,11 @@ export const TYPING_KEYS_RULES_VERSION = "typeguru-keys-v11";
  * and of the whole keyboard over the latest presses, as keys-guided-v9 did with a key's speed. Lessons keep the version they were made by.
  */
 export const TYPING_KEYS_STATE_RULES_VERSION = "typeguru-keys-v11/top-v2";
+/**
+ * The version a language's states carry. Spanish has one of its own (D267): the rebuild for v11 lost the figures of ñ, as the stored facts were
+ * read without it, so those states alone are made once more. The next change of TYPING_KEYS_STATE_RULES_VERSION takes this back.
+ */
+export const stateRulesVersion = (lang: string): string => (lang === "es" ? `${TYPING_KEYS_STATE_RULES_VERSION}/letters-2` : TYPING_KEYS_STATE_RULES_VERSION);
 /** typing-keys-xp-v2 (TG_006): per word of the text +3 without a wrong key, +1 with one, -1 with two or more; a lesson never pays less than 0. v1 rows stay in the ledger */
 export const TYPING_KEYS_XP_VERSION = "typing-keys-xp-v2";
 export const TYPING_KEYS_XP_VERSION_V1 = "typing-keys-xp-v1";

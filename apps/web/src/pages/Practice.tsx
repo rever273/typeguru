@@ -4,7 +4,6 @@ import * as api from '../api';
 import { errorNote, note, type Note } from '../i18n/errors';
 import type { TypingKeysStartResponse } from '../api';
 import { LocalResultView, UnsavedNotice } from '../components/UnsavedNotice';
-import { flushPending } from '../queue/queueRuntime';
 import { makeOfflinePlan } from '../offline/offlinePlan';
 import type { LocalSummary } from '../queue/resultQueue';
 import { KeysGame, type LocalMode } from './KeyBuilder';
@@ -12,6 +11,8 @@ import { KeysResultView, readShowStats, saveShowStats, type KeysReport } from '.
 import { pathLanguage } from '../seo/site';
 import { TouchInput } from '../components/touchTyping';
 import { readLastReport, saveLastReport } from '../components/lastReport';
+import { keyHeatOf, useKeyboardHeat } from '../components/keyboardHeat';
+import { useOutsideClose } from '../components/outside';
 import { RecommendationDialog } from '../components/TrainingDialog';
 import { TYPING_PROFILES, type TrainingRecommendation } from '@typeguru/contracts';
 import { firstLessonDone, PracticeLoading } from '../components/PracticeLoading';
@@ -22,11 +23,12 @@ import { inviteAfterLesson } from '../components/WorldInvite';
 import { WorldGoalStrip, usePracticeGoal } from '../components/WorldGoalStrip';
 import { goalViewer } from '../components/worldGoal';
 import { CommunityStrip } from '../components/CommunityStrip';
-import { followInterfaceLanguage, hasStartedTyping, setLayoutSwitching } from '../typingLanguageDefault';
+import { followInterfaceLanguage, typingLanguageOf, hasStartedTyping, setLayoutSwitching } from '../typingLanguageDefault';
 import i18n from '../i18n';
 import { shouldWarnGuest } from './practice/guestRisk';
 import { SignInReminder, type GuestRisk } from './practice/SignInReminder';
 import { usePracticeFrame } from './practice/usePracticeFrame';
+import { lessonOnItsWay, requestLesson } from './practice/requestLesson';
 
 type Screen =
     | { kind: 'overview' }
@@ -37,34 +39,23 @@ type Screen =
 /** the server cannot be reached (or is failing): the honest message offers practice that does not need it */
 const serverDown = (e: unknown): boolean => e instanceof api.ApiRequestError && (e.status === 0 || e.status >= 500);
 
-/** the visit began on the Russian home page (what a Russian search result opens) */
-const arrivedInRussian = typeof window !== 'undefined' && pathLanguage(window.location.pathname) === 'ru';
+/** the typing language of the home page the visit began on (/ru/, /de/: what a search result opens); null on the English one */
+const arrivedIn = typeof window === 'undefined' ? null : typingLanguageOf(pathLanguage(window.location.pathname));
 
-/** somebody the server does not know yet starts on the Russian layout there; anybody it knows keeps their own */
-async function offerRussianLayout(): Promise<void> {
-    if (!arrivedInRussian) return;
+/** somebody the server does not know yet starts in that language there; anybody it knows keeps their own */
+async function offerPageLanguage(): Promise<void> {
+    if (!arrivedIn) return;
     const me = await api.fetchMe();
-    if (me.guest && !me.ownerTag) await api.saveSettings({ typingLanguage: 'ru', typingLanguageAuto: true });
+    if (me.guest && !me.ownerTag) await api.saveSettings({ typingLanguage: arrivedIn, typingLanguageAuto: true });
 }
 
-/** a start already on its way: Enter pressed again meanwhile joins it instead of starting (and interrupting) another lesson */
-let starting: Promise<TypingKeysStartResponse> | null = null;
 function startLesson(
     setScreen: (s: Screen) => void,
     setError: (e: Note | null) => void,
     setDown: (d: boolean) => void,
     checkInitialLayout: boolean,
 ): Promise<boolean> {
-    starting ??= (async () => {
-        try {
-            await flushPending().catch(() => undefined);
-            if (checkInitialLayout) await offerRussianLayout().catch(() => undefined);
-            return await api.startTypingKeys();
-        } finally {
-            starting = null;
-        }
-    })();
-    return starting
+    return requestLesson(checkInitialLayout ? offerPageLanguage : undefined)
         .then((plan) => {
             setScreen({ kind: 'keys', plan });
             setError(null);
@@ -85,8 +76,11 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
     const [error, setError] = useState<Note | null>(null);
     const { t } = useTranslation();
     const gameFrame = usePracticeFrame(screen, error);
-    const loadingLayout = lastKeys()?.lang ?? (arrivedInRussian ? 'ru' : 'en');
+    const loadingLayout = lastKeys()?.lang ?? arrivedIn ?? 'en';
     const keyboardView = readKeyboardView();
+    const heatOn = useKeyboardHeat();
+    // the keyboard of the loading page as the lesson will draw it, so its colours do not blink between two lessons
+    const loadingHeat = () => { const last = lastKeys(); return last && keyHeatOf(last, loadingLayout); };
     // the last start failed because the server could not be reached: "Practise offline" is offered
     const [down, setDown] = useState(false);
     /** Ctrl+Left: the lesson starts again (the game is mounted anew with the same plan); counted per lesson, so the next one starts fresh */
@@ -108,6 +102,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
     const [highlightReport, setHighlightReport] = useState(false);
     const [autoReport, setAutoReport] = useState(false);
     const [failedReport, setFailedReport] = useState(false);
+    const outside = useOutsideClose(() => setFailedReport(false));
     // the server says "remind" once, after a guest's 5th and 10th lesson; the notice stays until it is answered
     const [remind, setRemind] = useState<5 | 10 | null>(null);
     // a one-time hint to bookmark the site, after a few lessons; the sign-in reminders above come first
@@ -156,12 +151,12 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
         let serial = Promise.resolve();
         let pending = 0;
         const update = (code: string) => {
-            if (hasStartedTyping() || !['en', 'ru', 'es'].includes(code)) return;
+            if (hasStartedTyping() || !typingLanguageOf(code)) return;
             pending++;
             setLayoutSwitching(true);
             setSyncingLayout(true);
             serial = serial.then(async () => {
-                if (starting) await starting.catch(() => undefined);
+                await lessonOnItsWay()?.catch(() => undefined);
                 if (!cancelled && await followInterfaceLanguage(code) && !cancelled && !(await start(false))) setScreen({ kind: 'overview' });
             }).catch((e: unknown) => {
                 if (!cancelled) { setError(errorNote(e)); setDown(serverDown(e)); setScreen({ kind: 'overview' }); }
@@ -240,7 +235,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
             {screen.kind === 'overview' && (
                 <>
                     {failedReport && lastReport && (
-                        <div className="keys-report-backdrop" role="dialog" aria-modal="true" aria-label={t('practice.reportLabel')}>
+                        <div className="keys-report-backdrop" {...outside} role="dialog" aria-modal="true" aria-label={t('practice.reportLabel')}>
                             <KeysResultView
                                 {...lastReport}
                                 onNext={null}
@@ -268,7 +263,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                         bar={(lastKeys()?.lessonNumber ?? 1) > 1}
                         nextLetter={!lastKeys()?.keys.every((k) => k.included)}
                         intro={(lastKeys()?.lessonNumber ?? 1) <= 1 && !firstLessonDone() && lastReport === null}
-                        keyboard={keyboardView !== 'none' ? <TypingKeyboard next={null} lang={loadingLayout} geometry={keyboardView} /> : null}
+                        keyboard={keyboardView !== 'none' ? <TypingKeyboard next={null} lang={loadingLayout} geometry={keyboardView} heat={heatOn ? loadingHeat() : null} heatSwitch={loadingHeat() !== null} /> : null}
                         labels={{
                             practice: { preparing: t('practice.preparing') },
                             game: {
@@ -325,7 +320,9 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                                 report = { ...report, result };
                                 setLastReport(report);
                                 saveLastReport(report);
-                                void inviteAfterLesson(result.highlights?.charsTotal, worldGoal.refresh());
+                                // D265: the first lesson has its own report, so the invitation waits for the next one
+                                const goalState = worldGoal.refresh();
+                                if (result.lessonNumber !== 1) void inviteAfterLesson(result.highlights?.charsTotal, goalState);
                                 if (result.lessonNumber === 1 && !showStatsRef.current) setHighlightReport(true);
                                 // the plain warning about losing a guest's progress takes the place of the softer 5th/10th-lesson reminder
                                 if (guest.current && shouldWarnGuest(result.lessonNumber)) {

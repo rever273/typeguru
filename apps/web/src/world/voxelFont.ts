@@ -2,6 +2,8 @@
  * TG_014: a voxel font for the letter album and the letters around a home. Capital letters on a 5 by 7 grid (rows from the top), digits on
  * 3 by 5. Cyrillic letters that look like Latin ones share their drawing.
  */
+import { capital } from "../components/letterCase";
+
 const rows = (s: string): string[] => s.trim().split(/\s+/);
 
 const LATIN: Record<string, string> = {
@@ -31,6 +33,19 @@ const LATIN: Record<string, string> = {
   X: "#...# #...# .#.#. ..#.. .#.#. #...# #...#",
   Y: "#...# #...# .#.#. ..#.. ..#.. ..#.. ..#..",
   Z: "##### ....# ...#. ..#.. .#... #.... #####",
+};
+
+/** letters of Spanish, German, French and Portuguese, in the same 5 by 7 */
+const ACCENTED: Record<string, string> = {
+  Ñ: ".##.# #.##. #...# ##..# #.#.# #..## #...#",
+  Ä: ".#.#. ..... .###. #...# ##### #...# #...#",
+  Ö: ".#.#. ..... .###. #...# #...# #...# .###.",
+  Ü: ".#.#. ..... #...# #...# #...# #...# .###.",
+  ß: ".##.. #..#. #..#. #.##. #...# #...# #.##.",
+  É: "...#. ..#.. ##### #.... ####. #.... #####",
+  È: ".#... ..#.. ##### #.... ####. #.... #####",
+  À: ".#... ..#.. .###. #...# ##### #...# #...#",
+  Ç: ".###. #...# #.... #...# .###. ..#.. .##..",
 };
 
 const CYRILLIC: Record<string, string> = {
@@ -90,7 +105,7 @@ function parse(pattern: string | undefined): VoxelGlyph | null {
 
 /** the voxel drawing of a letter (any case) or a digit, or null for a character the font does not have */
 export function voxelGlyph(ch: string): VoxelGlyph | null {
-  const key = /\d|×/.test(ch) ? ch : ch.toUpperCase();
-  if (!cache.has(key)) cache.set(key, parse(DIGITS[key] ?? LATIN[key] ?? CYRILLIC[key]));
+  const key = /\d|×/.test(ch) ? ch : capital(ch);
+  if (!cache.has(key)) cache.set(key, parse(DIGITS[key] ?? LATIN[key] ?? ACCENTED[key] ?? CYRILLIC[key]));
   return cache.get(key)!;
 }

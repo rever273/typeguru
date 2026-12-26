@@ -5,6 +5,7 @@ import { Avatar } from "./Avatar";
 import { AdminBadge, useAdminSeeds } from "./AdminBadge";
 import { Flag } from "./Flag";
 import { LevelEmblem } from "./XpBadge";
+import { Place } from "./Place";
 import { TYPING } from "./typingLanguages";
 
 const query = typeof window === "undefined" ? undefined : window.matchMedia?.("(max-width: 1020px)");
@@ -45,7 +46,7 @@ export function TopList({ rows, last, orders, ascending = false, stale = false }
   const line = (r: ListRow, foot = false) => {
     const inner = (
       <>
-        <span className={`top-list-rank${r.rank && r.rank <= 3 ? ` top-list-rank-${r.rank}` : ""}`}>{r.rank ?? "—"}</span>
+        <span className="top-list-rank"><Place place={r.rank} size={25} /></span>
         <span className="top-list-face"><Avatar seed={r.seed} hasAvatar={r.hasAvatar} size={42} /><LevelEmblem level={r.level} /><span className="visually-hidden">{t("common.level")} {r.level}</span></span>
         <span className="top-list-who">
           <span className="top-list-name"><b>{r.name}</b>{admins.has(r.seed) && <AdminBadge />}{r.mine && <small className="badge top-you">{t("top.you")}</small>}</span>

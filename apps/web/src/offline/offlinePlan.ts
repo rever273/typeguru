@@ -7,6 +7,9 @@ const loadData = {
   en: () => import("./keyData"),
   ru: () => import("./keyDataRu"),
   es: () => import("./keyDataEs"),
+  de: () => import("./keyDataDe"),
+  fr: () => import("./keyDataFr"),
+  pt: () => import("./keyDataPt"),
 } satisfies Record<TypingLanguage, () => Promise<{ default: import("@typeguru/core").KeyData }>>;
 
 /**

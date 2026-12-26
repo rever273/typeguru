@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { blocksFor, kindsOf, parseExplorer, sumOf } from "../src/world/explorer";
-import { letterWords, typedWord, type LetterCell } from "../src/world/letterWords";
+import { letterWords, maybeWord, typedWord, type LetterCell } from "../src/world/letterWords";
 
 const row = (word: string, x0: number, z: number, y = 1, alongZ = false): LetterCell[] =>
   [...word].map((ch, i) => (alongZ ? { x: x0, y, z: z + i, ch } : { x: x0 + i, y, z, ch }));
@@ -46,6 +46,8 @@ describe("words in letter blocks", () => {
     const words = letterWords([...row("type", 0, 0), ...row("pe", 4, 0, 3)]);
     expect(typedWord("xxtyp", words)).toEqual({ match: undefined, started: true });
     expect(typedWord("t", words).started).toBe(false);
+    // one letter is not typing yet, but a shortcut on it waits for the second
+    expect([maybeWord("t", words), maybeWord("z", words)]).toEqual([true, false]);
     expect(typedWord("qqtype", words).match?.word).toBe("type");
     expect(typedWord("qqtype", words).match?.cells.map((c) => c.x)).toEqual([0, 1, 2, 3]);
     // read the other way round

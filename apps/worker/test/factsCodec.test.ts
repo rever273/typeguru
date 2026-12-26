@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { TYPING_LANGUAGES, TYPING_PROFILES } from "@typeguru/contracts";
 import { describe, expect, it } from "vitest";
 import { decodeKeys, decodeLetters, decodePairs, encodeKeys, encodeLetters, encodePairs } from "../src/factsCodec.js";
 import { packReport, unpackReport } from "../src/packReport.js";
@@ -19,6 +20,14 @@ describe("compact lesson facts", () => {
     expect(decodeKeys(JSON.parse(encodeKeys(["e", "t", "a"], "t")))).toEqual({ open: ["e", "t", "a"], focused: "t" });
     expect(decodeKeys(JSON.parse(encodeKeys(["e"], null)))).toEqual({ open: ["e"], focused: null });
     expect(encodeLetters(letters).length).toBeLessThan(JSON.stringify(letters.map((k) => [k.letter, k.hits, k.misses, k.meanMs])).length);
+  });
+
+  it("keeps every letter of every typing language, and its pairs", () => {
+    for (const lang of TYPING_LANGUAGES) for (const letter of TYPING_PROFILES[lang].alphabet) {
+      const own = [{ letter, hits: 5, misses: 1, meanMs: 200 }], pair = [{ pair: `${letter}${letter}`, count: 2, totalMs: 300, errors: 1 }];
+      expect(decodeLetters(JSON.parse(encodeLetters(own))), `${lang} ${letter}`).toEqual(own);
+      expect(decodePairs(JSON.parse(encodePairs(pair))), `${lang} ${letter}`).toEqual(pair);
+    }
   });
 
   it("still reads the arrays of facts_version 1", () => {

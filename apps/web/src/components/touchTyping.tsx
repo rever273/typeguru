@@ -3,6 +3,7 @@
  * field takes the keyboard and hands every appended character to the lesson on screen. The field lives outside the lesson, so the keyboard
  * stays open when the next lesson comes. Nothing typed is kept.
  */
+import { isAccentOf } from "./keyboardGeometry";
 import { useEffect, useRef } from "react";
 import { matches, TOUCH_QUERY } from "./phone";
 
@@ -37,8 +38,17 @@ export const focusDeadKeyInput = (): void => {
 };
 export const clearDeadKeyInput = (): void => { deadKeyPending = false; };
 
-/** what a change of the field added at its end; a rewrite of earlier characters (auto-correction) adds nothing for them */
-export function appended(before: string, after: string): string {
+/**
+ * What a change of the field added at its end; a rewrite of earlier characters (auto-correction) adds nothing for them. An accent put on the last
+ * letter, or a letter put under an accent (´ then á, a then ã), is a new character.
+ */
+export function appended(earlier: string, later: string): string {
+  const before = earlier.normalize("NFC"), after = later.normalize("NFC");
+  const old = before.at(-1), now = after.at(-1);
+  if (old && now && before.length === after.length && old !== now && before.slice(0, -1) === after.slice(0, -1)) {
+    const parts = now.normalize("NFD");
+    if (parts.length > 1 && (parts[0] === old || isAccentOf(old, now))) return now;
+  }
   let same = 0;
   while (same < before.length && same < after.length && before[same] === after[same]) same++;
   return after.slice(Math.max(same, Math.min(before.length, after.length)));

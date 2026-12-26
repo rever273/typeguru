@@ -1,8 +1,8 @@
-/** The compact form a monument's cells are kept in (cells.data.ts), and the way to it and back. */
+/** The compact form a monument's cells are kept in (written by `npm run community:land`), and the way to it and back. */
 import type { Monument, MonumentCell } from "./index.js";
 
 /**
- * A list of cells as cells.data.ts keeps it: how many there are on each level (the list goes level by level from 0), then for every cell its
+ * A list of cells as it is kept: how many there are on each level (the list goes level by level from 0), then for every cell its
  * place in the zone (two bytes) and its type and turn (one byte), both in base64.
  */
 export interface PackedCells {

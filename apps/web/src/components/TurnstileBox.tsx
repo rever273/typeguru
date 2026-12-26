@@ -48,7 +48,7 @@ export function TurnstileBox({ siteKey, onToken, resetKey }: { siteKey: string; 
         id.current = window.turnstile.render(host.current, {
           sitekey: siteKey,
           appearance: "interaction-only",
-          language: language === "zh" ? "zh-cn" : language,
+          language: { zh: "zh-cn", pt: "pt-br" }[language] ?? language,
           callback: (t: string) => cb.current(t),
           "expired-callback": () => cb.current(null),
           "error-callback": () => cb.current(null),

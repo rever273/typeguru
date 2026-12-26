@@ -31,7 +31,7 @@ export async function unpackReport<T>(stored: string): Promise<T> {
 }
 
 
-const LETTER = /^[a-zñа-я]$/u;
+const LETTER = /^\p{Ll}$/u;
 
 /** the letters a stored state of any version says have ever been open */
 export function openLettersOf(row: Record<string, unknown> | undefined): string[] {

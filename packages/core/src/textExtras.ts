@@ -1,10 +1,12 @@
 /** What a lesson can add to its words: capitals, punctuation, the other symbols of the keyboard, numbers. They count for speed, accuracy and XP. */
-import { layoutRecord, type TypingLanguage } from "@typeguru/contracts";
+import { capitalized, layoutRecord, TYPING_LANGUAGES, TYPING_PROFILES, type TypingLanguage } from "@typeguru/contracts";
+import { LANGUAGE_RULES } from "./languages/index.js";
 import type { Rng } from "./random.js";
 import type { KeyToken } from "./text.js";
 
-/** a press that counts for the figures of a key: a lower-case letter of a typing alphabet (a–z, а–я without ё) */
-export const isKeyLetter = (ch: string): boolean => /^[a-zñа-я]$/.test(ch);
+const KEY_LETTERS: ReadonlySet<string> = new Set(TYPING_LANGUAGES.flatMap((lang) => [...TYPING_PROFILES[lang].alphabet]));
+/** a press that counts for the figures of a key: a lower-case letter of a typing alphabet */
+export const isKeyLetter = (ch: string): boolean => KEY_LETTERS.has(ch);
 
 /** where a mark goes: after the word, before it, around it, or between it and the next word */
 type Place = "after" | "before" | "around" | "between";
@@ -15,16 +17,6 @@ interface Mark {
   weight: number;
 }
 
-/**
- * How often a mark comes in 1000 words of the public-domain books of the Test mode: 10 books and 350,000 to 500,000 words a language, counted by
- * private/scripts/count-marks.mjs on 2026-12-25 (D252). Quotes and brackets are counted by the pair. Spanish writes ¡ and ¿ before what ! and ?
- * end, so there a word that is a sentence of its own gets both: ¡casa!, ¿casa?
- */
-const IN_BOOKS: Readonly<Record<TypingLanguage, Readonly<Record<string, number>>>> = {
-  en: { ",": 64.1, ".": 57.8, '""': 14.6, "-": 9.3, ";": 4.2, "?": 4, "!": 3.3, ":": 0.7, "()": 0.2 },
-  ru: { ",": 133.7, ".": 100.9, "-": 36.9, "!": 12.5, "?": 10.4, ":": 7.7, '""': 5.5, ";": 2.9, "()": 0.3 },
-  es: { ".": 84.4, ",": 74, "¡!": 8.6, "¿?": 6.4, ";": 6, "-": 5.7, ":": 3.9, '""': 3, "()": 0.2 },
-};
 /** the weight of all punctuation together, against the weights of SYMBOLS */
 const PUNCTUATION_WEIGHT = 67;
 /**
@@ -44,17 +36,11 @@ const SYMBOLS: readonly Mark[] = ([
   ["around", { "''": 1.5, "[]": 0.5, "<>": 0.3, "{}": 0.3, "``": 0.3 }],
 ] as const).flatMap(([place, weights]) => Object.entries(weights).map(([text, weight]) => ({ text, place, weight })));
 
-/**
- * What the system layouts of a language do not type: the Russian one has no apostrophe and no Latin-only symbols, and on the Spanish ones
- * (Spain, Latin America) the circumflex, the grave accent and the tilde are dead keys or missing.
- */
-const NOT_TYPED: Readonly<Record<TypingLanguage, string>> = { en: "№", ru: "'[]{}<>`|&@#$~^", es: "`~^№" };
-
 const placeOf = (text: string): Place => (text.length === 2 ? "around" : text === "-" ? "between" : "after");
 const marksOf = layoutRecord((lang): readonly Mark[] => {
-  const punctuation = Object.entries(IN_BOOKS[lang]).map(([text, count]) => ({ text, place: placeOf(text), weight: practiceWeight(count) }));
+  const punctuation = Object.entries(LANGUAGE_RULES[lang].marksInBooks).map(([text, count]) => ({ text, place: placeOf(text), weight: practiceWeight(count) }));
   const scale = PUNCTUATION_WEIGHT / punctuation.reduce((sum, mark) => sum + mark.weight, 0);
-  return [...punctuation.map((mark) => ({ ...mark, weight: mark.weight * scale })), ...SYMBOLS.filter((mark) => !NOT_TYPED[lang].includes(mark.text[0]!))];
+  return [...punctuation.map((mark) => ({ ...mark, weight: mark.weight * scale })), ...SYMBOLS.filter((mark) => !LANGUAGE_RULES[lang].notTyped.includes(mark.text[0]!))];
 });
 /** every punctuation character and symbol the lessons of a language may ask for */
 export const lessonMarks = (lang: TypingLanguage): string[] => [...new Set(marksOf[lang].flatMap((mark) => [...mark.text]))];
@@ -106,7 +92,7 @@ export function withExtras(words: readonly KeyToken[], { capitals, punctuation, 
       out.push(...numbersFor(text, random));
       return;
     }
-    const word = happens(capitals) ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+    const word = happens(capitals) ? capitalized(lang, text) : text;
     if (!happens(punctuation)) {
       out.push({ text: word, kind });
       return;

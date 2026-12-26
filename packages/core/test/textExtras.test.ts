@@ -1,3 +1,4 @@
+import { layoutRecord } from "@typeguru/contracts";
 import { describe, expect, it } from "vitest";
 import { issuedTrainingTargets, isKeyLetter, lessonMarks, lessonText, numberText, trainingConfiguration, validateCompletion, withExtras, xpWordErrors, type KeyToken } from "../src/index.js";
 
@@ -33,8 +34,8 @@ describe("capital letters and punctuation", () => {
   });
 
   it("asks for every mark of the language's keyboard and for no other", () => {
-    const seen = { en: new Set<string>(), ru: new Set<string>(), es: new Set<string>() };
-    for (const [lang, text] of [["en", "alpha"], ["ru", "слово"], ["es", "señal"]] as const) {
+    const seen = layoutRecord(() => new Set<string>());
+    for (const [lang, text] of [["en", "alpha"], ["ru", "слово"], ["es", "señal"], ["de", "größe"], ["fr", "leçon"], ["pt", "ação"]] as const) {
       const tokens: KeyToken[] = Array.from({ length: 40 }, () => ({ text, kind: "word" }));
       const random = seeded(17);
       for (let round = 0; round < 200; round++) for (const t of withExtras(tokens, { capitals: 0, punctuation: 1 }, random, lang)) for (const ch of t.text) if (!text.includes(ch)) seen[lang].add(ch);
@@ -45,6 +46,9 @@ describe("capital letters and punctuation", () => {
     expect(["-", '"', "(", ")", "№", "%", "*", "/", "\\", "_", "+", "="].filter((ch) => !seen.ru.has(ch))).toEqual([]);
     expect(seen.ru.has("'") || seen.ru.has("@")).toBe(false);
     expect(["¿", "¡", "'", '"', "-", "@", "{"].filter((ch) => !seen.es.has(ch))).toEqual([]);
+    // the French board types every symbol of ASCII; on the German and the Brazilian ones some are dead keys
+    expect(seen.fr.size).toBe(32);
+    expect(["^", "`"].filter((ch) => seen.de.has(ch) || seen.pt.has(ch))).toEqual([]);
   });
 
   it("asks for a mark about as often as ordinary writing does", () => {

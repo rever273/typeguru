@@ -36,11 +36,11 @@ export async function runLetters(s: Store, now: Date): Promise<number> {
       `SELECT h.id AS home_id, h.owner_id, st.lang, p.cursor_at, p.carry_json
        FROM world_homes h JOIN owners o ON o.id = h.owner_id JOIN owner_state st ON st.owner_id = h.owner_id
        LEFT JOIN world_letter_progress p ON p.owner_id = h.owner_id AND p.lang = st.lang
-       WHERE h.status = 'completed' AND o.deleting_at IS NULL AND o.merged_into IS NULL AND st.lang IN ('en', 'ru', 'es')
+       WHERE h.status = 'completed' AND o.deleting_at IS NULL AND o.merged_into IS NULL AND st.lang IN (SELECT value FROM json_each(?2))
          AND (p.owner_id IS NULL OR st.last_ended_at > p.cursor_at)
        ORDER BY p.cursor_at NULLS FIRST
        LIMIT ?1`,
-      LETTER_FOLD_ROWS,
+      LETTER_FOLD_ROWS, JSON.stringify(LETTER_LANGS),
     ),
   ]);
   let made = 0;

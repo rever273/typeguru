@@ -1,0 +1,116 @@
+/* lessons over the world (WorldPractice.tsx): the map stays in sight, dimmed; the words and the keyboard stand on a band across its foot */
+.world-practice {
+    position: fixed;
+    inset: 0;
+    z-index: 55; /* over the header and the windows of the world, under the toasts */
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: rgb(8 10 18 / 0.5);
+}
+/* over the dimmed Practice button of the world's bar, under the window */
+.world-practice-toggle {
+    position: fixed;
+    padding: 0;
+    border: 0;
+    border-radius: 0.8rem 0.35rem;
+    background: transparent;
+    cursor: pointer;
+}
+.world-practice-toggle:is(:hover, :focus-visible) {
+    background: rgb(255 255 255 / 0.12);
+}
+.world-practice-box {
+    position: relative;
+    margin-top: auto;
+    /* a band of the whole width; what is in it keeps the width of a lesson */
+    padding: 0.45rem max(1.2rem, calc(50% - 31rem)) 0.9rem;
+    border-top: 1px solid var(--border);
+    background: var(--bg);
+    box-shadow: 0 -12px 40px rgb(0 0 0 / 0.45);
+    outline: none;
+}
+.world-practice-head {
+    display: flex;
+    align-items: center;
+    gap: 0.2rem 0.7rem;
+    min-height: 1.6rem;
+    font-size: 0.88rem;
+    line-height: 1.2;
+}
+.world-practice-points .pi {
+    color: #ffd877;
+}
+.world-practice-earned {
+    margin-right: auto;
+    font-weight: 700;
+    color: var(--tone-mint);
+}
+.world-practice-earned > span {
+    display: inline-block;
+    animation: world-practice-earned 0.3s ease-out;
+}
+@keyframes world-practice-earned {
+    from {
+        opacity: 0;
+        transform: translateY(0.4rem);
+    }
+}
+.world-practice-full,
+.world-practice-close {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 1.6rem;
+    padding: 0.1rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 0.4rem;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    cursor: pointer;
+}
+:is(.world-practice-full, .world-practice-close):is(:hover, :focus-visible) {
+    border-color: var(--accent);
+    color: var(--text);
+}
+.world-practice .typing-stage {
+    margin-top: 0.4rem;
+}
+.world-practice .typing-keyboard {
+    margin-top: 0.8rem;
+    max-width: 760px;
+}
+.world-practice .typing-keyboard .tk-svg {
+    max-height: max(9rem, calc(100vh - 22rem));
+}
+.world-practice-wait,
+.world-practice-failed {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.65rem;
+    min-height: 12rem;
+    margin: 0;
+}
+.world-practice-failed {
+    flex-direction: column;
+}
+/* phones and tablets (phone.ts): at the top, so their own keyboard covers the dimmed map and not the words */
+@media (max-width: 900px) and (pointer: coarse), (max-height: 500px) and (pointer: coarse), (max-width: 480px) {
+    .world-practice-box {
+        margin-top: 0;
+        padding: 0.35rem 0.7rem 0.7rem;
+        border-top: 0;
+        border-bottom: 1px solid var(--border);
+        box-shadow: 0 12px 40px rgb(0 0 0 / 0.45);
+    }
+    .world-practice-full,
+    .world-practice-close {
+        min-height: 2.1rem; /* for a finger */
+    }
+    .world-practice .keys-game {
+        --text-room: calc(100dvh - 9rem);
+    }
+}

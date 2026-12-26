@@ -2,17 +2,19 @@ import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction }
 import { blockType } from '@typeguru/core';
 import type { Hover, WorldEngine } from '../engine';
 import { explorer } from '../explorer';
-import { letterWords, typedWord, WORD_BUFFER, type LetterWord } from '../letterWords';
+import { letterWords, maybeWord, typedWord, WORD_BUFFER, type LetterWord } from '../letterWords';
 import type { WorldListeners } from './useWorldEngine';
 import { hotkeyAction } from '../../hotkeys';
 import type { LiveView, Target } from '../worldPageConfig';
 import { playWordSound } from '../worldSounds';
 
+/** how long the shortcut of the practice waits for the second letter of a word in view */
+const WORD_WAIT_MS = 600;
 /** the moves of a tried design */
 const NUDGES: Partial<Record<string, [number, number]>> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
 
 /** the keyboard over the world; its listeners stay for the life of the page, so everything they read is a ref or a setter */
-export function useWorldKeys({ engineRef, live, soundRef, tryingRef, tryKeys, keyActRef, takeBackRef, shiftRef, onHover, lastHover, setRot, setPending, setIdeasOpen, release }: {
+export function useWorldKeys({ engineRef, live, soundRef, tryingRef, tryKeys, keyActRef, takeBackRef, shiftRef, onHover, lastHover, setRot, setPending, setIdeasOpen, release, typingRef, onPractice }: {
     engineRef: RefObject<WorldEngine | null>;
     live: RefObject<LiveView>;
     soundRef: RefObject<boolean>;
@@ -28,7 +30,12 @@ export function useWorldKeys({ engineRef, live, soundRef, tryingRef, tryKeys, ke
     setPending: (target: Target | null) => void;
     setIdeasOpen: (open: boolean) => void;
     release: () => void;
+    /** a lesson is open over the world: every key is its own */
+    typingRef: RefObject<boolean>;
+    onPractice: () => void;
 }): void {
+    const practiceRef = useRef(onPractice);
+    practiceRef.current = onPractice;
     // the Easter egg "type what you see": the letters typed lately and the words spelled in letter blocks in view (re-read every 1.5 s at most)
     const typed = useRef({ buffer: '', at: 0, words: [] as LetterWord[], read: 0, cells: new Map<string, { x: number; y: number; z: number; rot: number; type: string }>() });
     /** a letter typed while looking around; true when it continues or ends a word in view (its hotkey, if any, is then left alone) */
@@ -61,13 +68,18 @@ export function useWorldKeys({ engineRef, live, soundRef, tryingRef, tryKeys, ke
     useEffect(() => {
         // Shift changes the build target to the cell under the block: the preview follows it at once
         const onShift = (e: KeyboardEvent) => {
-            if (e.key !== 'Shift' || shiftRef.current === (e.type === 'keydown')) return;
+            if (typingRef.current || e.key !== 'Shift' || shiftRef.current === (e.type === 'keydown')) return;
             shiftRef.current = e.type === 'keydown';
             onHover.current(lastHover.current);
         };
         window.addEventListener('keydown', onShift);
         window.addEventListener('keyup', onShift);
+        let opening = 0;
+        const openPractice = () => {
+            if (!typingRef.current && !document.querySelector('[aria-modal="true"], dialog[open]')) practiceRef.current();
+        };
         const onKey = (e: KeyboardEvent) => {
+            if (typingRef.current) return;
             if (e.key === 'Escape' && live.current.ideasOpen) {
                 setIdeasOpen(false);
                 e.preventDefault();
@@ -77,11 +89,22 @@ export function useWorldKeys({ engineRef, live, soundRef, tryingRef, tryKeys, ke
             const action = hotkeyAction('world', e);
             const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
             // the Easter egg: typing a word spelled with letter blocks in view makes them light up (by the key's place: any layout)
-            if (plain && !tryingRef.current && !live.current.typeId && live.current.mode === 'build' && /^Key[A-Z]$/.test(e.code) && !e.repeat && typeLetter(e.code.slice(3).toLowerCase())) {
+            const letter = plain && !tryingRef.current && !live.current.typeId && live.current.mode === 'build' && /^Key[A-Z]$/.test(e.code) && !e.repeat ? e.code.slice(3).toLowerCase() : null;
+            if (letter && typeLetter(letter)) {
+                window.clearTimeout(opening);
                 e.preventDefault();
                 return;
             }
             if (!action) return;
+            if (action === 'practice') {
+                if (e.repeat || document.querySelector('[aria-modal="true"], dialog[open]')) return; // the album or another window is open
+                e.preventDefault();
+                window.clearTimeout(opening);
+                // the letter may begin a word that stands in view: a moment for its second letter
+                if (letter && maybeWord(letter, typed.current.words)) opening = window.setTimeout(openPractice, WORD_WAIT_MS);
+                else practiceRef.current();
+                return;
+            }
             if (action === 'undo') {
                 if (takeBackRef.current()) e.preventDefault();
                 return;
@@ -108,6 +131,7 @@ export function useWorldKeys({ engineRef, live, soundRef, tryingRef, tryKeys, ke
         };
         window.addEventListener('keydown', onKey);
         return () => {
+            window.clearTimeout(opening);
             window.removeEventListener('keydown', onKey);
             window.removeEventListener('keydown', onShift);
             window.removeEventListener('keyup', onShift);

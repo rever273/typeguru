@@ -25,7 +25,7 @@ function celebrate(engine: WorldEngine, blockId: number, spot: { x: number; y: n
  * TG_013 stage 5: the guide reads the loaded world around its plan (local reads only, never a server call) when the balance changes, the
  * person edits the guide, and once a second while shown; a block of anybody's, an undo or a rollback is simply what is standing now
  */
-export function useGuideReading({ engineRef, syncRef, guides, signedIn, balanceNow, trying, tryingRef, ideasOpen, inFlight, isMine, projectGoal, setPlantSpots, pick, show, onNavigate }: {
+export function useGuideReading({ engineRef, syncRef, guides, signedIn, balanceNow, trying, tryingRef, ideasOpen, inFlight, isMine, projectGoal, setPlantSpots, pick, show, onPractice }: {
     engineRef: RefObject<WorldEngine | null>;
     syncRef: RefObject<WorldSync | null>;
     guides: GuideProjects;
@@ -42,7 +42,7 @@ export function useGuideReading({ engineRef, syncRef, guides, signedIn, balanceN
     /** takes the block the plan asks for */
     pick: (type: string, rot: number) => void;
     show: (n: Notice | null) => void;
-    onNavigate: (path: string) => void;
+    onPractice: () => void;
 }) {
     const { projects, projectsNow, saveProjects, unfinishedHome, restoreProject, projectBuild, ordinaryGuide, guidedHome, guidePlan, guideAnchor, guideSettings } = guides;
     const savedProject = projectGoal.goal?.project;
@@ -163,18 +163,20 @@ export function useGuideReading({ engineRef, syncRef, guides, signedIn, balanceN
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [guideActive, guidePlan, guideAnchor, balanceNow, guideMode, guideLayer, ideasOpen]);
-    // coming back from practising: one dismissible note when the whole remaining cost has become affordable since leaving
+    // after practising (here or on its own page): one dismissible note when the whole remaining cost has become affordable since then
     useEffect(() => {
         if (!guideSeen) return;
         const back = store.get<{ balance: number; remaining: number } | null>(GUIDE_BACK_KEY, null);
         if (!back) return;
+        const short = back.balance < back.remaining;
+        if (short && balanceNow < guideSeen.report.cost.total) return; // one more lesson may be enough
         store.set(GUIDE_BACK_KEY, null);
-        if (back.balance < back.remaining && balanceNow >= guideSeen.report.cost.total && guideSeen.report.cost.total > 0) setMilestone(true);
+        if (short && guideSeen.report.cost.total > 0) setMilestone(true);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [guideSeen !== null]);
+    }, [guideSeen !== null, balanceNow]);
     const practiseFromGuide = () => {
         if (guideSeen) store.set(GUIDE_BACK_KEY, { balance: balanceNow, remaining: guideSeen.report.cost.total });
-        onNavigate('/');
+        onPractice();
     };
     /** the first placed block the plan does not accept: the camera goes there and the red frame flashes */
     const showWrong = () => {

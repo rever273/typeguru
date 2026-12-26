@@ -14,5 +14,5 @@ export * from "./top.js";
 export * from "./chat.js";
 export * from "./world.js";
 export * from "./arrivals.js";
-export { TYPING_LANGUAGES, TYPING_PROFILES, layoutRecord, typingGoal, type TypingLanguage } from "./typingProfiles.js";
+export { TYPING_LANGUAGES, TYPING_PROFILES, layoutRecord, typingGoal, capitalized, type TypingLanguage } from "./typingProfiles.js";
 export * from "./chatSurvey.js";

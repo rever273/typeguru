@@ -1,5 +1,5 @@
-import { WorldWelcome, previewWelcome } from './WorldWelcome';
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { WorldWelcome, previewEarn, previewWelcome } from './WorldWelcome';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isTouchDevice } from '../components/touchTyping';
 import type { WorldHomeState, WorldState } from '@typeguru/contracts';
@@ -50,7 +50,7 @@ import { WorldMonumentLabel } from './page/WorldMonumentLabel';
 import { useCutaway, WorldCut } from './page/WorldCut';
 import { WorldTip } from './page/WorldTip';
 import { WorldOpening } from './page/WorldOpening';
-import { WorldGuestNote } from './page/WorldGuestNote';
+import { GUEST_PRACTICE_BELOW, WorldGuestNote } from './page/WorldGuestNote';
 import { WorldCornerTools } from './page/WorldCornerTools';
 import { WorldUndo } from './page/WorldUndo';
 import { useHelp, WorldHelp } from './page/WorldHelp';
@@ -82,11 +82,14 @@ import { useKeptTry, useTryOnMap } from './page/useTryOnMap';
 import { useGuideProjects } from './page/useGuideProjects';
 import { useGuideReading } from './page/useGuideReading';
 import { useSavedGoal } from './page/useSavedGoal';
+import { useWorldPractice } from './page/useWorldPractice';
 import { useHomeSettings, useOwnHome } from './page/useOwnHome';
 import { usePlanting, usePlantsOnMap } from './page/usePlanting';
 import { usePalette } from './page/usePalette';
 import { useAlbumHint } from './page/useAlbumHint';
 import '../styles/08-world.css';
+
+const WorldPractice = lazy(() => import('./WorldPractice').then((m) => ({ default: m.WorldPractice })));
 
 /**
  * TypeWorld (D126): the shared building world. Points come from ordinary lessons; here they buy single blocks. This page is loaded only
@@ -123,6 +126,12 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const [warnDestroy, setWarnDestroy] = useState(false);
     const { soundOn, soundRef, toggleSound } = useSoundSwitch();
     const wallets = useWorldWallet(setState);
+    const { practising, setPractising, typingRef, lessons } = useWorldPractice(wallets, setState);
+    const practiceButton = useRef<HTMLButtonElement>(null);
+    const practise = () => {
+        show(null);
+        setPractising(true);
+    };
     // D151: admin mode (administrators only): no points, land anywhere, blocks signed "admin"
     const [adminMode, setAdminModeState] = useState(() => store.get<boolean>(ADMIN_KEY, true));
     const setAdminMode = (on: boolean) => {
@@ -130,7 +139,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         setAdminModeState(on);
     };
     const adminOn = Boolean(state?.admin && adminMode);
-    const viewer = useWorldViewer(state?.signedIn);
+    const viewer = useWorldViewer(state?.signedIn, lessons);
     const projectGoal = useProjectGoal(viewer);
     const [sharedBuild, setSharedBuild] = useState<boolean>();
     const daily = useDailyTask(state, viewer, adminOn, (block) => {
@@ -180,8 +189,8 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     // the explorer's notebook (local statistics of what was seen, explorer.ts), a modal like the album
     const [explorerOpen, setExplorerOpen] = useState(false);
     useEffect(() => {
-        engineRef.current?.setCovered(albumOpen || explorerOpen);
-    }, [albumOpen, explorerOpen]);
+        engineRef.current?.setCovered(albumOpen || explorerOpen || practising);
+    }, [albumOpen, explorerOpen, practising]);
     useWorldAmbience(engineRef, soundRef);
     const planting = usePlanting({ state, home, homeKey, setHome, show, refreshCrowd, refreshPlots });
     const goToPlot = (p: [number, number, number, number]) => {
@@ -206,7 +215,18 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         if (!previewWelcome) store.set(INVITE_KEY, true);
         setInviteDismissed(true);
     };
+    const [earnClosed, setEarnClosed] = useState(false);
     const [reportOpen, setReportOpen] = useState(false);
+    const signUnsaved = useRef(false);
+    const reportSending = useRef(false);
+    /** a click on the map beside a window that only shows something closes it and builds nothing; the panels used together with the map stay */
+    const closeWindows = () => {
+        setIdeasOpen(false);
+        if (!reportSending.current) setReportOpen(false);
+        setHomePanel(false);
+        setPlaqueKey(null);
+        if (!signUnsaved.current) setSignId(null);
+    };
     // D153: the small map of the world; it redraws its frame when the view moves
     const [mapOpen, setMapOpenState] = useState(() => store.get<boolean>(MAP_KEY, false));
     const { cut, setCut, cutPanel, toggleCut } = useCutaway(engineRef);
@@ -256,7 +276,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     tryKeys.current = { rotate: tryOut.rotateTry, cancel: tryOut.returnToIdeas, nudge: tryOut.nudgeTry };
     const guide = useGuideReading({
         engineRef, syncRef, guides, signedIn: state?.signedIn, balanceNow, trying: !!tryTarget, tryingRef, ideasOpen, inFlight, isMine, projectGoal,
-        setPlantSpots: planting.setPlantSpots, pick, show, onNavigate,
+        setPlantSpots: planting.setPlantSpots, pick, show, onPractice: practise,
     });
     const { guideActive, guideSeen, guideNext } = guide;
     // the planting step is open while the structure stands (the guide's last step): the map shows the valid cells and the chosen tree
@@ -295,7 +315,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
 
     const { quality, setQuality, dragRotate, setDragRotate } = useViewSettings(engineRef, state, show);
 
-    useWorldKeys({ engineRef, live, soundRef, tryingRef, tryKeys, keyActRef, takeBackRef, shiftRef, onHover, lastHover, setRot, setPending, setIdeasOpen, release });
+    useWorldKeys({ engineRef, live, soundRef, tryingRef, tryKeys, keyActRef, takeBackRef, shiftRef, onHover, lastHover, setRot, setPending, setIdeasOpen, release, typingRef, onPractice: practise });
     const palette = usePalette({ daily, typeId, recent, world, release });
     const { category, filterBlocks, gridRef, group, name, paletteOpen, search, searchFor, setPaletteOpen, setSearch, shown, yardGroup } = palette;
     const selected = typeId ? blockType(typeId) : undefined;
@@ -312,6 +332,15 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const figures = state?.figures;
     const albumHint = useAlbumHint({ state, editedWorld, loading, failed, albumOpen });
     const guestRemaining = Math.max(0, WORLD_GUEST_BUILD_LIMIT - (state?.wallet.built ?? 0));
+    const needsPoints = previewWelcome ? previewEarn : !wallet.built && wallet.balance < GUEST_PRACTICE_BELOW;
+    /** without points it stands in the middle of the map, else over the tools */
+    const welcome = (
+        <WorldWelcome signedIn={!!state?.signedIn} earn={needsPoints} onEarnClosed={setEarnClosed} onPractice={practise} onDismiss={dismissInvite} onChoose={() => {
+            dismissInvite();
+            setIdeasTab('home');
+            setIdeasOpen(true);
+        }} />
+    );
     // Ideas can be previewed even before the first points are earned.
     const homeInviteEligible = !previewIdeas && !PreviewHome && !previewDaily && (previewWelcome || (state?.canEdit && (state.mode !== 'read_only' || adminOn)
         && (state.signedIn ? !!home && (home.status === 'none' || home.expired) : guestRemaining > 0)
@@ -322,7 +351,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
 
     const ideasBusy = !!(loading || failed || firstBlock || warnDestroy || ideasOpen || tryTarget || typeId
         || mode === 'destroy' || homePanel || plaqueKey || signId !== null || adminOpen || reportOpen || albumOpen || guideActive
-        || recapVisible || help || details || directLink.current);
+        || recapVisible || practising || help || details || directLink.current);
     useIdeasNotice(home?.status === 'completed' && !home.expired ? home.key : undefined,
         ideasBusy || !!notice, ideasOpen, !!notice?.idea, idea => show({
             key: 'world.hints.ideas', tone: 'info', idea: idea.id, values: { name: t('world.ideas.items.' + idea.id + '.name') },
@@ -395,8 +424,13 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     }
 
     return (
-        <section className="world" data-testid="world" onMouseDown={keepFocusOff}>
-            <WorldBar figures={figures} online={online} wallet={wallet} fmt={fmt} details={details} onToggleDetails={() => setDetails((v) => !v)} onPractice={() => onNavigate('/')} />
+        <section className="world" data-testid="world" onMouseDown={keepFocusOff} inert={practising}>
+            {practising && (
+                <Suspense fallback={null}>
+                    <WorldPractice button={practiceButton} balance={wallet.balance} fmt={fmt} onClose={() => setPractising(false)} onNavigate={onNavigate} />
+                </Suspense>
+            )}
+            <WorldBar figures={figures} online={online} wallet={wallet} fmt={fmt} details={details} onToggleDetails={() => setDetails((v) => !v)} practiceKey={keyName('world', 'practice')} practiceButton={practiceButton} onPractice={practise} />
 
             <div className={`world-main${paletteOpen ? '' : ' world-main-wide'}`}>
                 <WorldPalette mode={mode} open={paletteOpen} onBuild={() => setMode('build')} onDestroy={toDestroy} onToggle={() => setPaletteOpen((v) => !v)}>
@@ -440,9 +474,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         aria-label={t('world.viewLabel')}
                     />
                     {/* on a touch screen the map takes every drag: these side strips scroll the page instead */}
-                    <div className="world-scroll-edge world-scroll-edge-left" aria-hidden="true" />
-                    <div className="world-scroll-edge world-scroll-edge-right" aria-hidden="true" />
-                    {ideasOpen && engineRef.current && <div className="world-ideas-backdrop" aria-hidden="true" onClick={() => setIdeasOpen(false)} />}
+                    <div className="world-scroll-edge world-scroll-edge-left" aria-hidden="true" onClick={closeWindows} />
+                    <div className="world-scroll-edge world-scroll-edge-right" aria-hidden="true" onClick={closeWindows} />
+                    {((ideasOpen && engineRef.current) || reportOpen || (homePanel && hasHome && home?.plot) || plaqueKey || signId !== null) && <div className="world-ideas-backdrop" aria-hidden="true" onClick={closeWindows} />}
                     {cut && (
                         <WorldCut cut={cut} setCut={setCut} panel={cutPanel} />
                     )}
@@ -470,7 +504,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                     {failed === 'load' && <div className="world-overlay">{t('world.errors.NETWORK')}</div>}
                     {state && state.figures.land === 0 && <div className="world-empty">{t('world.empty')}</div>}
                     {state && !state.signedIn && (
-                        <WorldGuestNote remaining={guestRemaining} wallet={wallet} fmt={fmt} onNavigate={onNavigate} />
+                        <WorldGuestNote remaining={guestRemaining} wallet={wallet} fmt={fmt} onPractice={practise} onNavigate={onNavigate} />
                     )}
                     {state?.blocked && (
                         <div className="world-guest world-banned" role="status">
@@ -490,14 +524,9 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         adminOpen={adminOpen}
                         onAdmin={() => setAdminOpen((v) => !v)}
                     />
+                    {homeInviteEligible && needsPoints && welcome}
                     <div className="world-tools" data-world-invite-anchor="">
-                        {homeInviteEligible && (
-                            <WorldWelcome signedIn={!!state?.signedIn} onDismiss={dismissInvite} onChoose={() => {
-                                dismissInvite();
-                                setIdeasTab('home');
-                                setIdeasOpen(true);
-                            }} />
-                        )}
+                        {homeInviteEligible && !needsPoints && welcome}
                     {undo && (
                         <WorldUndo undo={undo} onUndo={() => void takeBack()} />
                     )}
@@ -542,7 +571,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                         />
                     )}
                     {adminOpen && state?.admin && <WorldAdmin place={adminPlace} onChanged={() => void syncRef.current?.poll().catch(() => {})} onClose={() => { setAdminOpen(false); setAdminPlace(null); }} />}
-                    {reportOpen && <WorldReport collect={collectReport} onClose={() => setReportOpen(false)} />}
+                    {reportOpen && <WorldReport collect={collectReport} sending={reportSending} onClose={() => setReportOpen(false)} />}
                     {ideasOpen && engineRef.current && <WorldIdeas goal={projectGoal} featured={featured}
                         communityCard={(tab) => (community.known && tab !== 'home' && (!community.known.optedOut || tab === 'complex') ? <CommunityCard community={community} onShow={showCommunity} /> : null)}
                         projects={(projects.items.length > 0 || unfinishedHome) && (
@@ -565,7 +594,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             engine={() => engineRef.current}
                             ready={Boolean(state && !loading && !failed)}
                             revision={() => syncRef.current?.since ?? state?.revision ?? 0}
-                            busy={!!notice?.idea || homeInviteEligible || firstBlock || ideasOpen || warnDestroy || Boolean(tryTarget) || Boolean(typeId) || mode === 'destroy' || homePanel || plaqueKey !== null}
+                            busy={practising || !!notice?.idea || (homeInviteEligible && !(needsPoints && earnClosed)) || firstBlock || ideasOpen || warnDestroy || Boolean(tryTarget) || Boolean(typeId) || mode === 'destroy' || homePanel || plaqueKey !== null}
                             ensure={(keys) => syncRef.current?.ensure(keys) ?? Promise.resolve()}
                             host={host.current}
                         />
@@ -632,7 +661,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                             onClose={() => setHomePanel(false)}
                         />
                     )}
-                    {signId !== null && <WorldSignPanel id={signId} onSaved={(id, text) => signLoader.current?.set(id, text)} onClose={() => setSignId(null)} />}
+                    {signId !== null && <WorldSignPanel id={signId} unsaved={signUnsaved} onSaved={(id, text) => signLoader.current?.set(id, text)} onClose={() => setSignId(null)} />}
                     {plaqueKey && <WorldPlaquePanel homeKey={plaqueKey} onGo={(p) => goToPlot(p.plot)} onCopy={copyHomeLink} onClose={() => setPlaqueKey(null)} />}
                     {!ideasOpen && !tryTarget && <WorldCommunityPanel community={community} engine={engineRef.current} onPick={pick} onMaterial={searchFor} />}
                     {guideActive && guidePlan && guideSeen && (
@@ -716,6 +745,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
                                 }
                                 show(null);
                             }}
+                            onPractice={practise}
                             onNavigate={onNavigate}
                             onClose={() => show(null)}
                         />

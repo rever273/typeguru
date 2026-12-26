@@ -11,7 +11,7 @@ import { ScrollTop } from './components/ScrollTop';
 import { SiteFooter } from './components/SiteFooter';
 import { Toasts } from './components/Toasts';
 import { trackPage } from './analytics';
-import { HOME_PATHS, isHomePath, pagesWith, type SiteLanguage } from './seo/site';
+import { HOME_PATHS, HTML_LANG, isHomePath, pagesWith, type SiteLanguage } from './seo/site';
 import pageHeads from 'virtual:typeguru-page-heads';
 import { SITE_NAME } from './config';
 import './queue/queueRuntime';
@@ -144,7 +144,7 @@ export function App() {
             ? `${article?.title ?? text?.title} | TypeGuru`
             : (pagesWith(pageHeads).find((p) => p.path === `/${page}`)?.title ?? t('meta.title'));
         if (selected) {
-            document.documentElement.lang = selected.lang === 'zh' ? 'zh-CN' : selected.lang;
+            document.documentElement.lang = HTML_LANG[selected.lang];
             document.querySelector('meta[name="description"]')?.setAttribute('content', article?.description ?? text?.intro ?? '');
         }
     }, [page, pathname, t, i18n.language]);

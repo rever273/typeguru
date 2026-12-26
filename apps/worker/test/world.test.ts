@@ -1,3 +1,4 @@
+import { BuildersResponseSchema } from "@typeguru/contracts";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { blockType, destroyPrice, lessonText, unpackChunk, WORLD_GUEST_BUILD_LIMIT } from "@typeguru/core";
@@ -1308,8 +1309,9 @@ describe("Top: the builders table", () => {
     expect(w).toMatchObject({ built: 8, gaps: 6, active_ms: 1800 });
     const r = await board(app, a.jar);
     expect(r.status).toBe(200);
-    expect(r.body.rows.map((x: any) => [x.seed[0], x.blocks])).toEqual([["a", 8], ["b", 2]]);
-    expect(r.body.rows[0]).toMatchObject({ rank: 1, buildMs: 1800, pace: 200, level: expect.any(Number) });
+    expect(r.body.rows.map((x: any) => [x.seed[0], x.blocks]).sort()).toEqual([["a", 8], ["b", 2]]);
+    r.body.rows.sort((x: any, y: any) => x.ranks.blocks - y.ranks.blocks);
+    expect(r.body.rows[0]).toMatchObject({ ranks: { blocks: 1, time: 1 }, buildMs: 1800, pace: 200, level: expect.any(Number) });
     // b has too few gaps for a pace
     expect(r.body.rows[1].pace).toBeNull();
     expect(r.body.me).toBeNull();
@@ -1332,8 +1334,38 @@ describe("Top: the builders table", () => {
     for (let i = 0; i < 2; i++) {
       const r = await board(app, a.jar);
       expect(r.body.rows).toHaveLength(100);
-      expect(r.body.me).toMatchObject({ rank: 103, blocks: 1 });
+      expect(r.body.me).toMatchObject({ ranks: { blocks: 103, time: 103 }, blocks: 1 });
     }
+    // the longest builder is not among the first hundred by blocks: listed for the time, the place by blocks comes with the own row
+    await db.prepare("UPDATE world_wallet SET active_ms = 5000 WHERE owner_id = ?1").bind(a.id).run();
+    kept.clear();
+    const r = await board(app, a.jar);
+    BuildersResponseSchema.parse(r.body);
+    expect(r.body.rows.find((x: any) => x.seed === "a".repeat(24)).ranks).toEqual({ time: 1 });
+    expect(r.body.me.ranks).toEqual({ blocks: 103 });
+    expect(r.body.rows.filter((x: any) => x.ranks.time)).toHaveLength(100);
+    expect(r.body.rows.filter((x: any) => x.ranks.blocks)).toHaveLength(100);
+  });
+
+  it("breaks a tie across the hundredth place the same way in the list and in the own place", async () => {
+    const clock = start();
+    const app = makeApp(clock, { topCache: { get: async () => null, put: async () => {} } });
+    const a = await player(app, clock, "a@example.test", 100);
+    await onBoard(a.id, "f".repeat(24));
+    expect((await build(app, clock, a, 0, 0, 0, "grass")).status).toBe(201);
+    // 95 with more blocks, 20 with as many as the caller; the ids run against the seeds, ten of the 20 are the longest builders
+    await db.batch(Array.from({ length: 115 }, (_, i) => [
+      db.prepare("INSERT INTO owners(id, kind, created_at, last_seen_at) VALUES (?1, 'guest', 't', 't')").bind(`0${String(999 - i)}`),
+      db.prepare("INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at) VALUES (?1, ?2, ?3, 'x', 0, 'x')").bind(`0${String(999 - i)}`, `g${i.toString(16).padStart(24, "0")}`, 500 + i),
+      db.prepare("INSERT INTO world_wallet(owner_id, built, active_ms, updated_at) VALUES (?1, ?2, ?3, 't')").bind(`0${String(999 - i)}`, i < 95 ? 10 : 1, i < 105 ? i : 9000 + i),
+    ]).flat());
+    const r = await board(app, a.jar);
+    const places = r.body.rows.filter((x: any) => x.ranks.blocks).sort((x: any, y: any) => x.ranks.blocks - y.ranks.blocks);
+    expect(places).toHaveLength(100);
+    // the caller's seed (f...) goes before the guests' (g...)
+    expect(places.slice(95).map((x: any) => x.seed)).toEqual(["f".repeat(24), ...[95, 96, 97, 98].map((i) => `g${i.toString(16).padStart(24, "0")}`)]);
+    await db.prepare("UPDATE leaderboard SET seed = ?2 WHERE user_id = ?1").bind(a.id, "h".repeat(24)).run();
+    expect((await board(app, a.jar)).body.me.ranks.blocks).toBe(116);
   });
 
   it("leaves out hidden people and people without blocks, and answers a guest too", async () => {

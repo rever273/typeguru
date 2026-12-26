@@ -32,6 +32,8 @@ export function useSavedSettings() {
     const [draft, setDraft] = useState<Draft | null>(null);
     const [revision, setRevision] = useState<string | null>(null);
     const [alphabet, setAlphabet] = useState<Partial<Record<TypingLanguage, boolean>>>({});
+    /** how far the keys of each practised layout are, as they stood when the page was opened */
+    const [progress, setProgress] = useState<NonNullable<api.SettingsView['progress']>>({});
     const [saving, setSaving] = useState(false);
     const [msg, setMsg] = useState<Note | null>(null);
 
@@ -43,6 +45,7 @@ export function useSavedSettings() {
                 setDraft(values);
                 setRevision(s.revision ?? null);
                 if (s.alphabetComplete) setAlphabet(s.alphabetComplete);
+                if (s.progress) setProgress(s.progress);
             })
             .catch((e) => setMsg(errorNote(e)));
     }, []);
@@ -108,5 +111,5 @@ export function useSavedSettings() {
         }, 500);
         return () => window.clearTimeout(timer);
     }, [draft, saved, revision, saving]);
-    return { draft, setDraft, alphabet, msg, setMsg };
+    return { draft, setDraft, alphabet, progress, msg, setMsg };
 }

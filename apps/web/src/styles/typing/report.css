@@ -64,6 +64,11 @@ body:has(.keys-report-backdrop) .toasts {
     margin: 0;
 }
 .keys-report-new {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.9rem;
+    font-size: 1.1rem;
     color: var(--ok-fg, var(--ok));
     margin: 0 0 0.75rem;
 }
@@ -462,6 +467,7 @@ body:has(.keys-report-backdrop) .toasts {
     position: absolute;
     top: 0;
     bottom: 0;
+    background: linear-gradient(to right, var(--from, color-mix(in srgb, var(--tone) 35%, var(--meter-track))), var(--tone));
 }
 .kmeter-mark {
     position: absolute;

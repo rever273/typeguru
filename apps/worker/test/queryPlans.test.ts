@@ -34,10 +34,6 @@ const SORT_ALLOWED: RegExp[] = [
   /^select "primary"\.\* from \(select \* from "verification" where "verification"\."identifier" = \?/,
   // a guest merge recomputes the Test board row from the completed tests of ONE account, once per merge (D135)
   /^INSERT INTO leaderboard_tests\(user_id, lang, kind, has_extra, seed, wpm, acc, at, tests\)\s+SELECT \?1, lang, kind, has_extra, \?2, wpm, acc, ended_at, tests FROM \(/,
-  // Top: the ids of four index walks of TOP_ROWS each are put together once (D246)
-  /^WITH ids AS \(SELECT user_id/,
-  // Top: the accounts of the Test board, at most the first hundreds of its orders, each once (D254)
-  /^SELECT r\.user_id, r\.seed, COALESCE\(l\.xp_total, 0\) AS xp_total/,
 ];
 
 const placeholders = (sql: string): number => {

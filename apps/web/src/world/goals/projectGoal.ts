@@ -20,7 +20,8 @@ export function quoteProject(project: ProjectRef): GoalQuote | null {
 }
 
 // Share the existing World identity read between the daily checklist and saved projects.
-export function useWorldViewer(signedIn?: boolean) {
+/** `lessons`: finished over the world; the first one makes a visitor a guest with a tag of their own */
+export function useWorldViewer(signedIn?: boolean, lessons = 0) {
     const [viewer, setViewer] = useState<string | null>();
     useEffect(() => {
         if (signedIn === undefined) return;
@@ -35,6 +36,13 @@ export function useWorldViewer(signedIn?: boolean) {
         window.addEventListener('tg:auth', load);
         return () => { live = false; window.removeEventListener('tg:auth', load); };
     }, [signedIn]);
+    useEffect(() => {
+        if (!lessons || viewer !== 'visitor') return;
+        let live = true;
+        void fetchMe().then(me => { if (live) setViewer(goalViewer(me)); }, () => {});
+        return () => { live = false; };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [lessons]);
     return viewer;
 }
 

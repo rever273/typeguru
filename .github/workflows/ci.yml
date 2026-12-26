@@ -64,7 +64,7 @@ jobs:
           ssh-key: ${{ secrets.PRIVATE_CONTENT_KEY }}
           path: private
           persist-credentials: false
-      - run: test -f private/blog/index.ts && test -f private/brand/logo-mark.svg && test -f private/site/texts.ts && test -f private/site/Legal.tsx && test -f private/site/icons.json && test -f private/site/contacts.ts && test -f private/public/site.webmanifest && test -f private/public/.well-known/ard.json && test -f private/public/llms.txt && test -f private/public/sitemap.xml
+      - run: test -f private/blog/index.ts && test -f private/brand/logo-mark.svg && test -f private/site/texts.ts && test -f private/designs/queue/index.ts && test -f private/designs/queue/data.ts && test -f private/site/Legal.tsx && test -f private/site/icons.json && test -f private/site/contacts.ts && test -f private/public/site.webmanifest && test -f private/public/.well-known/ard.json && test -f private/public/llms.txt && test -f private/public/sitemap.xml
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22

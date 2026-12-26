@@ -49,6 +49,9 @@ export function letterWords(cells: readonly LetterCell[], min = WORD_MIN): Lette
   return out;
 }
 
+/** a word in view begins with this letter: the next letter tells whether it is being typed */
+export const maybeWord = (letter: string, words: readonly LetterWord[]): boolean => words.some((w) => w.word.startsWith(letter));
+
 /** what the typed letters do: `match` is the longest word they end with; `started`: they end with the first 2+ letters of a word */
 export function typedWord(buffer: string, words: readonly LetterWord[]): { match?: LetterWord; started: boolean } {
   let match: LetterWord | undefined;

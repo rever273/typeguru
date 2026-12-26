@@ -11,6 +11,8 @@ import { readTypingTextSize } from '../components/typingTextSize';
 import { readWordStyle } from '../components/typingWordStyle';
 import { TypingKeyboard, readKeyboardView } from '../components/TypingKeyboard';
 import { toggleKeyboardView } from '../components/keyboardGeometry';
+import { keyHeatOf, useKeyboardHeat } from '../components/keyboardHeat';
+import { useOutsideClose } from '../components/outside';
 import type { BookSource } from '../components/TestChoice';
 import { LoadingRing } from '../components/PracticeLoading';
 import { playSlip, playSound } from '../practiceSounds';
@@ -47,6 +49,8 @@ export interface TestRun {
     source?: BookSource;
 }
 
+const noFocusMode = (): void => {};
+
 /** a finished lesson the server did not take (`unsaved`, kept for a retry) or one practised offline (never saved, no XP) */
 export type LocalMode = 'unsaved' | 'offline';
 
@@ -78,6 +82,8 @@ export function KeysGame({
     testBestCpm = null,
     testTyped,
     testSource,
+    bare = false,
+    onLeave,
 }: {
     plan: TypingKeysStartResponse;
     previousKeys?: TypingKeyState[];
@@ -108,6 +114,10 @@ export function KeysGame({
     testTyped?: TestTyped;
     /** the Test mode: the line under the progress that names the book */
     testSource?: ReactNode;
+    /** the lesson over TypeWorld: only the words, their progress and the drawn keyboard; no focus mode (the window is one already) */
+    bare?: boolean;
+    /** with `bare`: closes that window (its shortcuts are in useLessonKeys) */
+    onLeave?: () => void;
 }) {
     const test = onTestResult != null;
     const { t } = useTranslation();
@@ -127,6 +137,9 @@ export function KeysGame({
     const lang: TypingLanguage = plan.lang ?? 'en';
     const [keyboardView, setKeyboardView] = useState(() => readKeyboardView(lang));
     const [peek, pickLetter] = useKeyPeek();
+    // the drawn keyboard by the person's progress: practice only, once there is something to show
+    const heatOn = useKeyboardHeat();
+    const heat = useMemo(() => (test ? null : keyHeatOf(plan, lang)), [test, plan, lang]);
     const [textSize] = useState(readTypingTextSize);
     const [wordStyle] = useState(readWordStyle);
     const text = useMemo(() => textOf(plan.tokens), [plan.tokens]);
@@ -223,8 +236,9 @@ export function KeysGame({
     // the last report is opened over the lesson, which waits (paused) until it is closed
     const pause = useLessonPause(engine, finishing, autoReport, onReportOpened);
     const { paused, togglePause, resume, reportOpen, openReport, closeReport, testTime } = pause;
-    const [focusMode, setFocusMode] = useState(startsInFocusMode);
-    useLessonKeys({ plan, lang, text, test, offline, engine, finishing, pause, press, showLayoutNotice, setFocusMode, onToggleKeyboard: () => setKeyboardView(toggleKeyboardView(lang, keyboardView)), onRestart, onNewText });
+    const outside = useOutsideClose(closeReport);
+    const [focusMode, setFocusMode] = useState(() => !bare && startsInFocusMode());
+    useLessonKeys({ plan, lang, text, test, offline, engine, finishing, pause, press, showLayoutNotice, setFocusMode: bare ? noFocusMode : setFocusMode, onToggleKeyboard: () => setKeyboardView(toggleKeyboardView(lang, keyboardView)), onRestart, onNewText, onLeave });
     const touch = useMedia(TOUCH_QUERY);
     const phone = useMedia(PHONE_QUERY);
     const realKeys = useRealKeys();
@@ -238,7 +252,7 @@ export function KeysGame({
     // the very first lesson, before its first key
     const intro = !test && !introCompleted && plan.lessonNumber === 1 && e.pos === 0 && e.errors === 0;
 
-    const tiles = test ? (
+    const tiles = bare ? null : test ? (
         <TestTiles
             engine={e}
             unit={unit}
@@ -266,7 +280,7 @@ export function KeysGame({
     return (
         <div
             ref={gameRef}
-            className={`typing-game keys-game${test ? '' : ' practice-layout'}`}
+            className={`typing-game keys-game${test || bare ? '' : ' practice-layout'}`}
             data-no-word
             style={{ userSelect: 'none', top: focusMode && focusShift ? `${(focusShift * 100).toFixed(2)}vh` : undefined }}
         >
@@ -284,7 +298,7 @@ export function KeysGame({
                     <i className="pi pi-drag" aria-hidden="true" />
                 </button>
             )}
-            <div className="typing-game-bar">
+            {!bare && <div className="typing-game-bar">
                 <LessonBarHead
                     test={test}
                     lessonNumber={plan.lessonNumber}
@@ -298,8 +312,8 @@ export function KeysGame({
                 />
                 {testChoice?.(() => finishing.current)}
                 {!phone && tiles}
-            </div>
-            {!test && (
+            </div>}
+            {!test && !bare && (
                 <KeyChips
                     keys={plan.keys}
                     previousKeys={previousKeys}
@@ -321,7 +335,7 @@ export function KeysGame({
                     lang={lang}
                     onClick={() => {
                         focusTouchInput();
-                        if (!touch) setFocusMode(true);
+                        if (!touch && !bare) setFocusMode(true);
                     }}
                 />
                 <LessonProgress position={e.pos} total={text.length} />
@@ -329,7 +343,7 @@ export function KeysGame({
                 {!test && finishing.current && (
                     <div className="practice-transition" role="status">
                         <LoadingRing />
-                        {t('practice.preparing')}
+                        {!bare && t('practice.preparing')}
                     </div>
                 )}
                 {touch && !realKeys && (
@@ -362,17 +376,17 @@ export function KeysGame({
             </div>
             {intro && <p className="keys-intro">{t('game.firstLessonHint')}</p>}
             {keyboardView !== 'none' && (
-                <TypingKeyboard position={e.pos} next={paused ? null : next} text={text} prev={text[e.pos - 1] ?? null} lang={lang} geometry={keyboardView} peek={peek} />
+                <TypingKeyboard position={e.pos} next={paused ? null : next} text={text} prev={text[e.pos - 1] ?? null} lang={lang} geometry={keyboardView} peek={peek} heat={heatOn ? heat : null} heatSwitch={heat !== null} />
             )}
             {/* a phone shows the words first: the figures wait under them */}
             {phone && tiles && <div className="kbar-below">{tiles}</div>}
             {reportOpen && test && testReport && (
-                <div className="keys-report-backdrop" role="dialog" aria-modal="true" aria-label={t('game.previousReport')}>
+                <div className="keys-report-backdrop" {...outside} role="dialog" aria-modal="true" aria-label={t('game.previousReport')}>
                     {testReport(closeReport)}
                 </div>
             )}
             {reportOpen && !test && lastReport && (
-                <div className="keys-report-backdrop" role="dialog" aria-modal="true" aria-label={t('game.previousReport')}>
+                <div className="keys-report-backdrop" {...outside} role="dialog" aria-modal="true" aria-label={t('game.previousReport')}>
                     <KeysResultView {...lastReport} onNext={null} onDone={closeReport} showStats={showStats} onShowStats={onShowStats} />
                 </div>
             )}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { WorldSign } from '@typeguru/contracts';
 import { SIGN_TEXT_MAX } from '@typeguru/core';
@@ -8,7 +8,7 @@ import { ApiRequestError, fetchWorldSign, saveWorldSign } from '../api';
  * D196: a name board's text. Anybody reads it; the first signed-in account with a confirmed address writes it and then alone changes or
  * erases it (an administrator may erase it). The server checks the text; a refusal is shown as its reason.
  */
-export function WorldSignPanel({ id, onSaved, onClose }: { id: number; onSaved: (id: number, text: string | null) => void; onClose: () => void }) {
+export function WorldSignPanel({ id, unsaved, onSaved, onClose }: { id: number; /** told whether a text is written and not saved: a click beside the panel then keeps it */ unsaved: RefObject<boolean>; onSaved: (id: number, text: string | null) => void; onClose: () => void }) {
     const { t } = useTranslation();
     const [sign, setSign] = useState<WorldSign | 'gone' | null>(null);
     const [draft, setDraft] = useState('');
@@ -34,6 +34,13 @@ export function WorldSignPanel({ id, onSaved, onClose }: { id: number; onSaved: 
             stale = true;
         };
     }, [id]);
+
+    useEffect(() => {
+        unsaved.current = sign !== null && sign !== 'gone' && sign.canWrite && draft.trim() !== (sign.text ?? '');
+        return () => {
+            unsaved.current = false;
+        };
+    }, [unsaved, sign, draft]);
 
     const save = async (text: string) => {
         setBusy(true);
@@ -67,7 +74,7 @@ export function WorldSignPanel({ id, onSaved, onClose }: { id: number; onSaved: 
                     {sign.text !== null ? (
                         <>
                             <p className="world-sign-text">{sign.text}</p>
-                            <p className="muted">{sign.mine ? t('world.sign.byYou') : sign.author ? t('world.sign.by', { name: sign.author }) : t('world.sign.byUnknown')}</p>
+                            {!sign.shared && <p className="muted">{sign.mine ? t('world.sign.byYou') : sign.author ? t('world.sign.by', { name: sign.author }) : t('world.sign.byUnknown')}</p>}
                         </>
                     ) : (
                         <p className="muted">{t('world.sign.empty')}</p>

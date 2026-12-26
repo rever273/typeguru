@@ -55,7 +55,8 @@ const BOUNDS: Record<string, [number, number]> = {
   start: [2, 4],
   abort: [2, 3],
   stats: [1, 3],
-  top: [2, 3],
+  // cold: the epoch and the own row, the figures of everybody, the people of the board (D266)
+  top: [3, 4],
 };
 
 describe("D1 round trips per route", () => {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { WorldPerfReport } from '@typeguru/contracts';
 import { sendWorldReport } from '../api';
@@ -7,7 +7,7 @@ import { sendWorldReport } from '../api';
  * D157: the "Lag report" window. It says what the report holds and sends it only when the person presses Send; the answer is a short
  * code the person can quote when they write about the lag, so the administrator finds the very report.
  */
-export function WorldReport({ collect, onClose }: { collect: () => WorldPerfReport | null; onClose: () => void }) {
+export function WorldReport({ collect, sending, onClose }: { collect: () => WorldPerfReport | null; /** told while the report is on its way: a click beside the window then keeps it, or its code would never be seen */ sending: RefObject<boolean>; onClose: () => void }) {
     const { t } = useTranslation();
     const [state, setState] = useState<{ kind: 'ready' } | { kind: 'sending' } | { kind: 'sent'; code: string } | { kind: 'failed' }>({ kind: 'ready' });
 
@@ -15,11 +15,14 @@ export function WorldReport({ collect, onClose }: { collect: () => WorldPerfRepo
         const report = collect();
         if (!report) return setState({ kind: 'failed' });
         setState({ kind: 'sending' });
+        sending.current = true;
         try {
             const { id } = await sendWorldReport(report);
             setState({ kind: 'sent', code: id });
         } catch {
             setState({ kind: 'failed' });
+        } finally {
+            sending.current = false;
         }
     };
 

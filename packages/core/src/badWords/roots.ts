@@ -3,6 +3,10 @@
  * (scripts/build-pieces.ts for made-up words, build-wordlist.mjs and build-spanish-data.mjs for the word lists) and by tests, never by the page: there every root is only a number
  * (pseudoWords.ts, rootHash). "^" and "$" are the ends of a word.
  */
+import { de } from "./languages/de.js";
+import { fr } from "./languages/fr.js";
+import { pt } from "./languages/pt.js";
+import type { RudeWords } from "./languages/types.js";
 
 /** the plain ones; a few ordinary words hold them by chance ("cocktail", "корабля"), so they are for made-up words only */
 const STRICT = [
@@ -74,9 +78,16 @@ const fold = (word: string): string => word.toLowerCase().replace(/ё/g, "е");
 const LIST_FAMILY = new RegExp(LIST_FAMILIES.join("|"), "u");
 const holds = (roots: readonly string[], word: string): boolean => roots.some((root) => `^${fold(word)}$`.includes(root));
 
-/** true for a word that does not belong in a word list of the lessons, though it is a real one and no listed bad word */
-export const isUnfitWord = (word: string): boolean => LIST_FAMILY.test(fold(word));
+/** the languages with a file of their own; the three first ones share the lists above */
+const OWN: Readonly<Record<string, RudeWords | undefined>> = { de, fr, pt };
+const ownFamilies = new Map(Object.entries(OWN).map(([lang, words]) => [lang, words!.families.length ? new RegExp(words!.families.join("|"), "u") : null]));
+
+/**
+ * True for a word that does not belong in a word list of the lessons, though it is a real one and no listed bad word. A language with its own
+ * families goes by them alone: what is rude in English may be an ordinary word there (French "retard").
+ */
+export const isUnfitWord = (word: string, lang = "en"): boolean => (OWN[lang] ? ownFamilies.get(lang)?.test(word.toLowerCase()) === true : LIST_FAMILY.test(fold(word)));
 /** true when a word holds a plainly rude root */
 export const isRudeWord = (word: string): boolean => holds(STRICT, word);
 /** every root a made-up word may not have */
-export const pseudoRoots = (lang: string): readonly string[] => [...STRICT, ...(lang === "ru" ? CYRILLIC : LATIN)];
+export const pseudoRoots = (lang: string): readonly string[] => [...STRICT, ...(lang === "ru" ? CYRILLIC : LATIN), ...(OWN[lang]?.roots ?? [])];

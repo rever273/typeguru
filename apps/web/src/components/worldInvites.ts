@@ -1,5 +1,5 @@
 /**
- * When to invite a typist to TypeWorld (D166). A typist who has not built yet hears about it at 1 000, 5 000 and 25 000 points; one who
+ * When to invite a typist to TypeWorld (D166). A typist who has not built yet hears about it at 300, 1 000 and 5 000 points; one who
  * has spent points already knows the world and is reminded once more, when 5 000 points have gathered again. Never more than three
  * invitations a person, counted in this browser (localStorage): a second device may repeat them, which is fine for a hint.
  *
@@ -8,7 +8,8 @@
  */
 import type { WorldWallet } from "@typeguru/contracts";
 
-const INVITE_MARKS = [1000, 5000, 25_000] as const;
+/** D265: the first mark is about the second lesson: early enough to connect the points with the building, and enough for some blocks */
+const INVITE_MARKS = [300, 1000, 5000] as const;
 const AFTER_BUILD_MARK = 5000;
 const MOST_INVITES = 3;
 
@@ -59,7 +60,7 @@ export function decideInvite(s: InviteState, wallet: Pick<WorldWallet, "balance"
   const mark = built ? AFTER_BUILD_MARK : INVITE_MARKS[s.shown];
   if (mark === undefined) return { state: { ...s, done: true }, invite: null };
   if (wallet.balance < mark) return { state: { ...s, check: charsTotal + (mark - wallet.balance) }, invite: null };
-  // a jump past several marks counts them all: a typist who reached 25 000 at once is not invited twice more
+  // a jump past several marks counts them all: a typist who reached 5 000 at once is not invited twice more
   const shown = built ? s.shown + 1 : Math.max(s.shown + 1, INVITE_MARKS.filter((m) => wallet.balance >= m).length);
   const done = built || shown >= MOST_INVITES;
   const next = done ? 0 : charsTotal + (INVITE_MARKS[shown]! - wallet.balance);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { communityBlocks, communityBlueprint } from "@typeguru/core";
-import { communityHint, communityTurn, communityView, inActiveCommunity, inShared, pickNext, restrictionOf, setActiveCommunity, setFinishedCommunity, setSharedLand } from "../src/world/communityView";
+import { communityHint, communityTurn, communityView, inActiveCommunity, inShared, buildOrder, restrictionOf, setActiveCommunity, setFinishedCommunity, setSharedLand } from "../src/world/communityView";
 
 describe("communityView", () => {
   const idea = { id: "lighthouse", x: -98, z: 96, total: 0, placed: 0 };
@@ -57,20 +57,20 @@ describe("next block of the person and the server's cells", () => {
 
   it("picks in the lowest layer, steadily, and differently for different people", () => {
     const low = Math.min(...all.map((b) => b.y));
-    const a = pickNext(all, 1)!;
+    const a = buildOrder(all, 1)[0]!;
     expect(a.y).toBe(low);
-    expect(pickNext(all, 1)).toBe(a);
-    const picks = new Set(Array.from({ length: 20 }, (_, seed) => { const b = pickNext(all, seed)!; return `${b.x},${b.y},${b.z}`; }));
+    expect(buildOrder(all, 1)[0]).toBe(a);
+    const picks = new Set(Array.from({ length: 20 }, (_, seed) => { const b = buildOrder(all, seed)[0]!; return `${b.x},${b.y},${b.z}`; }));
     expect(picks.size).toBeGreaterThan(10);
   });
 
   it("never points at a filled cell and moves up when a layer is full", () => {
     const low = Math.min(...all.map((b) => b.y));
-    const first = pickNext(all, 7)!;
+    const first = buildOrder(all, 7)[0]!;
     const rest = all.filter((b) => b !== first);
-    expect(pickNext(rest, 7)).not.toBe(first);
-    expect(pickNext(all.filter((b) => b.y !== low), 7)!.y).toBeGreaterThan(low);
-    expect(pickNext([], 7)).toBeNull();
+    expect(buildOrder(rest, 7)[0]).not.toBe(first);
+    expect(buildOrder(all.filter((b) => b.y !== low), 7)[0]!.y).toBeGreaterThan(low);
+    expect(buildOrder([], 7)).toEqual([]);
   });
 
   it("uses the server's cells for chunks that are not loaded: numbers and next at once", () => {

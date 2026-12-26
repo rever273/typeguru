@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { COMMUNITY_BLUEPRINTS, COMMUNITY_HOME, columnsOf, communityBlueprint, communityBuilding, buildingParts, placeIn, sharedRule, touchesShared, type SharedBuilding } from "../src/index.js";
 import { COMMUNITY_PARTS } from "../src/communityDesigns/islands.data.js";
-import { WONDER_PARTS } from "../src/community/index.js";
+import { MONUMENTS, WONDER_PARTS } from "../src/community/index.js";
 
 /** an island of 7x7 with one wall in the middle, and a wall on its east shore */
 const parts = buildingParts(columnsOf(Array.from({ length: 7 }, (_, z) => [z, 0, 6] as const)), [
@@ -64,7 +64,7 @@ describe("the one rule of the shared buildings (D237)", () => {
 
   it("every shared building has its walls and a whole row round them, but for the cells that carry on its road; the generated copy is current", () => {
     const all = [...Object.entries(WONDER_PARTS), ...Object.entries(COMMUNITY_PARTS)];
-    expect(all).toHaveLength(16);
+    expect(all).toHaveLength(10 + MONUMENTS.length);
     const open: Record<string, number> = {};
     for (const [id, p] of all) {
       const b: SharedBuilding = { id, done: true, ...p };

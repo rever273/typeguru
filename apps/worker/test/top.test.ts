@@ -4,7 +4,7 @@ import { emptyState } from "@typeguru/core";
 import { PracticeBoardSchema, PRACTICE_ORDERS, TestBoardSchema, TopProfileSchema, TYPING_KEYS_XP_VERSION } from "@typeguru/contracts";
 import { sha256Hex } from "../src/guest.js";
 import { TOP_CACHE_SECONDS } from "../src/topRoutes.js";
-import { practiceFiguresSql, practiceSql, Store, testCellsSql, upsertLeaderboardStatements } from "../src/store.js";
+import { practiceFiguresSql, Store, testFiguresSql, upsertLeaderboardStatements } from "../src/store.js";
 import { publicSeed } from "../src/seed.js";
 import type { TopCache } from "../src/types.js";
 import { Jar, raw, signInByEmail } from "./authHelpers.js";
@@ -109,20 +109,25 @@ describe("XP rule v2 through the API", () => {
 });
 
 describe("the projection of an account", () => {
-  it("shows the totals after one lesson, with a place by XP and time but none by speed and accuracy", async () => {
+  it("lists a person from the fourth lesson on, with the totals and a place in every order", async () => {
     const clock = start();
     const app = makeApp(clock, { topCache: memoryCache() });
     const jar = await signInByEmail(app, clock, "early@example.test");
     const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar, body: {} })).body;
     const result = typed(clock, plan, 200);
     expect((await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar, body: result })).status).toBe(200);
-    for (const path of ["/api/v1/top/practice", "/api/v1/top/practice?lang=en"]) {
+    const paths = ["/api/v1/top/practice", "/api/v1/top/practice?lang=en"];
+    for (const lessons of [1, 3]) {
+      await env.DB.prepare("UPDATE leaderboard_practice SET lessons = ?1").bind(lessons).run();
+      for (const path of paths) expect((await raw(makeApp(clock, { topCache: memoryCache() }), "GET", path, { jar })).body).toMatchObject({ rows: [], me: null });
+    }
+    await env.DB.prepare("UPDATE leaderboard_practice SET lessons = 4").run();
+    for (const path of paths) {
       const board = (await raw(app, "GET", path, { jar })).body;
       const row = board.rows[0];
       expect(row.wpm).toBeCloseTo(60, 1);
-      expect(row).toMatchObject({ accuracy: 100, lessons: 1, activeMs: result.activeMs, langs: ["en"], ranks: { xp: 1, time: 1 } });
-      // the own row says that two places are still missing
-      expect(board.me.ranks).toEqual({ xp: 1, time: 1 });
+      expect(row).toMatchObject({ accuracy: 100, lessons: 4, activeMs: result.activeMs, langs: ["en"], ranks: { xp: 1, time: 1, speed: 1, accuracy: 1, lessons: 1 } });
+      expect(board.me).toBeNull();
     }
     expect((await raw(app, "GET", "/api/v1/top/practice?lang=ru", { jar })).body).toMatchObject({ rows: [], me: null });
   });
@@ -163,7 +168,7 @@ describe("the projection of an account", () => {
     cache.store.clear();
     // the finished rebuild writes the Practice rows too, one of the layout and one of all: ten lessons give every place
     const response = await raw(app, "GET", "/api/v1/top/practice");
-    expect(response.body.rows).toEqual([expect.objectContaining({ lessons: 10, guest: false, ranks: { xp: 1, time: 1, speed: 1, accuracy: 1 } })]);
+    expect(response.body.rows).toEqual([expect.objectContaining({ lessons: 10, guest: false, ranks: { xp: 1, time: 1, speed: 1, accuracy: 1, lessons: 1 } })]);
     expect(await count("leaderboard_practice")).toBe(2);
     expect(await count("key_lessons")).toBe(10);
     expect(await count("xp_events")).toBe(10);
@@ -177,6 +182,8 @@ describe("the projection of an account", () => {
     const gplan = (await raw(app, "POST", "/api/v1/keys/start", { jar: gjar, body: {} })).body;
     expect((await raw(app, "POST", `/api/v1/keys/${gplan.lessonId}/complete`, { jar: gjar, body: typed(clock, gplan, 200) })).status).toBe(200);
     expect(await count("leaderboard")).toBe(1);
+    // Practice lists people from TOP_MIN_LESSONS on
+    await env.DB.prepare("UPDATE leaderboard_practice SET lessons = 4").run();
     const guestTop = await raw(app, "GET", "/api/v1/top/practice", { jar: gjar });
     expect(guestTop.body.rows[0]).toMatchObject({ guest: true, demo: false, name: expect.stringMatching(/^Guest-[A-F0-9]{10}$/), wpm: expect.any(Number), accuracy: 100 });
     expect(guestTop.body.mySeed).toBe(guestTop.body.rows[0].seed);
@@ -380,7 +387,8 @@ describe("GET /api/v1/top/practice", () => {
       expect(JSON.stringify(cold.body)).not.toContain(id);
       expect((await raw(app, "GET", path)).body).toEqual(cold.body);
     }
-    expect(cache.puts).toBe(4);
+    // the board and the figures it was made from
+    expect(cache.puts).toBe(8);
   });
 
   it("filters guests before the top 100 and keeps both cached variants separate", async () => {
@@ -400,7 +408,7 @@ describe("GET /api/v1/top/practice", () => {
     for (let i = 0; i < 2; i++) {
       const registered = await raw(app, "GET", "/api/v1/top/practice?hideGuests=1");
       expect(registered.body.rows).toHaveLength(1);
-      expect(registered.body.rows[0]).toMatchObject({ seed: await publicSeed(env as never, accountId), ranks: { xp: 1, time: 1, speed: 1, accuracy: 1 }, guest: false });
+      expect(registered.body.rows[0]).toMatchObject({ seed: await publicSeed(env as never, accountId), ranks: { xp: 1, time: 1, speed: 1, accuracy: 1, lessons: 1 }, guest: false });
     }
     expect(listed((await raw(app, "GET", "/api/v1/top/practice")).body, "xp")).toHaveLength(100);
     expect((await raw(app, "GET", "/api/v1/top/practice?hideGuests=yes")).status).toBe(400);
@@ -428,18 +436,20 @@ describe("GET /api/v1/top/practice", () => {
     expect((await raw(app, "GET", "/api/v1/top/practice?lang=nope")).status).toBe(400);
   });
 
-  it("numbers each order by itself; places by speed and accuracy need ten lessons", async () => {
+  it("numbers each order by itself, everybody in each, also with few lessons", async () => {
     const app = makeApp(start(), { topCache: memoryCache() });
     const seedOf = async (id: string) => (await publicSeed(env as never, id))!;
     const a = await seedOf(await account(1, { xp_total: 400, ms: 1000, wpm: 60, acc: 90 }));
     const b = await seedOf(await account(2, { xp_total: 300, ms: 4000, wpm: 60, acc: 97 }));
     const c = await seedOf(await account(3, { xp_total: 200, ms: 3000, wpm: 45, acc: 99 }));
-    const d = await seedOf(await account(4, { xp_total: 100, ms: 2000, wpm: 150, acc: 100, lessons: 9 }));
+    const d = await seedOf(await account(4, { xp_total: 100, ms: 2000, wpm: 150, acc: 100, lessons: 4 }));
+    await account(5, { xp_total: 900, wpm: 200, lessons: 3 });
     const body = (await raw(app, "GET", "/api/v1/top/practice")).body;
     expect(listed(body, "xp")).toEqual([a, b, c, d]);
     expect(listed(body, "time")).toEqual([b, c, d, a]);
-    expect(listed(body, "speed")).toEqual([b, a, c]);
-    expect(listed(body, "accuracy")).toEqual([c, b, a]);
+    expect(listed(body, "speed")).toEqual([d, b, a, c]);
+    expect(listed(body, "accuracy")).toEqual([d, c, b, a]);
+    for (const order of PRACTICE_ORDERS) expect(body.rows.map((r: any) => r.ranks[order]).sort(), order).toEqual([1, 2, 3, 4]);
   });
 
   it("shows the leaders of every order, not only the first hundred by XP", async () => {
@@ -531,13 +541,14 @@ await env.DB.batch(practice(id, seed, { xp: 500 }));
     expect(before.body.rows[0].name).not.toBe("New Name");
     await raw(otherRegion, "GET", "/api/v1/top/practice");
     await raw(app, "GET", "/api/v1/top/practice");
-    expect(cacheA.puts).toBe(1);
-    expect(cacheB.puts).toBe(1);
+    // the board and its figures
+    expect(cacheA.puts).toBe(2);
+    expect(cacheB.puts).toBe(2);
     expect((await raw(app, "PUT", "/api/v1/profile", { jar, body: { name: "New Name" } })).status).toBe(200);
     expect((await raw(app, "GET", "/api/v1/top/practice")).body.rows[0].name).toBe("New Name");
     expect((await raw(otherRegion, "GET", "/api/v1/top/practice")).body.rows[0].name).toBe("New Name");
-    expect(cacheA.puts).toBe(2);
-    expect(cacheB.puts).toBe(2);
+    expect(cacheA.puts).toBe(4);
+    expect(cacheB.puts).toBe(4);
   });
 
   it("expires cached rankings after 60 seconds while privacy changes use the epoch", async () => {
@@ -568,7 +579,7 @@ await env.DB.batch(practice(id, seed, { xp: 500 }));
     await raw(appB, "GET", "/api/v1/top/practice");
     await env.DB.prepare("UPDATE user_profile SET country = 'AU' WHERE user_id = ?1").bind(id).run();
     await raw(appA, "GET", "/api/v1/top/practice");
-    expect(cacheA.puts).toBe(1);
+    expect(cacheA.puts).toBe(2);
     await env.DB.prepare("UPDATE user_profile SET country = 'FR' WHERE user_id = ?1").bind(id).run();
     expect((await raw(appA, "GET", "/api/v1/top/practice")).body.rows[0].country).toBe("FR");
     expect((await raw(appB, "GET", "/api/v1/top/practice")).body.rows[0].country).toBe("FR");
@@ -635,7 +646,8 @@ await env.DB.batch(practice(id, seed, { xp: 500 }));
       PracticeBoardSchema.parse(r.body);
       expect(listed(r.body, "xp")).toHaveLength(100);
       expect(listed(r.body, "speed")[2]).toBe(mine);
-      expect(r.body.me).toMatchObject({ xp: 5, seed: mine, ranks: { xp: 106, time: 106, speed: 3, accuracy: 106 } });
+      expect(r.body.me).toMatchObject({ xp: 5, seed: mine, ranks: { xp: 106, time: 106, accuracy: 106, lessons: 106 } });
+      expect(r.body.me.ranks.speed).toBeUndefined();
       expect(r.body.mySeed).toBe(mine);
     }
     // inside the top in every order: no extra row, the seed finds it
@@ -649,24 +661,20 @@ await env.DB.batch(practice(id, seed, { xp: 500 }));
     expect(r3.body.me).toBeNull();
   });
 
-  it("gives no place inside the first hundred to a caller behind all of them, also when the kept figures are older than the list", async () => {
-    const clock = start();
-    const cache = memoryCache();
-    const app = makeApp(clock, { topCache: cache, ...BIG });
-    const jar = await signInByEmail(app, clock, "ada@example.test");
-    const me = await userIdOf("ada@example.test");
-    const mine = (await publicSeed(env as never, me))!;
-    for (let i = 0; i < 110; i++) await account(i, { xp_total: 1000 + i });
-    await env.DB.prepare("INSERT INTO owners(id, kind, created_at, last_seen_at) VALUES (?1, 'user', 't', 't') ON CONFLICT(id) DO NOTHING").bind(me).run();
-    await env.DB.prepare("INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at) VALUES (?1, ?2, 500, '2026-02-01T00:00:00.000Z', 0, 't')").bind(me, mine).run();
-    await env.DB.batch(practice(me, mine, { xp: 500 }));
-    const place = async () => (await raw(app, "GET", "/api/v1/top/practice", { jar })).body.me.ranks.xp;
-    expect(await place()).toBe(111);
-    // the same list with figures from before twenty of the people came past the caller
-    const key = [...cache.store.keys()].find((k) => k.endsWith("/places"))!;
-    const kept = JSON.parse(cache.store.get(key)!) as Array<{ xp: number }>;
-    cache.store.set(key, JSON.stringify(kept.map((r) => (r.xp >= 1090 ? { ...r, xp: 10 } : r))));
-    expect(await place()).toBe(101);
+  it("numbers the first hundred by lessons, also people far down by XP", async () => {
+    const app = makeApp(start(), { topCache: memoryCache() });
+    for (let i = 0; i < 101; i++) await account(i, { xp_total: 5000 + i, lessons: 20, ms: 90_000, wpm: 50, acc: 99 });
+    const most = await account(500, { xp_total: 10, lessons: 300 });
+    const few = await account(501, { xp_total: 20, lessons: 3 });
+    const { body } = await raw(app, "GET", "/api/v1/top/practice");
+    PracticeBoardSchema.parse(body);
+    const seed = await publicSeed(env as never, most);
+    expect(listed(body, "lessons")).toHaveLength(100);
+    expect(listed(body, "lessons")[0]).toBe(seed);
+    expect(body.rows.find((r: any) => r.seed === seed).ranks).toEqual({ lessons: 1 });
+    // the same number of lessons: more XP first
+    expect(listed(body, "lessons")[1]).toBe(await publicSeed(env as never, "user-0100"));
+    expect(body.rows.map((r: any) => r.seed)).not.toContain(await publicSeed(env as never, few));
   });
 
   it("reads the shared epoch and caches the board for a caller outside the top", async () => {
@@ -683,7 +691,7 @@ await env.DB.batch(practice(id, seed, { xp: 500 }));
     const cold = await raw(app, "GET", "/api/v1/top/practice", { jar, vars });
     expect(cold.body.me.xp).toBe(5);
     const coldRows = /read=(\d+);written=(\d+);queries=(\d+)/.exec(cold.res.headers.get("X-Db-Rows") ?? "")!;
-    // the caller, the board (four index walks of 100 and the people in them), and everybody's figures for the places of the caller
+    // the caller, the board from everybody's figures, and the people in it
     expect(Number(coldRows[3])).toBe(3);
     expect(Number(coldRows[1])).toBeLessThanOrEqual(2000);
     const warm = await raw(app, "GET", "/api/v1/top/practice", { jar, vars });
@@ -702,6 +710,8 @@ describe("GET /api/v1/top/profile", () => {
     const gjar = new Jar();
     const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar: gjar, body: {} })).body;
     expect((await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar: gjar, body: typed(clock, plan, 200) })).status).toBe(200);
+    // Practice lists people from TOP_MIN_LESSONS on
+    await env.DB.prepare("UPDATE leaderboard_practice SET lessons = 4").run();
     const seed = (await raw(app, "GET", "/api/v1/top/practice", { jar: gjar })).body.mySeed;
     expect(seed).toMatch(/^g[0-9a-f]{24}$/);
     // anyone may open it, a visitor without any cookie as well
@@ -821,23 +831,13 @@ describe("Top and country settings", () => {
 
 describe("query plans of the boards", () => {
   const plan = async (sql: string, ...params: unknown[]): Promise<string[]> => (await env.DB.prepare(`EXPLAIN QUERY PLAN ${sql}`).bind(...params).all<{ detail: string }>()).results.map((x) => x.detail);
-  // the lists of at most 100 ids are sorted to be put together; no list itself may need a sort
-  const sortedLists = (lines: string[]) => lines.filter((l, i) => /TEMP B-TREE/.test(l) && !(lines[i - 1] ?? "").startsWith("SCAN (subquery"));
 
-  it("walk the index of each order; the figures for the places and the tests are read once, by layout when one is asked for", async () => {
-    const scan = /^SCAN leaderboard\w*\b(?! USING)/;
-    for (const hideGuests of [false, true]) {
-      const lines = await plan(practiceSql(hideGuests), "", 100);
-      for (const order of PRACTICE_ORDERS) {
-        expect(lines.join("\n"), order).toMatch(new RegExp(`INDEX leaderboard_practice_${order} \\(lang=\\?`));
-      }
-      expect([...lines.filter((l) => scan.test(l)), ...sortedLists(lines)]).toEqual([]);
-      const figures = await plan(practiceFiguresSql(hideGuests), "", 100);
-      expect(figures).toEqual([expect.stringContaining("INDEX leaderboard_practice_xp (lang=?")]);
-    }
+  it("read the figures once along an index, by layout when one is asked for", async () => {
+    for (const hideGuests of [false, true]) expect(await plan(practiceFiguresSql(hideGuests), "", 100)).toEqual([expect.stringContaining("INDEX leaderboard_practice_xp (lang=?")]);
     const tests = (lines: string[]) => lines.filter((l) => /^(SCAN|SEARCH) leaderboard_tests/.test(l));
-    expect(tests(await plan(testCellsSql(false)))).toHaveLength(1);
-    expect(tests(await plan(testCellsSql(true), "en"))).toEqual([expect.stringContaining("leaderboard_tests_layout (lang=?")]);
+    expect(tests(await plan(testFiguresSql()))).toHaveLength(1);
+    expect(tests(await plan(testFiguresSql({ byLayout: true }), "en"))).toEqual([expect.stringContaining("leaderboard_tests_layout (lang=?")]);
+    expect(tests(await plan(testFiguresSql({ own: true }), "x"))).toEqual([expect.stringContaining("(user_id=?")]);
   });
 });
 
@@ -877,7 +877,7 @@ describe("migration 0070", () => {
     jar.set("tg_guest", cookie);
     const body = (await raw(makeApp(clock, { topCache: memoryCache() }), "GET", "/api/v1/top/practice", { jar })).body;
     expect(body.mySeed).toBe(seed);
-    expect(body.rows[0].ranks).toEqual({ xp: 1, time: 1, speed: 1, accuracy: 1 });
+    expect(body.rows[0].ranks).toEqual({ xp: 1, time: 1, speed: 1, accuracy: 1, lessons: 1 });
     // the rebuild gives the same figures
     await raw(makeApp(clock, BIG), "GET", "/api/v1/stats?timezone=UTC", { jar });
     const after = (await env.DB.prepare("SELECT lang, xp, lessons, wpm FROM leaderboard_practice ORDER BY lang").all()).results;
@@ -886,6 +886,8 @@ describe("migration 0070", () => {
 });
 
 describe("GET /api/v1/top/test", () => {
+  /** the places by speed alone */
+  const speeds = (ranks: Record<string, number | undefined>) => Object.fromEntries(Object.entries(ranks).filter(([order]) => /^(average|words|books)-/.test(order)));
   const cell = (id: string, seed: string, lang: string, kind: string, extra: number, wpm: number, acc = 95, tests = 1) =>
     env.DB.prepare("INSERT INTO leaderboard_tests(user_id, lang, kind, has_extra, seed, wpm, acc, at, tests) VALUES (?1,?2,?3,?4,?5,?6,?7,'t',?8)").bind(id, lang, kind, extra, seed, wpm, acc, tests);
 
@@ -903,15 +905,43 @@ describe("GET /api/v1/top/test", () => {
     const row = (seed: string, lang: string) => body.rows.find((r) => r.seed === seed && r.langs[0] === lang)!;
     expect(body.rows).toHaveLength(3);
     expect(row(seeds[0]!, "en")).toMatchObject({ level: expect.any(Number), tests: { words: { plain: { wpm: 50, accuracy: 95, tests: 1 }, extra: { wpm: 40 } }, books: { plain: null, extra: { wpm: 30 } } } });
-    expect(row(seeds[0]!, "en").ranks).toEqual({ "words-all": 1, "words-plain": 1, "words-extra": 2, "books-all": 1, "books-extra": 1, "average-all": 2, "average-plain": 1, "average-extra": 2 });
-    expect(row(seeds[1]!, "en").ranks).toEqual({ "words-all": 2, "words-extra": 1, "average-all": 1, "average-extra": 1 });
-    expect(row(seeds[0]!, "ru").ranks).toEqual({ "words-all": 3, "words-plain": 2, "average-all": 3, "average-plain": 2 });
+    expect(speeds(row(seeds[0]!, "en").ranks)).toEqual({ "words-all": 1, "words-plain": 1, "words-extra": 2, "books-all": 1, "books-plain": 1, "books-extra": 1, "average-all": 2, "average-plain": 1, "average-extra": 2 });
+    expect(speeds(row(seeds[1]!, "en").ranks)).toEqual({ "words-all": 2, "words-extra": 1, "books-all": 2, "books-extra": 2, "average-all": 1, "average-extra": 1 });
+    expect(speeds(row(seeds[0]!, "ru").ranks)).toEqual({ "words-all": 3, "words-plain": 2, "books-all": 3, "books-plain": 2, "average-all": 3, "average-plain": 2 });
     const ru = (await raw(app, "GET", "/api/v1/top/test?lang=ru")).body;
     expect(ru.rows).toHaveLength(1);
-    expect(ru.rows[0].ranks).toEqual({ "words-all": 1, "words-plain": 1, "average-all": 1, "average-plain": 1 });
+    expect(speeds(ru.rows[0].ranks)).toEqual({ "words-all": 1, "words-plain": 1, "books-all": 1, "books-plain": 1, "average-all": 1, "average-plain": 1 });
     // a Worker that does not know the table deletes the owner alone: the rows go with it
     await env.DB.prepare("DELETE FROM owners WHERE id = ?1").bind(ids[1]).run();
     expect(await count("leaderboard_tests")).toBe(5);
+  });
+
+  it("gives places by the accuracy of the best test of a kind and by the number of tests", async () => {
+    const clock = start();
+    const app = makeApp(clock, { topCache: memoryCache() });
+    const jar = await signInByEmail(app, clock, "ada@example.test");
+    const me = await userIdOf("ada@example.test");
+    const mine = (await publicSeed(env as never, me))!;
+    const ids = [await account(1), await account(2)];
+    const seeds = await Promise.all(ids.map(async (id) => (await publicSeed(env as never, id))!));
+    await env.DB.batch([
+      // the more accurate test of the first one is the slower one: the row shows 90, and so goes the place
+      cell(ids[0]!, seeds[0]!, "en", "words", 0, 60, 90, 2), cell(ids[0]!, seeds[0]!, "en", "words", 1, 40, 100, 3), cell(ids[0]!, seeds[0]!, "en", "books", 1, 30, 97, 1),
+      cell(ids[1]!, seeds[1]!, "en", "words", 0, 50, 98, 4),
+      cell(me, mine, "en", "words", 0, 10, 86, 1),
+    ]);
+    const get = async (a: App) => TestBoardSchema.parse((await raw(a, "GET", "/api/v1/top/test", { jar })).body);
+    const ranks = (body: Awaited<ReturnType<typeof get>>, seed: string) => body.rows.find((r) => r.seed === seed)!.ranks;
+    const body = await get(app);
+    expect(ranks(body, seeds[0]!)).toMatchObject({ "wordsAccuracy-all": 2, "wordsAccuracy-plain": 2, "wordsAccuracy-extra": 1, "booksAccuracy-all": 1, "tests-all": 1, "tests-plain": 2 });
+    expect(ranks(body, seeds[1]!)).toMatchObject({ "wordsAccuracy-all": 1, "wordsAccuracy-plain": 1, "tests-all": 2, "tests-plain": 1 });
+    // without a test on books: numbered after whoever has one, by the average
+    expect([seeds[0]!, seeds[1]!, mine].map((seed) => [ranks(body, seed)["books-all"], ranks(body, seed)["booksAccuracy-all"]])).toEqual([[1, 1], [2, 2], [3, 3]]);
+    // behind a hundred more: the own places are counted the same way
+    const cells: D1PreparedStatement[] = [];
+    for (let i = 3; i < 103; i++) { const id = await account(i); cells.push(cell(id, (await publicSeed(env as never, id))!, "en", "words", 0, 20, 88, 2)); }
+    await env.DB.batch(cells);
+    expect((await get(makeApp(clock, { topCache: memoryCache() }))).me[0]!.ranks).toMatchObject({ "wordsAccuracy-all": 103, "tests-all": 103 });
   });
 
   it("keeps the results longer than the board: who people are and who is hidden is read again with every board", async () => {
@@ -964,7 +994,7 @@ describe("GET /api/v1/top/test", () => {
     const seed = (await publicSeed(env as never, both))!;
     await env.DB.batch([...cells, cell(both, seed, "en", "words", 0, 90), cell(both, seed, "en", "books", 1, 80)]);
     const row = TestBoardSchema.parse((await raw(app, "GET", "/api/v1/top/test")).body).rows.find((r) => r.seed === seed);
-    expect(row!.ranks).toEqual({ "average-all": 1 });
+    expect(speeds(row!.ranks)).toEqual({ "average-all": 1 });
   });
 
   it("gives an account outside the first hundred its own row with its real place", async () => {
@@ -983,7 +1013,7 @@ describe("GET /api/v1/top/test", () => {
       const body = TestBoardSchema.parse((await raw(app, "GET", "/api/v1/top/test", { jar })).body);
       expect(body.rows.filter((r) => r.ranks["words-all"])).toHaveLength(100);
       // the best of the two layouts has the place over all texts
-      expect(body.me.map((r) => [r.langs[0], r.ranks])).toEqual(expect.arrayContaining([["en", { "words-plain": 103, "average-plain": 103 }], ["ru", { "words-all": 103, "average-all": 103 }]]));
+      expect(body.me.map((r) => [r.langs[0], speeds(r.ranks)])).toEqual(expect.arrayContaining([["en", { "words-plain": 103, "books-plain": 103, "average-plain": 103 }], ["ru", { "words-all": 103, "books-all": 103, "average-all": 103 }]]));
     }
   });
 });

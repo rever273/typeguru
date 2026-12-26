@@ -300,3 +300,10 @@
 .keys-chip-solo.pickable {
     cursor: pointer;
 }
+/* ß has no capital of one letter (components/letterCase.ts) */
+.keys-chip.as-is,
+.keys-progress-letter.as-is,
+.kbar-big.as-is,
+.tk-text.as-is {
+    text-transform: none;
+}

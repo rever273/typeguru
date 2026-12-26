@@ -1,4 +1,5 @@
 /** Keyboards without hands: a letter pair for the statistics, and the figures of the blog. */
+import { letterClass } from './letterCase';
 import type { TypingLanguage } from '@typeguru/contracts';
 import {
     defaultAngleMod,
@@ -12,6 +13,7 @@ import {
     resolveLayout,
     sizeOf,
     type KeyboardGeometry,
+    thirdLevelKey,
 } from './keyboardGeometry';
 import { FINGER_COLORS, idle, KeyOutline } from './keyboardParts';
 
@@ -34,7 +36,8 @@ export function PairKeyboard({ pair, lang = 'en' }: { pair: string; lang?: Typin
                 const shift = keyOn(keys, stroke.key)?.finger?.startsWith('l') ? 'shift-r' : 'shift-l';
                 if (!lit.has(shift)) lit.set(shift, i + 1);
             }
-            if (stroke.altGraph && !lit.has('alt-r')) lit.set('alt-r', i + 1);
+            const third = thirdLevelKey(lang, readKeyboardLayout(lang), keyOn(keys, stroke.key)?.finger);
+            if (stroke.altGraph && !lit.has(third)) lit.set(third, i + 1);
         }
     });
     return (
@@ -51,7 +54,7 @@ export function PairKeyboard({ pair, lang = 'en' }: { pair: string; lang?: Typin
                                 x={k.x + k.w / 2}
                                 y={k.y + KEY / 2 + 4}
                                 textAnchor="middle"
-                                className={`tk-text${order ? ' on' : idle(k) ? ' tk-idle' : ''}${k.label.length > 1 ? ' tk-mod' : ''}`}
+                                className={`tk-text${order ? ' on' : idle(k) ? ' tk-idle' : ''}${k.label.length > 1 ? ' tk-mod' : letterClass(k.label)}`}
                             >
                                 {k.label}
                             </text>
@@ -74,6 +77,7 @@ export function PairKeyboard({ pair, lang = 'en' }: { pair: string; lang?: Typin
  */
 export function KeyMap({
     layout,
+    lang = 'en',
     geometry = 'ansi',
     lit,
     zones = true,
@@ -82,6 +86,7 @@ export function KeyMap({
     label,
 }: {
     layout: string;
+    lang?: TypingLanguage;
     geometry?: KeyboardGeometry;
     /** the lit keys (by key id) and the small mark in their corner, if any */
     lit: ReadonlyMap<string, string>;
@@ -93,9 +98,9 @@ export function KeyMap({
     shifted?: ReadonlyMap<string, string>;
     label: string;
 }) {
-    const { id, layout: physical } = resolveLayout('en', layout);
+    const { id, layout: physical } = resolveLayout(lang, layout);
     const at = physical.geometries.includes(geometry) ? geometry : physical.geometries[0];
-    const keys = drawn('en', id, at, 'standard', defaultAngleMod('en', id));
+    const keys = drawn(lang, id, at, 'standard', defaultAngleMod(lang, id));
     const { w, h } = sizeOf(keys);
     return (
         <svg viewBox={`-2 -2 ${w + 4} ${h + 4}`} className="tk-svg tk-map" role="img" aria-label={label} data-layout={id}>

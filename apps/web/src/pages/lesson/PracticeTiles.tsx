@@ -1,4 +1,5 @@
 /** The tiles over the text of a lesson: the focus and next letter, the average speed, the error rate and the last report. */
+import { letterClass } from '../../components/letterCase';
 import { minKeyLessons } from '@typeguru/core';
 import { Trans, useTranslation } from 'react-i18next';
 import type { TypingKeysStartResponse } from '../../api';
@@ -58,7 +59,7 @@ export function PracticeTiles({
                     data-testid="kbar-focus"
                 >
                     <span className="kbar-label">{t('game.focusLabel')}</span>
-                    <b className="kbar-big">{focused ?? '—'}</b>
+                    <b className={`kbar-big${letterClass(focused)}`}>{focused ?? '—'}</b>
                     {why && (
                         <span className="kbar-sub" data-testid="kbar-focus-why">
                             {why.newLetter && <span className="kbar-why">{t('game.focusNew')}</span>}
@@ -85,7 +86,7 @@ export function PracticeTiles({
                         data-testid="kbar-next"
                     >
                         <span className="kbar-label">{t('game.nextLetter')}</span>
-                        <b className="kbar-big">{bar.nextLetter}</b>
+                        <b className={`kbar-big${letterClass(bar.nextLetter)}`}>{bar.nextLetter}</b>
                         <span className="kbar-sub">
                             {bar.lessonsToNext != null
                                 ? t('game.aboutLessons', { count: Math.max(1, Math.round(bar.lessonsToNext)) })

@@ -113,6 +113,7 @@ const world = {
     },
     "earnHint": "Cada carácter de una lección completada da 1 punto. Los puntos no caducan.",
     "practice": "Práctica",
+    lesson: { earned: "+{{n}} puntos", full: "Práctica completa" },
     "toPractice": "Volver a la práctica",
     "paletteLabel": "Bloques y herramientas",
     "modeLabel": "Herramienta",
@@ -347,7 +348,7 @@ const world = {
       "drag": "Arrastrar: mover la vista (girarla con Girar activado)",
       "pan": "Arrastrar con botón derecho: lo contrario",
       "zoom": "Rueda: zoom",
-      "keys": "{{rotate}} girar · {{build}} construir y {{destroy}} destruir donde está el puntero (desde la otra herramienta, la primera pulsación cambia) · {{cancel}} cancelar · {{undo}} deshacer",
+      "keys": "{{rotate}} girar · {{build}} construir y {{destroy}} destruir donde está el puntero (desde la otra herramienta, la primera pulsación cambia) · {{cancel}} cancelar · {{undo}} deshacer · {{practice}} práctica",
       "touch": "Móvil: 1 dedo mueve, 2 hacen zoom y giran; toca una celda y confirma",
       "rules": "La tierra crece desde la tierra; los demás bloques necesitan tierra debajo"
     },
@@ -830,6 +831,10 @@ const world = {
       "manual": "Usa Siguiente para continuar."
     },
     "invite": {
+      "earnText": "Este mundo se construye tecleando: 1 carácter = 1 punto, y los puntos compran bloques.",
+      "earnStart": "Ganar puntos",
+      "earnLook": "Echar un vistazo",
+      "earnLabel": "Cómo se construye aquí",
       "guestText": "Prueba un diseño para tu casa. Inicia sesión cuando quieras empezar a construir.",
       "guestChoose": "Probar una casa",
       "label": "Invitación a construir tu casa",

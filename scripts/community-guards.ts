@@ -1,6 +1,5 @@
 // The conditions under which migration 0062 adds each place (D215), as SQL expressions over the database as it is at that moment. The
 // migration's generator (community-queue-sql.ts) and the read-only look before a deploy (community-predeploy.ts) use the same text.
-import { MONUMENTS } from "../packages/core/src/community/index.js";
 import { communityArea, communityBlocks, communityBlueprint, communityIslandRuns, COMMUNITY_HOME } from "../packages/core/src/communityIdeas.js";
 import { PROTECTED_TYPES } from "../packages/core/src/world.js";
 
@@ -86,9 +85,11 @@ function towerConditions(): Array<[string, string]> {
   ];
 }
 
-/** the closed zone of the sixth monument goes in only where nobody has built or settled */
+/** the closed zone of the sixth monument, as migration 0062 has it (the wonders themselves are private, D263) */
+export const SIXTH_ZONE: Rect = { x0: -40, z0: 232, x1: 20, z1: 304 };
+/** it goes in only where nobody has built or settled */
 export function sagradaConditions(): Array<[string, string]> {
-  const zone = MONUMENTS.find((m) => m.slug === "sagrada_familia")!.zone;
+  const zone = SIXTH_ZONE;
   return [
     ["no block stands in the zone", `NOT EXISTS (SELECT 1 FROM world_blocks WHERE ${inRect(zone)})`],
     ["no home plot", `NOT EXISTS (SELECT 1 FROM world_homes h WHERE h.min_x <= ${zone.x1} AND h.max_x >= ${zone.x0} AND h.min_z <= ${zone.z1} AND h.max_z >= ${zone.z0} AND ${LIVE_HOME})`],

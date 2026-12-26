@@ -1,8 +1,10 @@
 import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { fetchWorldState } from "../api";
 import { currentLocale } from "../i18n";
 import { cheer } from "./cheers";
+import { useOutsideClose } from "./outside";
 import { canOfferHome, OFFER_HOME, decideInvite, inviteDue, readInviteState, saveInviteState } from "./worldInvites";
 
 /** the first invitation is a dialog, shown by the header (XpBadge) when this event comes */
@@ -34,6 +36,8 @@ export async function inviteAfterLesson(charsTotal: number | undefined, pending?
   const current = readInviteState();
   if (!inviteDue(current, charsTotal)) return;
   const { state, invite } = decideInvite(current, wallet, charsTotal);
+  // D265: the dialog never covers another window or typing that has gone on; nothing is saved, so the next lesson asks again
+  if (invite?.first && (interrupted || document.hidden || document.querySelector('dialog[open], [aria-modal="true"]'))) return;
   saveInviteState(state);
   if (!invite) return;
   if (!invite.first && !pending && canOfferHome(wallet)) {
@@ -56,13 +60,15 @@ export function homeCheer(guest: boolean, preview = false): import('./cheers').C
 export function WorldInvite({ points, guest, onOpen, onClose }: { points: number; guest: boolean; onOpen: () => void; onClose: () => void }) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
+  const outside = useOutsideClose(onClose);
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
     return () => element?.close();
   }, []);
-  return (
-    <dialog ref={dialog} className="card training-dialog world-invite" aria-labelledby="world-invite-title" onCancel={(e) => { e.preventDefault(); onClose(); }} data-testid="world-invite">
+  // outside the header, which a phone turned sideways does not show
+  return createPortal(
+    <dialog ref={dialog} className="card training-dialog world-invite" aria-labelledby="world-invite-title" {...outside} onCancel={(e) => { e.preventDefault(); onClose(); }} data-testid="world-invite">
       <button type="button" className="keys-report-x" onClick={onClose} aria-label={t("report.close")}>
         <i className="pi pi-times" aria-hidden="true" />
       </button>
@@ -93,6 +99,7 @@ export function WorldInvite({ points, guest, onOpen, onClose }: { points: number
           </button>
         </div>
       </div>
-    </dialog>
+    </dialog>,
+    document.body,
   );
 }

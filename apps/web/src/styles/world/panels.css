@@ -19,9 +19,11 @@
     writing-mode: vertical-lr;
     direction: rtl;
     height: min(32vh, 14rem);
-    width: 1rem;
+    width: 1.25rem;
     margin: 0;
     cursor: ns-resize;
+    /* fills from the bottom */
+    --to: top;
 }
 .world-cut-value {
     font-size: 0.75rem;

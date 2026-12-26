@@ -12,7 +12,7 @@ import { useSavedSettings } from './settings/useSavedSettings';
 export function Settings({ onNavigate }: { onNavigate: (path: string) => void }) {
     const { t } = useTranslation();
     const [theme, setTheme] = useTheme();
-    const { draft, setDraft, alphabet, msg, setMsg } = useSavedSettings();
+    const { draft, setDraft, alphabet, progress, msg, setMsg } = useSavedSettings();
 
     if (!draft) return <section className="card">{msg?.text() ?? t('settings.loading')}</section>;
     const set = (change: Partial<Draft>) => setDraft((d) => d && { ...d, ...change });
@@ -23,7 +23,7 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
             <MainSettings draft={draft} set={set} theme={theme} setTheme={setTheme} />
             <GoalSettings draft={draft} set={set} setDraft={setDraft} complete={complete} />
             <TextSettings draft={draft} set={set} setMsg={setMsg} />
-            <SettingsDisplay draft={draft} set={set} theme={theme} />
+            <SettingsDisplay draft={draft} set={set} theme={theme} progress={progress[draft.typingLanguage]} />
             <AccountCard onNavigate={onNavigate} />
             {msg && (
                 <p className="muted small" role="status">

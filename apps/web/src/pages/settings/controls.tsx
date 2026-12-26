@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { TrainingTargets, TypingLanguage } from '@typeguru/contracts';
 import type { KeyboardView } from '../../components/TypingKeyboard';
 import type { WordLook } from '../../components/typingWordStyle';
+import { rangeFill } from '../../components/rangeFill';
 
 
 /** the stored training settings as the page edits them (one record per typing language for the targets) */
@@ -66,6 +67,7 @@ export function Slider({
                     max={max}
                     step={step}
                     value={value}
+                    style={rangeFill(value, min, max)}
                     aria-label={label}
                     aria-valuetext={shown}
                     onChange={(e) => onChange(Number(e.target.value))}

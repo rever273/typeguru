@@ -1,4 +1,4 @@
-import { KEY_FACTS_VERSION, PRACTICE_MIN_LESSONS, PRACTICE_ORDERS, TEST_TOP_MIN_ACCURACY, TYPING_KEYS_RULES_VERSION, TYPING_LANGUAGES, TYPING_KEYS_STATE_RULES_VERSION, TypingSettingsSchema, type PracticeOrder, type TypingLanguage, type TypingSettings } from "@typeguru/contracts";
+import { KEY_FACTS_VERSION, PRACTICE_MIN_LESSONS, TEST_TOP_MIN_ACCURACY, TOP_MIN_LESSONS, TYPING_KEYS_RULES_VERSION, stateRulesVersion, TypingSettingsSchema, type TypingLanguage, type TypingSettings } from "@typeguru/contracts";
 import { deserializeState, emptyState, scalarsOf, serializeState, STATE_FORMAT_VERSION, type ActiveLesson, type DailyRow, type LessonRecord, type LetterFact, type OwnerState, type PairFact } from "@typeguru/core";
 import type { Env } from "./env.js";
 import { decodeKeys, decodeLetters, decodePairs, encodeKeys, encodeLetters, encodePairs } from "./factsCodec.js";
@@ -77,9 +77,12 @@ function langSql(ref: LangRef, at: number): { sql: string; params: unknown[] } {
   if (typeof ref === "string") return { sql: `?${at}`, params: [ref] };
   if (ref.pick === "settings") return { sql: "COALESCE((SELECT json_extract(json, '$.typingLanguage') FROM owner_settings WHERE owner_id = ?1), 'en')", params: [] };
   if (ref.pick === "lesson") return { sql: `(SELECT lang FROM key_lessons WHERE id = ?${at} AND owner_id = ?1)`, params: [ref.id] };
-  // what was asked for, else the language the owner practises (English when both), else English
-  return { sql: `COALESCE(?${at}, (SELECT lang FROM owner_state WHERE owner_id = ?1 AND lessons_done > 0 ORDER BY lang LIMIT 1), 'en')`, params: [ref.wanted] };
+  // what was asked for, else the language the owner practises (English when it is one of them), else English
+  return { sql: `COALESCE(?${at}, (SELECT lang FROM owner_state WHERE owner_id = ?1 AND lang = 'en' AND lessons_done > 0), (SELECT lang FROM owner_state WHERE owner_id = ?1 AND lessons_done > 0 ORDER BY lang LIMIT 1), 'en')`, params: [ref.wanted] };
 }
+
+/** the order a choice of languages is offered in: English, then by their IDs */
+export const englishFirst = (a: TypingLanguage, b: TypingLanguage): number => Number(b === "en") - Number(a === "en") || (a < b ? -1 : a > b ? 1 : 0);
 
 /** the languages the owner has finished lessons in (an abandoned one does not count) */
 export const practisedStatement = (s: Store, owner: string): D1PreparedStatement => s.prepare("SELECT lang FROM owner_state WHERE owner_id = ?1 AND lessons_done > 0 ORDER BY lang", owner);
@@ -117,9 +120,9 @@ export const dailyWindowStatement = (s: Store, owner: string, ref: LangRef, from
   return s.prepare(dailyWindowSql(l.sql), owner, fromDay ?? "", STATS_LESSONS, ...l.params);
 };
 
-/** one day's active time over all layouts: a primary-key read per layout */
+/** one day's active time over all languages: a primary-key read for each one the owner has typed in (a language has a state from its first lesson) */
 export const dayActiveStatement = (s: Store, owner: string, day: string): D1PreparedStatement =>
-  s.prepare(`SELECT COALESCE(SUM(active_ms), 0) AS ms FROM owner_daily WHERE owner_id = ?1 AND lang IN (${TYPING_LANGUAGES.map((_, i) => `?${i + 3}`).join(", ")}) AND day = ?2`, owner, day, ...TYPING_LANGUAGES);
+  s.prepare("SELECT COALESCE(SUM(active_ms), 0) AS ms FROM owner_daily WHERE owner_id = ?1 AND lang IN (SELECT lang FROM owner_state WHERE owner_id = ?1) AND day = ?2", owner, day);
 
 export function dailyOf(row: Record<string, unknown>): DailyRow {
   return {
@@ -245,7 +248,7 @@ export interface StateRow {
 
 /** the state from a row of stateStatement */
 export function stateOfRow(row: Record<string, unknown>, parts: StateParts): StateRow {
-  const same = Number(row.state_version) === STATE_FORMAT_VERSION && row.rules_version === TYPING_KEYS_STATE_RULES_VERSION;
+  const same = Number(row.state_version) === STATE_FORMAT_VERSION && row.rules_version === stateRulesVersion(String(row.lang));
   const rest = { rebuildCursor: row.rebuild_cursor == null ? null : String(row.rebuild_cursor), reportLesson: row.last_report_lesson == null ? null : String(row.last_report_lesson), reportJson: row.last_report_json == null ? null : String(row.last_report_json) };
   // another format is never read (its JSON may not parse); a row that does not parse is as good as another format: both are rebuilt
   if (!same) return { current: false, ...rest, state: emptyState() };
@@ -307,7 +310,7 @@ export function resetStateStatements(s: Store, owner: string, lang: TypingLangua
          state_json = excluded.state_json, rings_json = excluded.rings_json, pairs_json = excluded.pairs_json, rebuild_cursor = '', last_report_lesson = ${report("last_report_lesson")}, last_report_json = ${report("last_report_json")}, updated_at = excluded.updated_at${compareHead}`,
       owner,
       STATE_FORMAT_VERSION,
-      TYPING_KEYS_STATE_RULES_VERSION,
+      stateRulesVersion(lang),
       ...v,
       nowIso,
       lang,
@@ -326,7 +329,7 @@ export function newStateStatement(s: Store, owner: string, lang: TypingLanguage,
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, NULL, ?20, ?21)`,
     owner,
     STATE_FORMAT_VERSION,
-    TYPING_KEYS_STATE_RULES_VERSION,
+    stateRulesVersion(lang),
     ...v,
     nowIso,
     lang,
@@ -626,83 +629,40 @@ export function upsertGuestLevelStatement(s: Store, owner: string, lang: TypingL
 
 // ---------- Top (D246) ----------
 
-/** what a row shows of its person, joined to `r` (user_id): no id or e-mail is selected. Seed accounts use reserved internal ids. */
-const PERSON_COLUMNS = `u.name AS name, u.image IS NOT NULL AS has_avatar, p.country AS country, p.show_country AS show_country,
-  COALESCE(u.id GLOB 'typeguru-temp-*', 0) AS is_demo, substr(r.seed, 1, 1) = 'g' AS is_guest`;
-const PERSON_JOIN = `LEFT JOIN "user" u ON u.id = r.user_id LEFT JOIN user_profile p ON p.user_id = r.user_id`;
-const PERSON_KNOWN = `(u.id IS NOT NULL OR substr(r.seed, 1, 1) = 'g')`;
-/** guests have a seed that begins with g */
-const NO_GUESTS = " AND substr(seed, 1, 1) <> 'g'";
-
 /**
- * The orders of the Practice board: the condition and the order of the partial index each one walks. `lang` is '' for all layouts together.
+ * Who the people of a board's rows are; the figures may be minutes old, so whoever is hidden or gone is left out here again. No e-mail is selected, and
+ * the id does not leave the Worker. Seed accounts use reserved internal ids.
  */
-const PRACTICE: Record<PracticeOrder, { where: string; order: string }> = {
-  xp: { where: "", order: "xp DESC, at ASC, seed ASC" },
-  time: { where: "", order: "active_ms DESC, seed ASC" },
-  speed: { where: ` AND lessons >= ${PRACTICE_MIN_LESSONS}`, order: "wpm DESC, acc DESC, seed ASC" },
-  accuracy: { where: ` AND lessons >= ${PRACTICE_MIN_LESSONS}`, order: "acc DESC, wpm DESC, seed ASC" },
-};
-const PRACTICE_SHOWN = "lang = ?1 AND hidden = 0 AND xp > 0";
-/** the index is named: `xp > 0` would draw the planner to the XP one for every order */
-const practiceBy = (order: PracticeOrder): string => `leaderboard_practice INDEXED BY leaderboard_practice_${order}`;
-const PRACTICE_COLUMNS = "r.seed, r.xp, r.at, r.lessons, r.active_ms, r.wpm, r.acc, l.xp_total, l.langs";
+export const boardPeopleStatement = (s: Store, users: readonly string[]): D1PreparedStatement =>
+  s.prepare(`SELECT r.value AS user_id, COALESCE(l.xp_total, 0) AS xp_total, l.langs, u.id IS NOT NULL AS has_account, u.name AS name, u.image IS NOT NULL AS has_avatar, p.country AS country,
+      p.show_country AS show_country, COALESCE(u.id GLOB 'typeguru-temp-*', 0) AS is_demo
+    FROM json_each(?1) r LEFT JOIN leaderboard l ON l.user_id = r.value LEFT JOIN "user" u ON u.id = r.value LEFT JOIN user_profile p ON p.user_id = r.value
+    WHERE COALESCE(l.hidden, 0) = 0 AND (u.id IS NOT NULL OR l.user_id IS NOT NULL)`, JSON.stringify(users));
 
-/** everybody among the first `limit` of any order, once: four index walks, then the names of those people */
-export const practiceSql = (hideGuests: boolean): string =>
-  `WITH ids AS (${PRACTICE_ORDERS.map((o) => `SELECT user_id FROM (SELECT user_id FROM ${practiceBy(o)} WHERE ${PRACTICE_SHOWN}${PRACTICE[o].where}${hideGuests ? NO_GUESTS : ""} ORDER BY ${PRACTICE[o].order} LIMIT ?2)`).join(" UNION ")})
-  SELECT ${PRACTICE_COLUMNS}, ${PERSON_COLUMNS} FROM ids JOIN leaderboard_practice r ON r.user_id = ids.user_id AND r.lang = ?1 JOIN leaderboard l ON l.user_id = r.user_id ${PERSON_JOIN} WHERE ${PERSON_KNOWN}`;
-export const practiceStatement = (s: Store, lang: TypingLanguage | undefined, hideGuests: boolean, limit: number): D1PreparedStatement => s.prepare(practiceSql(hideGuests), lang ?? "", limit);
+// The figures of everybody on a board (topBoards.ts makes all orders and places from one reading), or of one person.
 
-export const practiceOwnStatement = (s: Store, owner: string, lang: TypingLanguage | undefined): D1PreparedStatement =>
-  s.prepare(`SELECT ${PRACTICE_COLUMNS}, ${PERSON_COLUMNS} FROM leaderboard_practice r JOIN leaderboard l ON l.user_id = r.user_id ${PERSON_JOIN} WHERE r.user_id = ?2 AND r.lang = ?1 AND r.hidden = 0 AND r.xp > 0`, lang ?? "", owner);
-
-/**
- * The figures of everybody on the Practice board, in no order: where a person outside the first hundred stands is counted from them (topRoutes.ts).
- * About two rows a person, read once for all orders and kept, not one per person ahead, order and request.
- */
+const PRACTICE_SHOWN = `lang = ?1 AND hidden = 0 AND xp > 0 AND lessons >= ${TOP_MIN_LESSONS}`;
+const PRACTICE_FIGURES = "SELECT user_id, seed, lang, xp, at, active_ms, lessons, wpm, acc FROM leaderboard_practice";
+/** about two rows read a person, those with the most XP first; `lang` is '' for all layouts together. Guests have a seed that begins with g */
 export const practiceFiguresSql = (hideGuests: boolean): string =>
-  `SELECT seed, xp, at, active_ms, lessons, wpm, acc FROM ${practiceBy("xp")} WHERE ${PRACTICE_SHOWN}${hideGuests ? NO_GUESTS : ""} LIMIT ?2`;
+  `${PRACTICE_FIGURES} INDEXED BY leaderboard_practice_xp WHERE ${PRACTICE_SHOWN}${hideGuests ? " AND substr(seed, 1, 1) <> 'g'" : ""} ORDER BY xp DESC LIMIT ?2`;
 export const practiceFiguresStatement = (s: Store, lang: TypingLanguage | undefined, hideGuests: boolean, limit: number): D1PreparedStatement => s.prepare(practiceFiguresSql(hideGuests), lang ?? "", limit);
+export const practiceOwnStatement = (s: Store, owner: string, lang: TypingLanguage | undefined): D1PreparedStatement => s.prepare(`${PRACTICE_FIGURES} WHERE user_id = ?2 AND ${PRACTICE_SHOWN}`, lang ?? "", owner);
 
 /** the figures of everybody a person is compared with on a layout, the fastest `limit` */
 export const peopleStatement = (s: Store, lang: TypingLanguage, limit: number): D1PreparedStatement =>
-  s.prepare(`SELECT wpm, acc, active_ms, seed FROM ${practiceBy("speed")} WHERE ${PRACTICE_SHOWN}${PRACTICE.speed.where} ORDER BY ${PRACTICE.speed.order} LIMIT ?2`, lang, limit);
+  s.prepare(`SELECT wpm, acc, active_ms, seed FROM leaderboard_practice INDEXED BY leaderboard_practice_speed WHERE ${PRACTICE_SHOWN} AND lessons >= ${PRACTICE_MIN_LESSONS} ORDER BY wpm DESC, acc DESC, seed ASC LIMIT ?2`, lang, limit);
 
-/** an account hidden on the Practice board is hidden on the Test board too */
-const TEST_SHOWN = "NOT EXISTS (SELECT 1 FROM leaderboard h WHERE h.user_id = leaderboard_tests.user_id AND h.hidden = 1)";
-const TEST_COLUMNS = `r.user_id, r.lang, r.kind, r.has_extra, r.seed, r.wpm, r.acc, r.tests, COALESCE(l.xp_total, 0) AS xp_total, ${PERSON_COLUMNS}`;
+/** a small table: per account and layout at most four rows. An account hidden on the Practice board is hidden here too */
+export const testFiguresSql = ({ byLayout = false, own = false }: { byLayout?: boolean; own?: boolean } = {}): string =>
+  `SELECT user_id, lang, kind, has_extra, seed, wpm, acc, tests FROM leaderboard_tests WHERE ${byLayout ? "lang = ?1 AND " : ""}${own ? `user_id = ?${byLayout ? 2 : 1} AND ` : ""}NOT EXISTS (SELECT 1 FROM leaderboard h WHERE h.user_id = leaderboard_tests.user_id AND h.hidden = 1)`;
+export const testFiguresStatement = (s: Store, lang: TypingLanguage | undefined, owner?: string): D1PreparedStatement =>
+  s.prepare(testFiguresSql({ byLayout: lang !== undefined, own: owner !== undefined }), ...(lang ? [lang] : []), ...(owner ? [owner] : []));
 
-/**
- * Every result of the Test board (a small table: per account and layout at most four). The averages of words and books have no index, so somebody
- * has to read them all: once, here; the Worker makes every order and every place from this one reading.
- */
-export const testCellsSql = (byLayout: boolean): string => `SELECT user_id, lang, kind, has_extra, seed, wpm, acc, tests FROM leaderboard_tests WHERE ${byLayout ? "lang = ?1 AND " : ""}${TEST_SHOWN}`;
-export const testCellsStatement = (s: Store, lang: TypingLanguage | undefined): D1PreparedStatement => s.prepare(testCellsSql(lang !== undefined), ...(lang ? [lang] : []));
-/** who the accounts of a list are; the list may be minutes old, so the hidden ones are left out here again */
-export const testPeopleStatement = (s: Store, users: readonly string[]): D1PreparedStatement =>
-  s.prepare(`SELECT r.user_id, r.seed, COALESCE(l.xp_total, 0) AS xp_total, ${PERSON_COLUMNS} FROM (SELECT DISTINCT t.user_id, t.seed FROM json_each(?1) j JOIN leaderboard_tests t ON t.user_id = j.value) r
-    LEFT JOIN leaderboard l ON l.user_id = r.user_id ${PERSON_JOIN} WHERE u.id IS NOT NULL AND COALESCE(l.hidden, 0) = 0`, JSON.stringify(users));
-
-export const testOwnStatement = (s: Store, user: string, lang: TypingLanguage | undefined): D1PreparedStatement =>
-  s.prepare(`SELECT ${TEST_COLUMNS} FROM leaderboard_tests r LEFT JOIN leaderboard l ON l.user_id = r.user_id ${PERSON_JOIN} WHERE r.user_id = ?1${lang ? " AND r.lang = ?2" : ""} AND COALESCE(l.hidden, 0) = 0 AND u.id IS NOT NULL`, user, ...(lang ? [lang] : []));
-
-/**
- * The builders board (second table of Top): blocks placed, from the wallet's own index (built DESC), joined to the Level row that holds the
- * person's public seed, XP and layouts. A hidden or deleted person is left out like on the Level board. `owner` reads one person instead.
- */
-export const buildersStatement = (s: Store, limit: number, owner?: string): D1PreparedStatement => {
-  const inner = `SELECT l.user_id, l.seed, l.xp_total AS xp, l.langs, w.built, w.active_ms, w.gaps FROM world_wallet w JOIN leaderboard l ON l.user_id = w.owner_id
-    WHERE ${owner ? "w.owner_id = ?2 AND" : ""} w.built > 0 AND l.hidden = 0 ORDER BY w.built DESC, w.owner_id LIMIT ?1`;
-  const sql = `SELECT t.seed AS seed, t.xp AS xp, t.langs AS langs, t.built AS built, t.active_ms AS active_ms, t.gaps AS gaps, u.name AS name, u.image IS NOT NULL AS has_avatar, p.country AS country, p.show_country AS show_country,
-    COALESCE(u.id GLOB 'typeguru-temp-*', 0) AS is_demo, substr(t.seed, 1, 1) = 'g' AS is_guest FROM (${inner}) t LEFT JOIN "user" u ON u.id = t.user_id LEFT JOIN user_profile p ON p.user_id = t.user_id
-    WHERE u.id IS NOT NULL OR substr(t.seed, 1, 1) = 'g'`;
-  return owner ? s.prepare(sql, limit, owner) : s.prepare(sql, limit);
-};
-/** how many shown builders are ahead of an owner, in the order of buildersStatement; no row when the owner has built nothing */
-export const buildersAheadStatement = (s: Store, owner: string): D1PreparedStatement =>
-  s.prepare(`SELECT (SELECT COUNT(*) FROM world_wallet w JOIN leaderboard l ON l.user_id = w.owner_id
-    WHERE w.built >= m.built AND w.built > 0 AND (w.built > m.built OR w.owner_id < m.owner_id) AND l.hidden = 0) AS n FROM world_wallet m WHERE m.owner_id = ?1`, owner);
+/** the wallets first, then their Level rows: the other way round the planner would read everybody who practises */
+export const buildersFiguresStatement = (s: Store, limit: number, owner?: string): D1PreparedStatement =>
+  s.prepare(`SELECT w.owner_id AS user_id, l.seed, w.built, w.active_ms, w.gaps FROM world_wallet w CROSS JOIN leaderboard l ON l.user_id = w.owner_id
+    WHERE w.built > 0 AND l.hidden = 0${owner ? " AND w.owner_id = ?2" : ""} ORDER BY w.built DESC LIMIT ?1`, limit, ...(owner ? [owner] : []));
 
 /**
  * The Test board rows of an account (D135, D246): its best completed test (speed, then accuracy) with at least TEST_TOP_MIN_ACCURACY, per layout,

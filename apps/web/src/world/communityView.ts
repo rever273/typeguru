@@ -16,7 +16,7 @@ export interface CommunityView {
   /** the layers that still have something to place, ascending */
   layers: number[];
   layer: number | null;
-  /** the next block to place: the lowest layer first, the nearest to the middle of the idea within it */
+  /** the next block to place: the lowest layer first, and only a cell where it can stand now (none can: the lowest gap all the same) */
   next: CommunityBlock | null;
   /** D240: `next` and a few others that can be placed now, of other materials first, for somebody who cannot find that one */
   choices: CommunityBlock[];
@@ -65,20 +65,23 @@ export function communityView(
   // a cell holding something else is shown too (the server refuses anything but the blueprint's block there)
   const ghost = mode === "full" ? all.filter((b) => known(b.x, b.z) || snapshot) : mode === "missing" ? missing : mode === "layer" ? missing.filter((b) => b.y === shown) : [];
   const pool = mode === "layer" && shown !== null ? missing.filter((b) => b.y === shown) : missing;
-  const next = pickNext(pool, seed);
   if (lastChoices?.key !== gapsKey) lastChoices = { key: gapsKey, choices: choicesOf() };
-  return { have, total: all.length, ghost, layers, layer: shown, next, choices: lastChoices.choices, loading };
+  const choices = lastChoices.choices;
+  return { have, total: all.length, ghost, layers, layer: shown, next: choices[0] ?? null, choices, loading };
 
   function choicesOf(): CommunityBlock[] {
-    if (!bp || !next) return [];
+    if (!bp || !pool.length) return [];
     const gaps = new Set(missing.map(cellOf));
     const plan = new Map(all.map((b) => [cellOf(b), b]));
     const land = new Set(bp.island.map((l) => `${l.x + idea.x},${l.z + idea.z}`));
     // what stands: the loaded world, and for the rest the blueprint without its gaps
     const standing = (x: number, y: number, z: number): string | undefined => (known(x, z) ? at(x, y, z)?.type : gaps.has(`${x},${y},${z}`) ? undefined : plan.get(`${x},${y},${z}`)?.type);
     const map = { land: 1, has: (x: number, y: number, z: number) => (y === 0 ? land.has(`${x},${z}`) : standing(x, y, z) !== undefined), typeAt: standing };
-    const others = pool.filter((b) => b !== next).map((b) => ({ b, hash: mix(seed, b) })).sort((p, q) => p.b.y - q.b.y || p.hash - q.hash).map((p) => p.b);
-    return nextChoices([next, ...others], (b) => b === next || !placementError(map, b.type, b.x, b.y, b.z, b.rot));
+    const fits = (b: CommunityBlock) => !placementError(map, b.type, b.x, b.y, b.z, b.rot);
+    const ordered = buildOrder(pool, seed);
+    // the middle of a floor and a balcony hang in the air until their neighbours stand: they are not offered before that
+    const first = ordered.findIndex(fits);
+    return first >= 0 ? nextChoices(ordered.slice(first), fits) : ordered.slice(0, 1);
   }
 }
 let lastChoices: { key: string; choices: CommunityBlock[] } | null = null;
@@ -90,22 +93,11 @@ const mix = (seed: number, b: CommunityBlock): number => {
 };
 
 /**
- * the next block to place: the lowest layer that still has a gap, and in it the cell with the smallest hash of (this person's seed, the cell). The
- * pick is stable (it changes only when its own cell is filled) and differs from person to person, so builders working at once rarely meet.
+ * the order in which this person is offered the gaps: the lowest layer first, and in it by the hash of (this person's seed, the cell). The order is
+ * stable and differs from person to person, so builders working at once rarely meet.
  */
-export function pickNext(missing: ReadonlyArray<CommunityBlock>, seed: number): CommunityBlock | null {
-  let best: CommunityBlock | null = null;
-  let bestHash = 0;
-  for (const b of missing) {
-    if (best && b.y > best.y) continue;
-    const h = mix(seed, b);
-    if (!best || b.y < best.y || h < bestHash) {
-      best = b;
-      bestHash = h;
-    }
-  }
-  return best;
-}
+export const buildOrder = (missing: ReadonlyArray<CommunityBlock>, seed: number): CommunityBlock[] =>
+  missing.map((b) => ({ b, hash: mix(seed, b) })).sort((p, q) => p.b.y - q.b.y || p.hash - q.hash).map((p) => p.b);
 
 /**
  * the active community idea of this page (set by the page's hook, also for a person who left it: the server's rules, the plain price and the

@@ -61,9 +61,6 @@ export const TypingSettingsSchema = z
   .strict();
 export type TypingSettings = z.infer<typeof TypingSettingsSchema>;
 
-export const SettingsViewSchema = z.object({ values: TypingSettingsSchema, revision: z.string().nullable().optional(), alphabetComplete: z.partialRecord(TypingLanguageSchema, z.boolean()).optional() }).strict();
-export type SettingsView = z.infer<typeof SettingsViewSchema>;
-
 /** `last`: a closing page sends its newest values, they are put on top of whatever revision is there */
 export const PracticeSettingsUpdateSchema = z.object({ revision: z.string().nullable(), values: TypingSettingsSchema, last: z.literal(true).optional() }).strict();
 export const RecommendationActionSchema = z.object({

@@ -159,7 +159,7 @@ describe("rows per operation", () => {
     note("account: Top (own row, places counted)", await cost(meter, async () => raw(warm, "GET", "/api/v1/top/practice", { jar, vars })));
     note("account: Top (cached public part, own row)", await cost(meter, async () => raw(warm, "GET", "/api/v1/top/practice", { jar, vars })));
     note("account: Top (cold, own row)", await cost(meter, async () => raw(makeApp(clk, { topCache: noCache }), "GET", "/api/v1/top/practice", { jar, vars })));
-    for (const [label, max] of [["guest: Top (cold, one board)", 1400], ["guest: Top (cached, one board)", 2], ["account: Top (own row, places counted)", 170], ["account: Top (cached public part, own row)", 10]] as const) {
+    for (const [label, max] of [["guest: Top (cold, one board)", 1700], ["guest: Top (cached, one board)", 2], ["account: Top (own row, places counted)", 170], ["account: Top (cached public part, own row)", 10]] as const) {
       expect(table[label]!.read, label).toBeLessThanOrEqual(max);
       expect(table[label]!.written, label).toBe(0);
       console.log(`${label}: ${table[label]!.read} rows read, ${table[label]!.written} written`);
@@ -286,7 +286,8 @@ const BOUNDS: Record<string, [number, number]> = {
   "account: me": [7, 0],
   "guest: stats all time, 2000 lessons": [330, 0],
   "account: first request with a session (me)": [14, 4],
-  "guest: Top (cold, one board)": [1400, 0],
+  // of them about 300 for the order by lessons, two rows a person without an index (D264)
+  "guest: Top (cold, one board)": [1700, 0],
   "guest: Top (cached, one board)": [2, 0],
   "account: Top (own row, places counted)": [170, 0],
   "account: Top (cached public part, own row)": [10, 0],

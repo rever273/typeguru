@@ -8,8 +8,8 @@ import { isRudeWord, pseudoRoots } from "../src/badWords/roots.js";
 import { cutPieces, pieceLimits } from "../../../scripts/word-pieces.js";
 import { loadData, repoRoot, seeded } from "./helpers.js";
 
-/** the only letters of the opening orders without made-up words: Spanish has them in a few loan words */
-const LOAN_LETTERS: Record<TypingLanguage, string> = { en: "", ru: "", es: "kw" };
+/** the only letters of the opening orders without made-up words: Spanish has k and w in a few loan words, French w in some and à in déjà, voilà */
+const LOAN_LETTERS: Record<TypingLanguage, string> = { en: "", ru: "", es: "kw", de: "", fr: "àw", pt: "kwy" };
 
 /** what real words do, counted straight from the list and not from the pieces */
 function attested(lang: TypingLanguage) {
@@ -106,9 +106,9 @@ describe.each([...TYPING_LANGUAGES])("made-up words: %s", (lang) => {
   });
 
   it("refuses the rude roots in their usual disguises and knows large dictionaries", () => {
-    const rude = { en: ["fukt", "phuks", "kuntis", "niglet", "assbag", "dumass"], ru: ["нахуяр", "жидовы", "засран"], es: ["putino", "follaro", "encular", "cabronel"] }[lang];
+    const rude = { en: ["fukt", "phuks", "kuntis", "niglet", "assbag", "dumass"], ru: ["нахуяр", "жидовы", "засран"], es: ["putino", "follaro", "encular", "cabronel"], de: ["fukt", "assbag"], fr: ["putino", "fukt"], pt: ["putino", "fukt"] }[lang];
     expect(rude.filter((word) => data.pseudo.refusal(word) === "")).toEqual([]);
-    const real = { en: ["retinas", "resinate", "sharia", "anions"], ru: ["снесена", "тесание", "насест"], es: ["cancion", "asesina", "calina"] }[lang];
+    const real = { en: ["retinas", "resinate", "sharia", "anions"], ru: ["снесена", "тесание", "насест"], es: ["cancion", "asesina", "calina"], de: ["steinern", "rasten"], fr: ["tirais", "sentira"], pt: ["cansara", "tornaria"] }[lang];
     expect(real.filter((word) => data.pseudo.refusal(word) === "")).toEqual([]);
     expect(pseudoRoots(lang).length).toBeGreaterThan(90);
   });

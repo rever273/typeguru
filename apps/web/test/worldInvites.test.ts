@@ -5,31 +5,31 @@ const fresh: InviteState = { shown: 0, done: false, check: 0 };
 const wallet = (balance: number, buildSpent = 0) => ({ balance, buildSpent });
 
 describe("TypeWorld invitations (D166)", () => {
-  it("invites a typist who has not built at 1 000, 5 000 and 25 000 points, then never again", () => {
+  it("invites a typist who has not built at 300, 1 000 and 5 000 points, then never again", () => {
     let s = fresh;
-    let r = decideInvite(s, wallet(400), 400);
+    let r = decideInvite(s, wallet(120), 120);
     expect(r.invite).toBeNull();
-    // the wallet is read again only once 600 more characters could have earned the mark
-    expect(r.state.check).toBe(1000);
-    expect(inviteDue(r.state, 999)).toBe(false);
-    expect(inviteDue(r.state, 1000)).toBe(true);
-    r = decideInvite(r.state, wallet(1100), 1100);
-    expect(r.invite).toEqual({ points: 1100, first: true });
+    // the wallet is read again only once 180 more characters could have earned the mark
+    expect(r.state.check).toBe(300);
+    expect(inviteDue(r.state, 299)).toBe(false);
+    expect(inviteDue(r.state, 300)).toBe(true);
+    r = decideInvite(r.state, wallet(320), 320);
+    expect(r.invite).toEqual({ points: 320, first: true });
     s = r.state;
-    expect(s).toMatchObject({ shown: 1, done: false, check: 1100 + 3900 });
-    r = decideInvite(s, wallet(5000), 5000);
-    expect(r.invite).toEqual({ points: 5000, first: false });
-    r = decideInvite(r.state, wallet(25_000), 25_000);
+    expect(s).toMatchObject({ shown: 1, done: false, check: 1000 });
+    r = decideInvite(s, wallet(1000), 1000);
+    expect(r.invite).toEqual({ points: 1000, first: false });
+    r = decideInvite(r.state, wallet(5000), 5000);
     expect(r.invite).not.toBeNull();
     expect(r.state.done).toBe(true);
     expect(inviteDue(r.state, 10_000_000)).toBe(false);
   });
 
   it("counts every mark a jump went past", () => {
-    const r = decideInvite(fresh, wallet(6000), 6000);
-    expect(r.invite).toEqual({ points: 6000, first: true });
+    const r = decideInvite(fresh, wallet(1600), 1600);
+    expect(r.invite).toEqual({ points: 1600, first: true });
     expect(r.state.shown).toBe(2);
-    const last = decideInvite(r.state, wallet(30_000), 30_000);
+    const last = decideInvite(r.state, wallet(6000), 6000);
     expect(last.state.done).toBe(true);
   });
 

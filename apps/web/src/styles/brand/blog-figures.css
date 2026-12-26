@@ -113,40 +113,70 @@
     margin: 0.15rem 0 0;
     font-size: 1.3rem;
 }
-.blog-tally-text {
+/* a line to type and a bar for the pause before every press of one letter */
+.blog-pauses-text {
     margin: 0 0 0.6rem;
-    font-family: var(--mono, ui-monospace, monospace);
-    font-size: 1.6rem;
-    letter-spacing: 0.06em;
+    font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+    font-size: clamp(1.1rem, 3.6vw, 1.45rem);
+    line-height: 1.6;
 }
-.blog-tally-text mark {
-    padding: 0 0.1em;
-    border-radius: 0.2em;
-    background: color-mix(in srgb, var(--tone-gold) 40%, transparent);
-    color: inherit;
+.blog-pauses-text .right {
+    color: var(--muted);
 }
-.blog-counter {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto auto;
-    align-items: center;
-    gap: 0.5rem;
-    max-width: 30rem;
-    margin: 0.4rem 0;
-}
-.blog-counter output {
-    min-width: 2ch;
-    text-align: center;
-    font-size: 1.25rem;
+.blog-pauses-text .letter {
+    color: var(--tone-gold);
     font-weight: 700;
 }
-.blog-link-button {
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--link);
-    font: inherit;
-    text-decoration: underline;
-    cursor: pointer;
+.blog-pauses-text .wrong {
+    border-radius: 0.2rem;
+    background: color-mix(in srgb, #e5484d 35%, transparent);
+}
+.blog-pauses-text .cursor {
+    border-bottom: 2px solid var(--tone-cyan);
+}
+.blog-pauses-field {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0.6rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 0.6rem;
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+    font-size: 1.05rem;
+}
+.blog-pauses-field:focus-visible {
+    outline: 2px solid var(--tone-cyan);
+    outline-offset: 1px;
+}
+.blog-pauses {
+    display: flex;
+    gap: clamp(0.15rem, 1vw, 0.5rem);
+    height: 8.5rem;
+    margin: 0.9rem 0 0.4rem;
+}
+.blog-pauses span {
+    display: grid;
+    flex: 1 1 0;
+    grid-template-rows: 1fr auto;
+    align-items: end;
+    text-align: center;
+}
+.blog-pauses i {
+    display: block;
+    border-radius: 0.2rem 0.2rem 0 0;
+    background: var(--surface-2);
+    transition: height 200ms ease-out;
+}
+.blog-pauses .on i {
+    background: var(--tone-cyan);
+}
+.blog-pauses .slow i {
+    background: #f5822a;
+}
+.blog-pauses b {
+    color: var(--muted);
+    font-size: 0.85rem;
 }
 .blog-attempt-word {
     margin: 0.6rem 0;

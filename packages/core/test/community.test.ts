@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { monumentCells } from "../src/community/index.js";
-import { BABEL_FROZEN_LEVELS } from "../src/community/babel.js";
+import { existsSync } from "node:fs";
+import { MONUMENTS, monumentCells } from "../src/community/index.js";
 
 /** FNV-1a over the cells' fields: a short fingerprint of a list of cells */
 const fingerprint = (cells: ReadonlyArray<{ x: number; y: number; z: number; type: string; rot: number }>): string => {
@@ -14,10 +14,14 @@ const fingerprint = (cells: ReadonlyArray<{ x: number; y: number; z: number; typ
 };
 
 describe("community monuments (D168)", () => {
-  it("Babel keeps, number by number, the cells production built: its land and levels 1-6 as deployed on 2026-12-15", () => {
+  it("the wonders of the private folder are found where it is present (D263): a build that misses them would stop the campaign", () => {
+    expect(MONUMENTS.length > 0).toBe(existsSync(new URL("../../../private/designs/queue/index.ts", import.meta.url)));
+  });
+
+  it.skipIf(MONUMENTS.length === 0)("the first one keeps, number by number, the cells production built: its land and levels 1-6 as deployed on 2026-12-15", () => {
     // production had placed 14 436 of them on 2026-12-15 (the first hall, levels 4-5, with its first furnishing); the queue places cells by their number in the list, so these may never move
     const cells = monumentCells("babel");
-    const frozen = cells.findIndex((c) => c.y > BABEL_FROZEN_LEVELS);
+    const frozen = cells.findIndex((c) => c.y > 6);
     expect(frozen).toBe(17_011);
     expect(fingerprint(cells.slice(0, frozen))).toBe("20d2305");
   });

@@ -3,15 +3,24 @@ import { useTranslation } from 'react-i18next';
 
 const seenKey = 'tg_world_welcome_seen';
 const preview = import.meta.env.DEV ? new URLSearchParams(location.search).get('goalPreview') : null;
-export const previewWelcome = preview === 'welcome-guest' || preview === 'welcome-account' || preview === 'welcome-idle';
+export const previewEarn = preview === 'welcome-earn';
+export const previewWelcome = preview === 'welcome-guest' || preview === 'welcome-account' || preview === 'welcome-idle' || previewEarn;
 const PreviewPanel = import.meta.env.DEV ? lazy(() => import('./GoalPreviewPanel')) : null;
 
 function wasSeen() {
     try { return localStorage.getItem(seenKey) === '1'; } catch { return false; }
 }
 
-export function WorldWelcome({ signedIn, onChoose, onDismiss }: {
+/**
+ * The invitation over the map. `earn` (D265): somebody without points is told once where they come from and is not offered a home yet; that one does
+ * not come back after a while, and closing it does not close the later invitation to build a home.
+ */
+export function WorldWelcome({ signedIn, earn, onEarnClosed, onPractice, onChoose, onDismiss }: {
     signedIn: boolean;
+    earn: boolean;
+    /** the word about points is not on the screen (any more): what waited for it may show */
+    onEarnClosed: (closed: true) => void;
+    onPractice: () => void;
     onChoose: () => void;
     onDismiss: () => void;
 }) {
@@ -20,8 +29,12 @@ export function WorldWelcome({ signedIn, onChoose, onDismiss }: {
     const [view, setView] = useState<'large' | 'idle' | 'hidden'>(() =>
         previewWelcome ? (preview === 'welcome-idle' ? 'idle' : 'large') : document.hidden || wasSeen() ? 'hidden' : 'large');
     const account = previewWelcome ? preview === 'welcome-account' : signedIn;
-    const message = t(account ? 'world.invite.text' : 'world.invite.guestText');
+    const message = t(earn ? 'world.invite.earnText' : account ? 'world.invite.text' : 'world.invite.guestText');
     const copy = useRef<HTMLParagraphElement>(null);
+
+    useEffect(() => {
+        if (earn && view === 'hidden') onEarnClosed(true);
+    }, [earn, view, onEarnClosed]);
 
     useLayoutEffect(() => {
         const node = copy.current;
@@ -63,7 +76,7 @@ export function WorldWelcome({ signedIn, onChoose, onDismiss }: {
             if (event?.target instanceof Element && event.target.closest('.world-welcome, [data-goal-preview]')) return;
             window.clearTimeout(timer);
             setView('hidden');
-            if (!document.hidden) timer = window.setTimeout(() => setView('idle'), 8000);
+            if (!document.hidden && !earn) timer = window.setTimeout(() => setView('idle'), 8000);
         };
         if (!previewWelcome) {
             const frame = window.requestAnimationFrame(() => {
@@ -92,15 +105,15 @@ export function WorldWelcome({ signedIn, onChoose, onDismiss }: {
             <PreviewPanel reset={() => setView(preview === 'welcome-idle' ? 'idle' : 'large')} idle={() => setView('idle')} />
         </Suspense>}
         {view !== 'hidden' && (
-            <section className={'world-welcome world-welcome--' + view} data-testid="world-welcome"
-                aria-label={t('world.invite.label')}>
+            <section className={'world-welcome world-welcome--' + view + (earn ? ' world-welcome--middle' : '')} data-testid="world-welcome"
+                aria-label={t(earn ? 'world.invite.earnLabel' : 'world.invite.label')}>
                 <p ref={copy}>{message}</p>
                 <div className="world-welcome-actions">
-                    <button type="button" className="btn btn-primary" onClick={previewWelcome ? () => setView('hidden') : onChoose}>
-                        <i aria-hidden="true" className="pi pi-home" /> {t(account ? 'world.invite.choose' : 'world.invite.guestChoose')}
+                    <button type="button" className="btn btn-primary" onClick={previewWelcome ? () => setView('hidden') : earn ? onPractice : onChoose}>
+                        <i aria-hidden="true" className={earn ? 'pi pi-keyboard' : 'pi pi-home'} /> {t(earn ? 'world.invite.earnStart' : account ? 'world.invite.choose' : 'world.invite.guestChoose')}
                     </button>
-                    <button type="button" className="btn" onClick={previewWelcome ? () => setView('hidden') : onDismiss}>
-                        {t('world.invite.explore')}
+                    <button type="button" className="btn" onClick={previewWelcome || earn ? () => setView('hidden') : onDismiss}>
+                        {t(earn ? 'world.invite.earnLook' : 'world.invite.explore')}
                     </button>
                 </div>
             </section>

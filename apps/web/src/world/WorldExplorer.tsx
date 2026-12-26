@@ -1,3 +1,4 @@
+import { capital } from '../components/letterCase';
 import { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { blocksFor, EXPLORER_ANIMALS, EXPLORER_FIREWORKS, EXPLORER_VISITORS, EXPLORER_WPM, explorer, kindsOf, sumOf } from './explorer';
@@ -131,7 +132,7 @@ export function WorldExplorer({ onClose }: { onClose: () => void }) {
                                     [t('world.explorer.wordKinds'), words.length],
                                 ])}
                                 <p className="world-explorer-longest">
-                                    {t('world.explorer.longest')} <b>{longest.toUpperCase()}</b>
+                                    {t('world.explorer.longest')} <b>{[...longest].map(capital).join('')}</b>
                                 </p>
                             </>
                         ) : (

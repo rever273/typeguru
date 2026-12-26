@@ -1,4 +1,5 @@
 /** The report after a Key Builder lesson: the lesson's figures, the unlock summary, the next-key panel with its per-key charts. */
+import { capital } from '../components/letterCase';
 import { minKeyLessons } from '@typeguru/core';
 import { useEffect } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -10,6 +11,7 @@ import { useEnterContinue } from '../components/hotkeys';
 import { pct, type KeysReport } from './report/lessonFigures';
 import { NextKeyPanel } from './report/NextKeyPanel';
 import { UnlockSummary } from './report/UnlockSummary';
+import { LetterMonuments } from '../components/LetterMonument';
 
 export type { KeysReport } from './report/lessonFigures';
 
@@ -144,7 +146,7 @@ export function KeysResultView({
             </div>
             {result.newKeys.length > 0 && (
                 <p className="keys-report-new" data-testid="keys-new">
-                    <i className="pi pi-unlock" aria-hidden="true" /> {t('lessonReport.unlocked', { keys: result.newKeys.map((k) => k.toUpperCase()).join(', ') })}
+                    <LetterMonuments letters={result.newKeys} size={88} /> {t('lessonReport.unlocked', { keys: result.newKeys.map((k) => capital(k)).join(', ') })}
                 </p>
             )}
             {result.progressPolicy === 'recover-current-v1' ? (
@@ -179,7 +181,7 @@ export function KeysResultView({
                             </div>
                         ))}
                     </dl>
-                    {focus && <p>{t('lessonReport.focus', { key: focus.toUpperCase() })}</p>}
+                    {focus && <p>{t('lessonReport.focus', { key: capital(focus) })}</p>}
                     {diff != null && <p>{t('report.compare', { diff: `${diff >= 0 ? '+' : '−'}${fmtSpeed(Math.abs(diff), unit)}` })}</p>}
                     <p>
                         {result.nextKey.letter === null

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { MONUMENTS, monumentCells, packCells, unpackCells } from "../src/community/index.js";
+import { monument, MONUMENTS, monumentCells, packCells, unpackCells, withBoard } from "../src/community/index.js";
 import { drawnCells } from "../src/community/designs.js";
 
-describe("shared monuments: the kept lists of cells (cells.data.ts)", () => {
+describe("shared monuments: the kept lists of cells (none without the private folder)", () => {
   // the queue places a cell by its number in the list: one cell more, less or moved would shift every later one on production
   it.each(MONUMENTS.map((m) => m.slug))("%s: the kept list is the drawn design, cell by cell (else: npm run community:land)", (slug) => {
-    const drawn = drawnCells(slug);
+    const drawn = withBoard(monument(slug)!, drawnCells(slug));
     const kept = monumentCells(slug);
     expect(kept.length).toBe(drawn.length);
     expect(kept.findIndex((c, i) => JSON.stringify([c.x, c.y, c.z, c.type, c.rot]) !== JSON.stringify([drawn[i]!.x, drawn[i]!.y, drawn[i]!.z, drawn[i]!.type, drawn[i]!.rot]))).toBe(-1);

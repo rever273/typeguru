@@ -6,6 +6,7 @@
  * The data (content/typing/pieces-*.txt) is made by scripts/build-pieces.ts from the word lists.
  */
 import { TYPING_PROFILES, typingGoal, type TypingLanguage } from "@typeguru/contracts";
+import { LANGUAGE_RULES } from "./languages/index.js";
 import type { Rng } from "./random.js";
 
 /** the letters a text may use, and the one letter a word should contain */
@@ -31,14 +32,12 @@ const MAX_RUN = 3;
 export const COMMON_WORDS = 5000;
 const CACHED_PLANS = 16;
 
-const VOWELS: Readonly<Record<TypingLanguage, string>> = { en: "aeiouy", ru: "аеиоуыэюя", es: "aeiou" };
-
 /** a word in the letters that are typed for it (Spanish accents dropped, ñ kept) */
 export const baseLetters = (lang: TypingLanguage, word: string): string => [...word].map((ch) => typingGoal(lang, ch) ?? ch).join("");
 
 /** why the form of a word is refused, whatever it means; "" when it is fine. The build of the data uses the same rule */
 export function shapeFault(lang: TypingLanguage, word: string): "" | "vowel" | "run" | "doubles" | "echo" {
-  const vowels = VOWELS[lang];
+  const vowels = LANGUAGE_RULES[lang].vowels;
   let doubles = 0;
   let run = 0;
   let before: boolean | null = null;

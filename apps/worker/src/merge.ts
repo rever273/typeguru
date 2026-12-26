@@ -1,4 +1,4 @@
-import { layoutRecord, TYPING_LANGUAGES } from "@typeguru/contracts";
+import { layoutRecord, TYPING_LANGUAGES, type TypingLanguage } from "@typeguru/contracts";
 import { emptyState } from "@typeguru/core";
 import { isDevEnv, type Env } from "./env.js";
 import { hmacHex } from "./guest.js";
@@ -123,9 +123,14 @@ export async function advanceMerges(s: Store, userId: string, nowIso: string, tu
       // every statement is guarded by the merge still being 'moving' with nothing left to move, and the status flips last: a stale or parallel
       // request that arrives after the transition (or after 'done') changes nothing, so it can never reset a finished account state (D59)
       const guard = { sql: STILL_MOVING, param: guestId };
-      const reports = await s.batch(TYPING_LANGUAGES.flatMap((lang) => [userId, guestId].map((owner) => stateStatement(s, owner, lang, { rings: false, pairs: false, report: true }))));
-      const preserved = await Promise.all(TYPING_LANGUAGES.map(async (lang, index) => {
-        const rows = [reports[index * 2]?.results[0], reports[index * 2 + 1]?.results[0]];
+      const [typed, ...reports] = await s.batch([
+        s.prepare("SELECT value AS lang FROM json_each(?2) WHERE EXISTS (SELECT 1 FROM key_lessons WHERE owner_id = ?1 AND lang = value AND status <> 'active')", userId, JSON.stringify(TYPING_LANGUAGES)),
+        ...TYPING_LANGUAGES.flatMap((lang) => [userId, guestId].map((owner) => stateStatement(s, owner, lang, { rings: false, pairs: false, report: true }))),
+      ]);
+      const withLessons = new Set(typed!.results.map((r) => r.lang));
+      // only the languages one of the two has typed in: the others have nothing to put together
+      const pairs = TYPING_LANGUAGES.map((lang, index) => ({ lang, rows: [reports[index * 2]?.results[0], reports[index * 2 + 1]?.results[0]] })).filter(({ lang, rows }) => withLessons.has(lang) || rows.some(Boolean));
+      const preserved = await Promise.all(pairs.map(async ({ lang, rows }) => {
         const recovered = await Promise.all(rows.map(legacyOpenedLetters));
         const open = [...new Set([...recovered.flat(), ...rows.flatMap(openLettersOf), ...rows.flatMap((row) => typeof row?.legacy_open === "string" ? [...row.legacy_open] : [])])];
         return { lang, open, before: figuresBefore(rows[0]) };
@@ -151,9 +156,10 @@ export async function advanceMerges(s: Store, userId: string, nowIso: string, tu
         continue;
       }
       pages--;
-      // one language after the other; the merge is done only when both are complete
+      // one language after the other; the merge is done only when all of them are complete
       let rebuilding = false;
-      for (const lang of TYPING_LANGUAGES) {
+      const [unfinished] = await s.batch([s.prepare("SELECT lang FROM owner_state WHERE owner_id = ?1 AND rebuild_cursor IS NOT NULL", userId)]);
+      for (const lang of unfinished!.results.map((r) => r.lang as TypingLanguage)) {
         rebuilding = (await loadState(s, userId, lang, { rings: true, pairs: true }, nowIso, rebuild)).rebuilding;
         // a long history takes this request's page budget; the next language waits for the next request (the CPU limit)
         if (rebuilding) break;

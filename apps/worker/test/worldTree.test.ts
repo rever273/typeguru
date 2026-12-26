@@ -407,6 +407,17 @@ describe("TG_013 stage 6: the tree completes the home", () => {
       expect(after.total).toBe(1);
       expect(after.pages.find((p: { lang: string }) => p.lang === "en").letters).toEqual({ e: 1 });
       expect(after.waiting).toHaveLength(14);
+      // the letters of every language: a language counts from the first run that sees it
+      const accented: Array<[string, string]> = [["es", "ñ"], ["de", "ß"], ["fr", "é"], ["pt", "ç"]];
+      for (const [lang] of accented) await db.prepare("INSERT OR IGNORE INTO owner_state(owner_id, lang, state_version, rules_version, seq, last_ended_at, chars_total, state_json, rings_json, pairs_json, updated_at) SELECT owner_id, ?2, state_version, rules_version, 0, last_ended_at, 0, '{}', '[]', '{}', updated_at FROM owner_state WHERE owner_id = ?1 AND lang = 'en'").bind(a.id, lang).run();
+      await run();
+      await db.prepare("DELETE FROM world_letter_drops").run();
+      for (const [lang, letter] of accented) await practise([[letter, 200, 0]], lang);
+      expect(await run()).toBe(4);
+      const drops = (await album()).waiting as Array<[number, string, string]>;
+      expect(drops.map(([, lang, letter]) => [lang, letter]).sort()).toEqual([...accented].sort());
+      const sharp = drops.find(([, lang]) => lang === "de")!;
+      expect((await raw(app, "POST", `/api/v1/world/letters/${sharp[0]}/collect`, { jar: a.jar })).body.picked).toEqual({ lang: "de", letter: "ß", count: 1 });
       // a guest's album is empty; letters left for three days disappear
       expect(await album(null)).toMatchObject({ home: "none", total: 0, waiting: [] });
       clock.ms += 3 * DAY + 1000;

@@ -1,3 +1,4 @@
+import { capital, letterClass } from "../components/letterCase";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cpmAt, emptyTally, foldKey, pressMsAt } from "@typeguru/core";
 import { typingKeyboardRows } from "../components/TypingKeyboard";
@@ -26,9 +27,9 @@ function KeyHeatmap({ keys, goalCpm, selected, onSelect, unit, lang }: { lang: T
         <div key={row} className="keys-heatmap-row">
           {[...row].map((l) => {
             const k = by.get(l);
-            const tip = !k || k.cpm === null ? t("keyboard.chipNoData", { letter: l.toUpperCase() }) : t("keyboard.chipTip", { letter: l.toUpperCase(), now: fmtSpeed(k.cpm, unit), percent: Math.round((k.confidence ?? 0) * 100), goal: fmtSpeed(goalCpm, unit), wrong: k.errorRate === null ? "—" : t("keyboard.wrongShare", { value: Math.round(k.errorRate * 1000) / 10 }), lessons: k.lessons });
+            const tip = !k || k.cpm === null ? t("keyboard.chipNoData", { letter: capital(l) }) : t("keyboard.chipTip", { letter: capital(l), now: fmtSpeed(k.cpm, unit), percent: Math.round((k.confidence ?? 0) * 100), goal: fmtSpeed(goalCpm, unit), wrong: k.errorRate === null ? "—" : t("keyboard.wrongShare", { value: Math.round(k.errorRate * 1000) / 10 }), lessons: k.lessons });
             return (
-              <button key={l} type="button" className={`keys-chip keys-heat-key${!k || k.cpm === null ? " off" : ""}${selected === l ? " focused" : ""}`} style={k && k.cpm !== null ? keyFillStyle(k.readiness) : undefined} title={tip} aria-label={tip} onClick={onSelect ? () => onSelect(l) : undefined} disabled={!onSelect}>
+              <button key={l} type="button" className={`keys-chip keys-heat-key${!k || k.cpm === null ? " off" : ""}${selected === l ? " focused" : ""}${letterClass(l)}`} style={k && k.cpm !== null ? keyFillStyle(k.readiness) : undefined} title={tip} aria-label={tip} onClick={onSelect ? () => onSelect(l) : undefined} disabled={!onSelect}>
                 {l}
               </button>
             );
@@ -104,7 +105,7 @@ function ProgressHeatmap({ grid, letters, goalCpm, unit }: { grid: TypingKeyboar
           total of each key over all these lessons */}
       <div className="keys-progress-body" role="img" aria-label={t("keyboard.heatmapAria", { keys: used.length, lessons: grid.length })}>
         <div className="keys-progress-col" aria-hidden="true">
-          {used.map((l) => <span key={l} className="keys-progress-letter">{l}</span>)}
+          {used.map((l) => <span key={l} className={`keys-progress-letter${letterClass(l)}`}>{l}</span>)}
         </div>
         <div className="keys-progress-scroll" ref={scroller}>
           <div className="keys-progress-grid">
@@ -114,7 +115,7 @@ function ProgressHeatmap({ grid, letters, goalCpm, unit }: { grid: TypingKeyboar
                   const k = c.get(l);
                   if (!k) return <span key={i} className="keys-progress-cell empty" />;
                   const total = k.hits + k.misses;
-                  const tip = `${t("keyboard.cellTip", { letter: l.toUpperCase(), date: fmtDay(grid[i]!.at, false), misses: k.misses, total, percent: total ? Math.round((k.misses / total) * 1000) / 10 : 0 })}${k.cpm === null ? "" : `, ${fmtSpeed(k.cpm, unit)}`}`;
+                  const tip = `${t("keyboard.cellTip", { letter: capital(l), date: fmtDay(grid[i]!.at, false), misses: k.misses, total, percent: total ? Math.round((k.misses / total) * 1000) / 10 : 0 })}${k.cpm === null ? "" : `, ${fmtSpeed(k.cpm, unit)}`}`;
                   return cell(hue(k.misses, total, k.cpm), tip, i);
                 })}
               </div>
@@ -128,11 +129,11 @@ function ProgressHeatmap({ grid, letters, goalCpm, unit }: { grid: TypingKeyboar
             const total = all.reduce((n, k) => n + k.hits + k.misses, 0);
             const speeds = all.map((k) => k.cpm).filter((v): v is number => v !== null);
             const cpm = speeds.length === 0 ? null : speeds.reduce((a, v) => a + v, 0) / speeds.length;
-            const tip = `${t("keyboard.totalTip", { letter: l.toUpperCase(), count: grid.length, misses, total, percent: total ? Math.round((misses / total) * 1000) / 10 : 0 })}${cpm === null ? "" : `, ${fmtSpeed(cpm, unit)}`}`;
+            const tip = `${t("keyboard.totalTip", { letter: capital(l), count: grid.length, misses, total, percent: total ? Math.round((misses / total) * 1000) / 10 : 0 })}${cpm === null ? "" : `, ${fmtSpeed(cpm, unit)}`}`;
             return (
               <span key={l} className="keys-progress-total-row">
                 {cell(hue(misses, total, cpm), tip, l, " keys-progress-total")}
-                <span className="keys-progress-letter" aria-hidden="true">{l}</span>
+                <span className={`keys-progress-letter${letterClass(l)}`} aria-hidden="true">{l}</span>
               </span>
             );
           })}
@@ -214,7 +215,7 @@ export function KeyboardSection({ data, unit, lang = "en", days = "all" }: { dat
         <>
           <KeyHeatmap keys={data.keys} goalCpm={goal} selected={selected} onSelect={setPicked} unit={unit} lang={lang} />
           <div className="keys-curve">
-            <h4 className="chart-title">{t("keyboard.curve", { letter: selected?.toUpperCase() ?? "—" })}</h4>
+            <h4 className="chart-title">{t("keyboard.curve", { letter: (selected ? capital(selected) : "—") })}</h4>
             {!key || curve.length === 0 ? (
               <p className="muted small">{key && key.lessons > 0 ? t("keyboard.noKeyPeriod") : t("keyboard.noKeyData")}</p>
             ) : (
@@ -242,11 +243,11 @@ export function KeyboardSection({ data, unit, lang = "en", days = "all" }: { dat
                 connectGaps
                 points={known.map((k) => ({
                   key: k.letter,
-                  label: k.letter.toUpperCase(),
+                  label: capital(k.letter),
                   bar: k.cpm === null ? null : speedValue(k.cpm, unit),
                   line: speedValue(goal, unit),
                   highlight: k.letter === selected,
-                  tip: [k.letter.toUpperCase(), t("keyboard.tipNow", { value: k.cpm === null ? "—" : fmtSpeed(k.cpm, unit) }), t("keyboard.tipGoal", { value: fmtSpeed(goal, unit) }), t("keyboard.tipLessons", { value: k.lessons })],
+                  tip: [capital(k.letter), t("keyboard.tipNow", { value: k.cpm === null ? "—" : fmtSpeed(k.cpm, unit) }), t("keyboard.tipGoal", { value: fmtSpeed(goal, unit) }), t("keyboard.tipLessons", { value: k.lessons })],
                 }))}
                 legend={t("keyboard.againstGoalLegend")}
               />
@@ -259,11 +260,11 @@ export function KeyboardSection({ data, unit, lang = "en", days = "all" }: { dat
                 line2={{ color: "var(--tone-gold)", format: (v) => `${Math.round(v * 10) / 10}%` }}
                 points={known.map((k) => ({
                   key: k.letter,
-                  label: k.letter.toUpperCase(),
+                  label: capital(k.letter),
                   bar: k.errorRate === null ? null : k.errorRate * 100,
                   line2: errorLimit,
                   highlight: k.letter === selected,
-                  tip: [k.letter.toUpperCase(), k.errorRate === null ? "—" : t("keyboard.wrongShare", { value: Math.round(k.errorRate * 1000) / 10 }), t("keyboard.tipHits", { hits: k.hits, misses: k.misses }), t("keyboard.tipLimit", { value: errorLimit })],
+                  tip: [capital(k.letter), k.errorRate === null ? "—" : t("keyboard.wrongShare", { value: Math.round(k.errorRate * 1000) / 10 }), t("keyboard.tipHits", { hits: k.hits, misses: k.misses }), t("keyboard.tipLimit", { value: errorLimit })],
                 }))}
                 legend={t("keyboard.wrongLegend", { limit: errorLimit })}
               />

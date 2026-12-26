@@ -10,7 +10,7 @@
 
 Key Builder starts with six common letters. Lessons focus on the keys you are working on and add a letter once your current keys meet the speed and accuracy requirements. The on-screen keyboard shows the next key and which finger to use. If you make a mistake, press the correct key to continue.
 
-Practise in English, Russian or Spanish (Spain), with separate progress for each layout and shared XP and levels. The interface language is independent of the typing layout. An optional account keeps your progress across devices.
+Practise in English, Spanish, German, French, Portuguese or Russian, with separate progress for each layout and shared XP and levels. The interface language is independent of the typing layout. An optional account keeps your progress across devices.
 
 ## Site menu
 
@@ -34,7 +34,7 @@ Each correctly typed character in a completed Practice lesson earns **one buildi
 
 - **Build anything.** Choose from more than 350 blocks: land, walls, roofs, furniture, plants, vehicles and street pieces. Roads and pavements join by themselves, curve at corners and run at 45 degrees when you lay them in steps.
 - **Follow a plan.** The Ideas window has ready designs, from a bench to a castle. Try one on the map, then build it with a guide that shows the next block. You can also design a home of your own and plant a tree beside it.
-- **Raise the wonders together.** Everybody's lessons build the shared monuments block by block. After the Tower of Babel come Petra, the Colossus of Rhodes, the Great Wall and the Colosseum.
+- **Raise the wonders together.** Everybody's lessons build the shared monuments block by block. The first, the Tower of Babel, is finished; what each next one is shows as it grows.
 - **Join a community build.** One shared building at a time has a blueprint anyone can add to. When it is finished, the next one opens.
 - **Look closer.** Birds, ships, cars and residents move around the map, many blocks react to a click, and the explorer's notebook and letter album collect what you find.
 
@@ -71,7 +71,8 @@ Open `http://127.0.0.1:5173`. Practice works without credentials. For local sign
 | `npm run lint`                    | Look for likely mistakes with oxlint.                 |
 | `npm test`                        | Run the unit tests and local Worker tests.            |
 | `npx tsx scripts/build-wordlist.mjs` | Rebuild the English word list. For Russian pass `ru` and a directory with `nspell` and `dictionary-ru`. |
-| `npx tsx scripts/build-pieces.ts <directory>` | Rebuild the data of made-up words after a change of a word list. The directory holds `dictionary-es`. |
+| `npx tsx scripts/build-word-list.ts <language> <directory>` | Rebuild the German, French or Portuguese word list. The directory holds its Hunspell dictionary. |
+| `npx tsx scripts/build-pieces.ts <directory>` | Rebuild the data of made-up words after a change of a word list. The directory holds the dictionaries. |
 
 See the [architecture](docs/architecture.md). Report bugs and suggest improvements in [GitHub Issues](https://github.com/rever273/typeguru/issues).
 

@@ -7,12 +7,15 @@ import es from "./src/i18n/locales/es.ts";
 import ru from "./src/i18n/locales/ru.ts";
 import zh from "./src/i18n/locales/zh.ts";
 import hi from "./src/i18n/locales/hi.ts";
+import de from "./src/i18n/locales/de.ts";
+import fr from "./src/i18n/locales/fr.ts";
+import pt from "./src/i18n/locales/pt.ts";
 
 const web = path.dirname(fileURLToPath(import.meta.url));
 const blogDir = path.join(web, "..", "..", "private", "blog");
 const ID = "virtual:typeguru-blog-index";
 const UI_ID = "virtual:typeguru-blog-ui";
-const LOCALES = { en, ru, es, zh, hi };
+const LOCALES = { en, ru, es, zh, hi, de, fr, pt };
 
 const files = (dir: string): string[] =>
   readdirSync(dir).flatMap((name) => {

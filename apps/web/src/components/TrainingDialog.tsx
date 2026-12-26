@@ -1,12 +1,15 @@
+import { capital } from "./letterCase";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { RecommendationAction, TrainingRecommendation, TrainingTargetField } from "@typeguru/contracts";
 import { TRAINING_SPEED_GUIDE } from "@typeguru/contracts";
 import { answerTrainingRecommendation, ApiRequestError } from "../api";
 import { fmtSpeed, useSpeedUnit, type SpeedUnit } from "./KeyMeters";
+import { useOutsideClose } from "./outside";
 
 export function SettingsDialog({ title, icon = "pi-lightbulb", children, close }: { title: string; icon?: string; children: ReactNode; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const outside = useOutsideClose(close);
   const { t } = useTranslation();
   useEffect(() => {
     const element = dialog.current;
@@ -17,7 +20,7 @@ export function SettingsDialog({ title, icon = "pi-lightbulb", children, close }
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
   }, []);
-  return <dialog ref={dialog} className="card training-dialog" aria-label={title} onCancel={(event) => { event.preventDefault(); close(); }}>
+  return <dialog ref={dialog} className="card training-dialog" aria-label={title} {...outside} onCancel={(event) => { event.preventDefault(); close(); }}>
     <button type="button" className="keys-report-x" onClick={close} aria-label={t("report.close")} autoFocus><i className="pi pi-times" aria-hidden="true" /></button>
     <h3><i className={`pi ${icon} training-title-icon`} aria-hidden="true" /> {title}</h3>
     {children}
@@ -64,7 +67,7 @@ export function RecommendationDialog({ offer, continuePractice, customize }: { o
   return <SettingsDialog title={t("training.title")} close={() => void respond("dismiss")}>
     <p className="training-reason">{t(reason)}</p>
     <p className="training-observed">{t("training.observed", { speed: fmtSpeed(offer.wpm * 5, speedUnit), accuracy: num.format(offer.accuracy) })}</p>
-    {unlock?.practiceLetters?.length ? <p>{t("training.practiceLetters", { letters: unlock.practiceLetters.map((letter) => letter.toUpperCase()).join(", ") })}</p> : null}
+    {unlock?.practiceLetters?.length ? <p>{t("training.practiceLetters", { letters: unlock.practiceLetters.map((letter) => capital(letter)).join(", ") })}</p> : null}
     {unlock && unlock.proposed < unlock.current && <p className="muted">{t("training.revisitUnlock")}</p>}
     <fieldset className="training-changes" disabled={busy}>
       <legend>{t("training.select")}</legend>

@@ -113,6 +113,7 @@ const world = {
     },
     "earnHint": "完成的课程中每个字符得 1 积分。积分永不过期。",
     "practice": "练习",
+    lesson: { earned: "积分 +{{n}}", full: "完整练习" },
     "toPractice": "返回练习",
     "paletteLabel": "方块和工具",
     "modeLabel": "工具",
@@ -347,7 +348,7 @@ const world = {
       "drag": "拖动：移动视角（开启旋转时为旋转）",
       "pan": "右键拖动：与左键相反",
       "zoom": "滚轮：缩放",
-      "keys": "{{rotate}} 旋转 · {{build}} 在指针处建造，{{destroy}} 在指针处拆除（若当前是另一工具，第一次按下先切换）· {{cancel}} 取消 · {{undo}} 撤销",
+      "keys": "{{rotate}} 旋转 · {{build}} 在指针处建造，{{destroy}} 在指针处拆除（若当前是另一工具，第一次按下先切换）· {{cancel}} 取消 · {{undo}} 撤销 · {{practice}} 练习",
       "touch": "手机：单指移动，双指缩放和旋转；点按格子后确认",
       "rules": "土地只能从土地延伸；其他方块下方需要土地"
     },
@@ -830,6 +831,10 @@ const world = {
       "manual": "点击“下一个”继续。"
     },
     "invite": {
+      "earnText": "这个世界是靠打字建成的：课程中 1 个字符 = 1 积分，积分可以换方块。",
+      "earnStart": "赚取第一批积分",
+      "earnLook": "四处看看",
+      "earnLabel": "这里如何建造",
       "guestText": "试一试自己的房屋设计。准备开工时，请先登录。",
       "guestChoose": "预览房屋",
       "label": "建造家园邀请",

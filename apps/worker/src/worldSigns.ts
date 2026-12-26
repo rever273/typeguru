@@ -1,6 +1,7 @@
 import type { Context, Hono } from "hono";
 import { WorldSignRequestSchema, type WorldSign, type WorldSignTexts } from "@typeguru/contracts";
 import { isNameBoard } from "@typeguru/core";
+import { MONUMENTS } from "@typeguru/core/community";
 import { isAdmin } from "./admin.js";
 import { ApiError } from "./errors.js";
 import { hit, LIMITS } from "./limits.js";
@@ -18,6 +19,9 @@ import { smallBody } from "./world/worldRequest.js";
 /** boards whose texts one request may ask for (the page asks for the boards in view, in batches) */
 const SIGN_TEXTS_PER_REQUEST = 60;
 
+/** D261: the writer of the name boards of finished wonders (community.ts): nobody changes or erases these, an administrator included */
+export const SHARED_AUTHOR = "community";
+
 const ID = /^[1-9][0-9]{0,15}$/;
 
 export function signRoutes(app: Hono<AppEnv>, deps: Deps): void {
@@ -30,7 +34,7 @@ export function signRoutes(app: Hono<AppEnv>, deps: Deps): void {
   const view = async (c: Context<AppEnv>, id: number, account: Account | null): Promise<WorldSign | null> => {
     const s = c.get("store");
     const [board, person] = await s.batch([
-      s.prepare('SELECT b.type, t.text, t.author_id, u.name FROM world_blocks b LEFT JOIN world_sign_texts t ON t.block_id = b.id LEFT JOIN "user" u ON u.id = t.author_id WHERE b.id = ?1', id),
+      s.prepare('SELECT b.type, b.x, b.y, b.z, t.text, t.author_id, u.name FROM world_blocks b LEFT JOIN world_sign_texts t ON t.block_id = b.id LEFT JOIN "user" u ON u.id = t.author_id WHERE b.id = ?1', id),
       s.prepare(
         "SELECT EXISTS (SELECT 1 FROM world_blocked WHERE owner_id = ?1) AS blocked, EXISTS (SELECT 1 FROM user_roles WHERE user_id = ?1 AND role = 'admin') AS admin, (SELECT mode FROM world_meta WHERE id = 1) AS mode",
         account?.id ?? "",
@@ -40,6 +44,9 @@ export function signRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!row || !isNameBoard(String(row.type))) return null;
     const p = person!.results[0] ?? {};
     const text = row.text == null ? null : String(row.text);
+    // by its place too: a wonder's board that lost its text (an administrator took it away and put another there) is nobody's to claim
+    const wonders = MONUMENTS.some(({ board }) => board?.x === Number(row.x) && board.y === Number(row.y) && board.z === Number(row.z));
+    if (wonders || (text !== null && row.author_id === SHARED_AUTHOR)) return { id, text, author: null, mine: false, canWrite: false, canErase: false, reason: "SIGN_TAKEN", shared: true };
     const mine = Boolean(account && text !== null && String(row.author_id) === account.id);
     const admin = Boolean(account && Number(p.admin) === 1);
     const reason: WorldSign["reason"] = !account

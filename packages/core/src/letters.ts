@@ -2,6 +2,7 @@
  * TG_014: the letter album. Practice makes letters appear around the owner's finished home; the owner picks them up into an album with one
  * page per typing language. Every tunable lives here. The rules read only the append-only lesson facts (per-letter hits and misses).
  */
+import { layoutRecord, TYPING_LANGUAGES, TYPING_PROFILES, type TypingLanguage } from "@typeguru/contracts";
 
 /** bump when the earning rules change (a stored carry is then read with the new rules from the next lesson on) */
 export const LETTER_RULES_VERSION = 1;
@@ -13,15 +14,10 @@ export const LETTER_SPOTS = 15;
 /** a letter not picked up within this time disappears */
 export const LETTER_TTL_MS = 3 * 86_400_000;
 
-export type LetterLang = "en" | "ru" | "es";
+export type LetterLang = TypingLanguage;
 /** the album's pages: the letters the lesson facts can carry, in alphabet order (each page lays them out in fixed places) */
-export const LETTER_ALPHABETS: Record<LetterLang, readonly string[]> = {
-  en: [..."abcdefghijklmnopqrstuvwxyz"],
-  ru: [..."абвгдежзийклмнопрстуфхцчшщъыьэюя"],
-  // ñ is not in the stored lesson facts (they carry a-z and а-я only), so it can never be earned and is not a slot
-  es: [..."abcdefghijklmnopqrstuvwxyz"],
-};
-export const LETTER_LANGS = Object.keys(LETTER_ALPHABETS) as LetterLang[];
+export const LETTER_ALPHABETS: Record<LetterLang, readonly string[]> = layoutRecord((lang) => [...TYPING_PROFILES[lang].alphabet]);
+export const LETTER_LANGS: readonly LetterLang[] = TYPING_LANGUAGES;
 export const isLetterLang = (v: unknown): v is LetterLang => typeof v === "string" && (LETTER_LANGS as string[]).includes(v);
 
 export interface LetterTally {

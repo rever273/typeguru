@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { blockType, isFlat, isTopless, lessonText, sharedRule, type SharedBuilding, restsOnFloor, WORLD } from "@typeguru/core";
 import { COMMUNITY, KEPT_BUILDS, MONUMENTS, WONDER_PARTS, wonderParts, monumentCells, monumentFootprint, monumentOpening, monumentPrice, monumentStructure, monumentTypeAt } from "@typeguru/core/community";
+import { checkSignText } from "@typeguru/core/bad-words";
 import { guestOwnerId } from "../src/guest.js";
 import { communityForgetStatements, runCommunity, sharedWorld } from "../src/community.js";
 import { Store } from "../src/store.js";
@@ -30,7 +31,24 @@ beforeEach(async () => {
   await db.prepare("UPDATE world_meta SET activation_at = '2026-12-01T00:00:00.000Z' WHERE id = 1").run();
 });
 
-describe("shared monuments (D168)", () => {
+it("migration 0061 reserved exactly the columns of the buildings kept by hand", async () => {
+  for (const [slug, list] of Object.entries(KEPT_BUILDS)) {
+    const rows = (await db.prepare("SELECT x, z FROM community_reserved WHERE slug = ?1").bind(slug).all<{ x: number; z: number }>()).results;
+    expect(new Set(rows.map((r) => `${r.x},${r.z}`)), slug).toEqual(new Set(list.flatMap(([z, x0, x1]) => Array.from({ length: x1 - x0 + 1 }, (_, i) => `${x0 + i},${z}`))));
+  }
+});
+
+it("D263: a wonder this build does not know waits as it is: nothing is placed and it is not taken for finished", async () => {
+  await db.prepare("UPDATE community_builds SET reserved_at = 'x', started_at = 'x', finished_at = 'x'").run();
+  await db.prepare("INSERT INTO community_builds(slug, ord, x0, z0, x1, z1, total, price, placed, reserved_at, started_at) VALUES ('unknown', 99, 900, 900, 910, 910, 50, 1, 7, 'x', 'x')").run();
+  await db.prepare("UPDATE world_meta SET community = 'unknown' WHERE id = 1").run();
+  const before = await builds("unknown");
+  expect(await runCommunity(store(), new Date(start().ms))).toEqual({ placed: 0, lessons: 0 });
+  expect(await builds("unknown")).toEqual(before);
+});
+
+// D263: the wonders are in the private folder; a checkout without it has none to ask about
+describe.skipIf(MONUMENTS.length === 0)("shared monuments (D168)", () => {
   it("the zones of the migration are the zones of the core, and every monument's cells lie in its zone, bottom-up, once each", async () => {
     const sql = migrationSql;
     for (const m of MONUMENTS.filter((m) => m.ord < 6)) expect(sql).toMatch(new RegExp(`\\('${m.slug}', \\d+, ${m.zone.x0}, ${m.zone.z0}, ${m.zone.x1}, ${m.zone.z1}\\)`));
@@ -41,14 +59,18 @@ describe("shared monuments (D168)", () => {
     const order = orderSql;
     // D215: the sixth joined with its place in the campaign
     for (const m of MONUMENTS.filter((m) => m.ord < 6)) expect(order).toContain(`WHEN '${m.slug}' THEN ${m.ord}`);
-    expect(MONUMENTS.map((m) => m.ord)).toEqual([1, 2, 3, 4, 5, 6]);
+    // D262: from the seventh on they stand on the places of 0071 and go by the places' neutral names
+    const rows = (await db.prepare("SELECT slug, ord, x0, z0, x1, z1 FROM community_builds ORDER BY ord").all()).results;
+    expect(rows.slice(0, MONUMENTS.length)).toEqual(MONUMENTS.map((m) => ({ slug: m.slug, ord: m.ord, ...m.zone })));
+    expect(MONUMENTS.slice(6).map((m) => m.slug)).toEqual(MONUMENTS.slice(6).map((m) => `site_${m.ord}`));
     for (const m of MONUMENTS.filter((m) => monumentCells(m.slug).length > 0)) {
     const cells = monumentCells(m.slug);
     expect(cells.length, m.slug).toBeGreaterThan(5_000);
     const seen = new Set<string>();
     let y = 0;
     for (const c of cells) {
-      expect(c.y).toBeGreaterThanOrEqual(y);
+      // D261: the name board comes after the top of the building
+      if (c.type !== "name_board") expect(c.y).toBeGreaterThanOrEqual(y);
       // inside the world the rules allow (the run's batch would abort for good on a cell the table refuses)
       expect(c.y, m.slug).toBeLessThanOrEqual(WORLD.maxY);
       expect(Math.max(Math.abs(c.x), Math.abs(c.z)), m.slug).toBeLessThanOrEqual(WORLD.maxXZ);
@@ -58,6 +80,16 @@ describe("shared monuments (D168)", () => {
       seen.add(key);
       expect(blockType(c.type), c.type).toBeTruthy();
     }
+    // D261: the last block is the name board: outside under the open sky, on land the drawing has, so nothing more is closed for it
+    const boards = cells.filter((c) => c.type === "name_board");
+    if (m.board) {
+      const { name, ...at } = m.board;
+      const board = cells.at(-1)!;
+      expect(boards, m.slug).toEqual([{ ...at, type: "name_board", rot: 0 }]);
+      expect(board, m.slug).toBe(boards[0]);
+      expect(cells.filter((c) => c.x === board.x && c.z === board.z).map((c) => c.y), m.slug).toEqual(Array.from({ length: board.y + 1 }, (_, i) => i));
+      expect(checkSignText(name), m.slug).toMatchObject({ ok: true, text: name });
+    } else expect([m.slug, boards.length]).toEqual(["babel", 0]);
     // nothing stands on a piece that takes nothing on top, and only street furniture rests on a thin floor (the rest would hang above it)
     const typeAt = new Map(cells.map((c) => [`${c.x},${c.y},${c.z}`, c.type]));
     for (const c of cells) {
@@ -66,7 +98,7 @@ describe("shared monuments (D168)", () => {
       expect(isTopless(under), `${m.slug} ${c.type} on ${under} at ${c.x},${c.y},${c.z}`).toBe(false);
       if (isFlat(under)) expect(restsOnFloor(c.type, under), `${m.slug} ${c.type} on ${under} at ${c.x},${c.y},${c.z}`).toBe(true);
     }
-    // nothing floats: every block is joined to the ground level through its neighbours (the Colossus strides over the water)
+    // nothing floats: every block is joined to the ground level through its neighbours
     const joined = new Set(cells.filter((c) => c.y === 0).map((c) => `${c.x},0,${c.z}`));
     const queue = [...joined];
     while (queue.length > 0) {
@@ -84,12 +116,8 @@ describe("shared monuments (D168)", () => {
     // the parts served to the world and asked by the rule are the designs' own: the generated copy is current
     expect(WONDER_PARTS, "run npm run community:land").toEqual(wonderParts());
     for (const m of MONUMENTS) expect(WONDER_PARTS[m.slug]!.island.reduce((sum, [, x0, x1]) => sum + x1 - x0 + 1, 0), m.slug).toBe(monumentFootprint(m.slug).length);
+    // the buildings kept by hand meet no monument
     const kept = Object.values(KEPT_BUILDS).flat();
-    // migration 0061 reserved exactly the kept buildings' columns, and they meet no monument
-    for (const [slug, list] of Object.entries(KEPT_BUILDS)) {
-      const rows = (await db.prepare("SELECT x, z FROM community_reserved WHERE slug = ?1").bind(slug).all<{ x: number; z: number }>()).results;
-      expect(new Set(rows.map((r) => `${r.x},${r.z}`)), slug).toEqual(new Set(list.flatMap(([z, x0, x1]) => Array.from({ length: x1 - x0 + 1 }, (_, i) => `${x0 + i},${z}`))));
-    }
     const monumentCols = new Set(MONUMENTS.filter((m) => m.ready).flatMap((m) => monumentFootprint(m.slug).map(([x, z]) => `${x},${z}`)));
     expect(kept.filter(([z, x0, x1]) => Array.from({ length: x1 - x0 + 1 }, (_, i) => x0 + i).some((x) => monumentCols.has(`${x},${z}`)))).toEqual([]);
     // generating every design takes a few seconds under a full parallel run
@@ -200,10 +228,10 @@ describe("shared monuments (D168)", () => {
     // D215: the waiting community islands are outlined too; they have their own tests
     await db.prepare("UPDATE community_ideas SET status = 'done' WHERE status = 'waiting'").run();
     const outline = (await raw(app, "GET", "/api/v1/community/land")).body.runs;
-    // D259: a place kept for a future wonder is outlined whole
-    const places = (await db.prepare("SELECT x0, z0, x1, z1 FROM community_builds WHERE slug LIKE 'site_%'").all<{ x0: number; z0: number; x1: number; z1: number }>()).results;
-    const kept5 = places.flatMap((s) => Array.from({ length: s.z1 - s.z0 + 1 }, (_, i): [number, number, number] => [s.z0 + i, s.x0, s.x1]));
-    expect(outline).toEqual([...MONUMENTS.flatMap((m) => WONDER_PARTS[m.slug]!.island), ...Object.values(KEPT_BUILDS).flat(), ...kept5].sort((p, q) => p[0] - q[0] || p[1] - q[1]));
+    // D259: a place whose wonder this checkout does not have is outlined whole
+    const places = (await db.prepare("SELECT slug, x0, z0, x1, z1 FROM community_builds").all<{ slug: string; x0: number; z0: number; x1: number; z1: number }>()).results.filter((p) => !MONUMENTS.some((m) => m.slug === p.slug));
+    const whole = places.flatMap((p) => Array.from({ length: p.z1 - p.z0 + 1 }, (_, i): [number, number, number] => [p.z0 + i, p.x0, p.x1]));
+    expect(outline).toEqual([...MONUMENTS.flatMap((m) => WONDER_PARTS[m.slug]!.island), ...Object.values(KEPT_BUILDS).flat(), ...whole].sort((p, q) => p[0] - q[0] || p[1] - q[1]));
     // a monument the migration left out (somebody had built there) keeps no land
     const last = await db.prepare("SELECT * FROM community_builds WHERE slug = 'sagrada_familia'").first<Record<string, unknown>>();
     await db.prepare("DELETE FROM community_builds WHERE slug = 'sagrada_familia'").run();
@@ -336,6 +364,38 @@ describe("shared monuments (D168)", () => {
     expect(await db.prepare("SELECT carry FROM community_shares WHERE owner_id = ?1").bind(id).first<{ carry: number }>()).toEqual({ carry: (before * 5) % price });
   });
 
+  // D260: not every wonder has such water
+  const wet = MONUMENTS.find((m) => m.water && monumentFootprint(m.slug).length > new Set(monumentCells(m.slug).map((c) => `${c.x},${c.z}`)).size);
+  it.skipIf(!wet)("D260: the water inside a wonder is closed with its land and stays closed when it stands; its walls are told only then", { timeout: 60_000 }, async () => {
+    const { slug, ord } = wet!;
+    const clock = start();
+    const app = makeApp(clock);
+    const jar = await signInByEmail(app, clock, "canal@example.test");
+    expect((await runCommunity(store(), new Date(clock.ms), (s) => s === slug)).reserved).toEqual([slug]);
+    const cells = monumentCells(slug);
+    const own = new Set(cells.map((c) => `${c.x},${c.z}`));
+    const land = new Set(cells.filter((c) => c.y === 0).map((c) => `${c.x},${c.z}`));
+    // a cell of water beside land
+    const [x, z] = monumentFootprint(slug).find(([x, z]) => !own.has(`${x},${z}`) && land.has(`${x + 1},${z}`))!;
+    const fill = async (n: number) => (await raw(app, "POST", "/api/v1/world/build", { jar, body: { requestId: `req-canal-${n}`, x, y: 0, z, type: "grass", rot: 0, price: 10 } })).body.error?.code;
+    const locked = async () => !!(await db.prepare("SELECT 1 AS yes FROM community_reserved WHERE x = ?1 AND z = ?2 AND slug = ?3").bind(x, z, slug).first());
+    const told = async () => (await raw(app, "GET", "/api/v1/community/land")).body.wonders.find((w: SharedBuilding) => w.id === slug) as SharedBuilding;
+    expect([await fill(1), await locked()]).toEqual(["ZONE_RESERVED", true]);
+    const parts = WONDER_PARTS[slug]!;
+    const before = await told();
+    expect([before.island, before.walls]).toEqual([parts.island, []]);
+    // what the page is told closes the same cells as the Worker's own rule
+    const at = (b: SharedBuilding, x: number, z: number) => sharedRule([b], { kind: "build", x, y: 1, z, type: "stone" })?.code;
+    for (const [z, x0, x1] of [...parts.island, ...parts.ring]) for (let x = x0 - 1; x <= x1 + 1; x++) if (at(before, x, z) !== at({ id: slug, done: false, ...parts }, x, z)) expect.fail(`${x},${z}`);
+    // the last block is placed: the shore opens, the water does not
+    await db.prepare("UPDATE community_builds SET started_at = 'x', finished_at = 'x' WHERE ord < ?1").bind(ord).run();
+    await db.prepare("UPDATE community_builds SET started_at = 'x', placed = ?1, total = ?1 + 5, price = 1 WHERE slug = ?2").bind(cells.length, slug).run();
+    expect((await runCommunity(store(), new Date(clock.ms), () => false)).finished).toBe(slug);
+    expect((await db.prepare("SELECT COUNT(*) AS c FROM community_reserved WHERE slug = ?1").bind(slug).first<{ c: number }>())!.c).toBe(monumentStructure(slug).length);
+    expect([await fill(2), await locked()]).toEqual(["ZONE_RESERVED", true]);
+    expect((await told()).walls).toEqual(parts.walls);
+  });
+
   it("the type of the next block is read without unpacking the list", () => {
     for (const m of MONUMENTS) {
       const cells = monumentCells(m.slug);
@@ -353,7 +413,7 @@ describe("shared monuments (D168)", () => {
     const last = MONUMENTS.at(-1)!;
     const total = monumentCells(last.slug).length;
     const iso = new Date(clock.ms).toISOString();
-    await db.prepare("UPDATE community_builds SET started_at = ?1, finished_at = ?1 WHERE slug <> ?2 AND ord <= 6").bind(iso, last.slug).run();
+    await db.prepare("UPDATE community_builds SET started_at = ?1, finished_at = ?1 WHERE ord < ?2").bind(iso, last.ord).run();
     await db.prepare("UPDATE community_builds SET started_at = ?1, total = ?3, placed = ?3 - 1, price = 1 WHERE slug = ?2").bind(iso, last.slug, total).run();
     await db.prepare("UPDATE world_meta SET community = ?1 WHERE id = 1").bind(last.slug).run();
     expect((await raw(app, "GET", "/api/v1/community", { jar: user })).body.active).toMatchObject({ slug: last.slug, placed: total - 1 });
@@ -361,6 +421,16 @@ describe("shared monuments (D168)", () => {
     for (let chars = 0; chars < price; ) chars += await lesson(app, clock, user);
     expect((await runCommunity(store(), new Date(clock.ms))).finished).toBe(last.slug);
     expect((await raw(app, "GET", "/api/v1/community", { jar: user })).body).toEqual({ active: null });
+    // D261: the last block was the name board, with the official name on it, which nobody changes or erases, an administrator included
+    const board = (await db.prepare("SELECT id, type FROM world_blocks WHERE x = ?1 AND y = ?2 AND z = ?3").bind(last.board!.x, last.board!.y, last.board!.z).first<{ id: number; type: string }>())!;
+    expect(board.type).toBe("name_board");
+    expect((await raw(app, "GET", `/api/v1/world/signs?ids=${board.id}`)).body).toEqual({ signs: [[board.id, last.board!.name]] });
+    const userId = (await db.prepare('SELECT id FROM "user" WHERE email = ?1').bind("last@example.test").first<{ id: string }>())!.id;
+    await db.prepare("INSERT INTO user_roles(user_id, role) VALUES (?1, 'admin')").bind(userId).run();
+    expect((await raw(app, "GET", `/api/v1/world/sign/${board.id}`, { jar: user })).body).toEqual({ id: board.id, text: last.board!.name, author: null, mine: false, canWrite: false, canErase: false, reason: "SIGN_TAKEN", shared: true });
+    for (const text of ["mine now", ""]) expect((await raw(app, "POST", "/api/v1/world/sign", { jar: user, body: { id: board.id, text } })).status).toBe(403);
+    await db.prepare("DELETE FROM world_sign_texts").run();
+    expect((await raw(app, "POST", "/api/v1/world/sign", { jar: user, body: { id: board.id, text: "mine now" } })).status).toBe(403);
     // the next runs start nothing, and lessons no longer queue
     await lesson(app, clock, user);
     expect((await runCommunity(store(), new Date(clock.ms))).started).toBeUndefined();

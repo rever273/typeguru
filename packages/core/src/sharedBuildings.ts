@@ -99,10 +99,10 @@ export function ringColumns(walls: ReadonlyArray<readonly [number, number]>, isR
   return [...out.values()];
 }
 
-/** the parts of a design, for the generated data (npm run community:land) */
-export function buildingParts(island: ReadonlyArray<readonly [number, number]>, blocks: ReadonlyArray<{ x: number; y: number; z: number; type: string }>): BuildingParts {
-  const walls = wallColumns(blocks);
-  const others = new Set(blocks.filter((b) => b.y >= 1 && !(b.y === 1 && isRoadway(b.type))).map((b) => `${b.x},${b.z}`));
+/** the parts of a design, for the generated data (npm run community:land); `water`: open water that stays closed like the walls (D260) */
+export function buildingParts(island: ReadonlyArray<readonly [number, number]>, blocks: ReadonlyArray<{ x: number; y: number; z: number; type: string }>, water: ReadonlyArray<readonly [number, number]> = []): BuildingParts {
+  const walls = [...wallColumns(blocks), ...water];
+  const others = new Set([...blocks.filter((b) => b.y >= 1 && !(b.y === 1 && isRoadway(b.type))).map((b) => `${b.x},${b.z}`), ...water.map(([x, z]) => `${x},${z}`)]);
   return { island: runsOf(island), walls: runsOf(walls), ring: runsOf(ringColumns(walls, (x, z) => !others.has(`${x},${z}`))) };
 }
 

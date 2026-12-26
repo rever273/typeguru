@@ -1,26 +1,15 @@
 /**
- * The monuments' designs, drawn: only for `npm run community:land`, which writes their cells into cells.data.ts, and for the test that keeps the
- * two equal. The Worker imports index.ts and never this file (drawing Babel alone takes seconds of CPU).
+ * The monuments' designs (private/designs), drawn: only for `npm run community:land`, which keeps their cells as data, and for the test that keeps the
+ * two equal. The Worker imports index.ts and never this file (one drawing alone may take seconds of CPU).
  */
 import { blockType } from "../world.js";
-import { babel } from "./babel.js";
-import { colosseum } from "./colosseum.js";
-import { colossus } from "./colossus.js";
-import { greatWall } from "./great-wall.js";
 import { inZone, monument, type Monument, type MonumentCell } from "./index.js";
-import { petra } from "./petra.js";
-import { sagrada } from "./sagrada.js";
 
 /** each design and the bounds it was drawn in (in its own coordinates, before the shift) */
-const DESIGNS: Record<string, { draw: () => MonumentCell[]; bounds: Monument["zone"] }> = {
-  babel: { draw: babel, bounds: { x0: -225, z0: -200, x1: -129, z1: -104 } },
-  colosseum: { draw: colosseum, bounds: { x0: -60, z0: -232, x1: 50, z1: -142 } },
-  petra: { draw: petra, bounds: { x0: -132, z0: 66, x1: -61, z1: 142 } },
-  colossus: { draw: colossus, bounds: { x0: -2, z0: 150, x1: 118, z1: 240 } },
-  great_wall: { draw: greatWall, bounds: { x0: -170, z0: -360, x1: 100, z1: -270 } },
-  sagrada_familia: { draw: sagrada, bounds: { x0: -30, z0: -32, x1: 30, z1: 40 } },
-};
-
+type Designs = Record<string, { draw: () => MonumentCell[]; bounds: Monument["zone"] }>;
+// @ts-ignore -- see wonders.ts
+const found: Record<string, { DESIGNS: Designs }> = import.meta.glob("../../../../private/designs/queue/designs.ts", { eager: true });
+const DESIGNS: Designs = Object.values(found)[0]?.DESIGNS ?? {};
 /** a design's cells where it was drawn (for placing it) */
 function designCells(slug: string): MonumentCell[] {
   const d = DESIGNS[slug];

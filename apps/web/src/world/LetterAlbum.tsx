@@ -1,8 +1,10 @@
+import { capital } from '../components/letterCase';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TYPING_PROFILES, type WorldLetters } from '@typeguru/contracts';
 import { LETTER_ALPHABETS, type LetterLang } from '@typeguru/core';
 import { fetchWorldLetters } from '../api';
+import { typingLanguageOf } from '../typingLanguageDefault';
 import { AlbumBook } from './albumBook';
 
 /**
@@ -33,8 +35,7 @@ export function LetterAlbum({ onClose, onBuildHome, onRare }: { onClose: () => v
     const pages = useMemo<LetterLang[]>(() => {
         const practised = (album?.pages ?? []).filter((p) => p.practised > 0).map((p) => p.lang);
         if (practised.length) return practised;
-        const ui = i18n.language.slice(0, 2);
-        return [ui === 'ru' || ui === 'es' ? ui : 'en'];
+        return [typingLanguageOf(i18n.language) ?? 'en'];
     }, [album, i18n.language]);
     const startAt = useMemo(() => {
         const list = album?.pages ?? [];
@@ -171,7 +172,7 @@ export function LetterAlbum({ onClose, onBuildHome, onRare }: { onClose: () => v
             </div>
             <ul className="visually-hidden">
                 {LETTER_ALPHABETS[lang].map((ch) => (
-                    <li key={ch}>{t('world.album.letter', { letter: ch.toUpperCase(), n: counts[ch] ?? 0 })}</li>
+                    <li key={ch}>{t('world.album.letter', { letter: capital(ch), n: counts[ch] ?? 0 })}</li>
                 ))}
             </ul>
         </div>

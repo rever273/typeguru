@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type CSSProperties } from "react";
 import i18n from "../i18n";
 
 /**
@@ -75,8 +75,9 @@ function Meter({ max, fills, marks, label }: { max: number; fills: Array<{ from:
   return (
     <span className="kmeter" role="img" aria-label={label} title={label}>
       <span className="kmeter-fills">
-        {fills.filter((f) => f.to > f.from).map((f, i) => (
-          <i key={i} style={{ left: pc(at(f.from)), width: `${((at(f.to) - at(f.from)) * 100).toFixed(1)}%`, background: f.color }} />
+        {fills.filter((f) => f.to > f.from).map((f, i, all) => (
+          // each part grows out of the one before it, the first out of the empty bar (report.css)
+          <i key={i} style={{ left: pc(at(f.from)), width: `${((at(f.to) - at(f.from)) * 100).toFixed(1)}%`, "--tone": f.color, "--from": all[i - 1]?.color } as CSSProperties} />
         ))}
       </span>
       {marks.map((m) => <b key={m.kind} className={`kmeter-mark ${m.kind}`} style={{ left: pc(at(m.at)) }} title={m.title} />)}

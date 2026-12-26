@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
-import { layoutRecord, PracticeSettingsUpdateSchema, RecommendationActionSchema, settingsForLayout, TypingLanguageSchema, TypingSettingsSchema } from "@typeguru/contracts";
-import { currentKeysOf } from "@typeguru/core";
+import { layoutRecord, PracticeSettingsUpdateSchema, type SettingsView, RecommendationActionSchema, settingsForLayout, TypingLanguageSchema, TypingSettingsSchema } from "@typeguru/contracts";
+import { currentKeysOf, keyState } from "@typeguru/core";
 import { bodyOf } from "./appRequest.js";
 import { ApiError } from "../errors.js";
 import { keyData } from "../keyData.js";
@@ -34,15 +34,19 @@ export function settingsRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const { results } = await readBatch(c, (o) => [settingsStatement(s, o), ownerStatesStatement(s, o, parts)]);
     const values = parseSettings(results[0]?.results ?? []);
     const alphabetComplete = layoutRecord<boolean>(() => false);
+    // the keys of every layout practised so far, for the drawn keyboard of the settings: from the states read here anyway
+    const progress: NonNullable<SettingsView["progress"]> = {};
     await Promise.all((results[1]?.results ?? []).map(async (row) => {
       const lang = TypingLanguageSchema.safeParse(row.lang);
       if (!lang.success) return;
       const resolved = stateOfRow(row, parts);
       await recoverReportedOpen(resolved.state, row);
-      alphabetComplete[lang.data] = resolved.current && resolved.rebuildCursor === null
-        && currentKeysOf(keyData(lang.data), settingsForLayout(values, lang.data), resolved.state).keys.every((key) => key.open);
+      if (!resolved.current || resolved.rebuildCursor !== null) return;
+      const { keys, target, goal, minAccuracy } = currentKeysOf(keyData(lang.data), settingsForLayout(values, lang.data), resolved.state);
+      alphabetComplete[lang.data] = keys.every((key) => key.open);
+      progress[lang.data] = { keys: keys.map((key) => keyState(key, goal, minAccuracy)), targetCpm: target, goalCpm: goal };
     }));
-    return c.json({ values, revision: settingsRevision(results[0]?.results[0]), alphabetComplete });
+    return c.json({ values, revision: settingsRevision(results[0]?.results[0]), alphabetComplete, progress });
   });
 
   app.put("/api/v1/settings/practice", async (c) => {

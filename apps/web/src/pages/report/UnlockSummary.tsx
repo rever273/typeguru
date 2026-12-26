@@ -1,4 +1,5 @@
 /** What the next letter waits for, in two tasks: the speed of the keys and the accuracy. */
+import { capital } from '../../components/letterCase';
 import { useTranslation } from 'react-i18next';
 import { currentLocale } from '../../i18n';
 import type { TypingKeysResult } from '../../api';
@@ -33,7 +34,7 @@ export function UnlockSummary({ next, unit }: { next: TypingKeysResult['nextKey'
         <section className="keys-unlock" data-testid="keys-unlock">
             <div className="keys-unlock-heading">
                 <h3>
-                    {t('report.nextKey')} <span className="keys-letter">{next.letter.toUpperCase()}</span>
+                    {t('report.nextKey')} <span className="keys-letter">{capital(next.letter)}</span>
                 </h3>
                 <p>{advice}</p>
             </div>
@@ -52,7 +53,7 @@ export function UnlockSummary({ next, unit }: { next: TypingKeysResult['nextKey'
                         <ul className="keys-task-keys">
                             {waiting.map((k) => (
                                 <li key={k.letter}>
-                                    <span className="keys-task-key">{k.letter.toUpperCase()}</span>
+                                    <span className="keys-task-key">{capital(k.letter)}</span>
                                     <span className="keys-task-why">
                                         <span className="keys-task-text">
                                             {k.lessonsNeeded > 0 && t('next.moreNeeded', { count: k.lessonsNeeded })}
@@ -105,7 +106,7 @@ export function UnlockSummary({ next, unit }: { next: TypingKeysResult['nextKey'
                                     <span>{t('lessonReport.keysAboveLimit')}</span>
                                     {troubleKeys.slice(0, 5).map((k) => (
                                         <span key={k.letter} className="keys-task-culprit">
-                                            <span className="keys-task-key">{k.letter.toUpperCase()}</span>
+                                            <span className="keys-task-key">{capital(k.letter)}</span>
                                             {k.errorRate != null && pct(k.errorRate)}
                                         </span>
                                     ))}

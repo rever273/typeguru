@@ -1,31 +1,45 @@
-import type { TestFilter, TestRow } from "@typeguru/contracts";
+import { TOP_ROWS, type TestFilter, type TestRow } from "@typeguru/contracts";
 
 /** a row of a board that carries its places: one per order it is among the first in */
-interface Ranked {
+export interface Ranked {
   seed: string;
   langs: readonly string[];
   ranks: Partial<Record<string, number>>;
 }
 
-interface View {
+export interface BoardLine<R> {
+  row: R;
+  /** the number in front of the row */
+  place: number;
+  mine: boolean;
+  /** the caller's own row from beyond the list, under it */
+  foot?: boolean;
+}
+
+interface View<R> {
   /** the last place first (with `layoutName`: the groups from the last name; inside a group the first place stays first) */
   ascending?: boolean;
-  /** groups the rows by layout */
+  /** groups the rows by layout and numbers them anew: there is no place by layout */
   layoutName?: (lang: string) => string;
+  /** a row without the figure of the order stays after the others, whichever way the list is turned */
+  hasFigure?: (row: R) => boolean;
 }
 
-/** The rows of one order: the people who have a place in it. The places are the server's and stay those of the order itself, however shown. */
-export function inOrder<R extends Ranked>(rows: readonly R[], order: string, { ascending = false, layoutName }: View = {}): R[] {
-  const placed = rows.filter((r) => r.ranks[order] !== undefined).sort((a, b) => a.ranks[order]! - b.ranks[order]!);
-  if (!layoutName) return ascending ? placed.reverse() : placed;
-  const name = (r: R) => r.langs.map(layoutName).join(", ");
-  return placed.sort((a, b) => name(a).localeCompare(name(b)) * (ascending ? -1 : 1));
-}
-
-/** the caller's row for the foot of the table: only when the list has none of theirs; the one with a place first */
-export function ownLast<R extends Ranked>(listed: readonly R[], me: readonly R[], order: string, mySeed: string | null): R | null {
-  if (listed.some((r) => r.seed === mySeed)) return null;
-  return me.find((r) => r.ranks[order] !== undefined) ?? me[0] ?? null;
+/** The lines of a board in one order. The places are the server's, made from everybody; every row of the order has one. */
+export function boardLines<R extends Ranked>(rows: readonly R[], me: readonly R[], order: string, mySeed: string | null, { ascending = false, layoutName, hasFigure = () => true }: View<R> = {}): BoardLine<R>[] {
+  const line = (row: R): BoardLine<R> => ({ row, place: row.ranks[order]!, mine: row.seed === mySeed });
+  let lines = rows.filter((r) => r.ranks[order] !== undefined).map(line).sort((a, b) => a.place - b.place);
+  let own = lines.some((l) => l.mine) ? undefined : me.filter((r) => r.ranks[order] !== undefined).map(line)[0];
+  // the list is some minutes old, the own row is not: with a place inside the list it stands there and the others move down
+  if (own && own.place <= Math.min(lines.length + 1, TOP_ROWS)) {
+    lines = [...lines.slice(0, own.place - 1), own, ...lines.slice(own.place - 1)].slice(0, TOP_ROWS).map((l, i) => ({ ...l, place: i + 1 }));
+    own = undefined;
+  }
+  if (layoutName) {
+    const name = (l: BoardLine<R>) => l.row.langs.map(layoutName).join(", ");
+    lines = lines.sort((a, b) => name(a).localeCompare(name(b)) * (ascending ? -1 : 1)).map((l, i) => ({ ...l, place: i + 1 }));
+  } else if (ascending) lines = [...lines.filter((l) => hasFigure(l.row)).reverse(), ...lines.filter((l) => !hasFigure(l.row))];
+  return own ? [...lines, { ...own, foot: true }] : lines;
 }
 
 export interface Shown {

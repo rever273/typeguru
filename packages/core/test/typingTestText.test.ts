@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { typingGoal, TYPING_LANGUAGES, type TestTyped } from "@typeguru/contracts";
+import { typingGoal, TYPING_LANGUAGES, type TestTyped, type TypingLanguage } from "@typeguru/contracts";
 import { planTestWords, testLength, testTokens, type KeyData } from "../src/index.js";
 
 const rng = (seed: number) => () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
-const WORDS = { en: ["house", "river", "tree", "old", "small", "money", "window"], ru: ["дом", "река", "дерево", "старый", "окно", "деньги"], es: ["casa", "río", "árbol", "viejo", "niño", "ventana"] };
+const WORDS = { en: ["house", "river", "tree", "old", "small", "money", "window"], ru: ["дом", "река", "дерево", "старый", "окно", "деньги"], es: ["casa", "río", "árbol", "viejo", "niño", "ventana"],
+  de: ["haus", "größe", "alt", "fluss", "geld", "fenster"], fr: ["maison", "rivière", "arbre", "leçon", "vieux", "argent"], pt: ["casa", "coração", "velho", "rio", "janela", "pão"] };
 const PLAIN: TestTyped = { kind: "words", minutes: 1, capitals: false, punctuation: false, numbers: false };
-const text = (words: ReturnType<typeof planTestWords>, typed: TestTyped, lang: "en" | "ru" | "es") => testTokens(words, [], typed, lang)!.map((t) => t.text).join(" ");
+const text = (words: ReturnType<typeof planTestWords>, typed: TestTyped, lang: TypingLanguage) => testTokens(words, [], typed, lang)!.map((t) => t.text).join(" ");
 
 describe("words of the Test mode (D245)", () => {
   it("only shows or hides what the switches add; the words stay", () => {

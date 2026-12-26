@@ -1,5 +1,5 @@
 import type { Hono } from "hono";
-import { WorldPresenceSchema, type WorldHomePlaque, type WorldHomePlots, type WorldHomeVisitResult } from "@typeguru/contracts";
+import { WorldPresenceSchema, type TypingLanguage, type WorldHomePlaque, type WorldHomePlots, type WorldHomeVisitResult } from "@typeguru/contracts";
 import { isLetterLang, LETTER_SPOTS, LETTER_TTL_MS, levelFromTotal } from "@typeguru/core";
 import { ApiError } from "../errors.js";
 import { hit, LIMITS } from "../limits.js";
@@ -37,7 +37,7 @@ function lettersOf(v: unknown): { letters?: NonNullable<WorldHomePlots["plots"][
   }
   if (!Array.isArray(rows)) return {};
   const letters = rows
-    .filter((x): x is [number, "en" | "ru" | "es", string] => Array.isArray(x) && Number.isSafeInteger(x[0]) && isLetterLang(x[1]) && typeof x[2] === "string")
+    .filter((x): x is [number, TypingLanguage, string] => Array.isArray(x) && Number.isSafeInteger(x[0]) && isLetterLang(x[1]) && typeof x[2] === "string")
     .slice(0, LETTER_SPOTS);
   return letters.length ? { letters } : {};
 }

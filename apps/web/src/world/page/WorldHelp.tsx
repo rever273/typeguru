@@ -24,7 +24,7 @@ export function useHelp() {
 export function WorldHelp({ touch, box }: { touch: boolean; box: RefObject<HTMLDivElement | null> }) {
     const { t } = useTranslation();
     const { name } = useHotkeys();
-    const keys = Object.fromEntries((['rotate', 'build', 'destroy', 'cancel', 'undo'] as const).map((action) => [action, name('world', action)]));
+    const keys = Object.fromEntries((['rotate', 'build', 'destroy', 'cancel', 'undo', 'practice'] as const).map((action) => [action, name('world', action)]));
     return (
         <div className="world-help" role="note" ref={box}>
             <ul>

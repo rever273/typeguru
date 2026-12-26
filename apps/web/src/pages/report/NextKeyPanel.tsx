@@ -1,4 +1,5 @@
 /** The table of the open keys in the report; a click on a key opens the chart of its presses. */
+import { capital } from '../../components/letterCase';
 import { isKeyTiming, keyTimingCpm } from '@typeguru/core';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,7 +11,7 @@ import { exceedsErrorLimit, pct, type KeyPress, type KeyPresses } from './lesson
 /** one key in one lesson: the speed of each press (line), its running average (thick line) and the wrong presses (red bars) */
 function KeyPressChart({ letter, presses, targetCpm, unit }: { letter: string; presses: KeyPress[]; targetCpm: number; unit: SpeedUnit }) {
     const { t } = useTranslation();
-    const upper = letter.toUpperCase();
+    const upper = capital(letter);
     if (presses.length === 0) return <p className="muted small">{t('press.notTyped', { letter: upper })}</p>;
     let sum = 0;
     let count = 0;
@@ -132,13 +133,13 @@ export function NextKeyPanel({
                                             type="button"
                                             className={`keys-letter keys-key-toggle${keyColour}`}
                                             aria-expanded={openKey === k.letter}
-                                            aria-label={t('lessonReport.inspectKey', { key: k.letter.toUpperCase() })}
+                                            aria-label={t('lessonReport.inspectKey', { key: capital(k.letter) })}
                                             onClick={(event) => {
                                                 event.stopPropagation();
                                                 setOpenKey(openKey === k.letter ? null : k.letter);
                                             }}
                                         >
-                                            {k.letter.toUpperCase()}
+                                            {capital(k.letter)}
                                         </button>
                                     </td>
                                     <td className="keys-lesson-column">

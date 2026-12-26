@@ -20,7 +20,8 @@ describe('following the interface language', () => {
     expect(await followInterfaceLanguage('ru')).toBe(true);
     expect(api.savePracticeSettings).toHaveBeenCalledWith('1', { typingLanguage: 'ru', typingLanguageAuto: true });
     api.fetchPracticeSettings.mockResolvedValue({ values: { typingLanguage: 'ru', typingLanguageAuto: true }, revision: '2' });
-    expect(await followInterfaceLanguage('es')).toBe(true);
+    for (const code of ['es', 'de', 'fr', 'pt']) expect(await followInterfaceLanguage(code), code).toBe(true);
+    expect(api.savePracticeSettings).toHaveBeenLastCalledWith('2', { typingLanguage: 'pt', typingLanguageAuto: true });
   });
   it('does not replace a manual selection, a completed lesson, or an unsupported language', async () => {
     const { followInterfaceLanguage } = await import('../src/typingLanguageDefault');

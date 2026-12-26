@@ -1,6 +1,6 @@
 /** Contracts: Key Builder. */
 import { z } from "zod";
-import { TRAINING_TARGET_FIELDS, TypingLanguageSchema } from "./settings.js";
+import { TRAINING_TARGET_FIELDS, TypingLanguageSchema, TypingSettingsSchema } from "./settings.js";
 
 const Counters = { activeMs: z.number().int().min(0).max(3_600_000), charsTyped: z.number().int().min(0).max(100_000), errors: z.number().int().min(0).max(100_000) };
 
@@ -34,6 +34,17 @@ export const TypingKeyStateSchema = z
   })
   .strict();
 export type TypingKeyState = z.infer<typeof TypingKeyStateSchema>;
+
+/** `progress`: the keys of every practised layout as they stand now, for the drawn keyboard of the settings page */
+export const SettingsViewSchema = z
+  .object({
+    values: TypingSettingsSchema,
+    revision: z.string().nullable().optional(),
+    alphabetComplete: z.partialRecord(TypingLanguageSchema, z.boolean()).optional(),
+    progress: z.partialRecord(TypingLanguageSchema, z.object({ keys: z.array(TypingKeyStateSchema), targetCpm: z.number().int(), goalCpm: z.number().int() }).strict()).optional(),
+  })
+  .strict();
+export type SettingsView = z.infer<typeof SettingsViewSchema>;
 
 /** `word` = a real English word, `pseudo` = an invented letter sequence that trains the open keys */
 export const TypingKeyTokenSchema = z.object({ text: z.string(), kind: z.enum(["word", "pseudo"]) }).strict();

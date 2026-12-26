@@ -1,5 +1,5 @@
 import type { Hono } from "hono";
-import { TYPING_KEYS_STATE_RULES_VERSION, type TypingLanguage } from "@typeguru/contracts";
+import { stateRulesVersion, type TypingLanguage } from "@typeguru/contracts";
 import { levelFromTotal, STATE_FORMAT_VERSION } from "@typeguru/core";
 import { ownerTag } from "../merge.js";
 import { accountOf, readBatch } from "../owner.js";
@@ -22,7 +22,7 @@ export function meRoutes(app: Hono<AppEnv>, deps: Deps): void {
       let rebuilt = false;
       for (const lang of rows.length ? rows.map((r) => r.lang as TypingLanguage) : (["en"] as const)) {
         const row = rows.find((r) => r.lang === lang);
-        if (row && Number(row.state_version) === STATE_FORMAT_VERSION && row.rules_version === TYPING_KEYS_STATE_RULES_VERSION && row.rebuild_cursor == null) total += Number(row.xp_total);
+        if (row && Number(row.state_version) === STATE_FORMAT_VERSION && row.rules_version === stateRulesVersion(lang) && row.rebuild_cursor == null) total += Number(row.xp_total);
         else {
           // an old state or a rebuild under way: fold the next lessons first (an owner without any lesson stays at 0). Until the rebuild
           // ends the state holds only the lessons folded so far, so the XP is the ledger's, not a total that drops and climbs back

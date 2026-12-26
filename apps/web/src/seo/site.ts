@@ -7,7 +7,7 @@ import type { PageHeads, SiteTexts } from "./siteTexts.ts";
 const SITE_ORIGIN = "https://typeguru.org";
 
 /** the home page of every interface language; English is the root and the default for everybody else */
-export const HOME_PATHS = { en: "/", ru: "/ru/", es: "/es/", zh: "/zh/", hi: "/hi/" } as const;
+export const HOME_PATHS = { en: "/", ru: "/ru/", es: "/es/", de: "/de/", fr: "/fr/", pt: "/pt/", zh: "/zh/", hi: "/hi/" } as const;
 export type SiteLanguage = keyof typeof HOME_PATHS;
 
 /** where a visit on www or over plain HTTP belongs; null when the address is already right (or this is not the public site) */
@@ -17,11 +17,15 @@ export function canonicalAddress(at: { protocol: string; hostname: string; pathn
   return wrong ? SITE_ORIGIN + at.pathname + at.search + at.hash : null;
 }
 
-const HTML_LANG: Record<SiteLanguage, string> = { en: "en", ru: "ru", es: "es", zh: "zh-CN", hi: "hi" };
+/** the `lang` of a page in each interface language */
+export const HTML_LANG: Record<SiteLanguage, string> = { en: "en", ru: "ru", es: "es", de: "de", fr: "fr", pt: "pt-BR", zh: "zh-CN", hi: "hi" };
+/** the language codes that stand at the start of an address, for a pattern */
+export const LANGUAGE_PREFIXES = Object.keys(HOME_PATHS).filter((code) => code !== "en").join("|");
+const HOME = new RegExp(`^/(${LANGUAGE_PREFIXES})/?$`);
 
 /** the language an address names ("/ru", "/ru/"); null for every other address, where the saved choice applies */
 export function pathLanguage(pathname: string): SiteLanguage | null {
-  const match = /^\/(ru|es|zh|hi)\/?$/.exec(pathname);
+  const match = HOME.exec(pathname);
   return match ? (match[1] as SiteLanguage) : null;
 }
 
@@ -83,13 +87,13 @@ function head(template: string, title: string, description: string, path: string
 }
 
 /** the home page of one language, from the built index.html */
-/** `blog`: whether the build has a blog to link from the footer (its articles are private content) */
-export function homePage(template: string, lang: SiteLanguage, texts: PageTexts, practiceMarkup = "", blog = false): string {
-  const alternates = [...(Object.keys(HOME_PATHS) as SiteLanguage[]).map((l) => `<link rel="alternate" hreflang="${l === "zh" ? "zh" : l}" href="${url(HOME_PATHS[l])}" />`), `<link rel="alternate" hreflang="x-default" href="${url("/")}" />`].join("");
+/** `blog`: the language of the blog the footer links to, false in a build without one (its articles are private content) */
+export function homePage(template: string, lang: SiteLanguage, texts: PageTexts, practiceMarkup = "", blog: SiteLanguage | false = false): string {
+  const alternates = [...(Object.keys(HOME_PATHS) as SiteLanguage[]).map((l) => `<link rel="alternate" hreflang="${l}" href="${url(HOME_PATHS[l])}" />`), `<link rel="alternate" hreflang="x-default" href="${url("/")}" />`].join("");
   let html = head(template, texts.meta.title, texts.meta.description, HOME_PATHS[lang]);
   html = put(html, /<html lang="[^"]*">/, `<html lang="${HTML_LANG[lang]}">`);
   html = put(html, /<\/head>/, `${alternates}${structuredData(lang, texts)}</head>`);
-  const blogLink = `${lang === "en" ? "" : `/${lang}`}/blog/`;
+  const blogLink = `${!blog || blog === "en" ? "" : `/${blog}`}/blog/`;
   const headerSpace = practiceMarkup ? '<div class="topbar practice-static-header" aria-hidden="true"></div>' : "";
   return put(html, /<div id="root"><\/div>/, `<div id="root">${headerSpace}<main class="shell">${practiceMarkup}</main><footer class="site-footer">${aboutHtml(texts.about)}<div class="footer-links">${blog ? `<a href="${blogLink}">${escape(texts.footer.blog)}</a>` : ""}</div></footer></div>`);
 }

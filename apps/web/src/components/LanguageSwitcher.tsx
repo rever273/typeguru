@@ -11,7 +11,8 @@ function choose(code: keyof typeof HOME_PATHS): void {
     const blog = parseBlogPath(window.location.pathname);
     if (blog) {
         const destination = blogPath(code, blog.slug);
-        window.location.assign(parseBlogPath(destination) ? destination : blogPath(code));
+        // a language without this article goes to its list of articles, one without a blog to its home page
+        window.location.assign([destination, blogPath(code)].find((path) => parseBlogPath(path)) ?? HOME_PATHS[code]);
         return;
     }
     if (isHomePath(window.location.pathname)) window.history.replaceState(null, '', HOME_PATHS[code] + window.location.search);

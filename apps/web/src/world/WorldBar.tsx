@@ -1,14 +1,18 @@
+import type { RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { WorldFigures, WorldWallet } from '@typeguru/contracts';
 
 /** the bar above TypeWorld: the world's figures, the people online, one's points (with the details behind them) and the way back to practice */
-export function WorldBar({ figures, online, wallet, fmt, details, onToggleDetails, onPractice }: {
+export function WorldBar({ figures, online, wallet, fmt, details, onToggleDetails, practiceKey, practiceButton, onPractice }: {
     figures: WorldFigures | undefined;
     online: number | null;
     wallet: WorldWallet;
     fmt: (n: number) => string;
     details: boolean;
     onToggleDetails: () => void;
+    /** its shortcut, as the page shows it */
+    practiceKey: string;
+    practiceButton: RefObject<HTMLButtonElement | null>;
     onPractice: () => void;
 }) {
     const { t } = useTranslation();
@@ -53,7 +57,7 @@ export function WorldBar({ figures, online, wallet, fmt, details, onToggleDetail
                     <span>{t('world.yourPoints')}</span>
                     <strong data-testid="world-balance">{fmt(wallet.balance)}</strong>
                 </button>
-                <button type="button" className="btn btn-primary" onClick={onPractice}>
+                <button ref={practiceButton} type="button" className="btn btn-primary" onClick={onPractice} title={`${t('world.practice')} (${practiceKey})`}>
                     <i className="pi pi-play-circle" aria-hidden="true" /> {t('world.practice')}
                 </button>
             </div>

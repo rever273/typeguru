@@ -1,13 +1,14 @@
 import type { Hono } from "hono";
 import type { CommunityLand, CommunityStatus } from "@typeguru/contracts";
-import { blockType, chunkOf, communityBuilding, type Runs, type SharedBuilding } from "@typeguru/core";
+import { blockType, chunkOf, columnsOf, communityBuilding, runsOf, type Runs, type SharedBuilding } from "@typeguru/core";
 // the monuments' data stays out of the web bundle: a subpath of its own
-import { KEPT_BUILDS, WONDER_PARTS, monument, monumentCells, monumentFootprint, monumentOpening, monumentPrice, monumentTypeAt, MONUMENTS } from "@typeguru/core/community";
+import { KEPT_BUILDS, WONDER_PARTS, monument, monumentCells, monumentFootprint, monumentOpening, monumentPrice, monumentTypeAt, MONUMENTS, type Monument } from "@typeguru/core/community";
 import { readBatch } from "./owner.js";
 import { n, type Row } from "./routes/rows.js";
 import type { Store } from "./store.js";
 import { ideasOf } from "./worldCommunityIdeas.js";
 import type { AppEnv } from "./types.js";
+import { SHARED_AUTHOR } from "./worldSigns.js";
 
 /**
  * Shared monuments (TG_012, D168). A completed lesson adds its characters to a queue in its completion batch; a Cron Trigger every minute
@@ -82,6 +83,20 @@ function openingStatements(s: Store, slug: string): D1PreparedStatement[] {
       ),
     );
   return out;
+}
+
+/** D261: the last block of a wonder is its name board; its official name goes on it in the finishing batch, after the block itself */
+function nameStatement(s: Store, board: NonNullable<Monument["board"]>, iso: string): D1PreparedStatement {
+  return s.prepare(
+    `INSERT INTO world_sign_texts(block_id, text, author_id, created_at, updated_at) SELECT id, ?4, ?5, ?6, ?6 FROM world_blocks WHERE x = ?1 AND y = ?2 AND z = ?3 AND type = 'name_board'
+     ON CONFLICT(block_id) DO UPDATE SET text = excluded.text, author_id = excluded.author_id, updated_at = excluded.updated_at`,
+    board.x,
+    board.y,
+    board.z,
+    board.name,
+    SHARED_AUTHOR,
+    iso,
+  );
 }
 
 interface CommunityRun {
@@ -181,6 +196,8 @@ export async function runCommunity(s: Store, now: Date, ready: (slug: string) =>
   }
   const slug = String(current.slug);
   const cells = monumentCells(slug);
+  // D263: a Worker built without the private folder does not know this wonder: it waits, or a list of no cells would count as finished
+  if (cells.length === 0) return out;
   // a release may redraw the part of the monument not built yet (the cells already placed keep their numbers, D168 2026-12-15): the total
   // follows the design from the next run on, and so does the price (below)
   const total = cells.length;
@@ -267,7 +284,7 @@ export async function runCommunity(s: Store, now: Date, ready: (slug: string) =>
   const finished = placed >= total;
   statements.push(s.prepare(`UPDATE community_builds SET placed = ?2, price = ?3${finished ? ", finished_at = ?4" : ""} WHERE slug = ?1`, slug, placed, price, ...(finished ? [iso] : [])));
   // the lessons stop queueing until the next monument starts (the next run)
-  if (finished) statements.push(s.prepare("UPDATE world_meta SET community = NULL WHERE id = 1"), ...openingStatements(s, slug));
+  if (finished) statements.push(s.prepare("UPDATE world_meta SET community = NULL WHERE id = 1"), ...openingStatements(s, slug), ...(def?.board ? [nameStatement(s, def.board, iso)] : []));
   await s.batch(statements);
   out.placed = blocks.length;
   if (finished) out.finished = slug;
@@ -296,6 +313,19 @@ export async function sharedWorld(s: Store): Promise<{ buildings: SharedBuilding
   return { buildings: sharedFrom(builds!.results, ideas!.results), ideas: ideasOf(ideas!.results) };
 }
 
+/** the row of cells outside a wonder's land; its parts never change while the Worker runs, so it is worked out once */
+const outerRings = new Map<string, Runs>();
+function outerRing(b: SharedBuilding): Runs {
+  // not reserved yet: the island is the whole rectangle for the moment
+  const key = `${b.id}:${b.island === WONDER_PARTS[b.id]?.island}`;
+  let ring = outerRings.get(key);
+  if (!ring) {
+    const land = new Set([...columnsOf(b.island), ...columnsOf(b.walls)].map(([x, z]) => `${x},${z}`));
+    outerRings.set(key, (ring = runsOf(columnsOf(b.ring).filter(([x, z]) => !land.has(`${x},${z}`)))));
+  }
+  return ring;
+}
+
 /** the current monument, how far it is and this person's share; null when none is being built (the campaign is over or not started) */
 export function communityRoutes(app: Hono<AppEnv>): void {
   // the shared buildings: what the page needs for the rule and the outline drawn in the world
@@ -305,7 +335,14 @@ export function communityRoutes(app: Hono<AppEnv>): void {
     c.header("Cache-Control", "public, max-age=600");
     const list = ideas!.results.map((r) => ({ id: String(r.id), x: n(r.x), z: n(r.z), status: r.status as CommunityLand["ideas"][number]["status"] }));
     const copy = (runs: Runs) => runs.map(([z, x0, x1]): [number, number, number] => [z, x0, x1]);
-    const wonders = sharedFrom(builds!.results, []).map((b) => ({ id: b.id, done: b.done, island: copy(b.done ? [] : b.island), walls: copy(b.walls), ring: copy(b.ring) }));
+    // D262: of a wonder not finished yet the page needs only what is closed, its land and the row outside it; where its walls will stand is not told
+    const wonders = sharedFrom(builds!.results, []).map((b) => ({
+      id: b.id,
+      done: b.done,
+      island: copy(b.done ? [] : b.island),
+      walls: copy(b.done ? b.walls : []),
+      ring: copy(b.done ? b.ring : outerRing(b)),
+    }));
     // D215: the islands waiting their turn are outlined like a wonder's land; the one being built has its own drawing
     const waiting = sharedFrom([], ideas!.results).filter((b) => !b.done && !b.wants && b.at);
     const runs = [

@@ -9,7 +9,6 @@
     flex: 1;
     min-width: 0;
     max-width: 22rem;
-    accent-color: var(--accent);
     cursor: pointer;
 }
 .settings-range output {
@@ -258,8 +257,8 @@
 .settings-main-field .segmented {
     margin: 0.1rem 0 0.4rem;
 }
-.settings-main-field .interface-switch {
-    flex-wrap: wrap;
+.settings-main-field .layout-select {
+    margin: 0.1rem 0 0.4rem;
 }
 /* the two finger-zone buttons beside the layout list: icons only, the name is in the tooltip */
 .settings-keyboard .key-zones {

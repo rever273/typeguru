@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
+import { monument, MONUMENTS } from "@typeguru/core/community";
 import { blockType, COMMUNITY_BLUEPRINTS, COMMUNITY_HOME, communityBlocks, communityBlueprint, destroyPrice, wallColumns } from "@typeguru/core";
 import { SAIL_STANDING, SAIL_TYPES } from "../../../packages/core/src/communityDesigns/sailTower.data.js";
 import { runCommunity } from "../src/community.js";
@@ -111,17 +112,17 @@ describe("D215: the queue of community buildings", () => {
     expect((await build(app, clock, a, -10, 0, 264, "grass")).body.error.code).toBe("ZONE_RESERVED");
   });
 
-  it("D259: five places are kept for future wonders: closed whole, passed by where somebody built or lives, and the campaign waits before them", { timeout: 30_000 }, async () => {
-    const sites = async () => (await db.prepare("SELECT slug, ord, x0, z0, x1, z1 FROM community_builds WHERE slug LIKE 'site_%' ORDER BY ord").all<{ slug: string; ord: number; x0: number; z0: number; x1: number; z1: number }>()).results;
+  it("D259, D262: five places are closed whole until their wonders are reserved and passed by where somebody built or lives; the campaign waits before one whose wonder is not here", { timeout: 30_000 }, async () => {
+    const sites = async () => (await db.prepare("SELECT slug, ord, x0, z0, x1, z1 FROM community_builds WHERE ord > 6 ORDER BY ord").all<{ slug: string; ord: number; x0: number; z0: number; x1: number; z1: number }>()).results;
     const all = await sites();
     expect(all.map((s) => [s.slug, s.ord])).toEqual([7, 8, 9, 10, 11].map((n) => [`site_${n}`, n]));
     const clock = start();
     const app = makeApp(clock);
     const a = await player(app, clock, "a@example.test");
     for (const s of all) expect((await build(app, clock, a, s.x0, 0, s.z1, "grass")).body.error.code, s.slug).toBe("ZONE_RESERVED");
-    // every wonder is finished: the next row has no design, so nothing starts and nothing fails
+    // the first six are finished: with the private folder the first run reserves the designs and starts the seventh, without it nothing starts or fails
     await db.prepare("UPDATE community_builds SET reserved_at = 'x', started_at = 'x', finished_at = 'x' WHERE ord <= 6").run();
-    expect(await runCommunity(new Store(db, env), new Date(clock.ms))).toEqual({ placed: 0, lessons: 0 });
+    expect(await runCommunity(new Store(db, env), new Date(clock.ms))).toEqual({ ...(monument("site_7") ? { reserved: MONUMENTS.slice(6).map((m) => m.slug), started: "site_7" } : {}), placed: 0, lessons: 0 });
     expect(await sites()).toEqual(all);
 
     // a block two cells off the first, a home in the second: these two are left out, the others are kept
@@ -130,6 +131,9 @@ describe("D215: the queue of community buildings", () => {
     await homeAt(all[1]!.x1, all[1]!.z1);
     await applyRest();
     expect((await sites()).map((s) => s.slug)).toEqual(["site_9", "site_10", "site_11"]);
+    // a wonder without a place is passed by
+    await db.prepare("UPDATE community_builds SET reserved_at = 'x', started_at = 'x', finished_at = 'x' WHERE ord <= 6").run();
+    expect((await runCommunity(new Store(db, env), new Date(clock.ms))).started).toBe(monument("site_9")?.slug);
   });
 
   it("two builders finishing at once activate the next building exactly once; the unfinished tower starts with what stands", async () => {

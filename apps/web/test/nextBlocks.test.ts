@@ -35,6 +35,26 @@ describe("D240: another next block", () => {
     expect(communityView(idea, (x, y, z) => full.get(`${x},${y},${z}`), () => true, "missing", null, null, 3)!.choices).toHaveLength(1);
   });
 
+  it("never offers a cell of the shared building that would hang in the air, whoever looks", () => {
+    const idea = { id: "sail_tower", ...COMMUNITY_HOME.sail_tower!, total: 0, placed: 0 };
+    const all = communityBlocks(communityBlueprint("sail_tower")!, idea);
+    // the ground hall is ready, the floor above it is next: its middle and the balcony at (-21, 6, -38) have nothing under or beside them
+    const world = new Map(all.filter((b) => b.y <= 5).map((b) => [cellOf(b), b]));
+    const at = (x: number, y: number, z: number) => world.get(`${x},${y},${z}`);
+    const holds = (b: { x: number; y: number; z: number }) => [[0, -1, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].some(([dx, dy, dz]) => at(b.x + dx!, b.y + dy!, b.z + dz!));
+    for (let seed = 0; seed < 60; seed++) {
+      const v = communityView(idea, at, () => true, "missing", null, null, seed)!;
+      expect(v.next!.y).toBe(6);
+      for (const b of v.choices) expect(holds(b), cellOf(b)).toBe(true);
+    }
+    // a neighbour stands: the balcony may be offered
+    const balcony = all.find((b) => cellOf(b) === "-21,6,-38")!;
+    const beside = all.find((b) => cellOf(b) === "-20,6,-38")!;
+    for (const b of all) if (b.y === 6 && b !== balcony) world.set(cellOf(b), b);
+    expect(world.has(cellOf(beside))).toBe(true);
+    expect(cellOf(communityView(idea, at, () => true, "missing", null, null, 1)!.next!)).toBe(cellOf(balcony));
+  });
+
   it("in one's own plan: the first is the guide's next step, the others are other materials", () => {
     const plan = ideaTry(IDEAS.find((i) => i.id === "lighthouse")!, 0);
     const [cx, cz] = centreOf(plan);

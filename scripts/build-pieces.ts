@@ -1,7 +1,7 @@
-// npx tsx scripts/build-pieces.ts path/to/lexicon [en ru es]
-//   path/to/lexicon holds dictionary-es@4.0.0 (a local build input, not bundled); the other sources are downloaded once into
+// npx tsx scripts/build-pieces.ts path/to/lexicon [en ru es de fr pt]
+//   path/to/lexicon holds the dictionary-* packages (dictionary-es@4.0.0 and those of scripts/word-lists; local build inputs, not bundled); the other sources are downloaded once into
 //   var/reference/wordlists (git-ignored).
-// Builds content/typing/pieces-{en,ru,es}.txt, the data of made-up words (packages/core/src/pseudoWords.ts), five lines:
+// Builds content/typing/pieces-<lang>.txt, the data of made-up words (packages/core/src/pseudoWords.ts), five lines:
 //   1-3  the pieces that start, fill and end a word, cut from content/typing/words-*.txt (word-pieces.ts)
 //   4    the rude roots as numbers (packages/core/src/badWords/roots.ts)
 //   5    a filter of the known words the pieces could spell, so that no made-up word is a real one: words of large dictionaries, forms seen
@@ -13,6 +13,8 @@ import { TYPING_LANGUAGES, type TypingLanguage } from "../packages/contracts/src
 import { SIGN_WORDS } from "../packages/core/src/badWords/words.js";
 import { pseudoRoots } from "../packages/core/src/badWords/roots.js";
 import { baseLetters, filterBits, foldedRoot, foldSpelling, PseudoWords, rootHash, shapeFault } from "../packages/core/src/pseudoWords.js";
+import { hunspellForms } from "./hunspell.js";
+import type { WordListSource } from "./word-lists/types.js";
 import { cutPieces } from "./word-pieces.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -38,36 +40,9 @@ async function source(name: string, url: string, encoding = "utf-8"): Promise<st
 }
 const lines = (text: string) => text.split(/\r?\n/);
 
-/** every form of a Hunspell dictionary: its lower-case stems with their prefixes and suffixes */
-function hunspellForms(dir: string): Set<string> {
-  interface Affix { suffix: boolean; strip: string; add: string; flags: string[]; when: RegExp }
-  const affixes = new Map<string, Affix[]>();
-  for (const line of lines(readFileSync(path.join(dir, "index.aff"), "utf8"))) {
-    const [kind, flag, strip, add, when = "."] = line.split(/\s+/);
-    if ((kind !== "SFX" && kind !== "PFX") || !add || (/^[YN]$/.test(strip!) && /^\d+$/.test(add))) continue;
-    const suffix = kind === "SFX";
-    const [text, flags = ""] = add.split("/");
-    const list = affixes.get(flag!) ?? [];
-    affixes.set(flag!, list);
-    list.push({ suffix, strip: strip === "0" ? "" : strip!, add: text === "0" ? "" : text!, flags: [...flags], when: new RegExp(suffix ? `${when}$` : `^${when}`) });
-  }
-  const forms = new Set<string>();
-  const grow = (word: string, flags: readonly string[], suffixes: number, prefixed: boolean): void => {
-    forms.add(word);
-    for (const flag of flags) for (const { suffix, strip, add, flags: more, when } of affixes.get(flag) ?? []) {
-      if (!when.test(word)) continue;
-      if (suffix && suffixes < 2 && word.endsWith(strip)) {
-        const prefixes = flags.filter((f) => affixes.get(f)?.some((a) => !a.suffix));
-        grow(word.slice(0, word.length - strip.length) + add, [...more, ...prefixes], suffixes + 1, prefixed);
-      } else if (!suffix && !prefixed && word.startsWith(strip)) grow(add + word.slice(strip.length), more, suffixes, true);
-    }
-  };
-  for (const line of lines(readFileSync(path.join(dir, "index.dic"), "utf8")).slice(1)) {
-    const [word, flags = ""] = line.split("/");
-    if (word && word === word.toLowerCase()) grow(word, [...flags], 0, false);
-  }
-  return forms;
-}
+/** the languages made with scripts/build-word-list.ts say there what they are made of */
+const wordSource = async (lang: TypingLanguage): Promise<WordListSource> => ((await import(`./word-lists/${lang}.ts`)) as { source: WordListSource }).source;
+const FULL_COUNTS: ReadonlySet<TypingLanguage> = new Set(["en", "ru"]);
 
 async function dictionary(lang: TypingLanguage, lexicon: string): Promise<Iterable<string>> {
   if (lang === "en") {
@@ -75,7 +50,9 @@ async function dictionary(lang: TypingLanguage, lexicon: string): Promise<Iterab
     return lines(text.slice(text.indexOf("---") + 3));
   }
   if (lang === "ru") return lines(await source("ru_dict.txt", "https://raw.githubusercontent.com/danakt/russian-words/master/russian.txt", "windows-1251"));
-  return hunspellForms(path.join(lexicon, "node_modules", "dictionary-es"));
+  if (lang === "es") return hunspellForms(path.join(lexicon, "node_modules", "dictionary-es"));
+  const own = await wordSource(lang);
+  return hunspellForms(path.join(lexicon, "node_modules", own.dictionary), { capitals: own.capitals });
 }
 
 async function build(lang: TypingLanguage, lexicon: string): Promise<void> {
@@ -98,7 +75,9 @@ async function build(lang: TypingLanguage, lexicon: string): Promise<void> {
   };
   for (const word of await dictionary(lang, lexicon)) add(word);
   const dictionaryWords = known.size;
-  const counted = await source(lang === "es" ? "es_50k.txt" : `${lang}_full.txt`, `${FREQUENCIES}/${lang}/${lang}_${lang === "es" ? "50k" : "full"}.txt`);
+  const folder = FULL_COUNTS.has(lang) || lang === "es" ? lang : (await wordSource(lang)).frequencies;
+  const file = `${folder}_${FULL_COUNTS.has(lang) ? "full" : "50k"}.txt`;
+  const counted = await source(file, `${FREQUENCIES}/${folder}/${file}`);
   for (const line of lines(counted)) {
     const [word, count] = line.split(" ");
     if (word && Number(count) >= SEEN) add(word);
@@ -123,5 +102,5 @@ async function build(lang: TypingLanguage, lexicon: string): Promise<void> {
 }
 
 const [lexicon, ...chosen] = process.argv.slice(2);
-if (!lexicon) throw new Error("Pass the directory whose node_modules holds dictionary-es");
+if (!lexicon) throw new Error("Pass the directory whose node_modules holds the dictionaries");
 for (const lang of TYPING_LANGUAGES) if (!chosen.length || chosen.includes(lang)) await build(lang, path.resolve(lexicon));

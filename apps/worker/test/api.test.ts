@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { TypingKeysResultSchema, TypingKeysStartResponseSchema, StatsSchema, type TypingKeysStartResponse } from "@typeguru/contracts";
+import { SettingsViewSchema, TypingKeysResultSchema, TypingKeysStartResponseSchema, StatsSchema, type TypingKeysStartResponse } from "@typeguru/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { xpWordErrors } from "@typeguru/core";
 import { guestOwnerId } from "../src/guest.js";
@@ -154,6 +154,18 @@ describe("lessons, XP and idempotence", () => {
     expect((await call(app, "GET", "/api/v1/me", { cookie: s.cookie })).body.xp.total).toBe(first.body.xpAwarded);
     // the owner's overview now expects lesson 2
     expect((await call(app, "GET", "/api/v1/keys/overview", { cookie: s.cookie })).body.nextLesson).toBe(2);
+  });
+
+  it("the settings page gets the keys as the next lesson has them, of the caller only", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const s = await call<TypingKeysStartResponse>(app, "POST", "/api/v1/keys/start", { body: {} });
+    await call(app, "POST", `/api/v1/keys/${s.body.lessonId}/complete`, { cookie: s.cookie, body: typed(clock, s.body, 250) });
+    const view = SettingsViewSchema.parse((await call(app, "GET", "/api/v1/settings/practice", { cookie: s.cookie })).body);
+    const next = (await call<TypingKeysStartResponse>(app, "POST", "/api/v1/keys/start", { cookie: s.cookie, body: {} })).body;
+    expect(view.progress).toEqual({ [next.lang!]: { keys: next.keys, targetCpm: next.targetCpm, goalCpm: next.goalCpm } });
+    expect(next.keys.some((k) => k.cpm !== null)).toBe(true);
+    expect((await call(app, "GET", "/api/v1/settings/practice")).body.progress).toEqual({});
   });
 
   it("client-sent XP, level, speed or accuracy are refused, never trusted", async () => {

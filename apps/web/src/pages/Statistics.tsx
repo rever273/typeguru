@@ -1,3 +1,4 @@
+import { capital } from "../components/letterCase";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import * as api from "../api";
@@ -93,7 +94,7 @@ export function Statistics({ onNavigate }: { onNavigate: (path: string) => void 
       <StandingShares lang={data.language ?? "en"} />
 
       <p className="muted small" data-testid="keys-summary">
-        {t("stats.keysOpen", { open: kb.openKeys, total: kb.keys.length })}{kb.focused ? t("stats.focus", { letter: kb.focused.toUpperCase() }) : ""}{kb.openKeys < kb.keys.length && t("stats.summary", { target: fmtSpeed(kb.targetCpm, speedUnit), current: fmtSpeed(kb.currentCpm, speedUnit), goal: fmtSpeed(kb.goalCpm, speedUnit) })}
+        {t("stats.keysOpen", { open: kb.openKeys, total: kb.keys.length })}{kb.focused ? t("stats.focus", { letter: capital(kb.focused) }) : ""}{kb.openKeys < kb.keys.length && t("stats.summary", { target: fmtSpeed(kb.targetCpm, speedUnit), current: fmtSpeed(kb.currentCpm, speedUnit), goal: fmtSpeed(kb.goalCpm, speedUnit) })}
       </p>
 
       {data.rebuilding && (
@@ -216,7 +217,7 @@ export function KeyBuilderCharts({ series: raw, perDay, speedUnit, letters = 26,
   if (series.length === 0) return <p className="muted small">{t("stats.noLessonsPeriod")}</p>;
   const merged = (perDay ? t("stats.perDayNote") : "") + (size > 1 ? t(perDay ? "stats.compressedDays" : "stats.compressedLessons", { size }) : "");
   const averageOf = (n: number) => t(perDay ? "stats.averageOfDays" : "stats.averageOfLessons", { value: n });
-  const opened = (p: (typeof series)[number]) => (p.newKeys.length ? [t("stats.newKeyOpened", { keys: p.newKeys.map((k) => k.toUpperCase()).join(", ") })] : []);
+  const opened = (p: (typeof series)[number]) => (p.newKeys.length ? [t("stats.newKeyOpened", { keys: p.newKeys.map((k) => capital(k)).join(", ") })] : []);
   return (
     <>
       <div>

@@ -9,7 +9,7 @@ import { IDEAS, ideaCost } from '../src/world/ideas';
 
 const block = (type: string) => ({ type, color: `#${type}` });
 const at = (mine: number, paid: number, more: Partial<NonNullable<CommunityStatus['active']>> = {}): NonNullable<CommunityStatus['active']> => ({
-    slug: 'petra', ord: 2, count: 6, placed: 100, total: 1000, mine, paid, charsToNext: Math.max(0, 400 - paid), price: 400, next: ['stone', 'clay', 'torch'].map(block), unspent: 5000, centre: [0, 0], last: null, ...more,
+    slug: 'site_2', ord: 2, count: 6, placed: 100, total: 1000, mine, paid, charsToNext: Math.max(0, 400 - paid), price: 400, next: ['stone', 'clay', 'torch'].map(block), unspent: 5000, centre: [0, 0], last: null, ...more,
 });
 
 describe('the block a lesson pays for', () => {
@@ -50,7 +50,7 @@ describe('the block a lesson pays for', () => {
     it('passes round numbers and shares; the one that took more blocks is the latest', () => {
         expect(latestMark(0, 16_876)).toBeNull();
         expect(latestMark(1, 16_876)).toEqual({ kind: 'blocks', value: 1, need: 1 });
-        // 0.1% of Petra is 17 blocks, 0.25% is 43
+        // 0.1% of 16 876 is 17 blocks, 0.25% is 43
         expect(latestMark(16, 16_876)).toMatchObject({ kind: 'blocks', value: 10 });
         expect(latestMark(17, 16_876)).toEqual({ kind: 'share', value: 0.1, need: 17 });
         expect(latestMark(25, 16_876)).toMatchObject({ kind: 'blocks', value: 25 });

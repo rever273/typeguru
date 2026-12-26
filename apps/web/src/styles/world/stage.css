@@ -374,6 +374,19 @@
     border-color: var(--accent-hover-soft);
     color: var(--on-accent);
 }
+.world-welcome--middle {
+    top: 50%;
+    bottom: auto;
+    transform: translate(-50%, -50%);
+}
+.world-stage .world-welcome--middle .btn:not(.btn-primary) {
+    background: transparent;
+    border-color: var(--border);
+    color: var(--text);
+}
+.world-stage .world-welcome--middle .btn:not(.btn-primary):hover {
+    background: var(--surface-2);
+}
 .world-welcome--idle {
     left: 0;
     transform: none;

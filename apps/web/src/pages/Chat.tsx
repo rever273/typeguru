@@ -10,7 +10,9 @@ import { bumpAvatarVersion } from "../components/Avatar";
 import { ChatModeration } from "../components/ChatModeration";
 import { ChatSurvey, ChatSurveyAdmin, ChatWelcome } from "../components/ChatSurvey";
 import { emptyMeter, meterStep, meterWpm } from "../chat/logic";
-import { ChatRow, time } from "../chat/ChatRow";
+import { ChatRow, follows, speedTogether, time } from "../chat/ChatRow";
+import { EmojiPicker } from "../chat/EmojiPicker";
+import { emojiPicture } from "../chat/emoji";
 import { useChatRoom } from "../chat/useChatRoom";
 
 function sanctionText(s: ChatSanction): string {
@@ -35,10 +37,12 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
   const list = useRef<HTMLUListElement | null>(null);
   const stick = useRef(true);
 
-  useEffect(() => {
+  // the newest message stays in view while the reader is at the end; an open menu of a message holds the list still
+  const toEnd = () => {
     const el = list.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [messages]);
+    if (el && stick.current && !el.querySelector(".chat-menu-list")) el.scrollTop = el.scrollHeight;
+  };
+  useEffect(toEnd, [messages]);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,13 +55,19 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
     setNotice(null);
   };
   /** a click on a name addresses that person, as chats have always done */
-  const mention = (name: string) => {
-    const next = `${text}${text && !text.endsWith(" ") ? " " : ""}${name}, `.slice(0, CHAT_MAX_CHARS);
-    // the inserted name is not typing
+  const mention = (name: string) => put(`${text}${text && !text.endsWith(" ") ? " " : ""}${name}, `.slice(0, CHAT_MAX_CHARS));
+  /** a picture goes where the caret is; one that no longer fits is left out */
+  const pick = (code: string) => {
+    const at = input.current?.selectionStart ?? text.length;
+    const next = `${text.slice(0, at)}:${code}:${text.slice(input.current?.selectionEnd ?? at)}`;
+    if (next.length <= CHAT_MAX_CHARS) put(next, at + code.length + 2);
+  };
+  const put = (next: string, caret = next.length) => {
+    // what is put in is not typing
     meter.current = { ...meter.current, last: null };
     setText(next);
-    // after React has put the text in, so the caret lands behind the name
-    window.requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(next.length, next.length); });
+    // after React has put the text in, so the caret lands behind it
+    window.requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(caret, caret); });
   };
   const removeAvatar = (seed: string, name: string) => {
     if (!window.confirm(t("chat.removeAvatarConfirm", { name }))) return;
@@ -93,11 +103,13 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
       <div className="card chat-card">
         {more && <button type="button" className="btn chat-older" onClick={older}>{t("chat.older")}</button>}
         <ul className="chat-list" ref={list} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }} aria-label={t("chat.messages")} data-testid="chat-list">
-          {messages.length === 0 && <li className="muted chat-empty">{t("chat.empty")}</li>}
-          {messages.map((m) => (
+          {messages.length === 0 && <li className="muted chat-empty"><img src={emojiPicture("bell")} alt="" width={72} height={72} />{t("chat.empty")}</li>}
+          {messages.map((m, i) => (
             <ChatRow
               key={m.id}
               message={m}
+              before={messages[i - 1]}
+              speed={follows(messages[i - 1], m) ? undefined : speedTogether(messages, i)}
               you={you}
               writable={writable}
               isAdmin={admins.has(m.seed)}
@@ -106,6 +118,7 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
               unit={unit}
               onMention={mention}
               onRemoveAvatar={removeAvatar}
+              onMenuClosed={toEnd}
               send={send}
             />
           ))}
@@ -117,10 +130,16 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
           <p className="small muted">{hint}</p>
         ) : null}
         <ChatWelcome />
+        {writable && status === "connected" && text === "" && (
+          <div className="chat-starters">
+            {([1, 2, 3] as const).map((n) => <button key={n} type="button" onClick={() => put(t(`chat.starter${n}`))}>{t(`chat.starter${n}`)}</button>)}
+          </div>
+        )}
         <form className="chat-form" onSubmit={submit}>
+          <EmojiPicker disabled={!writable || status !== "connected"} onPick={pick} />
           <input ref={input} className="ym-disable-keys" type="text" value={text} maxLength={CHAT_MAX_CHARS} onChange={(e) => { meter.current = meterStep(meter.current, text, e.target.value, performance.now()); setText(e.target.value); }} placeholder={writable ? t("chat.placeholder") : t("chat.readOnly")} disabled={!writable || status !== "connected"} aria-label={t("chat.message")} autoComplete="off" data-testid="chat-input" />
           <button type="submit" className="btn btn-primary" disabled={!writable || status !== "connected" || text.trim() === ""}>{t("chat.send")}</button>
-          <span className="muted small chat-count">{text.length}/{CHAT_MAX_CHARS}</span>
+          {text.length > CHAT_MAX_CHARS * 0.7 && <span className="muted small chat-count">{text.length}/{CHAT_MAX_CHARS}</span>}
         </form>
         <p className="muted small">{t("chat.rules")}</p>
       </div>

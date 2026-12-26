@@ -1,4 +1,5 @@
 import { TYPING_PROFILES, type TypingKeyToken, type TypingLanguage } from "@typeguru/contracts";
+import { LANGUAGE_RULES } from "./languages/index.js";
 import type { Rng } from "./random.js";
 
 /**
@@ -59,8 +60,8 @@ function makeCharacters(lang: TypingLanguage, form: BookForm): Set<string> {
   return new Set([
     ...letters,
     ..."0123456789",
-    ...(form.capitals ? letters.toUpperCase() : ""),
-    ...(form.punctuation ? MARKS + profile.marks + (lang === "ru" ? "" : "'") : ""),
+    ...(form.capitals ? [...letters].filter((letter) => !(profile.noCapital as string).includes(letter)).join("").toUpperCase() : ""),
+    ...(form.punctuation ? MARKS + profile.marks + (LANGUAGE_RULES[lang].notTyped.includes("'") ? "" : "'") : ""),
   ]);
 }
 
@@ -86,7 +87,9 @@ export function bookTokens(text: string, lang: TypingLanguage, form: BookForm): 
     if (!quotesClosed(out)) return null;
     out = out.replace(/[“”]/gu, '"');
   } else {
-    // "I'll" and "we're" without the apostrophe are other words, and so is a number without the mark inside it (1,000 or 12-го): not used in this form
+    // "I'll" and "we're" without the apostrophe are other words, and so is a number without the mark inside it (1,000 or 12-го): not used in this
+    // form. Where nearly every sentence has an elision (l'homme), the apostrophe becomes a space
+    if (LANGUAGE_RULES[lang].elision) out = out.replaceAll("'", " ");
     if (out.includes("'") || /\d[^\p{L}\d\s]+[\p{L}\d]|\p{L}[^\p{L}\d\s]+\d/u.test(out)) return null;
     out = out.replace(/[^\p{L}\d\s]/gu, " ");
   }

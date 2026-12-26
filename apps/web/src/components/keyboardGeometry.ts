@@ -1,5 +1,5 @@
 import { layoutRecord, TYPING_PROFILES, type TypingLanguage } from "@typeguru/contracts";
-import { LETTER_LAYOUTS } from "./keyboardLetterLayouts";
+import { LETTER_LAYOUTS, STANDARD_LAYOUTS, type KeyStroke } from "./keyboardLetterLayouts";
 
 /**
  * The model of the on-screen keyboard, without React: the shapes (ANSI, ISO, the ergonomic sheet), the letter layouts drawn on them, the key
@@ -33,7 +33,7 @@ const ROW_FINGERS: Finger[] = ["lp", "lp", "lr", "lm", "li", "li", "ri", "ri", "
  * The angle mod on a staggered board (see withAngle): the bottom-left keys move one finger over, as the Colemak community publishes it
  * (https://colemakmods.github.io/ergonomic-mods/angle.html); every other row keeps its fingers.
  */
-const ANGLE_BOTTOM_FINGERS: Finger[] = ["lr", "lm", "li", "li", "li", "ri", "ri", "rm", "rr", "rp"];
+const ANGLE_BOTTOM_FINGERS: Finger[] = ["lr", "lm", "li", "li", "li", "ri", "ri", "rm", "rr", "rp", "rp"];
 /**
  * Symmetric finger zones on a staggered board: the bottom row moves one finger over as with the angle mod, and the digit row is split
  * so each hand mirrors the other (4 and 8, 3 and 9 under the middle fingers).
@@ -96,7 +96,9 @@ function standardKeys(rows: Rows, iso = false, angle = false, symmetric = false)
   add("shift-l", "⇧", 0, 3, iso ? 1.25 : 2.25, "lp");
   const bottom = angle || symmetric ? ANGLE_BOTTOM_FINGERS : LETTER_FINGERS;
   run(rows.bottom, 3, iso ? 1.25 : 2.25, iso ? ["lp", ...bottom] : bottom);
-  add("shift-r", "⇧", 12.25, 3, 2.75, "rp");
+  // ABNT2 has one more key before the right Shift, which is shorter there
+  const shiftAt = (iso ? 1.25 : 2.25) + [...rows.bottom].length;
+  add("shift-r", "⇧", shiftAt, 3, 15 - shiftAt, "rp");
   // Ctrl, Win, Alt, Space 6.25 u, Alt, Win, Menu, Ctrl
   ["ctrl-l", "win-l", "alt-l"].forEach((id, i) => add(id, modLabel(id), i * 1.25, 4, 1.25, null));
   add(" ", "", 3.75, 4, 6.25, "th");
@@ -139,7 +141,6 @@ const BUILDERS: Record<KeyboardGeometry, (rows: Rows, options: BuildOptions) => 
   iso: (rows, { angle, symmetric }) => standardKeys(rows, true, angle, symmetric),
   matrix: (rows, { needed }) => ergoKeys(rows, needed),
 };
-interface KeyStroke { key: string; shift: boolean; altGraph?: boolean }
 interface PhysicalLayout {
   rows: Rows;
   geometries: readonly [KeyboardGeometry, ...KeyboardGeometry[]];
@@ -148,7 +149,12 @@ interface PhysicalLayout {
   altGraph?: Readonly<Record<string, string>>;
   /** a character typed with AltGr and Shift together */
   altGraphShifted?: Readonly<Record<string, string>>;
-  deadKeys?: Readonly<Record<string, KeyStroke>>;
+  /** the dead keys, by the combining mark they put on the next letter */
+  dead?: Readonly<Record<string, KeyStroke>>;
+  /** a letter the layout cannot type and the one that is typed for it (Swiss German has no ß) */
+  standIn?: Readonly<Record<string, string>>;
+  /** the keys that reach the characters of `altGraph` in place of AltGr, for the left and for the right hand (Neo) */
+  third?: readonly [string, string];
   /** the rows of a flat (matrix, split) board when they differ from the staggered ones */
   flatRows?: Rows;
   /** the staggered rows are published with the angle mod (its bottom-left keys already shifted); the mod is then on by default */
@@ -169,8 +175,11 @@ const KEYBOARD_LAYOUTS: Record<TypingLanguage, PhysicalLayout> = {
     home: ["f", "j"],
     shifted: { "!": "1", '"': "2", "·": "3", "$": "4", "%": "5", "&": "6", "/": "7", "(": "8", ")": "9", "=": "0", "?": "'", "¿": "¡", "*": "+", ";": ",", ":": ".", "_": "-", ">": "<" },
     altGraph: { "@": "2", "#": "3", "~": "4", "€": "e", "[": "`", "]": "+", "{": "´", "}": "ç", "|": "1", "\\": "º" },
-    deadKeys: { á: { key: "´", shift: false }, é: { key: "´", shift: false }, í: { key: "´", shift: false }, ó: { key: "´", shift: false }, ú: { key: "´", shift: false }, ü: { key: "´", shift: true } },
+    dead: { "\u0301": { key: "´", shift: false }, "\u0308": { key: "´", shift: true } },
   },
+  de: { ...STANDARD_LAYOUTS.de, geometries: ["iso", "matrix"] },
+  fr: { ...STANDARD_LAYOUTS.fr, geometries: ["iso", "matrix"] },
+  pt: { ...STANDARD_LAYOUTS.pt, geometries: ["iso", "matrix"] },
 };
 
 /**
@@ -182,16 +191,32 @@ export const STANDARD_LAYOUT = "standard";
 type Layout = PhysicalLayout & { group?: "popular" | "more" };
 const LAYOUT_SETS = layoutRecord((lang) => {
   // the Spanish layouts all put the acute and the diaeresis on the same dead key
-  const { deadKeys } = KEYBOARD_LAYOUTS[lang];
+  const { dead } = KEYBOARD_LAYOUTS[lang];
   const sets: Record<string, Layout> = { [STANDARD_LAYOUT]: KEYBOARD_LAYOUTS[lang] };
   for (const [id, { iso, ...layout }] of Object.entries(LETTER_LAYOUTS)) {
     // an ANSI layout is also drawn on an ISO board (most of Europe and Russia)
-    if (layout.lang === lang) sets[id] = { ...layout, deadKeys, geometries: iso ? ["iso", "matrix"] : ["ansi", "iso", "matrix"] };
+    if (layout.lang === lang) sets[id] = { dead, ...layout, geometries: iso ? ["iso", "matrix"] : ["ansi", "iso", "matrix"] };
   }
   return sets;
 });
-/** the layout a language starts with: the most widespread one (Latin American for Spanish, its speakers are mostly there) */
-const DEFAULT_LAYOUTS: Record<TypingLanguage, string> = { en: STANDARD_LAYOUT, ru: STANDARD_LAYOUT, es: "latam" };
+/** the most widespread layout of a language, when it is not its standard one (Latin American for Spanish, its speakers are mostly there) */
+const WIDESPREAD: Partial<Record<TypingLanguage, string>> = { es: "latam" };
+/** countries where the boards on sale are other ones; the browser names the country in its language ("fr-CA") */
+const BY_COUNTRY: Partial<Record<TypingLanguage, Readonly<Record<string, string>>>> = {
+  de: { CH: "de-ch", LI: "de-ch" },
+  fr: { CA: "fr-ca", BE: "fr-be", CH: "fr-ch", LU: "fr-ch" },
+  pt: { PT: "pt-pt", AO: "pt-pt", MZ: "pt-pt" },
+};
+/** the same for Macs, where Apple's own keyboard is another one; "" is no country or one that is not here (Macs in Brazil are sold with US keys) */
+const BY_COUNTRY_MAC: typeof BY_COUNTRY = { fr: { "": "fr-mac", CA: "fr-csa" }, pt: { "": "us-intl" } };
+/** the layout for the first language of the browser that is `lang` and names a country; the most widespread one otherwise */
+export function layoutForBrowser(lang: TypingLanguage, languages: readonly string[], mac = false): string {
+  const country = languages.map((tag) => tag.split("-")).find(([language, region]) => language!.toLowerCase() === lang && region?.length === 2)?.[1]?.toUpperCase();
+  const onMac = mac ? BY_COUNTRY_MAC[lang] : undefined;
+  return onMac?.[country ?? ""] ?? BY_COUNTRY[lang]?.[country ?? ""] ?? onMac?.[""] ?? WIDESPREAD[lang] ?? STANDARD_LAYOUT;
+}
+/** the layout a language starts with on this browser */
+const DEFAULT_LAYOUTS: Record<TypingLanguage, string> = layoutRecord((lang) => typeof navigator === "undefined" ? layoutForBrowser(lang, []) : layoutForBrowser(lang, navigator.languages ?? [], (navigator.platform ?? "").startsWith("Mac")));
 export const defaultKeyboardLayout = (lang: TypingLanguage): string => DEFAULT_LAYOUTS[lang];
 export const keyboardLayouts = (lang: TypingLanguage): readonly string[] => Object.keys(LAYOUT_SETS[lang]);
 const hasLayout = (lang: TypingLanguage, id: string): boolean => Object.hasOwn(LAYOUT_SETS[lang], id);
@@ -268,7 +293,7 @@ export function drawn(lang: TypingLanguage, layoutId: string, geometry: Keyboard
       index.set(key.id, key);
     }
     const altRight = index.get("alt-r");
-    if (layout.altGraph && altRight) altRight.label = "AltGr";
+    if (layout.altGraph && !layout.third && altRight) altRight.label = "AltGr";
     for (const [letter, base] of extraLetters(lang, layout)) {
       const key = index.get(base);
       if (key && !key.alt) key.alt = letter;
@@ -283,8 +308,9 @@ export const firstGeometry = (lang: TypingLanguage, layoutId: string = DEFAULT_L
 /** the keys the alphabet of a language is typed with on a layout (a letter's own key, the key it shares, an accent's dead key) */
 function alphabetKeys(lang: TypingLanguage, layoutId: string): Set<string> {
   const keys = new Set<string>();
-  for (const letter of [...TYPING_PROFILES[lang].alphabet, ...Object.keys(resolveLayout(lang, layoutId).layout.deadKeys ?? {})]) {
+  for (const letter of [...TYPING_PROFILES[lang].alphabet, ...Object.keys(TYPING_PROFILES[lang].aliases)]) {
     const hit = keyFor(letter, lang, layoutId);
+    // a letter under AltGr of a key is on a layer of a flat board
     if (hit) keys.add(hit.key);
     if (hit?.prefix) keys.add(hit.prefix.key);
   }
@@ -324,20 +350,39 @@ export function keyFor(ch: string | null, lang: TypingLanguage = "en", layoutId:
 }
 function strokeFor(ch: string, lang: TypingLanguage, layout: PhysicalLayout, keys: KeyDef[]): Stroke {
   if (ch === " ") return { key: " ", shift: false };
+  const stroke = plainStroke(ch, lang, layout, keys);
+  if (!isMark(ch) || !layout.dead) return stroke;
+  // a mark on a dead key comes with the space after it, and so does one that has no other key (~ on the Swiss boards)
+  const dead = Object.values(layout.dead);
+  const prefix = stroke ? dead.find((d) => d.key === stroke.key && d.shift === stroke.shift && !d.altGraph === !stroke.altGraph) : layout.dead[SPACING_ACCENTS[ch] ?? ""];
+  return prefix ? { key: " ", shift: false, prefix } : stroke;
+}
+/** the accents as characters of their own, and the combining marks that put them on a letter */
+const SPACING_ACCENTS: Readonly<Record<string, string>> = { "`": "\u0300", "´": "\u0301", "^": "\u0302", "~": "\u0303", "¨": "\u0308", "¸": "\u0327" };
+/** whether the character is only the accent of the letter the lesson waits for: some phone keyboards send it first and the whole letter after it */
+export const isAccentOf = (typed: string, expected: string | null | undefined): boolean => typed in SPACING_ACCENTS && !!expected && expected.normalize("NFD").slice(1) === SPACING_ACCENTS[typed];
+/** a letter that can be made of an accent and a letter */
+const isComposed = (ch: string): boolean => /^\p{L}\p{M}+$/u.test(ch.normalize("NFD"));
+
+function plainStroke(ch: string, lang: TypingLanguage, layout: PhysicalLayout, keys: KeyDef[]): Stroke {
   const lower = ch.toLowerCase();
-  const prefix = layout.deadKeys?.[lower];
-  if (prefix) {
-    const aliases: Readonly<Record<string, string>> = TYPING_PROFILES[lang].aliases;
-    return { key: aliases[lower]!, shift: ch !== lower, prefix };
-  }
-  if (TYPING_PROFILES[lang].alphabet.includes(lower)) {
-    // a letter some layouts put under Shift of another key (the hard sign of the phonetic and the Diktor layouts)
+  const { alphabet, aliases } = TYPING_PROFILES[lang];
+  if (alphabet.includes(lower) || Object.hasOwn(aliases, lower)) {
+    const instead = layout.standIn?.[lower];
+    if (instead) return { key: instead, shift: ch !== lower };
+    // a letter some layouts put under Shift of another key (the hard sign of the phonetic and the Diktor layouts, è of the Swiss one)
     const shiftedLetter = layout.shifted?.[ch];
     if (shiftedLetter) return { key: shiftedLetter, shift: true };
-    if (keyOn(keys, lower)) return { key: lower, shift: ch !== lower };
-    // a letter that is not on a key of its own is on another key under AltGr (the Russian hard sign on the Statica layout)
-    const base = layout.altGraph?.[lower];
-    return base ? { key: base, shift: ch !== lower, altGraph: true } : null;
+    // Shift may give something else on its key: on the Swiss German board à is Shift+ä, and Ä is made with the dead key
+    const otherOnShift = ch !== lower && Object.values(layout.shifted ?? {}).includes(lower);
+    if (keyOn(keys, lower) && !otherOnShift) return { key: lower, shift: ch !== lower };
+    // a letter made of two presses, the accent and then the letter
+    const [base, mark] = lower.normalize("NFD");
+    const prefix = mark ? layout.dead?.[mark] : undefined;
+    // a letter on another key under AltGr (the Russian hard sign on the Statica layout); a dead key goes first unless it is under AltGr itself
+    const under = layout.altGraph?.[lower];
+    if (under && (!prefix || prefix.altGraph)) return { key: under, shift: ch !== lower, altGraph: true };
+    return prefix && keyOn(keys, base!) ? { key: base!, shift: ch !== lower, prefix } : null;
   }
   const shifted = layout.shifted?.[ch];
   if (shifted) return { key: shifted, shift: true };
@@ -347,6 +392,12 @@ function strokeFor(ch: string, lang: TypingLanguage, layout: PhysicalLayout, key
   if (altGraphShifted) return { key: altGraphShifted, shift: true, altGraph: true };
   if (keyOn(keys, ch)) return { key: ch, shift: false };
   return null;
+}
+
+/** the keys to hold for the third level, with a character of the key `finger` types: AltGr, or the layout's own key of the other hand */
+export function thirdLevelKey(lang: TypingLanguage, layoutId: string, finger: Finger | null | undefined): string {
+  const { third } = resolveLayout(lang, layoutId).layout;
+  return third ? third[finger?.startsWith("l") ? 1 : 0] : "alt-r";
 }
 
 /**
@@ -363,12 +414,17 @@ export function typedWithAltGraph(ch: string, lang: TypingLanguage): boolean {
 export const isMark = (ch: string): boolean => /^[^\p{L}\p{N}\s]$/u.test(ch);
 
 /**
- * Whether a press with AltGr (Option on a Mac) held is typing. A mark always is: the learner's own layout may keep @ or { there (German,
+ * Whether a press with AltGr (Option on a Mac) held is typing. The very character the lesson waits for always is, whatever keyboard is drawn (ù on
+ * BÉPO, Option+s for ß on an American Mac), but a plain letter with Alt alone is a shortcut. With AltGr a mark always is: the learner's own layout may keep @ or { there (German,
  * French, Polish...) whatever keyboard is drawn. With Alt alone, which also opens menus, only the very mark the lesson waits for counts.
  * A dead key ("Dead": ~ on Spanish and French Windows, ~ on a German Mac) may be the start of the mark the lesson waits for.
  */
 export const typedWithModifier = (key: string, expected: string | null, altGraph: boolean, lang: TypingLanguage): boolean =>
-  (key === "Dead" && expected !== null && isMark(expected)) || (altGraph ? isMark(key) || typedWithAltGraph(key, lang) : isMark(key) && key === expected);
+  (key === expected && (altGraph || isMark(key) || /^(?![a-z])\p{Script=Latin}$/iu.test(key))) || (key === "Dead" && expected !== null && (isMark(expected) || isComposed(expected))) || (altGraph && (isMark(key) || typedWithAltGraph(key, lang)));
+
+/** Whether a dead key pressed by itself is the start of what the lesson waits for, or of a letter of a language with accents (typed by mistake, it counts as one). */
+export const takesDeadKey = (expected: string | null, lang: TypingLanguage): boolean =>
+  Object.keys(TYPING_PROFILES[lang].aliases).length > 0 || (expected !== null && (isMark(expected) || isComposed(expected)));
 
 /**
  * The marks to show on the digit keys instead of the digits (by key id), as Shift types them: for a text that asks for some of them and has
@@ -393,7 +449,7 @@ export function fingersFor(ch: string | null, lang: TypingLanguage = "en", layou
     // the ergonomic view does not know where Shift and AltGr are: they are on the person's own layers
     if (geometry === "matrix") continue;
     if (stroke.shift) fingers.add(finger.startsWith("l") ? "rp" : "lp");
-    if (stroke.altGraph) fingers.add("th");
+    if (stroke.altGraph) fingers.add(resolveLayout(lang, layoutId).layout.third ? (finger.startsWith("l") ? "rp" : "lp") : "th");
   }
   return [...fingers];
 }

@@ -22,8 +22,9 @@ interface PairFactRow {
 export const encodeLetters = (rows: readonly LetterFactRow[]): string => JSON.stringify(rows.map((k) => `${k.letter}${k.hits}${k.misses ? `x${k.misses}` : ""}:${k.meanMs}`).join(","));
 export const encodePairs = (rows: readonly PairFactRow[]): string => JSON.stringify(rows.map((p) => `${p.pair}${p.count}:${p.totalMs}${p.errors ? `!${p.errors}` : ""}`).join(","));
 
-const LETTER = /^([a-zа-я])(\d+)(?:x(\d+))?:(\d+)$/;
-const PAIR = /^([a-zа-я-]{2})(\d+):(\d+)(?:!(\d+))?$/;
+// any letter: what may be stored is decided when a lesson is finished (validateCompletion). A list of letters here once lost ñ (D267)
+const LETTER = /^(\p{L})(\d+)(?:x(\d+))?:(\d+)$/u;
+const PAIR = /^([\p{L}-]{2})(\d+):(\d+)(?:!(\d+))?$/u;
 
 /** v2 string or v1 array of arrays; anything else is "no facts" */
 export function decodeLetters(parsed: unknown): LetterFactRow[] {

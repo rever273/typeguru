@@ -1,4 +1,4 @@
-import { TEST_MINUTES, typingGoal, type TestBook, type TestMinutes, type TestTyped, type TestWord, type TypingLanguage, type TypingKeysCompleteRequest, type TypingKeyToken } from "@typeguru/contracts";
+import { capitalized, TEST_MINUTES, TYPING_PROFILES, typingGoal, type TestBook, type TestMinutes, type TestTyped, type TestWord, type TypingLanguage, type TypingKeysCompleteRequest, type TypingKeyToken } from "@typeguru/contracts";
 import { bookTokens } from "./bookText.js";
 import type { KeyData } from "./data.js";
 import { ACTIVE_SLACK_MS, lessonText, LessonRuleError, MIN_MS_PER_CHAR, validateCompletion, type LetterFact } from "./lessons.js";
@@ -75,7 +75,7 @@ function wordBlock(pool: readonly string[], length: number, random: Rng, lang: T
     if (chars >= length || (out.length - first >= size && length - chars > 35)) {
       const end = random();
       word.after = end < 0.84 ? "." : end < 0.92 ? "?" : "!";
-      if (lang === "es" && word.after !== ".") out[first]!.before = word.after === "?" ? "¿" : "¡";
+      if (TYPING_PROFILES[lang].marks.includes("¿") && word.after !== ".") out[first]!.before = word.after === "?" ? "¿" : "¡";
       size = 0;
       continue;
     }
@@ -113,7 +113,7 @@ export function testTokens(words: ReadonlyArray<readonly TestWord[]>, books: rea
   }
   if (words.length < typed.minutes) return null;
   return words.slice(0, typed.minutes).flat().map((word) => {
-    const text = typed.numbers && word.number ? word.number : typed.capitals && word.capital ? word.text.charAt(0).toUpperCase() + word.text.slice(1) : word.text;
+    const text = typed.numbers && word.number ? word.number : typed.capitals && word.capital ? capitalized(lang, word.text) : word.text;
     return { text: typed.punctuation ? (word.before ?? "") + text + (word.after ?? "") : text, kind: "word" };
   });
 }

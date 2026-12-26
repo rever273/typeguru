@@ -19,6 +19,7 @@ const DEFAULTS = {
         build: 'KeyB',
         destroy: 'KeyX',
         undo: 'Ctrl+KeyZ',
+        practice: 'KeyP',
         cancel: 'Escape',
         left: 'ArrowLeft',
         right: 'ArrowRight',

@@ -2,6 +2,7 @@
  * The encouragement shown after a lesson: which achievements it earned, and the small store the toasts are shown from. The figures are the
  * server's answer; this browser only remembers which milestones it has already said (see `Marks`).
  */
+import { capital } from "./letterCase";
 import type { TypingKeysResult, TypingLanguage } from "@typeguru/contracts";
 import { fetchStanding } from "../api";
 
@@ -37,6 +38,8 @@ export interface Cheer {
     | "worldInvite"
     | "worldInviteGuest";
   values?: Record<string, string | number>;
+  /** the letters just opened: the toast shows their monuments */
+  letters?: readonly string[];
   /** a click on the toast opens this page */
   to?: string;
   /** how long it stays, when longer than usual */
@@ -198,7 +201,7 @@ function milestoneCheers(r: TypingKeysResult, { marks, lang, dailyGoal }: CheerC
 export function lessonCheers(r: TypingKeysResult, context?: CheerContext): LessonCheer[] {
   const out: LessonCheer[] = [];
   const h = r.highlights;
-  if (r.newKeys.length) out.push({ kind: "key", icon: "pi-unlock", text: "newKey", values: { keys: r.newKeys.map((k) => k.toUpperCase()).join(", ") } });
+  if (r.newKeys.length) out.push({ kind: "key", icon: "pi-unlock", text: "newKey", values: { keys: r.newKeys.map((k) => capital(k)).join(", ") }, letters: r.newKeys });
   const settled = r.lessonNumber >= RECORD_FROM_LESSON;
   const speedRecord = settled && h?.speedRecord === true;
   if (speedRecord) out.push({ kind: "record", icon: "pi-rocket", text: "speedRecord", values: { wpm: r.wpm } });
