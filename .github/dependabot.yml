@@ -1,0 +1,21 @@
+# Security updates come as soon as an advisory is published (switched on in the repository settings); this file plans the ordinary ones.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    # a release that turns out to be malicious is usually withdrawn within days (security updates do not wait)
+    cooldown:
+      default-days: 7
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

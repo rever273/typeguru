@@ -24,21 +24,24 @@
 .chat-time-side { padding-top: 0.2rem; font-size: 0.7rem; text-align: right; white-space: nowrap; opacity: 0; }
 .chat-row:hover .chat-time-side { opacity: 1; }
 /* everybody's own quiet tone: the name in it, the words only touched by it; equal lightness, so it reads the same on both themes and is no rainbow */
-.chat-row[data-tone] { --tone: oklch(78% 0.095 var(--tone-hue)); }
-:root[data-theme='light'] .chat-row[data-tone] { --tone: oklch(46% 0.1 var(--tone-hue)); }
-.chat-row[data-tone='0'] { --tone-hue: 255; }
-.chat-row[data-tone='1'] { --tone-hue: 75; }
-.chat-row[data-tone='2'] { --tone-hue: 195; }
-.chat-row[data-tone='3'] { --tone-hue: 320; }
-.chat-row[data-tone='4'] { --tone-hue: 40; }
-.chat-row[data-tone='5'] { --tone-hue: 290; }
-.chat-row[data-tone='6'] { --tone-hue: 225; }
+:is(.chat-row, .chat-mention)[data-tone] { --tone: oklch(78% 0.095 var(--tone-hue)); }
+:root[data-theme='light'] :is(.chat-row, .chat-mention)[data-tone] { --tone: oklch(46% 0.1 var(--tone-hue)); }
+:is(.chat-row, .chat-mention)[data-tone='0'] { --tone-hue: 255; }
+:is(.chat-row, .chat-mention)[data-tone='1'] { --tone-hue: 75; }
+:is(.chat-row, .chat-mention)[data-tone='2'] { --tone-hue: 195; }
+:is(.chat-row, .chat-mention)[data-tone='3'] { --tone-hue: 320; }
+:is(.chat-row, .chat-mention)[data-tone='4'] { --tone-hue: 40; }
+:is(.chat-row, .chat-mention)[data-tone='5'] { --tone-hue: 290; }
+:is(.chat-row, .chat-mention)[data-tone='6'] { --tone-hue: 225; }
 .chat-row[data-tone] .chat-text { color: color-mix(in oklab, var(--tone) 40%, var(--text)); }
 .chat-name { font-weight: 700; color: var(--tone, var(--accent)); }
 .chat-name-button { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; cursor: pointer; }
 .chat-name-button:hover { text-decoration: underline; }
 .chat-mine .chat-name { color: var(--ok-fg); }
 .chat-text { overflow-wrap: anywhere; white-space: pre-wrap; }
+/* a person spoken to: the name in that person's own tone; the reader's own name stands out more */
+.chat-mention { padding: 0.05em 0.3em; border-radius: 0.35em; background: color-mix(in srgb, var(--tone) 16%, transparent); color: var(--tone); font-weight: 700; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.chat-mention-you { --tone: var(--ok-fg); background: color-mix(in srgb, var(--tone) 24%, transparent); }
 .chat-text img { width: 1.7em; height: 1.7em; margin: -0.35em 0.05em; vertical-align: middle; }
 .chat-large img { width: 3.6rem; height: 3.6rem; margin: 0.1rem 0.2rem 0.1rem 0; }
 .chat-menu { position: relative; }

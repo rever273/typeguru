@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { chatParts, EMOJI, onlyPictures } from "../src/chat/emoji";
+import { mentionFinder } from "../src/chat/mentions";
 import { dayAbove, follows, speedTogether, toneOf } from "../src/chat/ChatRow";
 
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
@@ -16,6 +17,15 @@ describe("the chat as it is shown", () => {
     expect(onlyPictures(chatParts(":duck: yes"))).toBe(false);
     expect(onlyPictures(chatParts(":duck::duck::duck::duck:"))).toBe(false);
     expect(onlyPictures(chatParts(""))).toBe(false);
+  });
+  it("finds the names of people a message speaks to", () => {
+    const find = mentionFinder([{ name: "Ann", seed: "1" }, { name: "Ann Lee", seed: "2" }, { name: "J.R", seed: "3" }, { name: "Оля", seed: "4" }]);
+    expect(find("Ann Lee, hi")).toEqual([{ text: "Ann Lee", seed: "2" }, { text: ", hi" }]);
+    expect(find("hi Оля, J.R, ok")).toEqual([{ text: "hi " }, { text: "Оля", seed: "4" }, { text: ", " }, { text: "J.R", seed: "3" }, { text: ", ok" }]);
+    expect(find("Ann,Оля, hi...Ann, -Ann,")).toEqual([{ text: "Ann", seed: "1" }, { text: "," }, { text: "Оля", seed: "4" }, { text: ", hi..." }, { text: "Ann", seed: "1" }, { text: ", -" }, { text: "Ann", seed: "1" }, { text: "," }]);
+    // a part of a word or of a longer name, a name without the comma and a point that is not a point are only text
+    for (const text of ["JoAnn, hi", "ТОля, hi", "Mary-Ann, hi", "O’Ann, hi", "Ann came", "JxR, hi"]) expect(find(text)).toEqual([{ text }]);
+    expect(mentionFinder([])("Ann, hi")).toEqual([{ text: "Ann, hi" }]);
   });
   it("puts messages of one person together for five minutes, not over midnight", () => {
     expect(follows(m("a", at(5, 10)), m("a", at(5, 10, 4)))).toBe(true);

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSpeedUnit } from "../components/KeyMeters";
 import { CHAT_MAX_CHARS, type ChatSanction } from "@typeguru/contracts";
@@ -13,6 +13,7 @@ import { emptyMeter, meterStep, meterWpm } from "../chat/logic";
 import { ChatRow, follows, speedTogether, time } from "../chat/ChatRow";
 import { EmojiPicker } from "../chat/EmojiPicker";
 import { emojiPicture } from "../chat/emoji";
+import { mentionFinder } from "../chat/mentions";
 import { useChatRoom } from "../chat/useChatRoom";
 
 function sanctionText(s: ChatSanction): string {
@@ -29,6 +30,8 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { t } = useTranslation();
   const [unit] = useSpeedUnit();
   const { messages, photos, setPhotos, reports, setReports, sanctions, setSanctions, status, soundEnabled, changeSound, you, sanction, notice, setNotice, more, reported, send, older, reconnect } = useChatRoom();
+  // the reader too: somebody may speak to a person who has not written here yet
+  const mentionsIn = useMemo(() => mentionFinder(you?.seed ? [...messages, { name: you.name, seed: you.seed }] : messages), [messages, you]);
   const [text, setText] = useState("");
   // re-evaluates "is the mute over" when its time comes (the server refuses a send in force anyway)
   const [clock, setClock] = useState(() => Date.now());
@@ -116,6 +119,7 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
               hasAvatar={photos[m.seed] ?? false}
               reported={reported.has(m.id)}
               unit={unit}
+              mentionsIn={mentionsIn}
               onMention={mention}
               onRemoveAvatar={removeAvatar}
               onMenuClosed={toEnd}

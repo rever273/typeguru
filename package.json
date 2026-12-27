@@ -26,8 +26,8 @@
     "dev:mail": "node scripts/dev-mail.mjs"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "1.70.2",
-    "@cloudflare/vitest-plugin": "1.10.0",
+    "@cloudflare/vite-plugin": "1.72.4",
+    "@cloudflare/vitest-plugin": "1.13.2",
     "@cloudflare/workers-types": "5.20261127.1",
     "@resvg/resvg-js": "2.6.2",
     "@types/node": "22.20.7",
@@ -41,6 +41,6 @@
     "typescript": "7.0.2",
     "vite": "8.4.0",
     "vitest": "5.1.2",
-    "wrangler": "4.169.0"
+    "wrangler": "4.177.0"
   }
 }

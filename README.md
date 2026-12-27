@@ -74,7 +74,7 @@ Open `http://127.0.0.1:5173`. Practice works without credentials. For local sign
 | `npx tsx scripts/build-word-list.ts <language> <directory>` | Rebuild the German, French or Portuguese word list. The directory holds its Hunspell dictionary. |
 | `npx tsx scripts/build-pieces.ts <directory>` | Rebuild the data of made-up words after a change of a word list. The directory holds the dictionaries. |
 
-See the [architecture](docs/architecture.md). Report bugs and suggest improvements in [GitHub Issues](https://github.com/rever273/typeguru/issues).
+See the [architecture](docs/architecture.md). Report bugs and suggest improvements in [GitHub Issues](https://github.com/rever273/typeguru/issues). Report vulnerabilities privately: see [SECURITY.md](SECURITY.md).
 
 ## Privacy
 

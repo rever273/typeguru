@@ -9,6 +9,7 @@ import { Avatar } from "../components/Avatar";
 import type { SpeedUnit } from "../components/KeyMeters";
 import { usePopover } from "../components/usePopover";
 import { chatParts, emojiPicture, onlyPictures } from "./emoji";
+import type { MentionPart } from "./mentions";
 import type { You } from "./useChatRoom";
 
 export const time = (at: number) => new Date(at).toLocaleTimeString(currentLocale(), { hour: "2-digit", minute: "2-digit" });
@@ -71,7 +72,7 @@ function RowMenu({ items, onClosed }: { items: Array<{ label: string; danger?: b
 }
 
 /** one message; the names of others are buttons while the person may write, and a moderator has more actions in the menu */
-export function ChatRow({ message: m, before, speed, you, writable, isAdmin, hasAvatar, reported, unit, onMention, onRemoveAvatar, onMenuClosed, send }: {
+export function ChatRow({ message: m, before, speed, you, writable, isAdmin, hasAvatar, reported, unit, mentionsIn, onMention, onRemoveAvatar, onMenuClosed, send }: {
   message: ChatMessage;
   /** the message above it */
   before: ChatMessage | undefined;
@@ -84,6 +85,8 @@ export function ChatRow({ message: m, before, speed, you, writable, isAdmin, has
   /** this person has reported it already */
   reported: boolean;
   unit: SpeedUnit;
+  /** the text split at the names of people it speaks to */
+  mentionsIn: (text: string) => MentionPart[];
   onMention: (name: string) => void;
   onRemoveAvatar: (seed: string, name: string) => void;
   /** the list stood still for the open menu: it may go to its end again */
@@ -126,7 +129,9 @@ export function ChatRow({ message: m, before, speed, you, writable, isAdmin, has
             </div>
           )}
           <span className={`chat-text${onlyPictures(parts) ? " chat-large" : ""}`}>
-            {parts.map((part, i) => ("text" in part ? part.text : <img key={i} src={emojiPicture(part.emoji)} alt={`:${part.emoji}:`} title={`:${part.emoji}:`} />))}
+            {parts.map((part, i) => ("text" in part ? mentionsIn(part.text).map((piece, j) => (piece.seed === undefined ? piece.text : (
+              <span key={`${i}-${j}`} className={`chat-mention${piece.seed === you?.seed ? " chat-mention-you" : ""}`} data-tone={piece.seed === you?.seed ? undefined : toneOf(piece.seed)}>{piece.text}</span>
+            ))) : <img key={i} src={emojiPicture(part.emoji)} alt={`:${part.emoji}:`} title={`:${part.emoji}:`} />))}
           </span>
         </div>
         {items.length > 0 && <RowMenu items={items} onClosed={onMenuClosed} />}
