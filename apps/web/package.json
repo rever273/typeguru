@@ -10,16 +10,16 @@
   },
   "dependencies": {
     "@dicebear/core": "11.2.1",
-    "@dicebear/styles": "11.2.0",
+    "@dicebear/styles": "11.2.1",
     "@typeguru/contracts": "0.1.0",
     "@typeguru/core": "0.1.0",
     "flag-icons": "7.9.0",
-    "i18next": "27.2.15",
+    "i18next": "27.2.16",
     "primeicons": "7.0.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-i18next": "18.0.4",
-    "three": "0.187.0",
+    "three": "0.188.0",
     "zod": "4.6.7"
   }
 }
