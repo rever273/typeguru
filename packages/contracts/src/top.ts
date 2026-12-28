@@ -1,14 +1,9 @@
 /** Contracts: Top (TG_006). */
 import { z } from "zod";
+import { TEST_FILTERS, TEST_KINDS } from "./values.js";
 import { TypingLanguageSchema } from "./settings.js";
 import { StatsSchema } from "./statistics.js";
 
-/** the Test board (D135) and the personal best (D236): a test counts only at this accuracy or more (percent) */
-export const TEST_TOP_MIN_ACCURACY = 85;
-/** rows of a board in each of its orders */
-export const TOP_ROWS = 100;
-/** the Practice board lists people from this many completed lessons (of the layout asked for) */
-export const TOP_MIN_LESSONS = 4;
 /** the comparison with other people needs this many completed lessons */
 export const PRACTICE_MIN_LESSONS = 10;
 /** a share of people is told only against at least this many others */
@@ -59,10 +54,7 @@ export const PracticeBoardSchema = z
   .strict();
 export type PracticeBoard = z.infer<typeof PracticeBoardSchema>;
 
-export const TEST_KINDS = ["words", "books"] as const;
 export type TestKind = (typeof TEST_KINDS)[number];
-/** which tests count: any, small letters alone, or texts with capitals, marks or numbers */
-export const TEST_FILTERS = ["all", "plain", "extra"] as const;
 export type TestFilter = (typeof TEST_FILTERS)[number];
 /** what the board can be ordered by: the speed (the best words and the best books weighed by the number of tests of each, or one kind), the accuracy of the best test of a kind, or the number of tests */
 export const TEST_SCORES = ["average", ...TEST_KINDS, "wordsAccuracy", "booksAccuracy", "tests"] as const;
@@ -100,15 +92,7 @@ export const BuilderRowSchema = z
   .object({
     /** the place in each order; absent = not among the first TOP_ROWS of that order (`me` has only those `rows` lacks) */
     ranks: z.partialRecord(z.enum(BUILDER_ORDERS), z.number().int()),
-    seed: z.string(),
-    hasAvatar: z.boolean().optional(),
-    guest: z.boolean().optional(),
-    demo: z.boolean().optional(),
-    name: z.string(),
-    country: z.string().nullable(),
-    level: z.number().int(),
-    /** every layout the person practises */
-    langs: z.array(TypingLanguageSchema),
+    ...topPerson,
     /** blocks placed (an undone block is not counted) */
     blocks: z.number().int(),
     /** time spent building: the gaps between consecutive builds, pauses of more than 3 minutes left out */

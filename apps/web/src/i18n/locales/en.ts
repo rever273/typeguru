@@ -67,6 +67,7 @@ const en = {
         done: "Built",
         nextBlock: "About {{n}} characters to the next block",
         nextNamed: "<name>{{name}}</name>: your next block in about <n>{{n}}</n> characters",
+        left: "{{n}} characters to go",
         blockEarned: "Block earned! It will soon stand in the building",
         markFirst: "your first block",
         markBlocks: "already {{n}} blocks",

@@ -67,6 +67,7 @@ const pt = {
         done: 'Construído',
         nextBlock: 'Faltam uns {{n}} caracteres para o próximo bloco',
         nextNamed: '<name>{{name}}</name>: seu próximo bloco em uns <n>{{n}}</n> caracteres',
+        left: "Faltam {{n}} caracteres",
         blockEarned: 'Bloco conquistado! Logo ele estará na construção',
         markFirst: 'seu primeiro bloco',
         markBlocks: 'já são {{n}} blocos',

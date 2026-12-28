@@ -1,13 +1,9 @@
 /** Contracts: Test mode (D134). */
 import { z } from "zod";
+import { TEST_MINUTES } from "./values.js";
 import { TypingKeysCompleteRequestSchema, TypingKeyTokenSchema } from "./keys.js";
 import { TypingLanguageSchema } from "./settings.js";
 
-/**
- * A test of about 1, 2 or 3 minutes at the person's usual speed: every letter allowed; nothing of it touches the practice progress. A start gives all of its
- * texts, common real words and passages of a book (D236, D245), so that the person switches between them without a request; only one of them is typed.
- */
-export const TEST_MINUTES = [1, 2, 3] as const;
 export type TestMinutes = (typeof TEST_MINUTES)[number];
 /** one word of the Words kind with what each switch of the test adds to it */
 export const TestWordSchema = z

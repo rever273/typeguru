@@ -5,10 +5,11 @@
     // must not be later than the date of the installed workerd (check with `npx wrangler --version` after upgrades)
     "compatibility_date": "2026-11-01",
     "compatibility_flags": ["nodejs_als"],
-    // the D1 primary is in Oceania and every API request makes several queries in a row: Smart Placement runs the Worker's fetch handler
-    // where requests finish fastest (next to the database), so a player far away pays one long hop instead of one per query.
-    // Static assets are still served next to the player. Enabled in the dashboard on 2026-12-07; kept here so a deploy keeps it.
-    "placement": { "mode": "smart" },
+    // the D1 primary is in Brisbane and every API request makes several queries in a row: the Worker runs in Sydney, the nearest place that can be
+    // named, so a player far away pays one long hop instead of one per query. Until 2026-12-28 this was Smart Placement, which left half of the
+    // requests from outside Oceania next to the player (median 646 ms against 326 ms). Static assets are still served next to the player.
+    // Back to it: "placement": { "mode": "smart" }.
+    "placement": { "region": "aws:ap-southeast-2" },
     "assets": {
         // the Worker reads the books of the Test mode from the site's own files (apps/worker/src/books.ts)
         "binding": "ASSETS",

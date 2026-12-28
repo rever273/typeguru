@@ -82,7 +82,7 @@ const practiceKey = (hideGuests: boolean, layout?: TypingLanguage) => `practice|
 const testKey = (layout?: TypingLanguage) => `test|${layout ?? ''}`;
 
 /** Builders of TypeWorld */
-function BuildersTable() {
+function BuildersTable({ onCard }: { onCard: (row: CardRow) => void }) {
     const { t } = useTranslation();
     const person = usePersonColumns();
     const blocks = (r: BuilderRow) => `${r.blocks} ${t('top.blocks')}`;
@@ -93,14 +93,14 @@ function BuildersTable() {
         { key: 'pace', head: t('top.pace'), title: t('top.paceTip'), cell: (r) => (r.pace === null ? '—' : r.pace.toFixed(1)) },
         person.layout, person.level,
     ];
-    return <TopBoard board={useBoard<BuildersResponse>('builders', api.fetchBuilders)} columns={columns} first="blocks" personHead={t('top.boardBuilders')} empty={t('top.emptyBuilders')} testId="builders-table" />;
+    return <TopBoard board={useBoard<BuildersResponse>('builders', api.fetchBuilders)} columns={columns} first="blocks" personHead={t('top.boardBuilders')} empty={t('top.emptyBuilders')} testId="builders-table" onOpen={onCard} />;
 }
 
 /** a speed of the board (sent in WPM) in the chosen unit */
 const topSpeed = (wpm: number | null, unit: SpeedUnit): string => (wpm === null ? '—' : fmtSpeed(wpm * 5, unit, false));
 const percentText = (v: number | null): string => (v === null ? '—' : `${v.toFixed(1)}%`);
 
-type CardRow = PracticeRow | TestRow;
+type CardRow = PracticeRow | TestRow | BuilderRow;
 
 /** the short card of a typist: the totals of the Statistics page without the letter-level detail */
 function TopCard({ row, onClose }: { row: CardRow; onClose: () => void }) {
@@ -305,7 +305,7 @@ export function Top({ onNavigate }: { onNavigate: (path: string) => void }) {
             )}
             {tab === 'practice' && <PracticeTable layout={layout} unit={unit} hideGuests={hideGuests} onCard={setCard} />}
             {tab === 'test' && <TestTable layout={layout} unit={unit} filter={filter} onCard={setCard} onNavigate={onNavigate} />}
-            {tab === 'builders' && <BuildersTable />}
+            {tab === 'builders' && <BuildersTable onCard={setCard} />}
             {card && <TopCard row={card} onClose={closeCard} />}
         </section>
     );

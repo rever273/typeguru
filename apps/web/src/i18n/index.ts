@@ -31,6 +31,18 @@ const LOADERS: Record<Exclude<Language, "en">, () => Promise<{ default: object }
   hi: () => import("virtual:typeguru-locale/hi"),
 };
 
+/** the texts of TypeWorld, which only its page needs (sharedWorldTexts.ts says which of them every page has) */
+const WORLD_LOADERS: Record<Language, () => Promise<{ default: object }>> = {
+  en: () => import("./locales/world/en"),
+  ru: () => import("./locales/world/ru"),
+  zh: () => import("./locales/world/zh"),
+  es: () => import("./locales/world/es"),
+  hi: () => import("./locales/world/hi"),
+  de: () => import("./locales/world/de"),
+  fr: () => import("./locales/world/fr"),
+  pt: () => import("./locales/world/pt"),
+};
+
 const STORAGE_KEY = "tg_lang";
 const BLOG = new RegExp(`^/(${LANGUAGE_PREFIXES})/blog(?:/|$)`);
 const readLanguage = (): Language => {
@@ -64,17 +76,36 @@ void i18n.use(initReactI18next).init({
 /** the languages whose texts are here (the chat adds its own texts to every language, so a bundle alone does not say so) */
 const loaded = new Set<string>(["en"]);
 
-/** fetches a language's texts once; English is always there */
-export async function loadLanguage(code: string): Promise<void> {
-  if (loaded.has(code) || !(code in LOADERS)) return;
-  const { default: texts } = await LOADERS[code as keyof typeof LOADERS]();
+/** the languages whose world texts are here; the world page has been asked for, so a language chosen later brings them too */
+const worldLoaded = new Set<string>();
+let worldWanted = false;
+
+async function addWorldTexts(code: string): Promise<void> {
+  if (worldLoaded.has(code) || !(code in WORLD_LOADERS)) return;
+  const { default: texts } = await WORLD_LOADERS[code as Language]();
   i18n.addResourceBundle(code, "translation", texts, true, true);
-  loaded.add(code);
+  worldLoaded.add(code);
+}
+
+/** fetched with the world page, before it is shown */
+export function loadWorldTexts(): Promise<void> {
+  worldWanted = true;
+  return addWorldTexts(i18n.language);
+}
+
+/** fetches a language's texts once; the common ones of English are always there */
+export async function loadLanguage(code: string): Promise<void> {
+  if (!loaded.has(code) && code in LOADERS) {
+    const { default: texts } = await LOADERS[code as keyof typeof LOADERS]();
+    i18n.addResourceBundle(code, "translation", texts, true, true);
+    loaded.add(code);
+  }
+  if (worldWanted) await addWorldTexts(code);
 }
 
 /** resolves when the starting language has its texts: main.tsx renders only then, so the page never flashes English first */
 export const languageReady: Promise<void> = loadLanguage(i18n.language)
-  .catch(() => i18n.changeLanguage("en").then(() => undefined))
+  .catch(() => loadLanguage("en").catch(() => undefined).then(() => i18n.changeLanguage("en")).then(() => undefined))
   .then(() => applyToDocument(i18n.language));
 
 /** the latest choice: a language whose file arrives after a newer choice is not switched to */

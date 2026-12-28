@@ -26,8 +26,9 @@ const SETTLE_MS = 300;
  * the text changes size. Instead of guessing every such moment, the strip watches its own place on the page: whenever that place moves
  * it is hidden at once, and it fades in again once the place has held still for SETTLE_MS. So it may move, but it never visibly jumps.
  * It also starts hidden, so a page load shows it only where it stays.
+ * `inBox`: its place in the box around it counts, not the one on the page: a card beside the words may move together with them.
  */
-function useSteady(el: HTMLElement | null): boolean {
+function useSteady(el: HTMLElement | null, inBox: boolean): boolean {
     const [steady, setSteady] = useState(false);
     useLayoutEffect(() => {
         if (!el) return;
@@ -39,7 +40,8 @@ function useSteady(el: HTMLElement | null): boolean {
         const check = () => {
             if (focused()) return;
             // the place on the page, not in the window: scrolling does not move it
-            const top = el.getBoundingClientRect().top + window.scrollY;
+            const from = inBox ? el.parentElement?.getBoundingClientRect().top : undefined;
+            const top = el.getBoundingClientRect().top - (from ?? -window.scrollY);
             if (Math.abs(top - last) < 1) return;
             last = top;
             setSteady(false);
@@ -60,7 +62,7 @@ function useSteady(el: HTMLElement | null): boolean {
             watch.disconnect();
             window.removeEventListener('resize', check);
         };
-    }, [el]);
+    }, [el, inBox]);
     return steady;
 }
 
@@ -104,8 +106,16 @@ function BlockPicture({ type, count, fill, earned, calm }: { type: string | unde
  * again. Nothing at all when no monument is being built (also after the last one).
  * The page counts the characters itself (lessonMeter), so the block fills with every key and no lesson waits for the server's figures; an
  * earned block drops onto its place between lessons only, and the first key calms it.
+ * With `onLook` it is the small card of the lesson over TypeWorld (D274): the same figures in fewer words, beside the drawn keyboard; the
+ * place is shown on the map under the window instead of opening the world.
  */
-export function CommunityStrip({ lessonId, goalTag, onNavigate }: { lessonId?: string; goalTag?: string; onNavigate: (path: string) => void }) {
+export function CommunityStrip({ lessonId, goalTag, onNavigate, onLook }: {
+    lessonId?: string;
+    goalTag?: string;
+    onNavigate: (path: string) => void;
+    /** `y`: at the person's own block */
+    onLook?: (at: { x: number; z: number; y?: number }) => void;
+}) {
     const { t } = useTranslation();
     const [folded, setFolded] = useState(hiddenNow);
     /** the strip is folding away (its animation plays before the corner button takes its place) */
@@ -113,8 +123,8 @@ export function CommunityStrip({ lessonId, goalTag, onNavigate }: { lessonId?: s
     /** the strip was just opened from the corner button: only then it slides in (not on every page load) */
     const [opened, setOpened] = useState(false);
     const [now, setNow] = useState<CommunityStatus['active']>(null);
-    const [strip, setStrip] = useState<HTMLDivElement | null>(null);
-    const steady = useSteady(strip);
+    const [strip, setStrip] = useState<HTMLElement | null>(null);
+    const steady = useSteady(strip, onLook !== undefined);
     const { typed, finished } = useSyncExternalStore(lessonMeter.subscribe, lessonMeter.get);
     /** what the last lesson brought: the type of the block it paid for, or the offer of a first bench */
     const [brought, setBrought] = useState<{ earned: string | null; mark: Mark | null; offer: boolean } | null>(null);
@@ -255,12 +265,56 @@ export function CommunityStrip({ lessonId, goalTag, onNavigate }: { lessonId?: s
                 <i className="pi pi-building" aria-hidden="true" /> {pct(now.placed, now.total)}%
             </button>
         );
-    return (
-        <div
-            ref={setStrip}
-            className={`community-strip${leaving ? ' community-strip-leaving' : opened ? ' community-strip-unfold' : ''}${steady ? '' : ' community-strip-settling'}`}
-            data-testid="community-strip"
+    const state = `${leaving ? ' community-strip-leaving' : opened ? ' community-strip-unfold' : ''}${steady ? '' : ' community-strip-settling'}`;
+    const hide = (
+        <button
+            type="button"
+            className="community-strip-hide"
+            onClick={fold}
+            disabled={leaving}
+            aria-label={t('community.hide')}
+            title={t('community.hide')}
         >
+            <i className="pi pi-chevron-down" aria-hidden="true" />
+        </button>
+    );
+    const lookText = t(now.last ? 'community.lookMine' : 'community.look');
+    if (onLook)
+        return (
+            <aside ref={setStrip} className={`community-strip community-card${state}`} aria-label={t('community.title')} data-testid="community-strip">
+                <div className="community-card-block">
+                    <BlockPicture type={block.type} count={block.count} fill={block.fill} earned={earned} calm={calm} />
+                    <p key={told ? 'earned' : 'count'} className={`community-strip-news${told ? ' community-strip-earned' : ''}`}>
+                        {told ? (
+                            brought?.mark ? markText(brought.mark, 'reached') : t('community.blockEarned')
+                        ) : (
+                            <>
+                                {block.type && <strong className="block-name" style={blockColor(block.color)}>{t(`worldBlocks.${block.type}`)}</strong>}
+                                <span>{t('community.left', { n: left })}</span>
+                            </>
+                        )}
+                    </p>
+                </div>
+                <div className="community-card-build">
+                    <span className="community-card-line"><span>{t('community.strip', { n: now.ord })}</span> <b>{pct(now.placed, now.total)}%</b></span>
+                    <span className="community-card-bar" aria-hidden="true"><span style={{ width: `${pct(now.placed, now.total)}%` }} /></span>
+                    {own * 100_000 >= now.total && <span className="community-card-line community-card-share"><span>{t('community.share')}</span> <b>{pct(own, now.total, 3)}%</b></span>}
+                </div>
+                <div className="community-card-actions">
+                    <button
+                        type="button"
+                        className="community-card-look"
+                        onClick={() => onLook(now.last ? { x: now.last[0], y: now.last[1], z: now.last[2] } : { x: now.centre[0], z: now.centre[1] })}
+                        title={lookText}
+                    >
+                        <i className="pi pi-eye" aria-hidden="true" /> <span>{lookText}</span>
+                    </button>
+                    {hide}
+                </div>
+            </aside>
+        );
+    return (
+        <div ref={setStrip} className={`community-strip${state}`} data-testid="community-strip">
             <div className="community-strip-text">
                 <BlockPicture type={block.type} count={block.count} fill={block.fill} earned={earned} calm={calm} />
                 <div className="community-strip-head">
@@ -313,18 +367,9 @@ export function CommunityStrip({ lessonId, goalTag, onNavigate }: { lessonId?: s
                         onNavigate(now.last ? `/world?x=${now.last[0]}&z=${now.last[2]}&y=${now.last[1]}` : `/world?x=${now.centre[0]}&z=${now.centre[1]}`)
                     }
                 >
-                    <i className="pi pi-eye" aria-hidden="true" /> {t(now.last ? 'community.lookMine' : 'community.look')}
+                    <i className="pi pi-eye" aria-hidden="true" /> {lookText}
                 </button>
-                <button
-                    type="button"
-                    className="community-strip-hide"
-                    onClick={fold}
-                    disabled={leaving}
-                    aria-label={t('community.hide')}
-                    title={t('community.hide')}
-                >
-                    <i className="pi pi-chevron-down" aria-hidden="true" />
-                </button>
+                {hide}
             </div>
         </div>
     );

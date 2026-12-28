@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { earlyOpening, homeAnswer, openingView, openingZoom, savedTurn } from "../src/world/worldCamera";
+import { earlyOpening, homeAnswer, nextBuild, openingView, openingZoom, savedTurn } from "../src/world/worldCamera";
 
 describe("2026-12-22 the opening view", () => {
   it("is the middle of the range on a tall screen, closer on a low one", () => {
@@ -44,5 +44,17 @@ describe("2026-12-22 what a page opens at before the server answers", () => {
     expect(homeAnswer({ status: "none" } as never, "home", [30, 40])).toEqual({ target: null, remember: null });
     expect(homeAnswer(null, "home", [30, 40])).toEqual({ target: [30, 40] });
     expect(homeAnswer(null, null, null)).toEqual({ target: null });
+  });
+});
+
+describe("the latest builds", () => {
+  const [a, b, c, fresh] = [1, 2, 3, 4].map((x) => ({ x, z: 0 }));
+  it("go round and round, from the newest when none was shown or the one shown is no longer among them", () => {
+    expect(nextBuild([a!, b!, c!], null)).toBe(a);
+    expect(nextBuild([a!, b!, c!], { ...a! })).toBe(b);
+    expect(nextBuild([a!, b!, c!], c!)).toBe(a);
+    expect(nextBuild([fresh!, a!, b!], c!)).toBe(fresh);
+    expect(nextBuild([a!], a!)).toBe(a);
+    expect(nextBuild([], a!)).toBeUndefined();
   });
 });

@@ -183,8 +183,8 @@ const world = {
     "rotate": "Girar bloco",
     "rotateHint": "Girar o bloco ({{key}})",
     "centre": "Centro do mundo",
-    "lastBuild": "Última obra",
-    "lastBuildHint": "Ir até a construção mais nova do mundo",
+    "lastBuild": "Últimas obras",
+    "lastBuildHint": "Ir até as três construções mais novas do mundo, uma após a outra",
     "lastBuildNone": "Nada foi construído ainda",
     "cut": {
       "button": "Camadas",

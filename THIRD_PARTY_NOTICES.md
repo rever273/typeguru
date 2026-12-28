@@ -113,12 +113,12 @@ Dependencies have their own licences; `package-lock.json` lists exact versions a
 ## Avatars and flags
 
 - `jpeg-js` 0.4.4 (BSD-3-Clause, Copyright Eugene Ware): server-side validation of uploaded avatars; see `third-party/jpeg-js-LICENSE.txt`.
-- `@dicebear/core` 11.0.0 (MIT, DiceBear). The "Clay" avatar style is imported from `@dicebear/styles` 11.0.0: "Clay" (https://www.dicebear.com) by "DiceBear", licensed under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/). Only the Clay definition is bundled; the package's other styles carry other licences and are not used.
-- `flag-icons` 7.6.0 (MIT, Panayiotis Lipiridis): individual flag SVGs, loaded on demand (Top and the language switcher).
+- `@dicebear/core` 11.2.1 (MIT, DiceBear). The "Clay" avatar style is imported from `@dicebear/styles` 11.2.0: "Clay" (https://www.dicebear.com) by "DiceBear", licensed under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/). Only the Clay definition is bundled; the package's other styles carry other licences and are not used.
+- `flag-icons` 7.9.0 (MIT, Panayiotis Lipiridis): individual flag SVGs, loaded on demand (Top and the language switcher).
 
 ## Interface languages
 
-- `i18next` 27.2.10 and `react-i18next` 18.0.3 (MIT, i18next contributors).
+- `i18next` 27.2.15 and `react-i18next` 18.0.4 (MIT, i18next contributors).
 
 ## TypeWorld (3D world)
 

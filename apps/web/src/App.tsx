@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from './components/LanguageSwitcher';
-import './i18n';
+import { loadWorldTexts } from './i18n';
 import { AccountBar } from './components/AccountBar';
 import { useMenuKeys } from './components/menuKeys';
 import { useTheme } from './components/useTheme';
@@ -26,7 +26,7 @@ import { lazyPage } from './lazyPage';
 
 // Practice is the first page of most visits and comes with the app; every other page is its own file, fetched when it is opened
 // (main.tsx fetches the one at the arrival address before the first render). TypeWorld (D126) brings Three.js.
-const WorldPage = lazyPage(() => import('./world/WorldPage').then((m) => m.WorldPage));
+const WorldPage = lazyPage(() => Promise.all([import('./world/WorldPage'), loadWorldTexts()]).then(([m]) => m.WorldPage));
 const TypingTest = lazyPage(() => import('./pages/TypingTest').then((m) => m.TypingTest));
 const Statistics = lazyPage(() => import('./pages/Statistics').then((m) => m.Statistics));
 const Top = lazyPage(() => import('./pages/Top').then((m) => m.Top));

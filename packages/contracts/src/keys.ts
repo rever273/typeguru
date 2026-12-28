@@ -1,6 +1,7 @@
 /** Contracts: Key Builder. */
 import { z } from "zod";
-import { TRAINING_TARGET_FIELDS, TypingLanguageSchema, TypingSettingsSchema } from "./settings.js";
+import { TypingLanguageSchema, TypingSettingsSchema } from "./settings.js";
+import { TRAINING_TARGET_FIELDS } from "./values.js";
 
 const Counters = { activeMs: z.number().int().min(0).max(3_600_000), charsTyped: z.number().int().min(0).max(100_000), errors: z.number().int().min(0).max(100_000) };
 

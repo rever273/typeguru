@@ -124,9 +124,8 @@ export const BUILDERS_BOARD = columnsBoard<BuilderRow, BuilderOrder>(BUILDER_ORD
   blocks: (a, b) => down(a.built, b.built),
   time: (a, b) => down(a.active_ms, b.active_ms) || down(a.built, b.built),
 }, (f, person) => {
-  const { totalXp: _, ...who } = personOf(person);
   const gaps = Number(f.gaps), buildMs = Number(f.active_ms);
-  return { ...who, langs: langsOf(person), blocks: Number(f.built), buildMs, pace: gaps >= BUILDERS_MIN_GAPS && buildMs > 0 ? round1((gaps * 60000) / buildMs) : null, ranks: {} };
+  return { ...personOf(person), langs: langsOf(person), blocks: Number(f.built), buildMs, pace: gaps >= BUILDERS_MIN_GAPS && buildMs > 0 ? round1((gaps * 60000) / buildMs) : null, ranks: {} };
 });
 
 interface Result { wpm: number; acc: number; tests: number }

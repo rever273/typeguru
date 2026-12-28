@@ -183,8 +183,8 @@ const world = {
     "rotate": "Block drehen",
     "rotateHint": "Block drehen ({{key}})",
     "centre": "Weltmitte",
-    "lastBuild": "Neuester Bau",
-    "lastBuildHint": "Zum neuesten Bauwerk der Welt",
+    "lastBuild": "Neueste Bauten",
+    "lastBuildHint": "Zu den drei neuesten Bauwerken der Welt, eins nach dem anderen",
     "lastBuildNone": "Noch wurde nichts gebaut",
     "cut": {
       "button": "Ebenen",

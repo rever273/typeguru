@@ -40,7 +40,7 @@ import type { GuideProject } from './guide';
 import { WorldMiniMap } from './WorldMiniMap';
 import { WorldReport } from './WorldReport';
 import { PreviewHome, type HoverLine, type Target, type Opening, RECENT_KEY, DESTROY_KEY, DEBUG_PANEL, sameValue, ADMIN_KEY, INVITE_KEY, MAP_KEY, store, EMPTY_WALLET, NO_PROGRESS } from './worldPageConfig';
-import { centreOfPlot, goHome } from './worldCamera';
+import { centreOfPlot, goHome, nextBuild } from './worldCamera';
 import { toolPress } from './worldKeys';
 import { useHotkeys } from '../hotkeys';
 import { WorldBar } from './WorldBar';
@@ -386,18 +386,35 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     };
 
     const centre = () => engineRef.current?.setView({ x: 0, z: 0 });
-    /** D218: to the newest building of the world (the server leaves out a lone block) */
+    const buildShown = useRef<{ x: number; z: number } | null>(null);
+    const buildLoading = useRef(false);
+    /** D218, D273: to the newest buildings of the world in turn (the server leaves out a lone block and keeps the places apart) */
     const lastBuild = async () => {
         const engine = engineRef.current;
         const sync = syncRef.current;
-        if (!engine || !sync) return;
+        if (!engine || !sync || buildLoading.current) return;
+        buildLoading.current = true;
         try {
-            const at = await fetchWorldLastBuild();
-            if (at) await goHome(engine, sync, [at.x, at.z]);
-            else show({ key: 'world.lastBuildNone', tone: 'info' });
+            const newest = await fetchWorldLastBuild();
+            // an answer kept from before the update has one place
+            const at = newest && nextBuild([newest, ...(newest.others ?? [])], buildShown.current);
+            if (at) {
+                buildShown.current = at;
+                await goHome(engine, sync, [at.x, at.z]);
+            } else show({ key: 'world.lastBuildNone', tone: 'info' });
         } catch {
             show({ key: 'world.errors.NETWORK', tone: 'bad' });
+        } finally {
+            buildLoading.current = false;
         }
+    };
+
+    /** from the card of the community build in the lesson window: back to the map, at the build or at the person's own block (framed in gold) */
+    const lookAt = ({ x, z, y }: { x: number; z: number; y?: number }) => {
+        setPractising(false);
+        const engine = engineRef.current;
+        const sync = syncRef.current;
+        if (engine && sync) void goHome(engine, sync, [x, z]).then(() => { if (y !== undefined) engine.mark({ x, y, z }); });
     };
 
     useStageLayout(stage, failed !== 'webgl');
@@ -427,7 +444,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
         <section className="world" data-testid="world" onMouseDown={keepFocusOff} inert={practising}>
             {practising && (
                 <Suspense fallback={null}>
-                    <WorldPractice button={practiceButton} balance={wallet.balance} fmt={fmt} onClose={() => setPractising(false)} onNavigate={onNavigate} />
+                    <WorldPractice button={practiceButton} balance={wallet.balance} fmt={fmt} onClose={() => setPractising(false)} onLook={lookAt} onNavigate={onNavigate} />
                 </Suspense>
             )}
             <WorldBar figures={figures} online={online} wallet={wallet} fmt={fmt} details={details} onToggleDetails={() => setDetails((v) => !v)} practiceKey={keyName('world', 'practice')} practiceButton={practiceButton} onPractice={practise} />

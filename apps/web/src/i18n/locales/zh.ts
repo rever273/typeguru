@@ -42,6 +42,7 @@ const zh = {
     done: "已完成",
     nextBlock: "距离下一个方块还差约 {{n}} 个字符",
     nextNamed: "<name>{{name}}</name>：再打约 <n>{{n}}</n> 个字符，就是你的下一个方块",
+    left: "还差 {{n}} 个字符",
     blockEarned: "获得一个方块！它很快会出现在建筑上",
     markFirst: "第一个方块",
     markBlocks: "已有 {{n}} 个方块",

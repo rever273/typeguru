@@ -9,6 +9,13 @@ updates:
     # a release that turns out to be malicious is usually withdrawn within days (security updates do not wait)
     cooldown:
       default-days: 7
+    ignore:
+      # version 8 has another licence (THIRD_PARTY_NOTICES.md)
+      - dependency-name: primeicons
+        update-types: ["version-update:semver-major"]
+      # the types follow the Node version of the project (22)
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       minor-and-patch:
         update-types: [minor, patch]

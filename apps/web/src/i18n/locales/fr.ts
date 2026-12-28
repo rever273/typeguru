@@ -66,6 +66,7 @@ const fr = {
         done: "Construit",
         nextBlock: "Environ {{n}} caractères avant le prochain bloc",
         nextNamed: "<name>{{name}}</name>\u00a0: votre prochain bloc dans environ <n>{{n}}</n> caractères",
+        left: "Encore {{n}} caractères",
         blockEarned: "Bloc gagné\u00a0! Il sera bientôt dans l’ouvrage",
         markFirst: "votre premier bloc",
         markBlocks: "déjà {{n}} blocs",

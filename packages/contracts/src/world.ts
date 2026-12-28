@@ -1,5 +1,6 @@
 /** Contracts: TypeWorld (D126). */
 import { z } from "zod";
+import { WORLD_LEAVE_MAX, WORLD_PERF_ROUTES } from "./values.js";
 import type { TypingLanguage } from "./typingProfiles.js";
 
 const Coord = z.number().int().min(-100_000).max(100_000);
@@ -165,8 +166,6 @@ export interface WorldHomePlots {
 /** takes back one's own build of the last seconds (D127), refunded; actionId is the build's revision (= its block id) */
 export const WorldUndoRequestSchema = z.object({ requestId: RequestId, actionId: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER) }).strict();
 export type WorldUndoRequest = z.infer<typeof WorldUndoRequestSchema>;
-/** the changes a closing page still had to send, in their order: the server applies them one by one, each as its own route would */
-export const WORLD_LEAVE_MAX = 40;
 export const WorldChangeRequestSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("build"), body: WorldBuildRequestSchema }).strict(),
   z.object({ kind: z.literal("destroy"), body: WorldDestroyRequestSchema }).strict(),
@@ -293,7 +292,6 @@ export type CommunityOptOutRequest = z.infer<typeof CommunityOptOutRequestSchema
 const PerfMs = z.number().finite().min(0).max(600_000);
 const PerfCount = z.number().int().min(0).max(1_000_000_000);
 const PerfText = (max: number) => z.string().max(max).regex(/^[\x20-\x7e]*$/);
-export const WORLD_PERF_ROUTES = ["state", "chunks", "changes", "tiles", "tile", "build", "destroy", "undo", "block"] as const;
 export const WorldPerfRequestSchema = z
   .object({ route: z.enum(WORLD_PERF_ROUTES), ms: PerfMs, app: PerfMs.optional(), db: PerfMs.optional(), cached: z.boolean(), ago: PerfMs })
   .strict();
@@ -303,7 +301,6 @@ export const WorldPresenceSchema = z.object({ viewer: z.string().regex(/^[0-9a-f
 export type WorldPresence = z.infer<typeof WorldPresenceSchema>;
 
 export const WORLD_LESSON_FIREWORKS = ["small", "medium", "colorful"] as const;
-export const WORLD_LESSON_FIREWORK_COOLDOWN_MS = 15_000;
 export type WorldLessonFirework = (typeof WORLD_LESSON_FIREWORKS)[number];
 export interface WorldLessonFireworkEvent {
   kind: WorldLessonFirework;
@@ -456,11 +453,6 @@ export interface WorldChunks {
   /** D151: ids of the blocks in these chunks that the signed-in person built (for the prices that depend on it) */
   mine?: number[];
 }
-/**
- * 2026-12-07: the cacheable way to read the map. A tile is TILE_CHUNKS × TILE_CHUNKS chunks; its key changes with every change inside it,
- * so a tile answer under its key never changes and is cached by the browser and the edge (typeworld-performance-plan.md, Phase 2).
- */
-export const WORLD_TILE_CHUNKS = 4;
 export interface WorldTileIndex {
   /** the world revision the keys were read at */
   revision: number;
@@ -492,10 +484,10 @@ export interface WorldChanges {
   who?: Array<[number, string | null]>;
 }
 /**
- * The newest block a person placed that still stands among others placed by people (`GET /world/last-build`): where the page's "Last build"
- * button goes. null: there is none yet.
+ * Where people built last (`GET /world/last-build`), for the page's "Latest builds" button: a block that still stands among others placed by
+ * people in the newest building, and in `others` one in each of the next newest, all apart from each other. null: there is none yet.
  */
-export type WorldLastBuild = { x: number; z: number } | null;
+export type WorldLastBuild = { x: number; z: number; others: Array<{ x: number; z: number }> } | null;
 
 /** who put a block there and when (shown when pointing at it; the display name is public like the leaderboard's) */
 export interface WorldBlockInfo {

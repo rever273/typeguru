@@ -63,7 +63,7 @@ export function topRoutes(app: Hono<AppEnv>, deps: Deps): void {
   const keyOf = (epoch: { results: Raw[] } | undefined, path: string): string => {
     const version = epoch?.results[0];
     if (!version) throw new ApiError(503, "TOP_UNAVAILABLE", "The leaderboard is temporarily unavailable.");
-    return `https://top.typeguru.invalid/v14/${String(version.epoch)}/${path}`;
+    return `https://top.typeguru.invalid/v15/${String(version.epoch)}/${path}`;
   };
 
   /** from the cache, or made now and kept */

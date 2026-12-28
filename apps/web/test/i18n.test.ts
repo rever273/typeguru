@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import i18n, { LANGUAGES, loadLanguage } from "../src/i18n";
 import { resources } from "../src/i18n/allResources";
+import shared from "virtual:typeguru-locale/en";
 
 const src = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src");
 const PLURAL = /_(zero|one|two|few|many|other)$/;
@@ -67,6 +68,20 @@ describe("interface languages", () => {
     const used = sources(src).flatMap((s) => [...s.matchAll(new RegExp(`"((?:${namespaces})\\.[\\w.]+)"`, "g"))].map((m) => m[1]!));
     expect(used.length).toBeGreaterThan(200);
     expect([...new Set(used)].filter((k) => !known.has(k))).toEqual([]);
+  });
+
+  it("has every world text that pages outside the world show without the world's own file", () => {
+    const outside = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
+      const file = path.join(dir, name);
+      if (statSync(file).isDirectory()) return name === "locales" || file === path.join(src, "world") ? [] : outside(file);
+      return /\.tsx?$/.test(name) ? [readFileSync(file, "utf8")] : [];
+    });
+    // whole keys and the fixed beginnings of built ones ("world.ideas.items." + id)
+    const used = [...outside(src), readFileSync(path.join(src, "world", "WorldAbout.tsx"), "utf8")].flatMap((s) => [...s.matchAll(/["'`](world\.\w[\w.]*)/g)].map((m) => m[1]!.replace(/\.$/, "")));
+    const has = (key: string) => key.split(".").reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], shared) !== undefined;
+    expect(used.length).toBeGreaterThan(10);
+    expect([...new Set(used)].filter((key) => !has(key))).toEqual([]);
+    expect(has("world.errors")).toBe(false);
   });
 
   it("picks the Russian plural form by the number", async () => {

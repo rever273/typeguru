@@ -57,6 +57,12 @@ export async function goHome(engine: WorldEngine, sync: WorldSync, [x, z]: [numb
     engine.setView({ ...turn, x, z, zoom: HOME_ZOOM });
 }
 
+/** "Latest builds": the place after the one shown last, round and round; the newest when none was shown or that one is no longer in the list */
+export function nextBuild<P extends { x: number; z: number }>(places: readonly P[], shown: P | null): P | undefined {
+    const at = shown ? places.findIndex((p) => p.x === shown.x && p.z === shown.z) : -1;
+    return places[(at + 1) % places.length];
+}
+
 /** moves the camera to a real coast: the less built side of the centre, a shore cell of a loaded chunk, with water in view */
 export async function goCoast(engine: WorldEngine, sync: WorldSync, s: WorldState, seed: number): Promise<void> {
     const pick = pickCoastChunk(

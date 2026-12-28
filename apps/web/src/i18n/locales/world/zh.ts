@@ -184,7 +184,7 @@ const world = {
     "rotateHint": "旋转方块（{{key}}）",
     "centre": "世界中心",
     "lastBuild": "最新建筑",
-    "lastBuildHint": "前往世界中最新的建筑",
+    "lastBuildHint": "依次前往世界中最新的三座建筑",
     "lastBuildNone": "还没有人建造",
     "cut": {
       "button": "分层",

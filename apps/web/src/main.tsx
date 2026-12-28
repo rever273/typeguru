@@ -1,4 +1,3 @@
-import "./configureValidation";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { languageReady } from "./i18n";

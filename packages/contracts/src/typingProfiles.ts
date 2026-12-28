@@ -74,6 +74,7 @@ export const TYPING_PROFILES = {
 
 export type TypingLanguage = keyof typeof TYPING_PROFILES;
 export const TYPING_LANGUAGES = Object.keys(TYPING_PROFILES) as [TypingLanguage, ...TypingLanguage[]];
+export const isTypingLanguage = (code: unknown): code is TypingLanguage => TYPING_LANGUAGES.includes(code as TypingLanguage);
 
 export function layoutRecord<T>(value: (lang: TypingLanguage) => T): Record<TypingLanguage, T> {
     return Object.fromEntries(TYPING_LANGUAGES.map((lang) => [lang, value(lang)])) as Record<TypingLanguage, T>;

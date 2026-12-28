@@ -5,7 +5,7 @@ declare module "virtual:typeguru-blog-index" {
 
 /** the interface texts of a language with the site's search texts (siteContent.ts) */
 declare module "virtual:typeguru-locale/*" {
-  const texts: ReturnType<typeof import("./seo/siteTexts").withSiteTexts<(typeof import("./i18n/locales/en"))["default"]>>;
+  const texts: ReturnType<typeof import("./seo/siteTexts").withSiteTexts<ReturnType<typeof import("./i18n/sharedWorldTexts").withSharedWorldTexts>>>;
   export default texts;
 }
 

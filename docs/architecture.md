@@ -207,7 +207,7 @@ Tables come from `migrations/0003_auth.sql`.
 
 ## Interface languages
 
-The page is translated with react-i18next: `apps/web/src/i18n/locales/{en,ru,zh,es,hi,de,fr,pt}.ts`, English bundled and the others fetched when chosen, English by default, the choice kept in the browser. `apps/web/test/i18n.test.ts` checks that every locale has the same keys, values and plural forms. The Worker answers in English; the page translates errors by their code (`i18n/errors.ts`). The text to type follows the typing layout, not the interface.
+The page is translated with react-i18next: `apps/web/src/i18n/locales/{en,ru,zh,es,hi,de,fr,pt}.ts`, English bundled and the others fetched when chosen (most TypeWorld texts come with the world page: `i18n/sharedWorldTexts.ts`), English by default, the choice kept in the browser. `apps/web/test/i18n.test.ts` checks that every locale has the same keys, values and plural forms. The Worker answers in English; the page translates errors by their code (`i18n/errors.ts`). The text to type follows the typing layout, not the interface.
 
 ## What was left out on purpose
 

@@ -1,8 +1,7 @@
 /** Contracts: chat (TG_007). */
 import { z } from "zod";
+import { CHAT_MAX_WPM } from "./values.js";
 
-/** the limits of the one global chat room; the server enforces them, the page only shows them */
-export const CHAT_MAX_CHARS = 300;
 export const CHAT_PAGE = 50;
 
 /** a message as everybody sees it: the public avatar seed and the name and level of the moment it was sent; never an id, e-mail or address */
@@ -11,11 +10,6 @@ export type ChatMessage = z.infer<typeof ChatMessageSchema>;
 
 export const ChatRoleSchema = z.enum(["moderator", "admin"]);
 export type ChatRole = z.infer<typeof ChatRoleSchema>;
-
-/** a faster "typing speed" of a message is not believed */
-export const CHAT_MAX_WPM = 300;
-/** shorter messages have no meaningful speed */
-export const CHAT_WPM_MIN_CHARS = 10;
 
 /** what the browser may send over the socket (the server validates every field again) */
 export const ChatClientEventSchema = z.discriminatedUnion("t", [

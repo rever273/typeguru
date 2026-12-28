@@ -67,6 +67,7 @@ const de = {
         done: 'Gebaut',
         nextBlock: 'Noch etwa {{n}} Zeichen bis zum nächsten Block',
         nextNamed: '<name>{{name}}</name>: dein nächster Block in etwa <n>{{n}}</n> Zeichen',
+        left: "Noch {{n}} Zeichen",
         blockEarned: 'Block verdient! Er steht bald im Bauwerk',
         markFirst: 'dein erster Block',
         markBlocks: 'schon {{n}} Blöcke',

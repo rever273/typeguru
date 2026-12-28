@@ -434,5 +434,20 @@ describe("D215: protected pieces and the last build", () => {
     // a lone block far away does not move the answer
     expect((await build(app, clock, a, 640, 1, 0, "red_brick")).status).toBe(201);
     expect((await last()).x).toBe(five);
+    expect((await last()).others).toEqual([]);
+  });
+
+  it("the last builds are three different buildings, the newest first, not three blocks of one", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test");
+    // four buildings in a row, and the third gets one more block at its other end after the fourth
+    const at = [700, 750, 800, 850];
+    const cells = at.flatMap((x) => Array.from({ length: 6 }, (_, i) => x + i));
+    await insertBlocks(cells.map((x) => ({ x, y: 0, z: 0, type: "grass", rot: 0 })), 625_000);
+    for (const x of cells.filter((v) => v !== 805)) expect((await build(app, clock, a, x, 1, 0, "red_brick")).status).toBe(201);
+    expect((await build(app, clock, a, 805, 1, 0, "red_brick")).status).toBe(201);
+    const { x, others } = (await raw(app, "GET", "/api/v1/world/last-build", { jar: a.jar })).body;
+    expect([x, ...others.map((o: { x: number }) => o.x)].map((v: number) => Math.floor(v / 50) * 50)).toEqual([800, 850, 750]);
   });
 });

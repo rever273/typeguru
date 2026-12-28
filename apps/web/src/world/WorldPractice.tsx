@@ -7,6 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import type { TypingKeysStartResponse } from '../api';
+import { CommunityStrip } from '../components/CommunityStrip';
 import { readLastReport, saveLastReport } from '../components/lastReport';
 import { useMedia, TOUCH_QUERY } from '../components/phone';
 import { LoadingRing } from '../components/PracticeLoading';
@@ -51,12 +52,14 @@ function usePlaceOf(button: RefObject<HTMLButtonElement | null>) {
 /** how long the points of a finished lesson stand beside the balance */
 const EARNED_MS = 4000;
 
-export function WorldPractice({ button, balance, fmt, onClose, onNavigate }: {
+export function WorldPractice({ button, balance, fmt, onClose, onLook, onNavigate }: {
     /** the button of the world's bar that opened the lesson: dimmed with the page, a press of it closes the window */
     button: RefObject<HTMLButtonElement | null>;
     balance: number;
     fmt: (n: number) => string;
     onClose: () => void;
+    /** closes the window and shows this place of the map (with `y`: a block of the person) */
+    onLook: (at: { x: number; z: number; y?: number }) => void;
     onNavigate: (path: string) => void;
 }) {
     const { t } = useTranslation();
@@ -165,6 +168,8 @@ export function WorldPractice({ button, balance, fmt, onClose, onNavigate }: {
                         </button>
                     </div>
                 )}
+                {/* always here, so it keeps its count from lesson to lesson; seen only beside a lesson (practice.css) */}
+                <CommunityStrip lessonId={step.kind === 'lesson' ? step.plan.lessonId : undefined} onNavigate={onNavigate} onLook={onLook} />
             </div>
         </div>,
         document.body,

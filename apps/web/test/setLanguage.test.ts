@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 // the Russian file arrives late, after the person has chosen English again
 let arrive: () => void = () => {};
-vi.mock("../src/i18n/locales/ru", async (original) => {
+vi.mock("virtual:typeguru-locale/ru", async (original) => {
   const real = await original<object>();
   await new Promise<void>((resolve) => (arrive = resolve));
   return real;
@@ -20,5 +20,19 @@ describe("choosing the interface language", () => {
     expect(i18n.language).toBe("en");
     setLanguage("ru");
     await vi.waitFor(() => expect(i18n.language).toBe("ru"));
+  });
+
+  it("a language chosen after the world was opened brings the world's texts", async () => {
+    const { default: i18n, loadWorldTexts, setLanguage } = await import("../src/i18n");
+    setLanguage("en");
+    await vi.waitFor(() => expect(i18n.language).toBe("en"));
+    expect(i18n.exists("world.errors.COMMUNITY_EMPTY")).toBe(false);
+    await loadWorldTexts();
+    expect(i18n.exists("world.errors.COMMUNITY_EMPTY")).toBe(true);
+    setLanguage("es");
+    await vi.waitFor(() => expect(i18n.language).toBe("es"));
+    expect(i18n.getResource("es", "translation", "world.errors.COMMUNITY_EMPTY")).toBeTruthy();
+    // what the shared file already had stays
+    expect(i18n.getResource("es", "translation", "world.about.title")).toBeTruthy();
   });
 });

@@ -82,7 +82,7 @@ const searchPages = (): Plugin => ({
       }
       return [...files].filter(named).map((name) => `<link rel="modulepreload" crossorigin href="/${name}" />`).join("");
     };
-    const localeFile = (lang: SiteLanguage) => (lang === "en" ? [] : [`src/i18n/locales/${lang}.ts`]);
+    const localeFile = (lang: SiteLanguage) => (lang === "en" ? [] : [`virtual:typeguru-locale/${lang}`]);
     const pageFile: Record<string, string> = { "/privacy": "src/pages/Legal.tsx", "/terms": "src/pages/Legal.tsx", "/test": "src/pages/TypingTest.tsx", "/top": "src/pages/Top.tsx", "/world": "src/world/WorldPage.tsx", "/licenses": "src/pages/Licenses.tsx" };
     // the blog page and its private articles go through Vite's own module runner: the articles are found with import.meta.glob
     const { module: blogPage } = await runnerImport<typeof import("./src/pages/Blog.tsx")>("./src/pages/Blog.tsx", { configFile: false, root: web, logLevel: "error", plugins: [siteContent(), blogIndex()] });
@@ -105,7 +105,7 @@ const searchPages = (): Plugin => ({
     }
     // privacy.html is served at /privacy
     for (const page of pagesWith(site?.pageTexts ?? {})) {
-      let html = plainPage(template, page.path, page.title, page.description).replace("</head>", `${preload(...(pageFile[page.path] ? [pageFile[page.path]!] : []))}</head>`);
+      let html = plainPage(template, page.path, page.title, page.description).replace("</head>", `${preload(...(pageFile[page.path] ? [pageFile[page.path]!] : []), ...(page.path === "/world" ? ["src/i18n/locales/world/en.ts"] : []))}</head>`);
       if (page.path === "/test" || page.path === "/world") {
         const info = renderToStaticMarkup(createElement(SearchPageInfo, { title: page.path === "/test" ? en.test.title : en.nav.world, description: page.path === "/test" ? texts.en.test.about : texts.en.about.a6, linkText: en.nav.practice }));
         // the test page has its text in the footer, as App.tsx places it; TypeWorld keeps it under the game

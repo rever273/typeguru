@@ -183,8 +183,8 @@ const world = {
     "rotate": "Turn block",
     "rotateHint": "Turn the block ({{key}})",
     "centre": "World centre",
-    "lastBuild": "Latest build",
-    "lastBuildHint": "Go to the newest building of the world",
+    "lastBuild": "Latest builds",
+    "lastBuildHint": "Go to the three newest buildings of the world, one after another",
     "lastBuildNone": "Nothing has been built yet",
     "cut": {
       "button": "Layers",

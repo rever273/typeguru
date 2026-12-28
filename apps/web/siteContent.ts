@@ -2,7 +2,8 @@ import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runnerImport, type Plugin } from "vite";
-import { NEUTRAL_TEXTS, type PageHeads, type SiteTexts } from "./src/seo/siteTexts.ts";
+import { withSharedWorldTexts } from "./src/i18n/sharedWorldTexts.ts";
+import { NEUTRAL_TEXTS, withSiteTexts, type PageHeads, type SiteTexts } from "./src/seo/siteTexts.ts";
 
 const web = path.dirname(fileURLToPath(import.meta.url));
 const siteDir = path.join(web, "..", "..", "private", "site");
@@ -24,7 +25,8 @@ export async function readSite(): Promise<Site | null> {
 
 /**
  * The site's own texts put into the app:
- * - `virtual:typeguru-locale/<lang>`: the interface texts of a language (src/i18n/locales) with its search texts, one file to fetch;
+ * - `virtual:typeguru-locale/<lang>`: the interface texts of a language (src/i18n/locales) with its search texts, one file to fetch; of the
+ *   TypeWorld texts only those other pages show (src/i18n/sharedWorldTexts.ts);
  * - `virtual:typeguru-page-heads`: titles and descriptions of the plain pages;
  * - the head of index.html, whose own texts are neutral.
  */
@@ -55,8 +57,9 @@ export const siteContent = (): Plugin => {
       const own = await (site ??= readSite());
       if (id === "\0" + PAGES) return `export default ${JSON.stringify(own?.pageTexts ?? {})};`;
       const lang = id.slice(LOCALE.length + 1);
-      const at = (name: string) => JSON.stringify(path.join(web, "src", name).replaceAll("\\", "/"));
-      return `import texts from ${at(`i18n/locales/${lang}.ts`)};\nimport { withSiteTexts } from ${at("seo/siteTexts.ts")};\nexport default withSiteTexts(texts, ${JSON.stringify(own?.siteTexts[lang] ?? NEUTRAL_TEXTS)});`;
+      const { module, dependencies } = await runnerImport<typeof import("./src/i18n/locales/en.ts")>(path.join(web, "src", "i18n", "locales", `${lang}.ts`), { configFile: false, root: web, logLevel: "error" });
+      for (const name of dependencies) this.addWatchFile(path.resolve(web, name));
+      return `export default ${JSON.stringify(withSiteTexts(withSharedWorldTexts(module.default), own?.siteTexts[lang] ?? NEUTRAL_TEXTS))};`;
     },
   };
 };

@@ -1,5 +1,5 @@
 import * as api from './api';
-import { TypingLanguageSchema } from '@typeguru/contracts';
+import { isTypingLanguage } from '@typeguru/contracts';
 
 const STARTED = 'tg_typing_started';
 let started = false;
@@ -15,7 +15,7 @@ export function hasStartedTyping(): boolean {
 }
 
 /** the typing language of an interface language; null for one that has none (Chinese, Hindi) */
-export const typingLanguageOf = (code: string | null) => TypingLanguageSchema.safeParse(code).data ?? null;
+export const typingLanguageOf = (code: string | null) => (isTypingLanguage(code) ? code : null);
 
 /** Only untouched learners with no explicit selection follow a supported interface language. */
 export async function followInterfaceLanguage(code: string): Promise<boolean> {

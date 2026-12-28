@@ -1,14 +1,15 @@
 import type { Context, Hono } from "hono";
-import { type WorldChunks, type WorldLastBuild, type WorldTile, type WorldTileIndex, WORLD_TILE_CHUNKS } from "@typeguru/contracts";
+import { type WorldChunks, type WorldTile, type WorldTileIndex, WORLD_TILE_CHUNKS } from "@typeguru/contracts";
 import { packChunk, WORLD, type PlacedBlock } from "@typeguru/core";
 import { ApiError } from "../errors.js";
 import { LIMITS } from "../limits.js";
 import { readOwner } from "../owner.js";
 import { n, type Row } from "../routes/rows.js";
 import type { AppEnv, Deps, TileCache } from "../types.js";
+import { lastBuilds } from "./lastBuilds.js";
 import { askedChunks, chunkKeys, gridKey, ipLimit } from "./worldRequest.js";
 
-/** Reading the map of TypeWorld: the blocks of chunks, the cacheable tiles, the place of the last build. */
+/** Reading the map of TypeWorld: the blocks of chunks, the cacheable tiles, the places of the last builds. */
 
 /** tiles one request for keys may ask for */
 const TILES_PER_INDEX = 64;
@@ -38,21 +39,8 @@ const cloudflareTileCache: TileCache = {
   },
 };
 
-/**
- * "Last build": the newest hand-built blocks looked at, the half width of the square round one, and how many hand-built blocks that square
- * must hold (the block itself included), so one block stuck in the ground never counts
- */
-const LAST_BUILD = { candidates: 30, reach: 3, together: 5, maxAge: 60 } as const;
-const around = (column: string): string => Array.from({ length: 2 * LAST_BUILD.reach + 1 }, (_, i) => `${column} + ${i - LAST_BUILD.reach}`).join(", ");
-/**
- * one statement, bounded: the newest hand builds by their partial index (0044), the block of each by its id, the square round it by the cell
- * index (7 columns of 7), stopped at the fifth block
- */
-const LAST_BUILD_SQL = `SELECT b.x, b.z FROM (SELECT id FROM world_actions WHERE kind = 'build' AND community = 0 ORDER BY id DESC LIMIT ${LAST_BUILD.candidates}) c
-  CROSS JOIN world_blocks b ON b.id = c.id
-  WHERE (SELECT COUNT(*) FROM (SELECT 1 FROM world_blocks o JOIN world_actions h ON h.id = o.id AND h.kind = 'build' AND h.community = 0
-    WHERE o.x IN (${around("b.x")}) AND o.z BETWEEN b.z - ${LAST_BUILD.reach} AND b.z + ${LAST_BUILD.reach} LIMIT ${LAST_BUILD.together})) >= ${LAST_BUILD.together}
-  ORDER BY c.id DESC LIMIT 1`;
+/** how long the answer of "Latest builds" is kept (seconds) */
+const LAST_BUILDS_MAX_AGE = 60;
 
 /** the chunk keys of a tile, as the JSON the joins below read */
 const tileChunks = (tx: number, tz: number): Array<[number, number]> => {
@@ -189,14 +177,12 @@ export function mapRoutes(app: Hono<AppEnv>, deps: Deps): void {
     return keptAnswer(c, cache, cacheKey, out, `public, max-age=${WORLD_TILE_MAX_AGE}, immutable`);
   });
 
-  // where people built last (the page's "Last build" button): a place only, the same for everybody, kept about a minute
+  // where people built last (the page's "Latest builds" button): places only, the same for everybody, kept about a minute
   app.get("/api/v1/world/last-build", async (c) => {
     const cache = deps.tileCache ?? cloudflareTileCache;
-    const cacheKey = "https://world-last.typeguru.invalid/last-build";
+    const cacheKey = "https://world-last.typeguru.invalid/v2/last-build";
     const cached = await cache.match(cacheKey);
     if (cached) return cached;
-    const row = await c.get("store").prepare(LAST_BUILD_SQL).first<Row>();
-    const out: WorldLastBuild = row ? { x: n(row.x), z: n(row.z) } : null;
-    return keptAnswer(c, cache, cacheKey, out, `public, max-age=${LAST_BUILD.maxAge}`);
+    return keptAnswer(c, cache, cacheKey, await lastBuilds(c.get("store")), `public, max-age=${LAST_BUILDS_MAX_AGE}`);
   });
 }

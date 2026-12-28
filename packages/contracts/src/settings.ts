@@ -1,21 +1,7 @@
 /** Contracts: settings (typing only). */
 import { z } from "zod";
+import { MAX_TRAINING_WPM, MIN_UNLOCK_WPM, TRAINING_TARGET_FIELDS } from "./values.js";
 import { TYPING_LANGUAGES, type TypingLanguage } from "./typingProfiles.js";
-
-export const DEFAULT_DAILY_GOAL_MINUTES = 15;
-/** Goal speed used when no value has been saved. */
-export const DEFAULT_GOAL_WPM = 75;
-export const MIN_UNLOCK_WPM = 10;
-export const MAX_TRAINING_WPM = 150;
-
-/** Illustrative ranges shared by Settings help and the recommendation policy. */
-export const TRAINING_SPEED_GUIDE = [
-  { label: "starting", speed: [10, 20], unlock: [MIN_UNLOCK_WPM, 23], goal: [20, 35] },
-  { label: "learning", speed: [20, 35], unlock: [23, 40], goal: [35, 55] },
-  { label: "intermediate", speed: [35, 55], unlock: [40, 63], goal: [55, 80] },
-  { label: "experienced", speed: [55, 80], unlock: [63, 92], goal: [80, 110] },
-  { label: "advanced", speed: [80, MAX_TRAINING_WPM], unlock: [90, MAX_TRAINING_WPM], goal: [105, MAX_TRAINING_WPM] },
-] as const;
 
 /** the typing layouts: what is typed, independent of the interface language */
 export const TypingLanguageSchema = z.enum(TYPING_LANGUAGES);
@@ -27,7 +13,6 @@ export const TrainingTargetsSchema = z.object({
   typingKeysMinAccuracy: z.number().int().min(80).max(100).optional(),
 }).strict();
 export type TrainingTargets = z.infer<typeof TrainingTargetsSchema>;
-export const TRAINING_TARGET_FIELDS = ["typingKeysTargetWpm", "typingKeysGoalWpm", "typingKeysMinAccuracy"] as const;
 export type TrainingTargetField = typeof TRAINING_TARGET_FIELDS[number];
 
 export const TypingSettingsSchema = z
@@ -78,9 +63,4 @@ export interface TrainingRecommendation {
   accuracy: number;
   unlockWpm?: number;
   changes: Array<{ field: TrainingTargetField; current: number; proposed: number; options?: number[]; practiceLetters?: string[] }>;
-}
-
-/** Legacy targets remain the fallback for layouts that have not saved a separate value. */
-export function settingsForLayout(settings: TypingSettings, lang: TypingLanguage): TypingSettings {
-  return { ...settings, ...settings.trainingTargets?.[lang] };
 }

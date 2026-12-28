@@ -42,6 +42,7 @@ const es = {
     done: "Construido",
     nextBlock: "Faltan unos {{n}} caracteres para el próximo bloque",
     nextNamed: "<name>{{name}}</name>: tu próximo bloque, en unos <n>{{n}}</n> caracteres",
+    left: "Faltan {{n}} caracteres",
     blockEarned: "¡Bloque ganado! Pronto estará en el edificio",
     markFirst: "tu primer bloque",
     markBlocks: "ya {{n}} bloques",
