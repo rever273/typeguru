@@ -651,7 +651,7 @@ await env.DB.batch(practice(id, seed, { xp: 500 }));
       expect(r.body.mySeed).toBe(mine);
     }
     // inside the top in every order: no extra row, the seed finds it
-    await env.DB.batch(practice(me, mine, { xp: 999999, wpm: 300, acc: 100, ms: 2_000_000 }));
+    await env.DB.batch(practice(me, mine, { xp: 999999, wpm: 200, acc: 100, ms: 2_000_000 }));
     const r2 = await raw(makeApp(clock, { topCache: memoryCache() }), "GET", "/api/v1/top/practice", { jar });
     expect(r2.body.me).toBeNull();
     expect(listed(r2.body, "xp")[0]).toBe(r2.body.mySeed);
@@ -659,6 +659,30 @@ await env.DB.batch(practice(id, seed, { xp: 500 }));
     await env.DB.batch(practice(me, mine, { xp: 1, hidden: 1 }));
     const r3 = await raw(makeApp(clock, { topCache: memoryCache() }), "GET", "/api/v1/top/practice", { jar });
     expect(r3.body.me).toBeNull();
+  });
+
+  it("keeps a result faster than a person out of the Practice board, its own row and the standing", async () => {
+    const clock = start();
+    const app = makeApp(clock, { topCache: memoryCache() });
+    for (let i = 1; i <= 20; i++) await account(i, { wpm: i, acc: 90, ms: i * 1000 });
+    const top = await publicSeed(env as never, await account(30, { wpm: 200 }));
+    const bot = await publicSeed(env as never, await account(31, { wpm: 480, xp_total: 999_999 }));
+    const jar = await signInByEmail(app, clock, "ada@example.test");
+    const id = await userIdOf("ada@example.test");
+    const mine = (await publicSeed(env as never, id))!;
+    await env.DB.prepare("INSERT OR IGNORE INTO owners(id, kind, created_at, last_seen_at) VALUES (?1, 'user', 't', 't')").bind(id).run();
+    await env.DB.prepare("INSERT INTO leaderboard(user_id, seed, xp_total, xp_reached_at, hidden, updated_at) VALUES (?1, ?2, 5, 't', 0, 't')").bind(id, mine).run();
+    await env.DB.batch(practice(id, mine, { xp: 5, wpm: 100, acc: 85 }));
+    const board = (await raw(app, "GET", "/api/v1/top/practice", { jar })).body;
+    const seeds = board.rows.map((r: any) => r.seed);
+    expect(seeds).toContain(top);
+    expect(seeds).not.toContain(bot);
+    // the own row and 21 others: the bot is not among those compared with
+    expect((await raw(app, "GET", "/api/v1/top/standing?lang=en", { jar })).body).toMatchObject({ faster: 20, percent: { speed: 95 } });
+    await env.DB.batch(practice(id, mine, { xp: 5, wpm: 480, acc: 100 }));
+    const after = (await raw(makeApp(clock, { topCache: memoryCache() }), "GET", "/api/v1/top/practice", { jar })).body;
+    expect(after.me).toBeNull();
+    expect(after.rows.map((r: any) => r.seed)).not.toContain(mine);
   });
 
   it("numbers the first hundred by lessons, also people far down by XP", async () => {

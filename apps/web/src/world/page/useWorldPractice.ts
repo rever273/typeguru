@@ -1,7 +1,19 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { WorldState } from '@typeguru/contracts';
 import { fetchWorldState } from '../../api';
+import { askPastCache } from '../../lazyPage';
 import type { WorldWallets } from './useWorldWallet';
+
+/**
+ * D12: opens the lesson's window. Its file first: after a release the old one is gone (lazyPage.tsx), and a window that cannot be fetched
+ * must not take the world with it. The page is reloaded only while the person is still in the world (`left`: they went elsewhere).
+ */
+export function openPracticeWindow(load: () => Promise<unknown>, reload: (left: () => boolean) => Promise<boolean>, left: () => boolean, open: () => void, failed: () => void): void {
+    void load().then(open, async (error: unknown) => {
+        askPastCache(error);
+        if (!left() && !(await reload(left)) && !left()) failed();
+    });
+}
 
 /** the lesson over the world: whether it is open, and the points and letters it brings, shown without leaving the page */
 export function useWorldPractice({ seq, applyServer }: WorldWallets, setState: Dispatch<SetStateAction<WorldState | null>>) {

@@ -35,7 +35,7 @@ export function WorldRecap({
     /** a shared link, a placement or another first-run prompt is in the way */
     busy: boolean;
     onVisible: (shown: boolean) => void;
-    ensure: (keys: Array<[number, number]>) => Promise<void>;
+    ensure: (keys: Array<[number, number]>) => Promise<unknown>;
     host: HTMLElement | null;
 }) {
     const { t } = useTranslation();

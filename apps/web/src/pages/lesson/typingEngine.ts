@@ -4,6 +4,7 @@
  */
 import type { TypingLanguage } from '@typeguru/contracts';
 import { typingGoal } from '@typeguru/contracts';
+import { MAX_ERRORS_PER_CHAR } from '@typeguru/core';
 import * as api from '../../api';
 import type { TypingKeyToken } from '../../api';
 import { judgePress, type PressVerdict } from '../../components/judgePress';
@@ -136,19 +137,24 @@ export function readPress(e: Engine, text: string, key: string, time: TypingInpu
 
 /** a wrong key, or the right one with the wrong Shift: the cursor stays */
 export function countMistake(e: Engine, { verdict, expected, expectedGoal, pair }: Press, tokenAt: number[]): void {
-    e.errors++;
-    e.positionErrors++;
-    e.wordErrors[tokenAt[e.pos]!] = (e.wordErrors[tokenAt[e.pos]!] ?? 0) + 1;
+    // the server refuses a word with more wrong keys than this (validate.ts): further ones are not counted, so the lesson can still be saved
+    const word = tokenAt[e.pos]!;
+    const counted = (e.wordErrors[word] ?? 0) < MAX_ERRORS_PER_CHAR * tokenAt.filter((i) => i === word).length;
+    if (counted) {
+        e.errors++;
+        e.positionErrors++;
+        e.wordErrors[word] = (e.wordErrors[word] ?? 0) + 1;
+    } else e.charsTyped--; // readPress has counted this press
     e.charStreak = 0;
     // a wrong Shift is a mistake of the lesson and its word, not of the letter: the finger found the right key
     if (verdict === 'slip') {
         e.slipHere = true;
         e.slips.add(e.pos);
     } else {
-        if (pair) pairFacts(e, pair).errors++;
+        if (pair && counted) pairFacts(e, pair).errors++;
         if (!e.missedHere && expected !== ' ') {
             fact(e, expectedGoal ?? expected).misses++;
-            pressesOf(e, expected).push({ ms: null, miss: true });
+            pressesOf(e, expectedGoal ?? expected).push({ ms: null, miss: true });
         }
         e.missedHere = true;
         e.missed.add(e.pos);
@@ -172,7 +178,7 @@ export function acceptKey(e: Engine, { expected, expectedGoal, pair, delta }: Pr
             f.ms += delta;
             f.timed++;
         }
-        pressesOf(e, expected).push({ ms: timed ? Math.round(delta) : null, miss: false });
+        pressesOf(e, expectedGoal ?? expected).push({ ms: timed ? Math.round(delta) : null, miss: false });
     }
     e.timeline.push({ ms: e.positionMs == null ? null : Math.round(e.positionMs), errors: e.positionErrors });
     e.positionMs = 0;

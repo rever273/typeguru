@@ -710,6 +710,29 @@ describe("TypeWorld sync", () => {
     expect(sink.blocks.has(101)).toBe(true);
   });
 
+  it("does not take the answer of a poll a slow tile has overtaken: the chunk's earlier actions would be skipped for good", async () => {
+    const sink = sinkOf();
+    let release: () => void = () => {};
+    let polls = 0;
+    const sync = new WorldSync(sink, {
+      chunks: async () => ({ revision: 0, chunks: [] }),
+      changes: async (since) => {
+        if (++polls === 1) await new Promise<void>((ok) => (release = ok));
+        const all = [build(101, 1, 0, 1), build(102, 2, 0, 2)];
+        return { revision: 102, changes: all.filter((c) => c[0] > since), more: false, figures: empty, wallet };
+      },
+    });
+    sync.since = 101;
+    const first = sync.poll();
+    await Promise.resolve();
+    // the tile lands during the poll, complete up to 100 only
+    sync.applySnapshot({ cx: 0, cz: 0, revision: 100, types: [], data: [] });
+    release();
+    await first;
+    await sync.poll();
+    expect([...sink.blocks.keys()].sort()).toEqual([101, 102]);
+  });
+
   it("catches up a chunk that loads during a full refresh without reloading the other chunks again", async () => {
     const sink = sinkOf();
     let release!: () => void;

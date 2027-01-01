@@ -84,7 +84,8 @@ export function signedInStatements(s: Store, guest: string | null, user: string,
       s.prepare("DELETE FROM tracked_owners WHERE owner_id = ?1 AND EXISTS (SELECT 1 FROM tracked_owners WHERE owner_id = ?2)", other, user),
       // the guest's undelivered events follow the person (they keep their order: all are older than the signed_in event), so a later
       // forget or erase of the account drops them too
-      s.prepare("UPDATE event_outbox SET owner_id = ?2 WHERE owner_id = ?1", other, user),
+      // not a "forget" or "erase" of the guest: under the account's name it would tell the service to forget the account and keep the guest
+      s.prepare("UPDATE event_outbox SET owner_id = ?2 WHERE owner_id = ?1 AND kind NOT IN ('forget', 'erase')", other, user),
     );
   }
   return statements;

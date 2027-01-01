@@ -47,7 +47,9 @@ const gift: Reaction = {
       m.visible = s > 0 && s < 1;
       m.position.set(Math.cos(a) * out, 0.45 + 1.1 * Math.sin(Math.PI * s * 0.75) * (0.5 + (i % 4) * 0.2) - 0.5 * s * s, Math.sin(a) * out);
       m.rotation.set(e.t * 6 + i, e.t * 5, 0);
-      m.scale.setScalar(1 - s * 0.6);
+      // confetti keeps its flat shape as it shrinks (a scalar scale made whole blocks of it)
+      const u = 1 - s * 0.6;
+      m.scale.set(0.045 * u, 0.02 * u, 0.03 * u);
     });
     const tissue = p[0]!;
     tissue.visible = open > 0.05;

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { HOME_MATERIALS, ridgeOf, FAMILY_SPECS, HOME_FAMILIES, planHome, randomRecipe, recipeProblem, seededRandom, type HomeFamily, type HomeRecipe } from '@typeguru/core';
 import type { WorldEngine } from './engine';
 import { GoalButton, type GoalControl } from './goals/GoalButton';
+import { currentLocale } from '../i18n';
 
 type Patch = Partial<HomeRecipe>;
 
@@ -95,7 +96,7 @@ export function WorldHome({ goal, engine, recipe, onChange, onTry, cancelChoice 
             </div>
             <div className="world-home-model"><img className="world-home-picture" src={shown.image} alt={t(`world.home.families.${recipe.family}`)} />
             <p className="muted" aria-live="polite">
-                {t('world.home.stats', { w: plan.size.width, d: plan.size.depth, h: plan.size.height, blocks: plan.cost.blocks, cost: plan.cost.total.toLocaleString() })}
+                {t('world.home.stats', { w: plan.size.width, d: plan.size.depth, h: plan.size.height, blocks: plan.cost.blocks, cost: plan.cost.total.toLocaleString(currentLocale()) })}
             </p>
             <p className="muted">{t('world.home.previewOnly')}</p>
             </div><div className="world-home-options"><div className="world-home-controls">

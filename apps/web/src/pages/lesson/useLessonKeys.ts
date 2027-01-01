@@ -9,8 +9,9 @@ import type { TypingKeysStartResponse } from '../../api';
 import { clearDeadKeyInput, focusDeadKeyInput, isTouchDevice, setTouchHandler, typingInputTime, type TypingInputTime } from '../../components/touchTyping';
 import { noticeKeyboard } from '../../components/phone';
 import { isAccentOf, isMark, keyFor, readKeyboardLayout, resolveLayout, takesDeadKey, typedWithModifier } from '../../components/TypingKeyboard';
+import { optionLetter } from '../../components/keyboardGeometry';
 import { isPressable } from '../../components/hotkeys';
-import { hotkeyAction } from '../../hotkeys';
+import { hotkeyAction, isMac } from '../../hotkeys';
 import { isLayoutSwitching, markTypingStarted } from '../../typingLanguageDefault';
 import { funnelOnce } from './practiceFunnel';
 import type { Engine } from './typingEngine';
@@ -25,15 +26,20 @@ let walking = false;
 const stopWalking = () => {
     walking = false;
 };
-/** a window over the lesson; the window that holds the lesson itself (over TypeWorld) is not one */
+/** shown to the person: a hidden window (one a browser extension keeps in the page) takes no keys */
+const isShown = (box: Element): boolean => {
+    const { width, height } = box.getBoundingClientRect();
+    return width > 0 && height > 0 && getComputedStyle(box).visibility !== 'hidden' && box.checkVisibility?.({ checkOpacity: true, opacityProperty: true }) !== false;
+};
+/** a window over the lesson: not the one that holds it (over TypeWorld), nor its own report */
 const windowOverLesson = (): boolean =>
-    [...document.querySelectorAll('dialog[open], [aria-modal="true"]')].some((box) => !box.querySelector('.typing-game'));
+    [...document.querySelectorAll('dialog[open], [aria-modal="true"]')].some((box) => !box.querySelector('.typing-game') && !box.closest('.typing-game') && isShown(box));
 /**
- * Enter chosen as a shortcut still ends a pause, presses the button a person has moved to with Tab and answers an open window. A button that
+ * Enter chosen as a shortcut still ends a pause and presses the button a person has moved to with Tab. A button that
  * only kept the focus after a click of the mouse does not count (nor does :focus-visible, true after any key): the shortcut would seem dead.
  */
 const enterIsTaken = (ev: KeyboardEvent, paused: boolean): boolean =>
-    ev.key === 'Enter' && (paused || (walking && isPressable(ev.target)) || windowOverLesson());
+    ev.key === 'Enter' && (paused || (walking && isPressable(ev.target)));
 
 /** a letter of another alphabet is not an error, only a reminder to switch the keyboard layout */
 const isForeignLetter = (key: string, lang: TypingLanguage): boolean => /\p{L}/u.test(key) && !TYPING_PROFILES[lang].script.test(key);
@@ -120,6 +126,8 @@ export function useLessonKeys({
     useEffect(() => {
         const onKey = (ev: KeyboardEvent) => {
             if (ev.key === 'Tab') walking = true;
+            // an open window (an invitation) has the keys: nothing is typed or paused under it
+            if (windowOverLesson()) return;
             // over TypeWorld the key that opened the lesson closes it: before the first letter or in a pause. While typing it is a letter like any
             // other (also when the text begins with it, in whichever case it comes: that is a wrong Shift, not a wish to leave). Esc stays the pause, as on the practice page
             if (leaveRef.current && !ev.repeat && !finishing.current && hotkeyAction('world', ev) === 'practice') {
@@ -150,7 +158,8 @@ export function useLessonKeys({
             const altGraph = ev.getModifierState('AltGraph');
             const expected = text[engine.current.pos] ?? null;
             const modified = altGraph || ev.altKey;
-            if (ev.metaKey || ev.isComposing || (ev.ctrlKey && !altGraph) || (modified && !typedWithModifier(ev.key, expected, altGraph, lang))) return;
+            const ownLetter = optionLetter(ev.key, ev.altKey, pausedRef.current, lang, isMac);
+            if (ev.metaKey || ev.isComposing || (ev.ctrlKey && !altGraph) || (modified && !ownLetter && !typedWithModifier(ev.key, expected, altGraph, lang))) return;
             if (reportOpenRef.current) {
                 if (ev.key === 'Escape') {
                     ev.preventDefault();

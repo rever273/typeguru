@@ -16,7 +16,10 @@ export const figuresOf = (r: Row | undefined): WorldFigures => ({ land: n(r?.lan
 export const walletOf = (r: Row | undefined): WorldWallet => ({ balance: n(r?.balance), earned: n(r?.earned), buildSpent: n(r?.build_spent), destroySpent: n(r?.destroy_spent), built: n(r?.built), destroyed: n(r?.destroyed) });
 /** an undo is a removal for everybody who watches the map */
 // D226: a block put back keeps the id it always had (its age counts, D151); the action that put it back names it after the colon
-export const RESTORED_SQL = "CASE WHEN a.kind = 'build' AND a.rule = 'restore' THEN CAST(substr(a.request_id, instr(a.request_id, ':') + 1) AS INTEGER) END AS restored";
+const RESTORED_ID = "CAST(substr(a.request_id, instr(a.request_id, ':') + 1) AS INTEGER)";
+export const RESTORED_SQL = `CASE WHEN a.kind = 'build' AND a.rule = 'restore' THEN ${RESTORED_ID} END AS restored`;
+/** and whose it is: the action itself has no actor */
+export const RESTORED_FOR_SQL = `CASE WHEN a.kind = 'build' AND a.rule = 'restore' THEN (SELECT b.creator_id FROM world_blocks b WHERE b.id = ${RESTORED_ID}) END AS restored_for`;
 export const changeOf = (r: Row): WorldChangeTuple => [n(r.id), r.kind === "build" ? "build" : "destroy", n(r.x), n(r.y), n(r.z), String(r.type), n(r.rot), r.kind === "build" ? n(r.restored ?? r.id) : n(r.block_id)];
 
 /** the owner reads of a world route, plus the shared ones; the wallet (and with `progress` the learned letters) of nobody is empty */

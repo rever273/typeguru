@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { earlyOpening, homeAnswer, nextBuild, openingView, openingZoom, savedTurn } from "../src/world/worldCamera";
+import type { WorldState } from "@typeguru/contracts";
+import type { WorldEngine } from "../src/world/engine";
+import type { WorldSync } from "../src/world/sync";
+import { earlyOpening, goCoast, homeAnswer, nextBuild, openingView, openingZoom, savedTurn } from "../src/world/worldCamera";
 
 describe("2026-12-22 the opening view", () => {
   it("is the middle of the range on a tall screen, closer on a low one", () => {
@@ -44,6 +47,16 @@ describe("2026-12-22 what a page opens at before the server answers", () => {
     expect(homeAnswer({ status: "none" } as never, "home", [30, 40])).toEqual({ target: null, remember: null });
     expect(homeAnswer(null, "home", [30, 40])).toEqual({ target: [30, 40] });
     expect(homeAnswer(null, null, null)).toEqual({ target: null });
+  });
+});
+
+describe("a first visit over a weak network", () => {
+  it("goes to the coast though a part of the ground did not come", async () => {
+    const views: unknown[] = [];
+    const engine = { setView: (v: unknown) => void views.push(v), blockAt: () => undefined, has: () => false } as unknown as WorldEngine;
+    const sync = { ensure: () => Promise.reject(new Error("offline")) } as unknown as WorldSync;
+    await goCoast(engine, sync, { landChunks: [[0, 0, 100]] } as unknown as WorldState, 1);
+    expect(views).toHaveLength(1);
   });
 });
 

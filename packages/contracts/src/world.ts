@@ -482,6 +482,8 @@ export interface WorldChanges {
    * build). Left out when there are none; the caller's own and the community build's blocks are never in it.
    */
   who?: Array<[number, string | null]>;
+  /** D151: the caller's own blocks among the builds (made in another tab or device, or put back, D226): prices depend on whose they are */
+  mine?: number[];
 }
 /**
  * Where people built last (`GET /world/last-build`), for the page's "Latest builds" button: a block that still stands among others placed by

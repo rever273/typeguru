@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { WorldHomePlaque } from '@typeguru/contracts';
 import { fetchHomePlaque } from '../api';
+import { currentLocale } from '../i18n';
 
 /**
  * TG_013 stage 7: what a home's plaque shows to anybody: a display name where the leaderboard would show one (otherwise a generic plaque),
@@ -39,17 +40,17 @@ export function WorldPlaquePanel({ homeKey, onGo, onCopy, onClose }: { homeKey: 
                     <p className="muted">{t('world.plaque.finished', { date: date(plaque.completedAt) })}</p>
                     {plaque.guests && (plaque.guests.today > 0 || plaque.guests.total > 0) && (
                         <p>
-                            <i className="pi pi-users" aria-hidden="true" /> {t('world.plaque.guests', { today: plaque.guests.today.toLocaleString(), total: plaque.guests.total.toLocaleString() })}
+                            <i className="pi pi-users" aria-hidden="true" /> {t('world.plaque.guests', { today: plaque.guests.today.toLocaleString(currentLocale()), total: plaque.guests.total.toLocaleString(currentLocale()) })}
                         </p>
                     )}
                     {plaque.letters > 0 && (
                         <p>
-                            <i className="pi pi-book" aria-hidden="true" /> {t('world.plaque.letters', { n: plaque.letters.toLocaleString() })}
+                            <i className="pi pi-book" aria-hidden="true" /> {t('world.plaque.letters', { n: plaque.letters.toLocaleString(currentLocale()) })}
                         </p>
                     )}
                     {plaque.stats && (
                         <ul className="world-try-lines">
-                            <li>{t('world.plaque.chars', { n: plaque.stats.chars.toLocaleString() })}</li>
+                            <li>{t('world.plaque.chars', { n: plaque.stats.chars.toLocaleString(currentLocale()) })}</li>
                             {plaque.stats.wpm !== null && <li>{t('world.plaque.wpm', { n: plaque.stats.wpm })}</li>}
                             {plaque.stats.accuracy !== null && <li>{t('world.plaque.accuracy', { n: plaque.stats.accuracy })}</li>}
                             {plaque.stats.level !== null && <li>{t('world.plaque.level', { n: plaque.stats.level })}</li>}

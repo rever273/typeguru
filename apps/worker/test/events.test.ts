@@ -132,6 +132,22 @@ describe("with a service", () => {
     expect(s.accepted().map((e) => [e.kind, e.owner, e.body])).toEqual([["forget", user, { guests: [guest] }]]);
   });
 
+  it("a guest's undelivered forget stays the guest's after a sign-in", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const s = service(() => 503);
+    const jar = new Jar();
+    await arrive(app, jar, s.vars);
+    const guest = await ownerOf(jar);
+    expect((await raw(app, "DELETE", "/api/v1/arrival", { jar, vars: s.vars })).status).toBe(200);
+    expect(await count("event_outbox", `owner_id = '${guest}' AND kind = 'forget'`)).toBe(1);
+    // tracked again, then signs in
+    await arrive(app, jar, s.vars);
+    await signInByEmail(app, clock, "again@example.test", jar, { vars: s.vars });
+    expect(await count("event_outbox", `owner_id = '${guest}' AND kind = 'forget'`)).toBe(1);
+    expect(await count("event_outbox", `owner_id <> '${guest}' AND kind = 'forget'`)).toBe(0);
+  });
+
   it("turning statistics off drops undelivered events, says so, and stops tracking", async () => {
     const clock = start();
     const app = makeApp(clock);

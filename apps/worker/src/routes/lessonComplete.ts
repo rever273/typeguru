@@ -37,8 +37,8 @@ async function replay(c: Context<AppEnv>, id: string, state: Record<string, unkn
 async function stateStatements(c: Context<AppEnv>, owner: string, lang: TypingLanguage, id: string, resolved: Resolved, done: Done, now: string): Promise<D1PreparedStatement[]> {
   const s = c.get("store");
   const report = await packReport(JSON.stringify(done.result));
-  // while the state is being rebuilt it is not written (the rebuild folds this lesson later, it ended after the cursor and the rebuild
-  // cannot finish while the lesson is active); only its report is kept, and a trigger refuses the batch if the rebuild finished first
+  // while the state is being rebuilt it is not written (the rebuild folds this lesson later: it ends after the cursor, so the rebuild cannot
+  // finish once it is stored); only its report is kept, and a trigger refuses the batch if the rebuild finished first
   if (resolved.rebuilding) return [rebuildingReportStatement(s, owner, lang, id, report)];
   const saved = [addDailyStatement(s, owner, lang, dailyDelta(done.record, done.localDay), null), saveStateStatement(s, owner, lang, resolved.state, report, now)];
   // an ACCOUNT's row of the Top boards follows its state in the same batch (the statement itself refuses a guest)
@@ -92,7 +92,8 @@ export function completeRoute(app: Hono<AppEnv>, deps: Deps): void {
     c.set("lessonSaveStage", "timezone");
     const timeZone = zone(req.timezone);
     const parts = { rings: true, pairs: true, report: true };
-    // a second attempt only when the first was refused because the rebuild of the state finished meanwhile (the lesson is still active)
+    // a second attempt only when the first was refused because a rebuild of the state finished meanwhile (the lesson is still active): one this
+    // request saw, or one that began and finished (a merge) between its read and its write
     for (let attempt = 0; ; attempt++) {
       c.set("lessonSaveStage", "lookup");
       // one round trip: the lesson (of this owner only), the settings, the owner's state and the latest completed lesson (consistency check)
@@ -148,7 +149,7 @@ export function completeRoute(app: Hono<AppEnv>, deps: Deps): void {
         c.set("lessonSaveStage", "write-readback");
         const [again, st] = await s.batch([lessonStatement(s, owner, id), stateStatement(s, owner, { pick: "lesson", id }, { rings: false, pairs: false, report: true })]);
         const status = again!.results[0]?.status;
-        if (status === "active" && attempt === 0 && resolved.rebuilding) continue;
+        if (status === "active" && attempt === 0 && (resolved.rebuilding || /owner_state:/.test(String(e)))) continue;
         c.set("lessonSaveStage", "write");
         if (status === "active") throw e;
         if (status !== "completed") throw new ApiError(409, "LESSON_NOT_ACTIVE", "The lesson is already finished");

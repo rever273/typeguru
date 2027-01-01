@@ -102,6 +102,10 @@
     max-height: 11.5rem;
     overflow-y: auto;
 }
+/* a table that clips its corners by scrolling of its own would hold the sticky head */
+.pairs-scroll .data-table {
+    overflow: clip;
+}
 .pairs-scroll thead th {
     position: sticky;
     top: 0;

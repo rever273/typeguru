@@ -199,7 +199,7 @@ function PausesFigure({ ui, text, letter }: { ui: Ui; text: string; letter: stri
         {Array.from({ length: total }, (_, i) => {
           const pause = pauses[i];
           return (
-            <span key={i} className={pause === undefined ? "" : pause > 2 * (pauses.toSorted((a, b) => a - b)[Math.floor(pauses.length / 2)] ?? pause) ? "slow" : "on"}>
+            <span key={i} className={pause === undefined ? "" : pause > 2 * ([...pauses].sort((a, b) => a - b)[Math.floor(pauses.length / 2)] ?? pause) ? "slow" : "on"}>
               <i style={{ height: `${pause === undefined ? 6 : Math.max(8, Math.min(100, (pause / PAUSE_TOP) * 100))}%` }} />
               <b>{key}</b>
             </span>

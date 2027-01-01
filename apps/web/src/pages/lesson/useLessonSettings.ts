@@ -4,12 +4,14 @@ import { DEFAULT_DAILY_GOAL_MINUTES, type TypingLanguage } from '@typeguru/contr
 import { useEffect, useRef, useState } from 'react';
 import * as api from '../../api';
 
-export function useLessonSettings(planLang: TypingLanguage | undefined, offline: boolean, test: boolean) {
+export function useLessonSettings(planLang: TypingLanguage | undefined, offline: boolean, test: boolean, ownerTag?: string) {
     const [dailySeconds, setDailySeconds] = useState<number | null>(null);
+    // what the last answer said, for the first paint: before this lesson's own request is answered
+    const [kept] = useState(() => api.knownSettings(ownerTag));
     // minutes from Settings; 0 = no daily goal, nothing is shown
-    const [dailyGoal, setDailyGoal] = useState(DEFAULT_DAILY_GOAL_MINUTES);
+    const [dailyGoal, setDailyGoal] = useState(kept?.typingDailyGoalMinutes ?? DEFAULT_DAILY_GOAL_MINUTES);
     // the accuracy limit from Settings, until a report says it
-    const [minAccuracy, setMinAccuracy] = useState(DEFAULT_MIN_ACCURACY);
+    const [minAccuracy, setMinAccuracy] = useState(kept?.typingKeysMinAccuracy != null ? kept.typingKeysMinAccuracy / 100 : DEFAULT_MIN_ACCURACY);
     useEffect(() => {
         let cancelled = false;
         // a test does not count for the daily goal and does not show it
@@ -28,7 +30,7 @@ export function useLessonSettings(planLang: TypingLanguage | undefined, offline:
             cancelled = true;
         };
     }, [offline, test, planLang]);
-    const soundsRef = useRef(true);
+    const soundsRef = useRef(kept?.typingSoundsEnabled ?? true);
     useEffect(() => {
         if (offline) return;
         void api

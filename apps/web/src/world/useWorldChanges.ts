@@ -81,6 +81,8 @@ export function useWorldChanges(deps: WorldChangesDeps) {
     const { placeTag, preview } = useChangePreview({ engineRef, live, cursor, albumHaveRef, quotes, setHoverLine, setPriceTag, fmt });
     const { undo, setUndo, steps, unanswered, showUndo, refreshUndo, bringBack, sendGap, enqueue } = useChangeHistory(syncRef);
     const pendingSeq = useRef(0);
+    /** the preview after the map changed: what is under the pointer now, though it did not move (a finger leaves no pointer; nothing while the view is dragged) */
+    const lookAgain = () => onHover.current(lastHover.current && (engineRef.current?.pointed() ?? lastHover.current));
 
     const act = async (target: Target) => {
         if (previewDaily || PreviewHome) return;
@@ -243,7 +245,7 @@ export function useWorldChanges(deps: WorldChangesDeps) {
         const freeUntil = target.kind === 'destroy' && !admin && price === 0 ? (ownBuilt.current.get(target.block.id) ?? now - WORLD.freeRemovalMs) + WORLD.freeRemovalMs + WORLD.freeRemovalGraceMs - 5000 : Infinity;
         const step = steps.add(target.kind, shown ?? (target as { block: Block }).block, Math.min(now + REMOVAL_WAIT_MS, freeUntil));
         showUndo();
-        onHover.current(lastHover.current);
+        lookAgain();
         // once per change, whichever way its answer went (the balance shown follows the newest server wallet)
         let settled = false;
         // the temporary id (the shown block may take its real id in place, see confirmPending)
@@ -255,7 +257,7 @@ export function useWorldChanges(deps: WorldChangesDeps) {
             owed.current -= debit;
             if (debit) showBalance();
         };
-        const requestOf = (quotedPrice = price) => changeRequest(target, { requestId: id, type: tid, rot, price, admin }, quotedPrice);
+        const requestOf = (quotedPrice = price) => changeRequest(target, { requestId: id, type: tid, rot, admin }, quotedPrice);
         const send = (quotedPrice = price): Promise<WorldActionResult> => {
             const request = requestOf(quotedPrice);
             return request.kind === 'build' ? worldBuild(request.body) : worldDestroy(request.body);
@@ -271,7 +273,7 @@ export function useWorldChanges(deps: WorldChangesDeps) {
             }
             // D191: the letters taken off here at once are read again
             if (tid && blockType(tid)?.letters) refreshOwnLetters.current();
-            onHover.current(lastHover.current);
+            lookAgain();
         };
         unanswered.current.set(step, requestOf());
         step.done = enqueue(async () => {
@@ -293,7 +295,7 @@ export function useWorldChanges(deps: WorldChangesDeps) {
                         : undefined;
                     // A fresh quote may be cheaper when an owned block arrived through the poll.
                     // A higher price needs a new click with that price visible.
-                    if (target.kind === 'destroy' && !admin && typeof revised === 'number' && Number.isSafeInteger(revised) && revised > 0 && revised < price) {
+                    if (!admin && typeof revised === 'number' && Number.isSafeInteger(revised) && revised > 0 && revised < price) {
                         attemptedPrice = revised;
                         return sendWithRetry(revised);
                     }
@@ -311,7 +313,7 @@ export function useWorldChanges(deps: WorldChangesDeps) {
                 setEditedWorld(true);
                 if (target.kind === 'build') placed({ target, tid: tid!, res, sync, step, startedTask, admin });
                 else removed(target.block, res, balanceBefore, sync);
-                onHover.current(lastHover.current);
+                lookAgain();
                 return true;
             } catch (e) {
                 settle();
@@ -329,7 +331,7 @@ export function useWorldChanges(deps: WorldChangesDeps) {
                     const support = supportOf(tid, target.x, target.y, target.z, rot);
                     if (support) takenUp.current.add(support.id);
                 }
-                onHover.current(lastHover.current);
+                lookAgain();
                 const progress = code === 'BLOCK_LOCKED' && e instanceof ApiRequestError ? (e.details as { progress?: UnlockProgress } | null)?.progress : undefined;
                 if (progress) setState((s) => (s ? { ...s, progress } : s));
                 show(refusedNotice(code, e, { target, price: attemptedPrice, signedIn: !!live.current.state?.signedIn, lock: () => lockOf(tid, { progress: progress ?? NO_PROGRESS }), fmt, t }));
@@ -380,7 +382,7 @@ export function useWorldChanges(deps: WorldChangesDeps) {
             if (syncRef.current !== sync) return;
             sync.hide(entry.block.id);
             if (soundRef.current) playBlockSound('remove');
-            onHover.current(lastHover.current);
+            lookAgain();
         };
         if (answered) takeOff();
         else void entry.done.then((ok) => (ok ? takeOff() : unanswered.current.delete(undoRequestId)));
@@ -413,7 +415,7 @@ export function useWorldChanges(deps: WorldChangesDeps) {
             } finally {
                 unanswered.current.delete(undoRequestId);
             }
-            onHover.current(lastHover.current);
+            lookAgain();
         });
     };
 

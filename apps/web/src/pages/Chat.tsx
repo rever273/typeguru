@@ -29,10 +29,10 @@ const NO_MESSAGES_NAME = "(no messages left)";
 export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { t } = useTranslation();
   const [unit] = useSpeedUnit();
-  const { messages, photos, setPhotos, reports, setReports, sanctions, setSanctions, status, soundEnabled, changeSound, you, sanction, notice, setNotice, more, reported, send, older, reconnect } = useChatRoom();
+  const [text, setText] = useState("");
+  const { messages, photos, setPhotos, reports, setReports, sanctions, setSanctions, status, soundEnabled, changeSound, you, sanction, notice, setNotice, more, reported, send, older, reconnect } = useChatRoom(setText);
   // the reader too: somebody may speak to a person who has not written here yet
   const mentionsIn = useMemo(() => mentionFinder(you?.seed ? [...messages, { name: you.name, seed: you.seed }] : messages), [messages, you]);
-  const [text, setText] = useState("");
   // re-evaluates "is the mute over" when its time comes (the server refuses a send in force anyway)
   const [clock, setClock] = useState(() => Date.now());
   const meter = useRef(emptyMeter());
@@ -52,7 +52,8 @@ export function Chat({ onNavigate }: { onNavigate: (path: string) => void }) {
     const value = text.trim();
     if (!value) return;
     const wpm = meterWpm(meter.current, value);
-    send({ t: "send", text: value, ...(wpm === undefined ? {} : { wpm }) });
+    // not connected: the text stays in the field
+    if (!send({ t: "send", text: value, ...(wpm === undefined ? {} : { wpm }) })) return;
     meter.current = emptyMeter();
     setText("");
     setNotice(null);

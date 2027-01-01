@@ -273,7 +273,7 @@
 }
 .world-projects strong {
     margin-right: 0.35rem;
-    color: var(--text-muted);
+    color: var(--muted);
 }
 .world-projects .btn {
     padding: 0.3rem 0.5rem;

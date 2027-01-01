@@ -219,6 +219,14 @@ describe("2026-12-21 round 2: clicks on the sights of sky and sea", () => {
     expect(ufo.poke(down(at.x, at.y, at.z), Infinity)).toBe(false);
     for (let i = 0; i < 20; i++) ufo.update(0.1, i * 0.1, () => null, () => 1);
     expect(ufo["zip"]).toBe(0);
+    // D27f: its spin has its own phase: a click long after the page opened does not whirl it
+    ufo.poke(down(at.x, at.y, at.z), Infinity);
+    let turn = ufo["craft"].rotation.y;
+    for (let i = 1; i <= 10; i++) {
+      ufo.update(0.016, 900 + i * 0.016, () => null, () => 1);
+      expect(Math.abs(ufo["craft"].rotation.y - turn)).toBeLessThan(0.2);
+      turn = ufo["craft"].rotation.y;
+    }
     const ship = new SailingShip();
     expect(ship.poke(down(0, 0, 0), Infinity)).toBe(false);
     ship["wait"] = 0;
@@ -499,5 +507,17 @@ describe("2026-12-22 pavement at 45 degrees", () => {
       }
     }
     expect(far).toBe(FLAT_REACH);
+  });
+});
+
+describe("D27g: a road laid corner to corner that ends at a wide one", () => {
+  it("leads onto it without sliding sideways across its width", () => {
+    const diagonal = Array.from({ length: 6 }, (_, i) => [i, i, "asphalt"] as [number, number, string]);
+    const across = Array.from({ length: 7 }, (_, i) => [6, i + 2, "asphalt"] as [number, number, string]);
+    const w = world([...diagonal, ...across]);
+    const at = w.at as never;
+    const next = nextLane(laneAt(w.tile(5, 5) as never, Math.SQRT1_2, Math.SQRT1_2, at), at)!;
+    expect(next.tile).toBe(w.tile(6, 5));
+    expect(Math.hypot(next.x - next.tile.x, next.z - next.tile.z)).toBeLessThan(0.5);
   });
 });

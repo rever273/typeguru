@@ -133,7 +133,7 @@ export function KeysGame({
     });
     // the speed unit of the bar, the same choice as in the report
     const [unit] = useSpeedUnit();
-    const { dailySeconds, dailyGoal, minAccuracy, soundsRef } = useLessonSettings(plan.lang, offline, test);
+    const { dailySeconds, dailyGoal, minAccuracy, soundsRef } = useLessonSettings(plan.lang, offline, test, plan.ownerTag);
     const lang: TypingLanguage = plan.lang ?? 'en';
     const [keyboardView, setKeyboardView] = useState(() => readKeyboardView(lang));
     const [peek, pickLetter] = useKeyPeek();
@@ -243,7 +243,7 @@ export function KeysGame({
     const phone = useMedia(PHONE_QUERY);
     const realKeys = useRealKeys();
     const { gameRef, focusShift, dragFocus, resetShift } = useFocusMode(focusMode, setFocusMode);
-    useEffect(keepCursorVisible, [engine.current.pos]);
+    useEffect(keepCursorVisible, [engine.current.pos, focusMode]);
 
     const currentIndex = tokenAt[Math.min(engine.current.pos, text.length - 1)] ?? 0;
 

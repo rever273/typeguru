@@ -11,6 +11,9 @@ import { loadData, repoRoot, seeded } from "./helpers.js";
 /** the only letters of the opening orders without made-up words: Spanish has k and w in a few loan words, French w in some and à in déjà, voilà */
 const LOAN_LETTERS: Record<TypingLanguage, string> = { en: "", ru: "", es: "kw", de: "", fr: "àw", pt: "kwy" };
 
+/** words of the list of name boards that are rude in German or Portuguese only; as made-up words of another language they say nothing */
+const FOREIGN_ONLY: Partial<Record<TypingLanguage, readonly string[]>> = { en: ["hure"], es: ["viado"] };
+
 /** what real words do, counted straight from the list and not from the pieces */
 function attested(lang: TypingLanguage) {
   const forms = [...new Set(loadData(lang).words.map((word) => baseLetters(lang, word)))];
@@ -55,7 +58,7 @@ describe.each([...TYPING_LANGUAGES])("made-up words: %s", (lang) => {
             : (known.ends.get(word.slice(-3)) ?? 0) < known.piece ? "end"
             : doubledAt(word).some((at) => (known.doubles.get(at) ?? 0) < known.piece) ? "doubling"
             : known.real.has(word) ? "real"
-            : isRudeWord(word) || hasBadWords(word) ? "rude"
+            : isRudeWord(word) || (hasBadWords(word) && !FOREIGN_ONLY[lang]?.includes(word)) ? "rude"
             : "";
           if (wrong) expect.fail(`${count} letters, focus ${focused}: "${word}" (${wrong})`);
         }
@@ -165,5 +168,14 @@ describe("weak pairs", () => {
     expect(text()).not.toBe(usual);
     state.pairs = {};
     expect(text()).toBe(usual);
+  });
+});
+
+describe("made-up words and accents", () => {
+  it("refuses a real or rude word also when it is spelled without or with accents", () => {
+    // metre, konig, comeca: real words without their accents
+    for (const [lang, word] of [["fr", "metre"], ["de", "konig"], ["pt", "comeca"]] as const) expect(loadData(lang).pseudo.refusal(word), word).toBe("real");
+    // a rude root under an accent
+    for (const word of ["p\u00e9dez", "n\u00e9grez"]) expect(loadData("fr").pseudo.refusal(word), word).not.toBe("");
   });
 });

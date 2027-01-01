@@ -360,6 +360,33 @@
         padding-right: 0.25rem;
     }
 }
+/* until about 860px the menu has no room beside the level and the login button: both keep to their icons */
+@media (max-width: 860px) {
+    .topbar .xp-track {
+        width: auto;
+        padding: 0.2rem;
+        border-radius: 50%;
+    }
+    .topbar .hdr-xp-loading {
+        width: 2.4rem;
+        min-height: 2.4rem;
+    }
+    .topbar .xp-body {
+        display: none;
+    }
+    .topbar .hdr-login span {
+        display: none;
+    }
+    .topbar .hdr-account-loading > .practice-ring {
+        display: inline-block;
+    }
+}
+/* a phone turned sideways: too little height for a header that stays */
+@media (max-height: 500px) and (pointer: coarse) {
+    .topbar {
+        position: static;
+    }
+}
 /* phones: icons only, a small level badge; the menu takes its own line on very narrow screens and the header scrolls away */
 @media (max-width: 640px) {
     :root {
@@ -387,26 +414,22 @@
     .topbar .tab .pi {
         font-size: 1.1rem;
     }
-    .topbar .xp-track {
-        width: auto;
-        padding: 0.2rem;
-        border-radius: 50%;
-    }
-    .topbar .hdr-xp-loading {
-        width: 2.4rem;
-        min-height: 2.4rem;
-    }
-    .topbar .xp-body {
-        display: none;
-    }
-    .topbar .hdr-login span {
-        display: none;
-    }
-    .topbar .hdr-account-loading > .practice-ring {
-        display: inline-block;
-    }
     .topbar-side {
         margin-left: auto;
+    }
+    /* the level's popover spans the header, so the window never cuts it (the badge stands anywhere in its row); while the badge shows a
+       gain, it stays the anchor of the flying figures */
+    .topbar-inner {
+        position: relative;
+    }
+    .topbar .xp-track:not(:has(.xp-gain, .xp-fireworks)) {
+        position: static;
+    }
+    .topbar .xp-track:not(:has(.xp-gain, .xp-fireworks)) .xp-tip {
+        top: 3.2rem;
+        left: 0;
+        right: 0;
+        width: auto;
     }
 }
 @media (max-width: 520px) {

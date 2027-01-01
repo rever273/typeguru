@@ -37,6 +37,8 @@ export class Kraken {
   private visit: { t: number; up: boolean[]; growls: number; foam: number } | null = null;
   /** seconds left of the answer to a click: it growls, rears up and beats the water */
   private roar = 0;
+  /** where the arms are in their wave */
+  private wave = 0;
   /** the first one after ten to twenty minutes, then less often than any other sight */
   private wait = 600 + Math.random() * 600;
 
@@ -164,6 +166,7 @@ export class Kraken {
     for (const lid of this.lids) lid.visible = time % 4.3 < 0.14 && !rear;
     this.eye.color.setHex(rear > 0.15 ? 0xff5a2a : 0xffd23a);
 
+    this.wave += dt * (1.3 + rear * 4);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
@@ -182,7 +185,7 @@ export class Kraken {
       for (let n = 0; n < LINKS; n++) {
         const u = n / (LINKS - 1);
         // the lean from upright: out of the water a little outwards, then the curl; a wave runs from the root to the tip
-        const lean = 0.3 + a.curl * u ** 1.7 * (1 - rear * 0.55) + Math.sin(time * (1.3 + rear * 4) + a.phase - u * 3) * (0.1 + 0.3 * u);
+        const lean = 0.3 + a.curl * u ** 1.7 * (1 - rear * 0.55) + Math.sin(this.wave + a.phase - u * 3) * (0.1 + 0.3 * u);
         const sway = Math.sin(time * 0.9 + a.phase * 2 - u * 2.4) * 0.35 * u;
         dir.copy(up).multiplyScalar(Math.cos(lean)).addScaledVector(out, Math.sin(lean)).addScaledVector(side, sway).normalize();
         const long = LINK * a.length * (1 - u * 0.25);

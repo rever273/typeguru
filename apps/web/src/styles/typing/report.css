@@ -418,11 +418,14 @@ body:has(.keys-report-backdrop) .toasts {
 .keys-row-click:hover td {
     background: color-mix(in srgb, var(--surface-2) 70%, transparent);
 }
-.keys-next-table td.keys-error-lesson {
+/* the second selector of each: over the stripes of the table */
+.keys-next-table td.keys-error-lesson,
+.data-table tbody tr:not(:hover) td.keys-error-lesson {
     background: color-mix(in srgb, var(--warn-bg) 45%, var(--surface));
     color: var(--warn-fg);
 }
-.keys-next-table td.keys-error-history {
+.keys-next-table td.keys-error-history,
+.data-table tbody tr:not(:hover) td.keys-error-history {
     background: color-mix(in srgb, var(--err-bg) 65%, var(--surface));
     color: var(--err-fg);
     font-weight: 600;

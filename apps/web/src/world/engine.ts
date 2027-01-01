@@ -170,6 +170,11 @@ export class WorldEngine {
     this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
     this.renderer.domElement.className = "world-canvas";
     host.appendChild(this.renderer.domElement);
+    // a context that was lost and came back has no shadow map left and nothing on the screen
+    this.renderer.domElement.addEventListener("webglcontextrestored", () => {
+      this.sunlight.stale = true;
+      this.requestRender();
+    });
 
     this.scene.background = new THREE.Color(this.light.background);
     // a haze towards the horizon: the far sea melts into the sky (costs nothing per pixel worth noting)
@@ -419,7 +424,7 @@ export class WorldEngine {
   // ---------- reactions to clicks ----------
 
   interact(b: { x: number; y: number; z: number; rot: number; type: string }): boolean {
-    return this.effects.play(b);
+    return this.effects.play({ ...b, drop: this.map.drop(b) });
   }
   playBuildCelebration(event: WorldBuildCelebration): void {
     this.effects.playBuild(event, this.viewer.camera);
@@ -428,7 +433,7 @@ export class WorldEngine {
     this.effects.playDaily(block ?? this.viewer.controls.target);
   }
   playWord(cells: readonly { x: number; y: number; z: number; rot: number; type: string }[]): void {
-    this.effects.playWord(cells);
+    this.effects.playWord(cells.map((c) => ({ ...c, drop: this.map.drop(c) })));
   }
   letterCellsInView(): (LetterCell & { rot: number; type: string })[] {
     return this.places.letterCellsInView();
@@ -662,9 +667,12 @@ export class WorldEngine {
   }
   private clickAt(x: number, y: number, touch: boolean): void {
     const hit = this.pick(x, y);
+    const ray = this.viewer.raycaster.ray;
+    // how far the ray goes before the block the click hits: nothing behind it answers
+    const limit = hit?.kind === "block" ? ray.origin.distanceTo(new THREE.Vector3(hit.block.x, hit.block.y + 0.5, hit.block.z)) + 0.25 : Infinity;
     // TG_014: one's own letter in front of whatever else the click hits is picked up
     if (this.events.onLetter && this.ownDrops.size) {
-      const letter = this.living.drops.pick(this.viewer.raycaster.ray);
+      const letter = this.living.drops.pick(ray, limit);
       if (letter !== null) {
         this.events.onLetter(letter);
         return;
@@ -676,8 +684,6 @@ export class WorldEngine {
       return;
     }
     if (this.events.canGreet?.() && this.ambientOn) {
-      const ray = this.viewer.raycaster.ray;
-      const limit = hit?.kind === "block" ? ray.origin.distanceTo(new THREE.Vector3(hit.block.x, hit.block.y + 0.5, hit.block.z)) + 0.25 : Infinity;
       if (this.living.walkers.greet(ray, limit, this.events.onGreet)) return;
       if (this.living.life.honk(ray, limit)) {
         this.events.onHonk?.();

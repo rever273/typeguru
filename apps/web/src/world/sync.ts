@@ -278,8 +278,11 @@ export class WorldSync {
     this.since = Math.min(revision, ...this.chunks.values());
   }
 
-  /** loads the chunks of `keys` that are not known yet (nearest first, as given); forgets the farthest when too many are known */
-  async ensure(view: ReadonlyArray<readonly [number, number]>, centre: readonly [number, number] = view[0] ?? [0, 0]): Promise<void> {
+  /**
+   * loads the chunks of `keys` that are not known yet (nearest first, as given); forgets the farthest when too many are known.
+   * False: some of them are still not here (one that failed a moment ago is left alone, and is not counted as loaded).
+   */
+  async ensure(view: ReadonlyArray<readonly [number, number]>, centre: readonly [number, number] = view[0] ?? [0, 0]): Promise<boolean> {
     // ground drawn from this browser's copy is settled with the first view, wherever the person has moved meanwhile
     const asked = new Set(view.map(([cx, cz]) => chunkKey(cx, cz)));
     const keys = this.warmed.size ? [...view, ...[...this.warmed.keys()].filter((k) => !asked.has(k)).map((k) => k.split(":").map(Number) as [number, number])] : view;
@@ -300,7 +303,9 @@ export class WorldSync {
       waiting.add(pending);
     }
     await Promise.all(waiting);
+    const whole = keys.every(([cx, cz]) => this.isLoaded(cx, cz));
     if (call === this.ensures) this.trim(centre, keys);
+    return whole;
   }
 
   private async loadMissing(missing: ReadonlyArray<readonly [number, number]>): Promise<void> {
@@ -455,7 +460,9 @@ export class WorldSync {
       // a snapshot that landed meanwhile (a slow tile) lowered the cursor below what this poll asked from: its chunk still needs the actions
       // between, so the cursor stays down and the next poll fetches them
       const lowered = this.since < asked;
-      for (const ch of res.changes) this.applyChange(ch);
+      // nor does it take this answer: its actions would mark the chunk complete up to them, and those between would be skipped for good. The
+      // next poll brings all of them (after a reload below every chunk is newer than they are)
+      if (!lowered) for (const ch of res.changes) this.applyChange(ch);
       if (res.changes.length) this.lastChange = Date.now();
       if (res.more) {
         await this.reloadAll();

@@ -43,6 +43,7 @@ import { PreviewHome, type HoverLine, type Target, type Opening, RECENT_KEY, DES
 import { centreOfPlot, goHome, nextBuild } from './worldCamera';
 import { toolPress } from './worldKeys';
 import { useHotkeys } from '../hotkeys';
+import { reloadForNewVersion } from '../lazyPage';
 import { WorldBar } from './WorldBar';
 import { WorldPalette } from './page/WorldPalette';
 import { WorldBlockGrid } from './page/WorldBlockGrid';
@@ -82,14 +83,15 @@ import { useKeptTry, useTryOnMap } from './page/useTryOnMap';
 import { useGuideProjects } from './page/useGuideProjects';
 import { useGuideReading } from './page/useGuideReading';
 import { useSavedGoal } from './page/useSavedGoal';
-import { useWorldPractice } from './page/useWorldPractice';
+import { openPracticeWindow, useWorldPractice } from './page/useWorldPractice';
 import { useHomeSettings, useOwnHome } from './page/useOwnHome';
 import { usePlanting, usePlantsOnMap } from './page/usePlanting';
 import { usePalette } from './page/usePalette';
 import { useAlbumHint } from './page/useAlbumHint';
 import '../styles/08-world.css';
 
-const WorldPractice = lazy(() => import('./WorldPractice').then((m) => ({ default: m.WorldPractice })));
+const practiceWindow = () => import('./WorldPractice');
+const WorldPractice = lazy(() => practiceWindow().then((m) => ({ default: m.WorldPractice })));
 
 /**
  * TypeWorld (D126): the shared building world. Points come from ordinary lessons; here they buy single blocks. This page is loaded only
@@ -130,7 +132,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const practiceButton = useRef<HTMLButtonElement>(null);
     const practise = () => {
         show(null);
-        setPractising(true);
+        openPracticeWindow(practiceWindow, reloadForNewVersion, () => !engineRef.current, () => setPractising(true), () => show({ key: 'world.errors.NETWORK', tone: 'bad' }));
     };
     // D151: admin mode (administrators only): no points, land anywhere, blocks signed "admin"
     const [adminMode, setAdminModeState] = useState(() => store.get<boolean>(ADMIN_KEY, true));
@@ -164,7 +166,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const { tryTarget, tryPlan, tryingRef } = trial;
     // TG_013 stage 4: the account's own home (from the server)
     const [home, setHome] = useState<WorldHomeState | null>(null);
-    const guides = useGuideProjects(state, home);
+    const guides = useGuideProjects(state, home, viewer);
     const { projects, saveProjects, unfinishedHome, full, homeGuide, setHomeGuide, ordinaryGuide, guidedHome, guidePlan, guideSettings, setGuideSettings } = guides;
     useSavedGoal({ projectGoal, loading, home, setDraftState: trial.setDraftState, setIdeasTab, setIdeasOpen });
     const { homeKey, homeKeyRef, hasHome, cancelling, cancelChoice } = useOwnHome(engineRef, home, setHome, show);
@@ -281,7 +283,7 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
     const { guideActive, guideSeen, guideNext } = guide;
     // the planting step is open while the structure stands (the guide's last step): the map shows the valid cells and the chosen tree
     const plantOpen = guideActive && !ordinaryGuide && guideSeen?.next.kind === 'tree' && !!guidedHome;
-    const { tapAt, treeTip } = useWorldPointer({
+    const { tapAt, tapped, treeTip } = useWorldPointer({
         engineRef, host, stage, state, live, soundRef, listeners: world, lastHover, cursor, tagEl, tip, home, plots, planting, plantOpen, tryingRef, tryOut, changes,
         adminOpen, pending, setPending, setAdminPlace, setPlaqueKey, setSignId, setHoverLine, show,
     });
@@ -307,7 +309,13 @@ export function WorldPage({ onNavigate }: { onNavigate: (path: string) => void }
 
     // the preview follows a change of tool, block or rotation
     useEffect(() => {
-        if (pending) preview(pending);
+        if (pending) {
+            // a finger chooses the cell first: the block and the turn taken after the tap are the ones this cell gets
+            const again = pending.kind === 'build' && mode === 'build' && typeId ? targetOf(tapped.current) : null;
+            const now = again && !sameValue(again, pending) ? again : pending;
+            if (now !== pending) setPending(now);
+            preview(now);
+        }
         // a block taken in hand after a tap draws no preview at the tapped cell
         else onHover.current(touch && typeId ? null : lastHover.current);
         // eslint-disable-next-line react-hooks/exhaustive-deps

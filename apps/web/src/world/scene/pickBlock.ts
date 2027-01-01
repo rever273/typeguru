@@ -64,9 +64,10 @@ export function pickBlock(ray: THREE.Ray, map: BlockMap, cutY: number | null): H
       const h = map.drop(b) ? 1 + map.drop(b) : (PICK_HEIGHT[blockType(b.type)?.shape ?? "cube"] ?? 1);
       if (h >= 1) return { kind: "block", block: b, normal };
       const yIn = o.y + d.y * tIn - j;
-      if (Math.min(yIn, o.y + d.y * next - j) <= h) return { kind: "block", block: b, normal: yIn > h ? [0, 1, 0] : normal };
+      // what rests on a floor tile is drawn in the tile's cell: it takes all of it above the tile, as a piece on the ground takes its own
       const resting = cutY !== null && j + 1 > cutY ? undefined : map.cells.get(cellKey(i, j + 1, k));
-      if (resting && map.drop(resting)) return { kind: "block", block: resting, normal };
+      if (yIn > h && resting && map.drop(resting)) return { kind: "block", block: resting, normal };
+      if (Math.min(yIn, o.y + d.y * next - j) <= h) return { kind: "block", block: b, normal: yIn > h ? [0, 1, 0] : normal };
     } else {
       // D154: wall decor is hit only near its wall, so a ray past it reaches the other wall of an inner corner
       for (const p of above ? [] : map.decor.get(cellKey(i, j, k)) ?? []) {

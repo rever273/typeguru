@@ -93,7 +93,7 @@ async function priceAround(s: Store, owner: string, body: WorldBuildRequest, typ
     (a === body.x && cz === body.z
       ? around!.results.find((r) => n(r.y) === b)?.type
       : sides!.results.find((r) => n(r.x) === a && n(r.y) === b && n(r.z) === cz)?.type) as string | undefined;
-  const flat = flatError({ typeAt }, body.type, body.x, body.y, body.z);
+  const flat = flatError({ typeAt }, body.type, body.x, body.y, body.z, true);
   if (flat) throw mapRuleError(flat);
   // the wall rule is checked here, like the thin-block rules; the trigger keeps the rest
   const behind = wall?.results[0]?.type;

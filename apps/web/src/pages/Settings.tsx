@@ -13,9 +13,19 @@ import { useSavedSettings } from './settings/useSavedSettings';
 export function Settings({ onNavigate }: { onNavigate: (path: string) => void }) {
     const { t } = useTranslation();
     const [theme, setTheme] = useTheme();
-    const { draft, setDraft, alphabet, progress, msg, setMsg } = useSavedSettings();
+    const { draft, setDraft, alphabet, progress, msg, setMsg, retry } = useSavedSettings();
 
-    if (!draft) return <section className="card">{msg?.text() ?? t('settings.loading')}</section>;
+    if (!draft)
+        return (
+            <section className="card">
+                {msg?.text() ?? t('settings.loading')}{' '}
+                {msg && (
+                    <button type="button" className="btn" onClick={retry}>
+                        {t('common.tryAgain')}
+                    </button>
+                )}
+            </section>
+        );
     const set = (change: Partial<Draft>) => setDraft((d) => d && { ...d, ...change });
     const complete = alphabet[draft.typingLanguage] ?? false;
 

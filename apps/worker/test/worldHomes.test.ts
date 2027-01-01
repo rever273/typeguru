@@ -79,6 +79,16 @@ describe("TG_013 stage 4: protected home plots", () => {
     expect((await cancel(a, second.body.key)).body.status).toBe("building");
   });
 
+  it("cancelling is under the world's request limit like every change (429)", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "a@example.test", 500);
+    const cancel = () => raw(app, "POST", "/api/v1/world/home/cancel", { jar: a.jar, body: { key: "0".repeat(24) } });
+    expect((await cancel()).status).toBe(200);
+    await db.prepare("UPDATE rate_limits SET count = 600").run();
+    expect((await cancel()).status).toBe(429);
+  });
+
   it("a start is only a choice: it protects nothing and costs nothing; protection starts with the first paid build in the footprint", async () => {
     const clock = start();
     const app = makeApp(clock);
@@ -252,6 +262,12 @@ describe("TG_013 stage 4: protected home plots", () => {
     expect(bad.status).toBe(409);
     expect(bad.body.error).toMatchObject({ code: "PLOT_CONFLICT", details: { kind: "structure", x: 20, z: 20 } });
     // a foreign BARE ground block of a bridge-like sea-level piece is a structure, plain grass is not (everything started on grass above)
+    for (const type of ["bridge_wood", "rowboat"]) {
+      const under = firstCell(recipe(), 30, 30);
+      await db.prepare("UPDATE world_blocks SET type = ?1, creator_id = ?2 WHERE x = ?3 AND y = 0 AND z = ?4").bind(type, b.id, under.x, under.z).run();
+      const afloat = await startHome(app, clock, a, recipe(), 30, 30);
+      expect(afloat.body.error, type).toMatchObject({ code: "PLOT_CONFLICT", details: { kind: "structure", type } });
+    }
     // monument land
     await db.prepare("INSERT INTO community_reserved(x, z, slug) VALUES (45, 45, 'babel')").run();
     expect((await startHome(app, clock, a, recipe(), 43, 43)).body.error.details.kind).toBe("monument");

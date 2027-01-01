@@ -77,8 +77,11 @@ export function WorldPractice({ button, balance, fmt, onClose, onLook, onNavigat
         return () => window.clearTimeout(timer);
     }, [earned]);
     const toggle = usePlaceOf(button);
+    const closed = useRef(false);
     /** `after` a finished lesson its words stay until the next ones come, so the window does not jump */
     const start = useCallback((after = false) => {
+        // a result answered after the window is closed asks for nothing: the request would interrupt a lesson started since
+        if (closed.current) return;
         const ticket = ++asked.current;
         if (!after) setStep({ kind: 'loading' });
         requestLesson(() => followInterfaceLanguage(i18n.language)).then(
@@ -87,10 +90,14 @@ export function WorldPractice({ button, balance, fmt, onClose, onLook, onNavigat
         );
     }, []);
     useEffect(() => {
+        closed.current = false;
         start();
         // the button that opened the window must not take the space bar
         box.current?.focus({ preventScroll: true });
-        return () => { asked.current++; };
+        return () => {
+            asked.current++;
+            closed.current = true;
+        };
     }, [start]);
 
     const lesson = step.kind === 'lesson';

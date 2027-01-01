@@ -1,6 +1,6 @@
 import { rememberKeys } from "./offline/lastKeys";
 import type { ChatSurveyQuestion, ChatSurveySummary } from "@typeguru/contracts";
-import { sendFirstArrival } from "./arrival";
+import { arrivalSettled, sendFirstArrival } from "./arrival";
 import type { RecommendationAction, SocialProvider } from "@typeguru/contracts";
 import type { BuildersResponse, CommunityLand, CommunityStatus, GameBannerSwitch, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldHomePlots, WorldHomePlant, WorldHomePlaque, WorldTower, WorldRecap, WorldLastBuild, WorldHomeSettings, WorldHomeStart, WorldHomeState, WorldChunks, WorldDestroyRequest, WorldTile, WorldTileIndex, WorldState, WorldUndoRequest, WorldLeaveRequest, WorldAdminRemover, WorldAdminUser, WorldLost, WorldPlaceRestoreRequest, WorldRestoreResult, WorldClearBlocksResult, CommunityIdeaState, WorldPerfReport, WorldPerfReportRow, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, PracticeBoard, Standing, TestBoard, TopProfile, TypingLanguage, TypingTestResult, TypingTestCompleteRequest, TypingTestStartResponse } from "@typeguru/contracts";
 
@@ -20,13 +20,15 @@ export class ApiRequestError extends Error {
 }
 
 const REQUEST_TIMEOUT_MS = 20_000;
+/** the body of an answer has its own, longer limit: a large one on a slow network still arrives */
+const BODY_TIMEOUT_MS = 60_000;
 
 /** keepalive: the request outlives a closing page (small bodies only) */
 async function send<T>(method: string, path: string, body?: unknown, extraHeaders: Record<string, string> = {}, keepalive = false): Promise<T> {
   let res: Response;
   // a call that never answers is a failure like any other (status 0): the unsaved-results queue retries it
   const timeout = new AbortController();
-  const timer = setTimeout(() => timeout.abort(), REQUEST_TIMEOUT_MS);
+  let timer = setTimeout(() => timeout.abort(), REQUEST_TIMEOUT_MS);
   try {
     res = await fetch(path, { method, keepalive, signal: timeout.signal, headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...extraHeaders }, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
@@ -35,8 +37,20 @@ async function send<T>(method: string, path: string, body?: unknown, extraHeader
     clearTimeout(timer);
   }
   // our routes answer { error: { code, message } }; the sign-in library answers { code, message }
-  const json = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string; details?: unknown }; code?: string; message?: string } | null;
+  type Refusal = { error?: { code?: string; message?: string; details?: unknown }; code?: string; message?: string } | null;
+  let json: Refusal = null;
+  let unreadable = false;
+  timer = setTimeout(() => timeout.abort(), BODY_TIMEOUT_MS);
+  try {
+    json = (await res.json()) as Refusal;
+  } catch {
+    unreadable = true;
+  } finally {
+    clearTimeout(timer);
+  }
   if (!res.ok) throw new ApiRequestError(json?.error?.code ?? json?.code ?? `HTTP_${res.status}`, json?.error?.message ?? json?.message ?? `The server answered ${res.status}.`, res.status, json?.error?.details ?? null);
+  // a cut or unfinished body of a good answer is a lost connection, not an empty result: what was sent is tried again
+  if (unreadable) throw new ApiRequestError("NETWORK", "Could not reach the server. Check your connection and try again.", 0);
   return json as T;
 }
 
@@ -50,7 +64,9 @@ export const chatSurveySummary = () => send<ChatSurveySummary>("GET", `${CHAT_SU
 
 export const browserTimeZone = (): string => {
   try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    new Intl.DateTimeFormat("en", { timeZone }); // throws for a name the engine itself refuses (an unknown system zone gives "Etc/Unknown")
+    return timeZone;
   } catch {
     return "UTC";
   }
@@ -62,6 +78,10 @@ export const onMe = (listener: (me: Me) => void): void => {
   meListener = listener;
 };
 let askingMe: Promise<Me> | null = null;
+/** how many times somebody else has come: an answer asked for before that tells about the person who left */
+let identity = 0;
+/** compared before and after a wait: did somebody else come meanwhile */
+export const personCount = (): number => identity;
 /**
  * The header and the page ask at the same moment (on load, after a sign-in or a lesson): those calls share one request. It is shared only
  * until the browser's next task, so whoever asks after something has changed always gets a new answer.
@@ -69,24 +89,66 @@ let askingMe: Promise<Me> | null = null;
 export const fetchMe = (): Promise<Me> => {
   if (askingMe) return askingMe;
   setTimeout(() => (askingMe = null), 0);
+  const asked = identity;
   return (askingMe = send<Me>("GET", "/api/v1/me").then((me) => {
-    meListener?.(me);
+    if (asked === identity) {
+      // an account was here and is not: another tab has logged it out
+      if (me.guest && !me.ownerTag && accountHere) forgetSettings();
+      else seeOwner(me.ownerTag);
+      accountHere = !me.guest;
+      meListener?.(me);
+    }
     return me;
   }));
+};
+/**
+ * The last settings answer, kept in memory so that a new lesson starts with them and not with the defaults. It belongs to `knownTag`, the
+ * owner tag the latest `/me` answer or lesson plan gave (null: none yet): another tag is another person, and what was kept is dropped.
+ */
+let known: { values: TypingSettings; order: number } | null = null;
+let knownTag: string | null = null;
+let accountHere = false;
+/** how many times the kept settings changed hands: an answer asked for before that is somebody else's */
+let hands = 0;
+let settingsOrder = 0;
+const forgetSettings = (): void => {
+  hands++;
+  known = null;
+  knownTag = null;
+  accountHere = false;
+};
+/** a first tag is the same guest's: nothing is dropped */
+const seeOwner = (tag: string | null | undefined): void => {
+  if (!tag) return;
+  if (knownTag && knownTag !== tag) forgetSettings();
+  knownTag = tag;
+};
+/** `tag`: the owner of the lesson; a lesson without one (a test, offline) takes what is kept */
+export const knownSettings = (tag?: string): TypingSettings | null => (known && (!tag || !knownTag || tag === knownTag) ? known.values : null);
+/** keeps an answer, unless somebody else has come since it was asked for; a read asked for before a later save was answered is old */
+const remembered = (request: () => Promise<SettingsView>, save = false): Promise<SettingsView> => {
+  const mine = hands;
+  const asked = ++settingsOrder;
+  return request().then((view) => {
+    const order = save ? ++settingsOrder : asked;
+    if (mine === hands && !(known && order < known.order)) known = { values: view.values, order };
+    return view;
+  });
 };
 /** the settings changes on their way to the server, one after another; what reads the settings (a lesson, a test, the page itself) waits for them */
 let settingsWrites: Promise<unknown> = Promise.resolve();
 const settled = <T>(request: () => Promise<T>): Promise<T> => settingsWrites.then(request);
-export const fetchSettings = () => settled(() => send<SettingsView>("GET", "/api/v1/settings"));
-export const saveSettings = (values: TypingSettings) => send<SettingsView>("PUT", "/api/v1/settings", values);
+export const fetchSettings = () => settled(() => remembered(() => send<SettingsView>("GET", "/api/v1/settings")));
+/** it may create a guest, so the arrival goes first */
+export const saveSettings = (values: TypingSettings) => arrivalSettled().then(() => send<SettingsView>("PUT", "/api/v1/settings", values));
 /** every settings change made so far has its answer */
 export const settingsSaved = () => settled(() => Promise.resolve());
-const readPracticeSettings = () => send<SettingsView>("GET", "/api/v1/settings/practice");
+const readPracticeSettings = () => remembered(() => send<SettingsView>("GET", "/api/v1/settings/practice"));
 export const fetchPracticeSettings = () => settled(readPracticeSettings);
 /** keepalive: a change made just before the page closes still arrives */
-export const savePracticeSettings = (revision: string | null, values: TypingSettings) => send<SettingsView>("PUT", "/api/v1/settings/practice", { revision, values }, {}, true);
+export const savePracticeSettings = (revision: string | null, values: TypingSettings) => arrivalSettled().then(() => remembered(() => send<SettingsView>("PUT", "/api/v1/settings/practice", { revision, values }, {}, true), true));
 /** the page is closing: no waiting for the change before this one (its answer would never come here), and no refusal for an old revision */
-export const saveLastPracticeSettings = (values: TypingSettings) => send<SettingsView>("PUT", "/api/v1/settings/practice", { revision: null, values, last: true }, {}, true);
+export const saveLastPracticeSettings = (values: TypingSettings) => remembered(() => send<SettingsView>("PUT", "/api/v1/settings/practice", { revision: null, values, last: true }, {}, true), true);
 /**
  * Saves only the fields the person has just changed, after any earlier change. When the settings have a newer revision by then (the change
  * before this one, another tab), the same fields are put on top of it: the last thing a person set is what stays.
@@ -104,7 +166,13 @@ export function changePracticeSettings(revision: string | null, values: TypingSe
 export const answerTrainingRecommendation = (action: RecommendationAction) => send<{ applied: boolean }>("POST", "/api/v1/settings/recommendation", action);
 
 export const startTypingKeys = () =>
-  settled(sendFirstArrival).then(() => send<TypingKeysStartResponse>("POST", "/api/v1/keys/start", {})).then((plan) => {
+  settled(sendFirstArrival).then(() => {
+    const asked = identity;
+    return send<TypingKeysStartResponse>("POST", "/api/v1/keys/start", {}).then((plan) => {
+      if (asked === identity) seeOwner(plan.ownerTag);
+      return plan;
+    });
+  }).then((plan) => {
     rememberKeys(plan);
     return plan;
   });
@@ -129,13 +197,18 @@ export const fetchAdminSeeds = () => send<{ seeds: string[] }>("GET", "/api/v1/a
 /** one step of the deletion; repeat until done is true */
 export const deleteAccountStep = () => send<{ done: boolean }>("POST", "/api/v1/account/delete", { confirm: "DELETE" });
 
-/** the header and the pages listen for this after a sign-in, sign-out or rename */
-export const announceAuth = (): void => {
-  window.dispatchEvent(new Event("tg:auth"));
+/** the header and the pages listen for this after a sign-in, sign-out or rename; `other`: somebody else is here now, what is on the page is not theirs */
+export const announceAuth = (other = true): void => {
+  if (other) {
+    identity++;
+    askingMe = null;
+    forgetSettings();
+  }
+  window.dispatchEvent(new CustomEvent("tg:auth", { detail: { other } }));
   window.dispatchEvent(new Event("tg:xp"));
 };
 
-export const startTest = () => settled(() => send<TypingTestStartResponse>("POST", "/api/v1/tests/start", {}));
+export const startTest = () => settled(arrivalSettled).then(() => send<TypingTestStartResponse>("POST", "/api/v1/tests/start", {}));
 export const sendTestComplete = (testId: string, body: TypingTestCompleteRequest) => send<TypingTestResult>("POST", `/api/v1/tests/${encodeURIComponent(testId)}/complete`, body);
 export const fetchTopProfile = (seed: string, lang?: TypingLanguage) => send<TopProfile>("GET", `/api/v1/top/profile?seed=${encodeURIComponent(seed)}${lang ? `&lang=${lang}` : ""}`);
 const query = (values: Record<string, string | undefined>): string => {

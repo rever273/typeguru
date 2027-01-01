@@ -103,6 +103,9 @@ describe("TG_013 stage 2: home plans", () => {
     expect(satisfies({ type: "battlement", role: "special" }, "spire_red")).toBe(false);
     expect(compatibleTypes({ type: "roof_red", role: "roofSlope" })).toContain("roof_slate");
     expect(compatibleTypes({ type: "spire_slate", role: "special" })).toEqual(["spire_slate"]);
+    // a plank deck is never offered as a slab (nothing could stand on it); a planned slab may be planks
+    expect(compatibleTypes({ type: "oak_planks", role: "deck" })).not.toContain("slab_wood");
+    expect(compatibleTypes({ type: "slab_wood", role: "deck" })).toEqual(expect.arrayContaining(["slab_wood", "oak_planks"]));
   });
 
   it("chimneys are real, priced, topless pieces", () => {

@@ -73,7 +73,10 @@ export function chooseHomeTasks(key: string, theme: Theme, plot: PlotSummary, sa
     const remaining = HOME_TARGET - plot.done.size;
     if (remaining <= 0) return result;
     let { space, walls } = plot;
-    for (const id of new Set([...saved, ...candidates(key,theme)])) {
+    // replacing goes on down the list from the replaced one, so a second press does not bring the first one back
+    const list = candidates(key,theme);
+    const from = skip ? list.indexOf(skip) + 1 : 0;
+    for (const id of new Set([...saved, ...list.slice(from), ...list.slice(0, from)])) {
         if (id === skip || !types.get(id)?.length || plot.done.has(id)) continue;
         if (id === 'path' && !plot.path) continue;
         if (wall(id)) {

@@ -34,6 +34,8 @@ export function Statistics({ onNavigate }: { onNavigate: (path: string) => void 
   const [speedUnit] = useSpeedUnit();
   const [data, setData] = useState<Stats | null>(null);
   const [error, setError] = useState<Note | null>(null);
+  /** raised by "Try again" */
+  const [attempt, setAttempt] = useState(0);
   const { t } = useTranslation();
   // the Log in note is for guests only
   const [guest, setGuest] = useState(false);
@@ -47,7 +49,7 @@ export function Statistics({ onNavigate }: { onNavigate: (path: string) => void 
       .then((d) => { if (!off) { setData(d); setError(null); } })
       .catch((e) => { if (!off) setError(errorNote(e)); });
     return () => { off = true; };
-  }, [days, lang]);
+  }, [days, lang, attempt]);
 
   const toolbar = (
     <div className="analytics-toolbar">
@@ -63,7 +65,17 @@ export function Statistics({ onNavigate }: { onNavigate: (path: string) => void 
     </div>
   );
 
-  if (error) return <p role="alert">{error.text()}</p>;
+  if (error) {
+    return (
+      <section aria-label={t("nav.stats")} className="stats-page">
+        {toolbar}
+        <p role="alert" className="notice notice-warning small">
+          {error.text()}{" "}
+          <button type="button" className="btn" onClick={() => { setError(null); setData(null); setAttempt((n) => n + 1); }}>{t("common.tryAgain")}</button>
+        </p>
+      </section>
+    );
+  }
   if (!data) return <p className="muted">{t("stats.loading")}</p>;
   const s = data.summary;
   if (s.attempts === 0) {

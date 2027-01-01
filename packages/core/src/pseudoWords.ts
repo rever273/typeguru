@@ -35,6 +35,9 @@ const CACHED_PLANS = 16;
 /** a word in the letters that are typed for it (Spanish accents dropped, ñ kept) */
 export const baseLetters = (lang: TypingLanguage, word: string): string => [...word].map((ch) => typingGoal(lang, ch) ?? ch).join("");
 
+/** a Latin word without any of its accents: "metre" reads as "mètre" also where è is a letter of its own */
+const unaccentedForm = (word: string): string => (/\p{Script=Latin}/u.test(word) ? word.normalize("NFD").replace(/\p{M}/gu, "") : word);
+
 /** why the form of a word is refused, whatever it means; "" when it is fine. The build of the data uses the same rule */
 export function shapeFault(lang: TypingLanguage, word: string): "" | "vowel" | "run" | "doubles" | "echo" {
   const vowels = LANGUAGE_RULES[lang].vowels;
@@ -157,6 +160,8 @@ export class PseudoWords {
     for (const word of words) {
       const base = plain(word);
       if (base !== word) this.unaccented.add(base);
+      const bare = unaccentedForm(word);
+      if (bare !== word) this.unaccented.add(bare);
     }
   }
 
@@ -176,12 +181,14 @@ export class PseudoWords {
 
   /** a word that must not be given out as made up: it is real, rude or hard to read. "" when it is fine */
   refusal(word: string): string {
-    if (this.wordSet.has(word) || this.unaccented.has(word)) return "real";
+    const bare = unaccentedForm(word);
+    if (this.wordSet.has(word) || this.unaccented.has(word) || this.unaccented.has(bare)) return "real";
     const shape = shapeFault(this.lang, word);
     if (shape) return shape;
     const { bits, size, count } = this.known;
     if (filterBits(word, size, count).every((bit) => bits[bit >> 3]! & (1 << (bit & 7)))) return "known";
-    if (hasRoot(this.roots, `^${word}$`) || hasRoot(this.roots, foldedRoot(`^${word}$`))) return "rude";
+    // the rude roots are written without accents
+    if ([word, bare].some((w) => hasRoot(this.roots, `^${w}$`) || hasRoot(this.roots, foldedRoot(`^${w}$`)))) return "rude";
     for (let i = 1; i < word.length; i++) {
       if (word[i] !== word[i - 1] && this.common.has(word.slice(0, i - 1) + word[i] + word[i - 1] + word.slice(i + 1))) return "slip";
     }

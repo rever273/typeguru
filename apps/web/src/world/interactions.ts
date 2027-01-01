@@ -129,11 +129,14 @@ export class Interactions {
     const kind = interactionOf(b.type);
     if (!kind) return false;
     const key = `${b.x},${b.y},${b.z}`;
-    if (now - (this.last.get(key) ?? -Infinity) < COOLDOWN_MS || this.effects.length >= MAX_EFFECTS) return false;
+    if (now - (this.last.get(key) ?? -Infinity) < COOLDOWN_MS) return false;
+    // a chest plays longer than the pause between two clicks: the closed copy would be drawn through the open one
+    for (const old of [...this.effects]) if (old.key === key) this.end(old);
+    if (this.effects.length >= MAX_EFFECTS) return false;
     if (this.last.size > 64) for (const [k, at] of this.last) if (now - at >= COOLDOWN_MS) this.last.delete(k);
     this.last.set(key, now);
     const group = new THREE.Group();
-    group.position.set(b.x, b.y, b.z);
+    group.position.set(b.x, b.y + (b.drop ?? 0), b.z);
     group.rotation.y = (b.rot * Math.PI) / 2;
     const reaction: Reaction = REACTIONS[kind];
     const e: Effect = { key, movement: reaction, group, t: 0, length: reduced ? 1.2 : reaction.seconds, still: reduced, parts: [] };
@@ -202,7 +205,9 @@ export class Interactions {
   private step(e: Effect, dt: number): void {
     e.t += dt;
     if (e.still) {
-      e.movement.still?.(e);
+      // without a pose of its own, one early moment of the movement: parts built to be moved stand where they belong, not as cubes
+      if (e.movement.still) e.movement.still(e);
+      else if (e.t === 0) e.movement.step(e, 0.4, 1);
       return;
     }
     const k = Math.min(1, e.t / e.length);

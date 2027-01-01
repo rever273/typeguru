@@ -150,13 +150,11 @@ export function App() {
         const selected = parseBlogPath(pathname);
         const text = selected ? blogIndex?.[selected.lang] : undefined;
         const article = selected && text?.articles.find((item) => item.slug === selected.slug);
-        document.title = selected
-            ? blogTitle(article?.title ?? text?.title ?? 'Blog')
-            : (pagesWith(pageHeads).find((p) => p.path === `/${page}`)?.title ?? t('meta.title'));
-        if (selected) {
-            document.documentElement.lang = HTML_LANG[selected.lang];
-            document.querySelector('meta[name="description"]')?.setAttribute('content', article?.description ?? text?.intro ?? '');
-        }
+        const head = selected ? undefined : pagesWith(pageHeads).find((p) => p.path === `/${page}`);
+        document.title = selected ? blogTitle(article?.title ?? text?.title ?? 'Blog') : (head?.title ?? t('meta.title'));
+        if (selected) document.documentElement.lang = HTML_LANG[selected.lang];
+        // a page with a head of its own keeps its own description, as in its built file
+        document.querySelector('meta[name="description"]')?.setAttribute('content', selected ? (article?.description ?? text?.intro ?? '') : (head?.description ?? t('meta.description')));
     }, [page, pathname, t, i18n.language]);
     const link = (path: string) => (e: React.MouseEvent) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;

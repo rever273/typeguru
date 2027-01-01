@@ -9,7 +9,7 @@ import { guestDisplayName } from "../seed.js";
 import type { AppEnv, Deps } from "../types.js";
 import { isOpenAuthor, matureBefore, matureSql } from "../worldCare.js";
 import { ipLimit } from "./worldRequest.js";
-import { changeOf, figuresOf, META_SQL, readWorld, RESTORED_SQL } from "./worldRows.js";
+import { changeOf, figuresOf, META_SQL, readWorld, RESTORED_FOR_SQL, RESTORED_SQL } from "./worldRows.js";
 
 /** What a page of TypeWorld reads beside the map: its state when it opens, who built a block, the changes since a revision. */
 
@@ -113,7 +113,7 @@ export function changesRoute(app: Hono<AppEnv>): void {
       s.prepare(META_SQL),
       // the builder's public display name rides with a hand build (a primary-key read per build), for the page's short activity highlight
       s.prepare(
-        `SELECT a.id, a.kind, a.x, a.y, a.z, a.type, a.rot, a.block_id, a.owner_id, a.community, a.rule, u.name, ${RESTORED_SQL} FROM world_actions a
+        `SELECT a.id, a.kind, a.x, a.y, a.z, a.type, a.rot, a.block_id, a.owner_id, a.community, a.rule, u.name, ${RESTORED_SQL}, ${RESTORED_FOR_SQL} FROM world_actions a
          LEFT JOIN "user" u ON a.kind = 'build' AND a.community = 0 AND u.id = a.owner_id
            AND NOT EXISTS (SELECT 1 FROM leaderboard l WHERE l.user_id = u.id AND l.hidden = 1)
          WHERE a.id > ?1 ORDER BY a.id LIMIT ?2`,
@@ -131,6 +131,8 @@ export function changesRoute(app: Hono<AppEnv>): void {
       .filter((r) => r.kind === "build" && n(r.community) === 0 && r.owner_id != null && String(r.owner_id) !== owner)
       .map((r): [number, string | null] => [n(r.id), r.rule === "admin" || r.name == null ? null : String(r.name)]);
     if (who.length > 0) out.who = who;
+    const mine = owner ? kept.filter((r) => r.kind === "build" && (r.owner_id === owner || r.restored_for === owner)).map((r) => changeOf(r)[7]) : [];
+    if (mine.length > 0) out.mine = mine;
     return c.json(out);
   });
 }

@@ -64,6 +64,13 @@ export function keepCursorVisible(): void {
     const top = line.top - box.getBoundingClientRect().top;
     if (top < 0 || top > line.height * 2.2) box.scrollTop += top - line.height * 1.6;
   }
+  // focus mode on a computer: the page is exactly the window and does not scroll by itself, so a long text is moved inside it
+  const page = document.querySelector<HTMLElement>("body.typing-focus:has(.keys-game) .app");
+  if (letter && page) {
+    const { top, bottom } = letter.getBoundingClientRect();
+    if (top < 8 || bottom > window.innerHeight - 24) page.scrollTop += top - window.innerHeight * 0.35;
+    return;
+  }
   if (document.activeElement?.id !== FIELD_ID) return;
   const cursor = document.querySelector(".keys-char.cursor")?.getBoundingClientRect();
   const view = window.visualViewport;

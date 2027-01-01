@@ -20,20 +20,26 @@ class PageFileError extends Error {}
  * A deploy removes the previous version's files, so a page opened before it cannot fetch a part any more: it reloads itself once to get the
  * new version. Only when the page is really opened (a pointer over the menu fetches ahead too, maybe in the middle of a lesson) and only when
  * the site answers: without a connection a reload would replace the app with the browser's own error page. The stamp stops a reload loop
- * when the file is missing for another reason.
+ * when the file is missing for another reason. `left`: asked after the site has answered, true when the reload is no longer wanted.
  */
-export async function reloadForNewVersion(): Promise<boolean> {
+export async function reloadForNewVersion(left?: () => boolean): Promise<boolean> {
     const key = 'tg.chunkReloadAt';
     try {
         if (Date.now() - (Number(sessionStorage.getItem(key)) || 0) < 60_000) return false;
         const site = await fetch('/', { method: 'HEAD', cache: 'no-store' });
-        if (!site.ok) return false;
+        if (!site.ok || left?.()) return false;
         sessionStorage.setItem(key, String(Date.now()));
     } catch {
         return false;
     }
     window.location.reload();
     return true;
+}
+
+/** the answer of a missing file may be kept by the browser for a while: asked again, past its cache, for the next try */
+export function askPastCache(error: unknown): void {
+    const file = /https?:\S+/.exec(String((error as Error | undefined)?.message))?.[0];
+    if (file) void fetch(file, { cache: 'reload' }).catch(() => undefined);
 }
 
 /** a page that fails stops at its own place: the header, the menu and the rest of the app stay */
@@ -76,9 +82,7 @@ export function lazyPage<P extends object>(load: () => Promise<ComponentType<P>>
             (component) => (loaded = component),
             (error: unknown) => {
                 pending = null;
-                // the answer of a missing file may be kept by the browser for a while: asked again, past its cache, for the next try
-                const file = /https?:\S+/.exec(String((error as Error | undefined)?.message))?.[0];
-                if (file) void fetch(file, { cache: 'reload' }).catch(() => undefined);
+                askPastCache(error);
                 throw new PageFileError(String(error));
             },
         ));

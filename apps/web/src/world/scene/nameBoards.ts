@@ -1,5 +1,6 @@
 import type { Block, BlockMap } from "./blockMap";
 import { SignLabels } from "../signLabels";
+import { isPendingId } from "../sync";
 
 /** D196: the name boards that are loaded, the texts known for them and their drawn writing (redrawn on the next frame when either changes). */
 export class NameBoards {
@@ -19,9 +20,9 @@ export class NameBoards {
     else this.boards.delete(b);
     this.dirty = true;
   }
-  /** the ids the server knows (an own build not yet confirmed has a temporary id below 0) */
+  /** the ids the server knows (an own build not yet confirmed has a temporary one, see isPendingId) */
   ids(): number[] {
-    return [...this.boards].map((b) => b.id).filter((id) => id > 0);
+    return [...this.boards].map((b) => b.id).filter((id) => !isPendingId(id));
   }
   setTexts(texts: ReadonlyMap<number, string>): void {
     this.texts = texts;

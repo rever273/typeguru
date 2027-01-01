@@ -14,11 +14,63 @@ const STEP = 500;
 /** how many more of the person's blocks at the level where a step ends are looked at (not removed): blocks of one level may hold each other */
 const LEVEL_REST = 5000;
 
-/** which of the blocks looked at stay: something that is not going stands on them, hangs on them or leans on them, or they are pinned */
-function keptOf(looked: Row[], others: Row[], pinned: ReadonlySet<number>): Set<number> {
+const FACES = [[0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]] as const;
+const cellOf = (r: Row): string => `${n(r.x)},${n(r.y)},${n(r.z)}`;
+const columnsAround = (x: number, z: number): Array<[number, number]> => ([[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const).map(([dx, dz]) => [x + dx, z + dz]);
+/** how far a piece hanging on the looked-at blocks is followed out of their columns; beyond it counts as holding, as in `wouldFloat` */
+const REACH_ROUNDS = 24;
+const REACH_BLOCKS = 20_000;
+
+/** the cells reached by face contact from `from`, with the cell each was reached from (null for a start), in the order reached */
+function spread(cells: ReadonlyMap<string, Row>, from: readonly string[], pass: (key: string) => boolean): Map<string, string | null> {
+  const seen = new Map<string, string | null>(from.map((k) => [k, null]));
+  const queue = [...from];
+  for (let head = 0; head < queue.length; head++) {
+    const key = queue[head]!;
+    const r = cells.get(key)!;
+    for (const [dx, dy, dz] of FACES) {
+      const next = `${n(r.x) + dx},${n(r.y) + dy},${n(r.z) + dz}`;
+      if (seen.has(next) || !cells.has(next) || !pass(next)) continue;
+      seen.set(next, key);
+      queue.push(next);
+    }
+  }
+  return seen;
+}
+
+/** a block holds to the ground at level 1 or lower, or beside a column that was not read (what stands there is not known) */
+const onGround = (r: Row, read: ReadonlySet<string>): boolean => n(r.y) <= 1 || columnsAround(n(r.x), n(r.z)).some(([x, z]) => !read.has(`${x},${z}`));
+
+/**
+ * D129 for the bulk removal: a block that stays must stay connected to the ground through blocks that stay. Of the looked-at blocks that would
+ * go, those on the shortest way to the ground of each piece left in the air are named (their cells).
+ */
+function holdingUp(cells: ReadonlyMap<string, Row>, read: ReadonlySet<string>, going: ReadonlySet<string>): Set<string> {
+  const grounds = [...cells.keys()].filter((k) => onGround(cells.get(k)!, read));
+  const before = spread(cells, grounds, () => true);
+  const after = spread(cells, grounds.filter((k) => !going.has(k)), (k) => !going.has(k));
+  const lost = new Set([...before.keys()].filter((k) => !going.has(k) && !after.has(k)));
+  const held = new Set<string>();
+  if (!lost.size) return held;
+  // from the ground that stays back through what would go: the first cell of a lost piece reached is its nearest one
+  const way = spread(cells, [...after.keys()], (k) => before.has(k));
+  const done = new Set<string>();
+  for (const key of way.keys()) {
+    if (!lost.has(key) || done.has(key)) continue;
+    for (const k of spread(cells, [key], (k) => lost.has(k)).keys()) done.add(k);
+    for (let step = way.get(key); step; step = way.get(step)) if (going.has(step)) held.add(step);
+  }
+  return held;
+}
+
+/**
+ * which of the blocks looked at stay: something that is not going stands on them, hangs on them or leans on them, or they are pinned. Blocks are
+ * told apart by their ids: one cell may hold several wall decors (migration 0029), and it goes only if all of them go.
+ */
+function keptOf(looked: Row[], others: Row[], pinned: ReadonlySet<number>, read: ReadonlySet<string>): Set<number> {
   // what stands here and is not one of the blocks looked at: other people's, and the person's own kept in an earlier step or lower down
-  const page = new Set(looked.map((r) => `${n(r.x)},${n(r.y)},${n(r.z)}`));
-  const around = others.filter((o) => !page.has(`${n(o.x)},${n(o.y)},${n(o.z)}`));
+  const page = new Set(looked.map((r) => n(r.id)));
+  const around = others.filter((o) => !page.has(n(o.id)));
   const standing = new Set(around.map((o) => `${n(o.x)},${n(o.y)},${n(o.z)}`));
   // of these, the ones at level 2 or higher with nothing under them: they may hang sideways on a block at their level
   const hanging = new Set(around.filter((o) => n(o.y) >= 2 && !standing.has(`${n(o.x)},${n(o.y) - 1},${n(o.z)}`)).map((o) => `${n(o.x)},${n(o.y)},${n(o.z)}`));
@@ -55,6 +107,13 @@ function keptOf(looked: Row[], others: Row[], pinned: ReadonlySet<number>): Set<
     ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).some(
       ([dx, dz]) => keptCells.has(`${x + dx},${y},${z + dz}`) && !standing.has(`${x + dx},${y - 1},${z + dz}`) && !keptCells.has(`${x + dx},${y - 1},${z + dz}`),
     );
+  const cells = new Map([...around, ...looked].map((r) => [cellOf(r), r]));
+  const keep = (r: Row): void => {
+    const [x, y, z] = [n(r.x), n(r.y), n(r.z)];
+    keptIds.add(n(r.id));
+    keptCells.add(`${x},${y},${z}`);
+    columnKept.add(`${x},${z}`);
+  };
   // the highest first: a block is kept when something of somebody else (or a block kept before) stands on it, hangs on it or leans on it.
   // Keeping one block can keep a neighbour already passed (a beam held at its far end), so the passes repeat until nothing more is kept
   for (let more = true; more; ) {
@@ -67,14 +126,70 @@ function keptOf(looked: Row[], others: Row[], pinned: ReadonlySet<number>): Set<
       const z = n(r.z);
       const underKept = y === 0 && columnKept.has(`${x},${z}`);
       if (held.has(id) || keptCells.has(`${x},${y + 1},${z}`) || underKept || keptBeside(x, y, z)) {
-        keptIds.add(id);
-        keptCells.add(`${x},${y},${z}`);
-        columnKept.add(`${x},${z}`);
+        keep(r);
         more = true;
       }
     }
+    // what stays must not be left in the air (a piece that leans on a kept or removed block and hangs further out)
+    if (!more) {
+      const going = new Set(looked.filter((r) => !keptIds.has(n(r.id))).map(cellOf));
+      for (const r of [...around, ...looked.filter((b) => keptIds.has(n(b.id)))]) going.delete(cellOf(r));
+      const holding = holdingUp(cells, read, going);
+      for (const r of looked) if (holding.has(cellOf(r))) keep(r);
+      more = holding.size > 0;
+    }
   }
   return keptIds;
+}
+
+/**
+ * What stands round the looked-at blocks: the columns of the blocks and the four beside them, then further columns as long as a piece that is
+ * not on the ground without them reaches out of those read.
+ */
+async function standingRound(s: Store, looked: Row[]): Promise<{ others: Row[]; read: Set<string> }> {
+  const read = new Set<string>();
+  const others: Row[] = [];
+  const removable = new Set(looked.map((r) => n(r.id)));
+  // what would stay standing, by cell: `grounded` reaches the ground, `floating` not yet. Each round searches on from the newly read cells only
+  const cells = new Map<string, Row>();
+  const grounded = new Set<string>();
+  const floating = new Set<string>();
+  let wanted = new Map(looked.flatMap((r) => columnsAround(n(r.x), n(r.z))).map((c) => [c.join(), c]));
+  for (let round = 0; wanted.size; round++) {
+    const rows = (
+      await s
+        .prepare(
+          `SELECT id, x, y, z, type, rot FROM world_blocks WHERE (x, z) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?1))`,
+          JSON.stringify([...wanted.values()]),
+        )
+        .all<Row>()
+    ).results;
+    for (const key of wanted.keys()) read.add(key);
+    for (const r of rows) others.push(r);
+    wanted = new Map();
+    if (round >= REACH_ROUNDS || others.length >= REACH_BLOCKS) break;
+    const fresh: string[] = [];
+    for (const r of rows) {
+      if (removable.has(n(r.id))) continue;
+      const key = cellOf(r);
+      if (!cells.has(key)) fresh.push(key);
+      cells.set(key, r);
+    }
+    const starts = fresh.filter((key) => {
+      const r = cells.get(key)!;
+      return n(r.y) <= 1 || FACES.some(([dx, dy, dz]) => grounded.has(`${n(r.x) + dx},${n(r.y) + dy},${n(r.z) + dz}`));
+    });
+    for (const key of fresh) floating.add(key);
+    for (const key of spread(cells, starts, (k) => !grounded.has(k)).keys()) {
+      grounded.add(key);
+      floating.delete(key);
+    }
+    for (const key of floating) {
+      const r = cells.get(key)!;
+      for (const c of columnsAround(n(r.x), n(r.z))) if (!read.has(c.join())) wanted.set(c.join(), c);
+    }
+  }
+  return { others, read };
 }
 
 /**
@@ -110,18 +225,7 @@ async function clearBlocksOf(s: Store, admin: string, person: string, now: Date,
       : [];
   const looked = [...rows, ...rest];
 
-  // what stands round these blocks and is not the person's: in the columns of the blocks and the four columns beside them
-  const columns = new Map<string, [number, number]>();
-  for (const r of looked)
-    for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) columns.set(`${n(r.x) + dx},${n(r.z) + dz}`, [n(r.x) + dx, n(r.z) + dz]);
-  const others = (
-    await s
-      .prepare(
-        `SELECT x, y, z, type, rot FROM world_blocks WHERE (x, z) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?1))`,
-        JSON.stringify([...columns.values()]),
-      )
-      .all<Row>()
-  ).results;
+  const { others, read } = await standingRound(s, looked);
   // blocks the trigger would have kept out of a removal
   const pinned = new Set(
     (
@@ -137,7 +241,7 @@ async function clearBlocksOf(s: Store, admin: string, person: string, now: Date,
         .all<Row>()
     ).results.map((r) => n(r.id)),
   );
-  const keptIds = keptOf(looked, others, pinned);
+  const keptIds = keptOf(looked, others, pinned, read);
   const doomed = rows.filter((r) => !keptIds.has(n(r.id)));
   let removed = 0;
   if (doomed.length) {

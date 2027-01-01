@@ -63,7 +63,10 @@ function connectSync({ engine, mine, wallets: { seq, applyServer }, showActivity
             keptTile: keptWorldTile,
             changes: (since) => {
                 const stamp = ++seq.current.sent;
-                return fetchWorldChanges(since).then((c) => (((c as WorldChanges & { stamp?: number }).stamp = stamp), c));
+                return fetchWorldChanges(since).then((c) => {
+                    for (const id of c.mine ?? []) mine.current.add(id);
+                    return Object.assign(c, { stamp });
+                });
             },
         },
         (c) => {

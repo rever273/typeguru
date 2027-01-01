@@ -4,6 +4,7 @@ import * as api from "../api";
 import { errorNote, note, type Note } from "../i18n/errors";
 import type { AuthConfig } from "../api";
 import type { SocialProvider } from "@typeguru/contracts";
+import { leaveSite } from "../components/leaveSite";
 import { TurnstileBox } from "../components/TurnstileBox";
 import { flushPending, unsavedCount } from "../queue/queueRuntime";
 
@@ -41,6 +42,9 @@ export function Login({ onNavigate }: { onNavigate: (path: string) => void }) {
   // "send" was pressed before the security check had finished: the code is asked for as soon as it has
   const [waiting, setWaiting] = useState(false);
   const codeInput = useRef<HTMLInputElement>(null);
+  // forgets a departure to a provider's page that is still being waited for
+  const stay = useRef<(() => void) | null>(null);
+  useEffect(() => () => stay.current?.(), []);
   // results the server has not taken yet are lost when a guest logs in (signing in closes the active lesson): say so before it happens
   const [lost, setLost] = useState<{ count: number; go: () => Promise<void> } | null>(null);
   const guarded = async (go: () => Promise<void>, anyway = false) => {
@@ -58,9 +62,12 @@ export function Login({ onNavigate }: { onNavigate: (path: string) => void }) {
     await go();
   };
 
+  // the ways to sign in could not be read: "Try again" asks once more (the message of a failed provider sign-in is left alone on mount)
+  const [unavailable, setUnavailable] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    api.fetchAuthConfig().then(setConfig).catch(() => setError(note("login.unavailable")));
-  }, []);
+    api.fetchAuthConfig().then(setConfig).catch(() => { setUnavailable(true); setError(note("login.unavailable")); });
+  }, [attempt]);
   // the resend timer
   useEffect(() => {
     if (wait <= 0) return;
@@ -130,7 +137,8 @@ export function Login({ onNavigate }: { onNavigate: (path: string) => void }) {
     setError(null);
     try {
       const r = await api.startSocialSignIn(provider);
-      window.location.assign(r.url);
+      stay.current?.();
+      stay.current = leaveSite(r.url, () => setBusy(false));
     } catch (e) {
       setError(errorNote(e));
       setBusy(false);
@@ -142,7 +150,14 @@ export function Login({ onNavigate }: { onNavigate: (path: string) => void }) {
       <h2 id="login-h">{t("common.logIn")}</h2>
       <div className="card settings-card">
         <p className="muted small">{t("login.intro")}</p>
-        {error && <p role="alert" className="notice notice-warning small" data-testid="login-error">{error.text()}</p>}
+        {error && (
+          <p role="alert" className="notice notice-warning small" data-testid="login-error">
+            {error.text()}
+            {unavailable && (
+              <>{" "}<button type="button" className="btn" onClick={() => { setUnavailable(false); setError(null); setAttempt((n) => n + 1); }}>{t("common.tryAgain")}</button></>
+            )}
+          </p>
+        )}
         {lost && (
           <p role="alert" className="notice notice-warning small" data-testid="login-unsaved">
             <b>{t("login.lost", { count: lost.count })}</b> {t("login.notTaken", { count: lost.count })}{" "}

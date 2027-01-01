@@ -1,4 +1,4 @@
-import { layoutRecord, TYPING_PROFILES, type TypingLanguage } from "@typeguru/contracts";
+import { layoutRecord, TYPING_PROFILES, typingGoal, type TypingLanguage } from "@typeguru/contracts";
 import { LETTER_LAYOUTS, STANDARD_LAYOUTS, type KeyStroke } from "./keyboardLetterLayouts";
 
 /**
@@ -422,6 +422,13 @@ export const isMark = (ch: string): boolean => /^[^\p{L}\p{N}\s]$/u.test(ch);
 export const typedWithModifier = (key: string, expected: string | null, altGraph: boolean, lang: TypingLanguage): boolean =>
   (key === expected && (altGraph || isMark(key) || /^(?![a-z])\p{Script=Latin}$/iu.test(key))) || (key === "Dead" && expected !== null && (isMark(expected) || isComposed(expected))) || (altGraph && (isMark(key) || typedWithAltGraph(key, lang)));
 
+/**
+ * Option on a Mac types letters of the language whatever is drawn (ç on American keys): one that comes before its turn is a wrong key, not a
+ * shortcut of the menu. In a pause every such press stays a shortcut.
+ */
+export const optionLetter = (key: string, altKey: boolean, paused: boolean, lang: TypingLanguage, mac: boolean): boolean =>
+  mac && altKey && !paused && key.length === 1 && !/^[a-z]$/i.test(key) && typingGoal(lang, key.toLowerCase()) !== null && /\p{L}/u.test(key);
+
 /** Whether a dead key pressed by itself is the start of what the lesson waits for, or of a letter of a language with accents (typed by mistake, it counts as one). */
 export const takesDeadKey = (expected: string | null, lang: TypingLanguage): boolean =>
   Object.keys(TYPING_PROFILES[lang].aliases).length > 0 || (expected !== null && (isMark(expected) || isComposed(expected)));
@@ -455,8 +462,13 @@ export function fingersFor(ch: string | null, lang: TypingLanguage = "en", layou
 }
 
 /** the space bar takes the thumb of the hand that did not type the character before it; the right one when that is unknown */
-export function thumbFor(prev: string | null, lang: TypingLanguage = "en", layoutId?: string): "l" | "r" {
-  return fingersFor(prev, lang, layoutId)[0]?.startsWith("r") ? "l" : "r";
+export function thumbFor(prev: string | null, lang: TypingLanguage = "en", layoutId: string = readKeyboardLayout(lang)): "l" | "r" {
+  const hit = keyFor(prev, lang, layoutId);
+  if (!hit) return "r";
+  // the key of the character itself, not of the dead key before it (unless the character is made with the space bar)
+  const id = hit.key === " " && hit.prefix ? hit.prefix.key : hit.key;
+  const finger = keyOn(drawn(lang, layoutId, firstGeometry(lang, layoutId), readKeyZones(), readAngleMod(lang, layoutId)), id)?.finger;
+  return finger?.startsWith("r") ? "l" : "r";
 }
 
 const KEYBOARD_VIEW_KEY = "tg_typing_keyboard";

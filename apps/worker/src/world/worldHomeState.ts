@@ -1,5 +1,5 @@
 import type { HomeRecipeDto, WorldHomePlaque, WorldHomeState, WorldHomeTree } from "@typeguru/contracts";
-import { BLOCK_TYPES, chunkOf, mailboxOptions, planHome, PLAQUE_STYLES, plaqueOptions, satisfies, treeStage, type HomePlan, type HomeRecipe } from "@typeguru/core";
+import { BLOCK_TYPES, chunkOf, isGround, mailboxOptions, planHome, PLAQUE_STYLES, plaqueOptions, satisfies, treeStage, type HomePlan, type HomeRecipe } from "@typeguru/core";
 import { ApiError } from "../errors.js";
 import { n, type Row } from "../routes/rows.js";
 import type { Store } from "../store.js";
@@ -8,7 +8,8 @@ import { ruleError } from "./worldRules.js";
 
 /** The stored row of a home plot, what its owner is told about it, and the first checks of every change of it. */
 
-export const terrainTypes = new Set(BLOCK_TYPES.filter((t) => t.terrain).map((t) => t.id));
+/** the blocks of bare ground: what a home and its tree stand on */
+export const terrainTypes = new Set(BLOCK_TYPES.filter((t) => isGround(t.id)).map((t) => t.id));
 export const TERRAIN_IDS = JSON.stringify([...terrainTypes]);
 
 export interface HomeRow {

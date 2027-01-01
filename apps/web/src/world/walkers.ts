@@ -142,7 +142,7 @@ export class Walkers {
     const ways = edge.filter((t) => { const n = inward(t); return this.reach(n.x, n.y, n.z) < this.reach(t.x, t.y, t.z) - 0.005; });
     const room = Math.max(2, Math.floor(middle.length / TILES_PER_PERSON)) - inside;
     // a few at a time, so a crowd does not march in as one
-    for (const p of lost.slice(0, Math.min(3, room))) {
+    for (const p of lost.slice(0, Math.max(0, Math.min(3, room)))) {
       if (!middle.length) return;
       const free = (ways.length ? ways : middle).filter((t) => !this.people.some((o) => o.from === t));
       if (!free.length) return;

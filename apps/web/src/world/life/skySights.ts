@@ -80,6 +80,8 @@ export class Birds {
   private call = 0;
   /** 2026-12-21: seconds left of a scare (a click on the flock): it flaps hard, spreads and climbs, then settles back into its flight */
   private scare = 0;
+  /** where the wings are in their beat */
+  private beat = 0;
   private readonly spots: THREE.Vector3[] = [];
 
   constructor() {
@@ -162,11 +164,12 @@ export class Birds {
     const one = new THREE.Vector3(1, 1, 1);
     // a gentle curve in the flight, and wing beats in bursts with glides between them
     const sway = Math.sin(f.travelled * 0.05) * 2;
+    this.beat += dt * (9 + fright * 14);
     f.birds.forEach((b, i) => {
       const along = f.travelled - b.back;
       pos.copy(from).addScaledVector(dir, along).addScaledVector(side, (b.side + sway) * (1 + fright * 0.7)).add(new THREE.Vector3(0, b.up + Math.sin(time * 1.3 + b.phase) * 0.15 + fright * (1.2 + (i % 3) * 0.5), 0));
       const beating = Math.max(Math.max(0, Math.sin(time * 0.6 + b.phase * 0.3)), fright);
-      const flap = 0.06 + beating * 0.38 * Math.sin(time * (9 + fright * 14) + b.phase);
+      const flap = 0.06 + beating * 0.38 * Math.sin(this.beat + b.phase);
       (this.spots[i] ??= new THREE.Vector3()).copy(pos);
       m.compose(pos, q, one);
       this.body.setMatrixAt(i, m);
@@ -329,7 +332,7 @@ export class Airship {
       f.craft.position.y += bump * 0.5;
       f.craft.rotation.x = Math.sin(time * 0.3 + f.phase) * 0.03;
     }
-    this.propeller.rotation.x = time * 25 * (1 + bump * 1.5);
+    this.propeller.rotation.x += dt * 25 * (1 + bump * 1.5);
   }
 
   dispose(): void {

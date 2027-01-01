@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BLOCK_TYPES, blockType } from "@typeguru/core";
+import { HomeLife } from "../src/world/homeLife";
 import { COOLDOWN_MS, Interactions, MAX_EFFECTS, interactionOf } from "../src/world/interactions";
 import { animParts, shapeGeometry } from "../src/world/shapes";
 import { MAILBOX_HOUR_MS, mailboxFactFor, mailboxFacts, resetMailboxFacts } from "../src/world/mailboxFacts";
@@ -170,5 +171,58 @@ describe("pieces drawn in moving parts", () => {
     expect(log.filter((l) => l.endsWith(":false"))).toHaveLength(types.length);
     fx.dispose();
     vi.doUnmock("../src/world/textures");
+  });
+});
+
+describe("D27: reactions drawn over the standing piece", () => {
+  type Inside = { effects: Array<{ group: import("three").Group; parts: import("three").Mesh[] }> };
+  const effects = (fx: Interactions) => (fx as unknown as Inside).effects;
+
+  it("a piece resting on a floor tile reacts where it is drawn", () => {
+    const fx = new Interactions();
+    expect(fx.play({ ...at(2, 2, 0, "treasure_chest"), drop: -0.875 }, false, 0)).toBe(true);
+    expect(effects(fx)[0]!.group.position.toArray()).toEqual([2, 1.125, 0]);
+    fx.dispose();
+  });
+
+  it("a second click ends what still plays there", () => {
+    const fx = new Interactions();
+    const chest = at(3, 1, 4, "treasure_chest");
+    expect(fx.play(chest, false, 0)).toBe(true);
+    expect(fx.play(chest, false, COOLDOWN_MS + 1)).toBe(true);
+    expect(fx.playing).toBe(1);
+    fx.dispose();
+  });
+
+  it("confetti stays small and flat as it flies", () => {
+    const fx = new Interactions();
+    fx.play(at(0, 1, 0, "gift_box"), false, 0);
+    for (let i = 0; i < 12; i++) fx.update(0.1);
+    for (const bit of effects(fx)[0]!.parts.slice(-14)) expect(Math.max(...bit.scale.toArray())).toBeLessThanOrEqual(0.045);
+    fx.dispose();
+  });
+
+  it("with reduced motion leaves no part as a block the size of the cell", () => {
+    for (const type of ["great_bell", "wall_clock", "bed", "robot", "typewriter", "street_lamp"]) {
+      const fx = new Interactions();
+      expect(fx.play(at(0, 1, 0, type), true, 0)).toBe(true);
+      // a clock keeps one large part of its own
+      const cubes = effects(fx)[0]!.parts.filter((m) => m.scale.x === 1 && m.scale.y === 1 && m.scale.z === 1);
+      expect(`${type}: ${cubes.length}`).toBe(`${type}: 0`);
+      fx.dispose();
+    }
+  });
+});
+
+describe("D27a: what is drawn over a piece resting on a floor tile", () => {
+  it("the glow of a typed word and a mailbox's finish stand as low as the piece", () => {
+    const fx = new Interactions();
+    fx.playWord([{ ...at(1, 2, 0, "treasure_chest"), drop: -0.875 }], false);
+    expect((fx as unknown as { effects: Array<{ parts: import("three").Mesh[] }> }).effects[0]!.parts[0]!.position.y).toBeCloseTo(1.125, 1);
+    fx.dispose();
+    const life = new HomeLife();
+    const cells: Record<string, string> = { "0,1,0": "oak_parquet", "0,2,0": "mailbox" };
+    life.setFinishes([{ plot: [0, 0, 0, 0], finish: "gold" }], (x, y, z) => (cells[`${x},${y},${z}`] ? { type: cells[`${x},${y},${z}`]! } : undefined));
+    expect(life.group.children[0]!.children[0]!.position.y).toBe(1.125);
   });
 });

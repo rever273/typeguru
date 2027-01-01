@@ -153,11 +153,10 @@ export function XpBadge({ onNavigate }: { onNavigate?: (path: string) => void })
         .then((r) => {
           if (off) return;
           const before = prev.current;
-          if (before && r.xp.total > before.xp.total) {
-            // not when logging in joined a guest's progress to an account: that level was not just earned
-            const joined = before.guest !== r.guest;
-            if (!joined) cheer(levelCheer(before.xp.level, r.xp.level, rankOf(r.xp.level).name));
-            const levelUp = !joined && r.xp.level > before.xp.level;
+          // not when logging in joined a guest's progress to an account (or somebody else came): that XP was not just earned
+          if (before && before.guest === r.guest && r.xp.total > before.xp.total) {
+            cheer(levelCheer(before.xp.level, r.xp.level, rankOf(r.xp.level).name));
+            const levelUp = r.xp.level > before.xp.level;
             setFx({ gained: r.xp.total - before.xp.total, levelUp });
             window.clearTimeout(clear);
             clear = window.setTimeout(() => setFx(null), levelUp ? 2600 : 2200);

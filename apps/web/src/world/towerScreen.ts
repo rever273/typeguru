@@ -28,7 +28,13 @@ const GLYPHS: Record<string, string[]> = {
 };
 
 /** one lit voxel: a rounded square with a light top-left edge and a dark bottom-right edge */
-function voxel(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, base: string, light: string, dark: string): void {
+export function voxel(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, base: string, light: string, dark: string): void {
+  // a cell of two pixels has no room for edges: the dark one alone would be painted
+  if (s < 3) {
+    ctx.fillStyle = base;
+    ctx.fillRect(x, y, s, s);
+    return;
+  }
   const g = Math.max(1, Math.floor(s * 0.12));
   ctx.fillStyle = dark;
   ctx.fillRect(x, y, s - g, s - g);

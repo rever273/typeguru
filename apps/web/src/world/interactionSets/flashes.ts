@@ -47,7 +47,7 @@ export function buildWord(e: Effect, kit: PartKit, cells: readonly Spot[]): void
     const m = new THREE.Mesh(shapeGeometry(t), [glow, glow]);
     m.userData.shared = true;
     m.userData.delay = i * 0.09;
-    m.position.set(c.x, c.y, c.z);
+    m.position.set(c.x, c.y + (c.drop ?? 0), c.z);
     m.rotation.y = (c.rot * Math.PI) / 2;
     e.group.add(m);
     e.parts.push(m);

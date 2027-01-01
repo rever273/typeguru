@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { FLOOR_HEIGHT, restsOnFloor } from "@typeguru/core";
 
 /**
  * TG_013 stage 9: quiet signs that the owner of a finished home has just practised. The only fact behind them is the server's "seconds since the
@@ -61,7 +62,7 @@ export class HomeLife {
       const material = this.finishMaterial(h.finish);
       for (const [x, y, z, rot] of scanHome(h.plot, at).mailboxes) {
         const g = new THREE.Group();
-        g.position.set(x, y, z);
+        g.position.set(x, y + (restsOnFloor("mailbox", at(x, y - 1, z)?.type) ? FLOOR_HEIGHT - 1 : 0), z);
         g.rotation.y = (rot * Math.PI) / 2;
         const piece = (w: number, hh: number, d: number, px: number, py: number, pz: number) => {
           const m = new THREE.Mesh(this.boxGeo, material);

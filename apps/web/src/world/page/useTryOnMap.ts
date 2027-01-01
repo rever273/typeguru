@@ -1,7 +1,7 @@
 import { useEffect, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { WorldHomeState, WorldState } from '@typeguru/contracts';
-import { blockType, chunkOf, type HomeRecipe } from '@typeguru/core';
+import { chunkOf, isGround, type HomeRecipe } from '@typeguru/core';
 import { ApiRequestError, startWorldHome } from '../../api';
 import { inShared } from '../communityView';
 import type { Hover, WorldEngine } from '../engine';
@@ -80,7 +80,8 @@ export function useTryOnMap({ engineRef, syncRef, state, balanceNow, trial, guid
         if (!state?.signedIn || tryTarget?.kind !== 'idea' || !tryAnchor || !pinned || fitAt(tryAnchor)?.tone !== 'ok') return;
         if (full) return;
         const project: GuideProject = { id: tryTarget.id, rot: tryRot, anchor: tryAnchor, palette: {}, mode: 'missing', layer: null, collapsed: false };
-        saveProjects({ items: [...projects.items, project], active: projects.items.length });
+        // not saved: the design stays on the map
+        if (!saveProjects({ items: [...projects.items, project], active: projects.items.length })) return show({ key: 'world.errors.NETWORK', tone: 'bad' });
         setHomeGuide({ ...homeGuide, hidden: true });
         cancelTry();
     };
@@ -142,7 +143,7 @@ export function useTryOnMap({ engineRef, syncRef, state, balanceNow, trial, guid
                 return b ? { type: b.type, mine: isMine(b.id) } : undefined;
             },
             decorRots: engine.decorRots,
-            ground: (x, z) => Boolean(blockType(engine.blockAt(x, 0, z)?.type ?? '')?.terrain),
+            ground: (x, z) => isGround(engine.blockAt(x, 0, z)?.type),
             protectedPlot: (x, z) => plots.protectedPlots.current.some(([l, t, r, b]) => x >= l && x <= r && z >= t && z <= b),
             reserved: (x, z) => noGo(x, z),
             known: (x, z) => syncRef.current?.isLoaded(chunkOf(x), chunkOf(z)) ?? false,

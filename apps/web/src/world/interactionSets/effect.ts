@@ -1,7 +1,8 @@
 // What every reaction to a click is made of: the running effect, its pieces and the shape of a reaction (build and step together).
 import * as THREE from "three";
 
-export type Spot = { x: number; y: number; z: number; rot: number; type: string };
+/** `drop`: how much lower than its cell the piece is drawn (BlockMap.drop: it rests on a floor tile) */
+export type Spot = { x: number; y: number; z: number; rot: number; type: string; drop?: number };
 
 /** the parts of an opening chest that move: the lid on its hinge, the straw lining, the thing that comes out and its small extras */
 export interface ChestFx {

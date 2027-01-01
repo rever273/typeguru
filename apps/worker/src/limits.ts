@@ -55,10 +55,22 @@ export const LIMITS = {
   worldLetterPerOwner: { scope: "world-letter", max: 240, windowSeconds: 3600 },
 } as const satisfies Record<string, Limit>;
 
+/** one customer has at least a /64 of IPv6: its first four groups are counted. IPv4 counts whole, also as ::ffff:a.b.c.d */
+export function networkOf(ip: string): string {
+  const v4 = /(?:^|:)(\d{1,3}(?:\.\d{1,3}){3})$/.exec(ip);
+  if (v4) return v4[1]!;
+  if (!ip.includes(":")) return ip;
+  const [head, tail] = ip.toLowerCase().split("%")[0]!.split("::").map((s) => s.split(":").filter(Boolean));
+  const groups = tail ? [...head!, ...Array<string>(Math.max(0, 8 - head!.length - tail.length)).fill("0"), ...tail] : head!;
+  return groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":");
+}
+
 /** counts one hit; true = allowed. A window that has passed starts again at 1. */
 export async function hit(store: Store, limit: Limit, value: string, nowMs: number, secret?: string): Promise<boolean> {
+  // the scopes that end in -ip are given an address; they count its network
+  const who = limit.scope.endsWith("-ip") ? networkOf(value) : value;
   // without a secret (local development only) the key is a plain hash
-  const key = secret ? await hmacHex(secret, `${limit.scope}|${value}`) : await sha256Hex(`${limit.scope}|${value}`);
+  const key = secret ? await hmacHex(secret, `${limit.scope}|${who}`) : await sha256Hex(`${limit.scope}|${who}`);
   const end = nowMs + limit.windowSeconds * 1000;
   // opportunistic clean-up, for about 1 hit in 8 (decided by the key itself, so no random source is needed): at most 100 counters whose window
   // has passed, and at most 100 library rows (e-mail codes, OAuth states) past their expiry, both through an index

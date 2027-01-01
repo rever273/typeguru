@@ -19,6 +19,9 @@ export function quoteProject(project: ProjectRef): GoalQuote | null {
     } catch { return null; }
 }
 
+const ASK_AGAIN_MS = 15_000;
+const ASK_AGAIN_MAX_MS = 120_000;
+
 // Share the existing World identity read between the daily checklist and saved projects.
 /** `lessons`: finished over the world; the first one makes a visitor a guest with a tag of their own */
 export function useWorldViewer(signedIn?: boolean, lessons = 0) {
@@ -26,15 +29,39 @@ export function useWorldViewer(signedIn?: boolean, lessons = 0) {
     useEffect(() => {
         if (signedIn === undefined) return;
         let live = true;
+        // an answer that did not come is asked for again: after a pause that grows, and when the person comes back to the window
+        let failed = false;
+        let askedAt = 0;
+        let pause = ASK_AGAIN_MS;
+        let latest = 0;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const ask = () => {
+            clearTimeout(timer);
+            failed = false;
+            askedAt = Date.now();
+            const mine = ++latest;
+            void fetchMe().then(me => {
+                if (!live || mine !== latest) return;
+                pause = ASK_AGAIN_MS;
+                setViewer(goalViewer(me));
+            }, () => {
+                if (!live || mine !== latest) return;
+                failed = true;
+                setViewer(null);
+                // a hidden page waits for the focus
+                timer = setTimeout(() => { if (!document.hidden) ask(); }, pause);
+                pause = Math.min(pause * 2, ASK_AGAIN_MAX_MS);
+            });
+        };
         const load = () => {
             setViewer(undefined);
-            void fetchMe().then(me => {
-                if (live) setViewer(goalViewer(me));
-            }, () => { if (live) setViewer(null); });
+            ask();
         };
+        const back = () => { if (failed && Date.now() - askedAt >= 5_000) ask(); };
         load();
         window.addEventListener('tg:auth', load);
-        return () => { live = false; window.removeEventListener('tg:auth', load); };
+        window.addEventListener('focus', back);
+        return () => { live = false; clearTimeout(timer); window.removeEventListener('tg:auth', load); window.removeEventListener('focus', back); };
     }, [signedIn]);
     useEffect(() => {
         if (!lessons || viewer !== 'visitor') return;

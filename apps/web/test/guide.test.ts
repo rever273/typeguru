@@ -187,12 +187,25 @@ it("guides a roof across a gap using side contact and distinguishes missing supp
 
 });
 
+it("a wrong block is the next step even when other things in the way are listed before it", () => {
+  const cells: Cells = {};
+  const elements = [0, 1, 2, 3].map((x) => ({ x, y: 1, z: 0, type: "red_brick", rot: 0, role: "wall" as const, required: true }));
+  const plan = { ...lighthouse(), land: elements.map((e) => [e.x, e.z] as [number, number]), optionalLand: [], elements };
+  const [cx] = centreOf(plan);
+  // three columns with a block of the plan standing but the ground of the platform gone, the fourth holds a wrong block
+  for (const x of [0, 1, 2]) cells[`${at.x + x - cx},2,${at.z}`] = { type: "red_brick", mine: true };
+  cells[`${at.x + 3 - cx},1,${at.z}`] = { type: "grass", mine: false };
+  cells[`${at.x + 3 - cx},2,${at.z}`] = { type: "water", mine: true };
+  const view = guideView(plan, { ...at, y: 1 }, world(cells), 0, "missing", null);
+  expect(view.next).toMatchObject({ kind: "blocked", reason: "CELL_OCCUPIED", x: at.x + 3 - cx, y: 2 });
+});
+
 describe("an idea on a raised surface", () => {
   it("an idea stands on a raised platform: its first level sits on the platform, and every column of it needs something to stand on", () => {
     const plan = lighthouse();
     const [cx, cz] = centreOf(plan);
     const platform: Cells = {};
-    for (const [x, z] of plan.land) platform[`${x + at.x - cx},1,${z + at.z - cz}`] = { type: "stone", mine: false };
+    for (const [x, z] of plan.land) platform[`${x + at.x - cx},1,${z + at.z - cz}`] = { type: "grass", mine: false };
     const raised = { ...at, y: 1 };
     const view = guideView(plan, raised, world(platform), 0, "missing", null);
     expect(view.report.tone).toBe("ok");
@@ -211,9 +224,27 @@ describe("an idea on a raised surface", () => {
     const built: Cells = { ...platform };
     for (const e of plan.elements) built[`${e.x + at.x - cx},${e.y + 1},${e.z + at.z - cz}`] = { type: e.type, mine: true };
     expect(guideView(plan, raised, world(built), 0, "missing", null).next.kind).toBe("done");
+    // the platform reaches out over a bridge: the server builds over any piece at sea level, so nothing is missing under it
+    const [bx, bz] = [first![0] + at.x - cx, first![1] + at.z - cz];
+    const noLand = (x: number, z: number) => x !== bx || z !== bz;
+    const bridge: Cells = { [`${bx},0,${bz}`]: { type: "bridge_wood", mine: false } };
+    const over = guideView(plan, raised, world({ ...platform, ...bridge }, noLand), 0, "missing", null);
+    expect(over.report).toMatchObject({ tone: "ok", missingLand: 0 });
+    expect(over.next).toMatchObject({ kind: "block", y: 2 });
+    // at ground level a bridge is no ground, and over open water the platform's column still lacks it
+    expect(evaluateFit(plan, at, world(bridge, noLand), 0).missingLand).toBe(1);
+    expect(evaluateFit(plan, raised, world(platform, noLand), 0).missingLand).toBe(1);
     // a home ignores the level: it always stands on the ground
     const home = homeTry(defaultRecipe("cottage"));
     expect(evaluateFit(home, { ...at, y: 3 }, world({}), 0).ghost.some((g) => g.y === 1)).toBe(true);
+  });
+
+  it("a plant or a street piece cannot stand on a platform that is not land: the preview says so", () => {
+    const plan = { ...lighthouse(), land: [[0, 0] as [number, number]], optionalLand: [],
+      elements: [{ x: 0, y: 1, z: 0, type: "bench", rot: 0, role: "special" as const, required: true }] };
+    const on = (type: string) => evaluateFit(plan, { ...at, y: 1 }, world({ "40,1,40": { type, mine: false } }), 0);
+    expect(on("stone")).toMatchObject({ tone: "bad", obstructions: [{ kind: "ground", type: "stone" }] });
+    expect(on("grass")).toMatchObject({ tone: "ok", obstructions: [] });
   });
 
   it("the surface under the pointer: a cube carries, a plant or a floor tile does not, the top of the world is a limit", () => {

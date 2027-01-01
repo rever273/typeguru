@@ -48,15 +48,30 @@ export function AccountCard({ onNavigate }: { onNavigate: (path: string) => void
         }
     });
 
+    const [failed, setFailed] = useState<Note | null>(null);
+    const [attempt, setAttempt] = useState(0);
     useEffect(() => {
         api.fetchMe()
             .then((m) => {
                 setMe(m);
                 setName(m.user?.name ?? '');
             })
-            .catch(() => undefined);
-    }, []);
-    if (!me) return null;
+            .catch((e) => setFailed(errorNote(e)));
+    }, [attempt]);
+    if (!me) {
+        if (!failed) return null;
+        return (
+            <div className="card settings-card" data-testid="account-card">
+                <Title icon="pi-user" text={t('settings.account')} />
+                <p role="alert" className="notice notice-warning small">
+                    {failed.text()}{' '}
+                    <button type="button" className="btn" onClick={() => { setFailed(null); setAttempt((n) => n + 1); }}>
+                        {t('common.tryAgain')}
+                    </button>
+                </p>
+            </div>
+        );
+    }
     if (!me.user) {
         return (
             <div className="card settings-card" data-testid="account-card">
@@ -94,7 +109,7 @@ export function AccountCard({ onNavigate }: { onNavigate: (path: string) => void
                 setNameChosen(true);
                 setMe((m) => (m?.user ? { ...m, user: { ...m.user, name: r.name } } : m));
                 setNote(message('settings.nameSaved'));
-                api.announceAuth();
+                api.announceAuth(false);
             })
             .catch((e) => setNote(errorNote(e)))
             .finally(() => setBusy(false));
@@ -107,7 +122,7 @@ export function AccountCard({ onNavigate }: { onNavigate: (path: string) => void
             const result = await api.saveAvatar(image);
             setMe((m) => (m?.user ? { ...m, user: { ...m.user, hasAvatar: result.hasAvatar } } : m));
             bumpAvatarVersion();
-            api.announceAuth();
+            api.announceAuth(false);
         } catch (e) {
             setNote(file && !(e instanceof api.ApiRequestError) ? message('settings.avatarError') : errorNote(e));
         } finally {

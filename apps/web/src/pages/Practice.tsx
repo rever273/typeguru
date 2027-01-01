@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as api from '../api';
 import { errorNote, note, type Note } from '../i18n/errors';
@@ -71,8 +71,19 @@ function startLesson(
         });
 }
 
+/** Practice, started again when somebody else is here (a log-out from the header): the lesson and the report on screen are not theirs */
+export function Practice(props: { onNavigate: (path: string) => void }) {
+    const [person, setPerson] = useState(0);
+    useEffect(() => {
+        const onAuth = (e: Event) => { if ((e as CustomEvent<{ other: boolean }>).detail.other) setPerson((n) => n + 1); };
+        window.addEventListener('tg:auth', onAuth);
+        return () => window.removeEventListener('tg:auth', onAuth);
+    }, []);
+    return <PracticePage key={person} {...props} />;
+}
+
 /** Practice: the Key Builder start card, the lesson and its report. A guest practises without signing in; the server keeps the progress. */
-export function Practice({ onNavigate }: { onNavigate: (path: string) => void }) {
+function PracticePage({ onNavigate }: { onNavigate: (path: string) => void }) {
     const [screen, setScreen] = useState<Screen>({ kind: 'overview' });
     const [syncingLayout, setSyncingLayout] = useState(false);
     const [error, setError] = useState<Note | null>(null);
@@ -87,11 +98,16 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
     const [down, setDown] = useState(false);
     /** Ctrl+Left: the lesson starts again (the game is mounted anew with the same plan); counted per lesson, so the next one starts fresh */
     const [restart, setRestart] = useState<{ lessonId: string; count: number }>({ lessonId: '', count: 0 });
-    const start = useCallback((checkInitialLayout = true) => startLesson(setScreen, setError, setDown, checkInitialLayout), []);
+    // every start drops the wish to open the last report by itself; only the one after a finished lesson sets it again
+    const start = useCallback((checkInitialLayout = true) => {
+        setAutoReport(false);
+        return startLesson(setScreen, setError, setDown, checkInitialLayout);
+    }, []);
     const practiseOffline = useCallback(() => {
-        makeOfflinePlan()
+        makeOfflinePlan(arrivedIn)
             .then((plan) => {
                 setError(null);
+                setAutoReport(false);
                 setScreen({ kind: 'keys', plan, offline: true });
             })
             .catch(() => setError(note('practice.offlineFailed')));
@@ -179,12 +195,19 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
         update(i18n.language);
         return () => { cancelled = true; setLayoutSwitching(false); window.removeEventListener('tg:interface-language', onLanguage); };
     }, [start]);
+    // the lesson on a mounted page: a late answer about another one must not move the page on
+    const shownLesson = useRef<string | null>(null);
+    useLayoutEffect(() => {
+        shownLesson.current = screen.kind === 'keys' ? screen.plan.lessonId : null;
+        return () => { shownLesson.current = null; };
+    });
     const toOverview = useCallback(() => {
         setScreen({ kind: 'overview' });
     }, []);
     const nextAfterResult = () => {
+        const next = start(false);
         setAutoReport(showStatsRef.current);
-        void start(false).then((ok) => {
+        void next.then((ok) => {
             if (!ok) {
                 toOverview();
                 if (showStatsRef.current) setFailedReport(true);
@@ -306,7 +329,10 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                                 previousRow.lang === screen.plan.lang && previousRow.ownerTag === screen.plan.ownerTag ? previousRow.keys : undefined}
                             active={!syncingLayout}
                             offline={screen.offline}
-                            onLocal={(summary, mode) => setScreen({ kind: 'local', summary, mode })}
+                            onLocal={(summary, mode) => {
+                                // kept for later already; a lesson started meanwhile stays
+                                if (shownLesson.current === screen.plan.lessonId) setScreen({ kind: 'local', summary, mode });
+                            }}
                             showStats={showStats}
                             onShowStats={changeShowStats}
                             lastReport={lastReport}
@@ -319,6 +345,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                             }}
                             onNewText={screen.offline ? undefined : () => void start(false)}
                             onExit={() => {
+                                if (shownLesson.current !== screen.plan.lessonId) return;
                                 setError(note('practice.saveFailed'));
                                 toOverview();
                             }}
@@ -331,6 +358,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
                                 saveLastReport(report);
                                 // D265: the first lesson has its own report, so the invitation waits for the next one
                                 const goalState = worldGoal.refresh();
+                                if (shownLesson.current !== screen.plan.lessonId) return;
                                 if (result.lessonNumber !== 1) void inviteAfterLesson(result.highlights?.charsTotal, goalState);
                                 if (result.lessonNumber === 1 && !showStatsRef.current) setHighlightReport(true);
                                 // the plain warning about losing a guest's progress takes the place of the softer 5th/10th-lesson reminder

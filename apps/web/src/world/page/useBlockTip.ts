@@ -7,6 +7,12 @@ import { isPendingId } from '../sync';
 export type BlockInfos = Record<number, WorldBlockInfo | 'gone'>;
 export type BlockTip = ReturnType<typeof useBlockTip>;
 
+/** the tip's left edge: right of the pointer (left of it near the right edge), always whole inside a stage of this width */
+export function tipLeft(x: number, width: number, tipWidth: number): number {
+    const left = width - x < 260 ? x - 250 : x + 16;
+    return Math.max(4, Math.min(left, width - tipWidth - 4));
+}
+
 /** the details of the block under the pointer and their place beside it */
 export function useBlockTip(stage: RefObject<HTMLElement | null>, infosRef: RefObject<BlockInfos>) {
     // the block under the cursor: who built it and when (fetched after a short pause, once per block)
@@ -32,8 +38,7 @@ export function useBlockTip(stage: RefObject<HTMLElement | null>, infosRef: RefO
     }, [tipId, infos]);
     const placeTip = (el: HTMLElement) => {
         const { x, y } = tipPos.current;
-        const wide = (stage.current?.clientWidth ?? 0) - x < 260;
-        el.style.transform = `translate(${wide ? x - 250 : x + 16}px, ${y + 18}px)`;
+        el.style.transform = `translate(${tipLeft(x, stage.current?.clientWidth ?? 0, el.offsetWidth)}px, ${y + 18}px)`;
     };
     return { tipId, setTipId, tipPos, tipEl, infos, placeTip };
 }

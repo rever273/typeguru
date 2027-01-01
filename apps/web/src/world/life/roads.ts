@@ -220,7 +220,13 @@ export function nextLane(lane: Lane, at: Lookup): Lane | undefined {
   const over = cornerLanes(tile, at);
   if (over.length) {
     // on a road laid corner to corner: the way on that turns least, never back (a right angle is still a way on)
-    const sides = dirs.flatMap(([sx, sz]) => { const next = along(tile, sx, sz, at); return next ? [laneAt(next, sx, sz, at)] : []; });
+    const sides = dirs.flatMap(([sx, sz]) => {
+      const next = along(tile, sx, sz, at);
+      if (!next) return [];
+      // capped as below: a street that wide across has no lane to slide over to
+      const side = laneAt(next, sx, sz, at);
+      return [side.width > 3 ? { tile: next, dx: sx, dz: sz, width: 1, x: next.x, z: next.z } : side];
+    });
     const straight = (l: Lane) => l.dx * dx + l.dz * dz;
     const best = [...over, ...sides].reduce((a, l) => (straight(l) > straight(a) + 1e-9 ? l : a));
     return straight(best) > -0.1 ? best : undefined;

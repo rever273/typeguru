@@ -213,7 +213,7 @@
     border: 1px solid rgba(255, 99, 88, 0.7);
     border-radius: 0.5rem;
     background: rgba(255, 59, 48, 0.12);
-    color: #ffb4ad;
+    color: var(--err-fg);
 }
 .world-left-stack:empty {
     display: none;

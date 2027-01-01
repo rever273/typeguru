@@ -4,6 +4,7 @@ import { guestOwnerId } from "../src/guest.js";
 import { advanceMerges, beginMerge, ownerTag, type MergeTuning } from "../src/merge.js";
 import { Store } from "../src/store.js";
 import { Jar, raw, signInByEmail } from "./authHelpers.js";
+import { CountingD1 } from "./d1count.js";
 import { count, makeApp, typed, type App, type Clock } from "./helpers.js";
 import { seedLessons } from "./seed.js";
 import { keyData } from "../src/keyData.js";
@@ -231,6 +232,57 @@ describe("merge on sign-in", () => {
     const st = (await stateOf(u))!;
     expect(st.lessons_done).toBe(2);
     expect(st.interrupted).toBe(1);
+  });
+
+  it("a merge into an account with a started lesson ends done, with the guest's history and points moved", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    // TypeWorld points are paid from the world's activation on, which is after the clock of these tests
+    await env.DB.prepare("UPDATE world_meta SET activation_at = '' WHERE id = 1").run();
+    const account = await signInByEmail(app, clock, "ada@example.test");
+    const u = await userIdOf("ada@example.test");
+    await guest(app, clock, 1, account, true);
+    const other = await guest(app, clock, 2);
+    const g = await guestIdOf(other);
+    const balance = async (owner: string): Promise<number> => (await env.DB.prepare("SELECT COALESCE(SUM(balance), 0) AS n FROM world_wallet WHERE owner_id = ?1").bind(owner).first<{ n: number }>())!.n;
+    const points = (await balance(u)) + (await balance(g));
+    expect(await balance(g)).toBeGreaterThan(0);
+    await signInByEmail(app, clock, "ada@example.test", other);
+    expect((await mergeRow(g))!.status).toBe("done");
+    expect(await balance(u)).toBe(points);
+    const st = (await stateOf(u))!;
+    expect(st).toMatchObject({ rebuild_cursor: null, lessons_done: 3, xp_total: await ledger(u) });
+    expect(await count("key_lessons", `owner_id = '${u}' AND status = 'active'`)).toBe(1);
+  });
+
+  it("a complete overtaken by a whole merge between its read and its write is tried again and saved", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const account = await signInByEmail(app, clock, "ada@example.test");
+    const u = await userIdOf("ada@example.test");
+    await guest(app, clock, 1, account);
+    const plan = (await raw(app, "POST", "/api/v1/keys/start", { jar: account, body: {} })).body;
+    const g = await guestIdOf(await guest(app, clock, 2));
+    const merge = async () => {
+      const s = new Store(env.DB);
+      const now = new Date(clock.ms).toISOString();
+      expect(await beginMerge(s, g, u, now)).toBe(true);
+      for (let i = 0; i < 5; i++) await advanceMerges(s, u, now, { pageSize: 200, pages: 10 }, { pageSize: 200, pagesPerRequest: 5 });
+      expect((await mergeRow(g))!.status).toBe("done");
+    };
+    // the first batch of the request reads, the second one writes
+    class Overtaken extends CountingD1 {
+      batches = 0;
+      override async batch<T>(statements: Parameters<CountingD1["batch"]>[0]): Promise<D1Result<T>[]> {
+        if (++this.batches === 2) await merge();
+        return super.batch<T>(statements);
+      }
+    }
+    const d1 = new Overtaken(env.DB);
+    const done = await raw(app, "POST", `/api/v1/keys/${plan.lessonId}/complete`, { jar: account, body: typed(clock, plan, 150), vars: { DB: d1.binding } as unknown as Record<string, string> });
+    expect(done.status).toBe(200);
+    expect(done.body.lessonId).toBe(plan.lessonId);
+    expect((await stateOf(u))!).toMatchObject({ rebuild_cursor: null, lessons_done: 4, xp_total: await ledger(u), last_lesson_id: plan.lessonId });
   });
 
   it("a guest without data creates no merge row and keeps its cookie", async () => {

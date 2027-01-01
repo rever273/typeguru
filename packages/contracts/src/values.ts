@@ -64,17 +64,19 @@ export const NO_EMAIL_DOMAIN = "no-email.invalid";
 export const DISPLAY_NAME_MIN = 2;
 export const DISPLAY_NAME_MAX = 24;
 const RESERVED_NAMES = new Set(["admin", "administrator", "moderator", "mod", "typeguru", "system", "support", "staff", "root", "owner", "official", "guest", "anonymous", "deleted"]);
-const NAME_PATTERN = /^[\p{L}\p{N}](?:[\p{L}\p{N} ._'’-]*[\p{L}\p{N}.])?$/u;
+/** a letter or digit with the vowel signs and accents written on it (Hindi, Thai, Tamil ...); never a pile of them */
+const NAME_CHAR = "[\\p{L}\\p{N}][\\p{Mn}\\p{Mc}]{0,4}";
+const NAME_PATTERN = new RegExp(`^${NAME_CHAR}(?:(?:${NAME_CHAR}|[ ._'’-])*(?:${NAME_CHAR}|[.]))?$`, "u");
 
 /** the cleaned name, or the reason it was refused (the same function runs in the browser for the hint and on the server for the truth) */
 export function checkDisplayName(raw: string): { ok: true; name: string } | { ok: false; reason: "control" | "length" | "chars" | "reserved"; message: string } {
-  // zero-width and other invisible format characters (Cf) and control characters are removed from the check by refusing them
-  if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(raw)) return { ok: false, reason: "control", message: "The name contains invisible or control characters." };
+  // zero-width and other invisible characters (Cf, default ignorable) and control characters are removed from the check by refusing them
+  if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{DI}]/u.test(raw)) return { ok: false, reason: "control", message: "The name contains invisible or control characters." };
   const name = raw.normalize("NFC").trim().replace(/ {2,}/g, " ");
   const length = [...name].length;
   if (length < DISPLAY_NAME_MIN || length > DISPLAY_NAME_MAX) return { ok: false, reason: "length", message: `The name must be ${DISPLAY_NAME_MIN} to ${DISPLAY_NAME_MAX} characters.` };
   if (!NAME_PATTERN.test(name)) return { ok: false, reason: "chars", message: "Use letters, digits, spaces and . _ ' - only." };
-  if (RESERVED_NAMES.has(name.toLowerCase().replace(/[ ._'’-]/g, ""))) return { ok: false, reason: "reserved", message: "This name is reserved." };
+  if (RESERVED_NAMES.has(name.normalize("NFKD").toLowerCase().replace(/[\p{M} ._'’-]/gu, ""))) return { ok: false, reason: "reserved", message: "This name is reserved." };
   return { ok: true, name };
 }
 

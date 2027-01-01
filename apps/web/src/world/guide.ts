@@ -122,7 +122,7 @@ function nextStep(plan: TryPlan, anchor: PlanAnchor, world: FitWorld, report: Fi
   // Use the same attachment and shape checks as the build cursor, including lateral support.
   const map: MapView = {
     land: 1,
-    has: (x, y, z) => y === 0 ? world.ground(x, z) : !!world.at(x, y, z),
+    has: (x, y, z) => (y === 0 && world.ground(x, z)) || !!world.at(x, y, z),
     typeAt: (x, y, z) => world.at(x, y, z)?.type,
     decorRots: world.decorRots,
   };
@@ -144,7 +144,8 @@ function nextStep(plan: TryPlan, anchor: PlanAnchor, world: FitWorld, report: Fi
   if (first >= 0) return nextChoices(ordered.slice(first), (b) => !placementError(map, b.type, b.x, b.y, b.z, b.rot)).map(step);
   if (report.unknownColumns) return { kind: "loading", x: cx, z: cz };
   if (phases.structure.done < phases.structure.total) {
-    for (const o of report.obstructions) {
+    // every wrong block, not only the first few things listed in the way
+    for (const o of report.wrong) {
       const el = plan.elements.find(e => e.required && e.x === o.x - cx + mx && e.z === o.z - cz + mz && e.y + lift === o.y);
       if (el) return { kind: "blocked", x: o.x, y: o.y, z: o.z, type: el.type, reason: "CELL_OCCUPIED" };
     }

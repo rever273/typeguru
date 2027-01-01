@@ -58,12 +58,12 @@ export class BlockLooks {
   }
 
   /**
-   * the blocks of the old and the new top layer under something: a block closed in on all sides is not drawn, and the top layer
-   * shown is open now (or no longer), so their looks are worked out again
+   * the blocks of the old and the new top layer: the top layer shown looks as if nothing stood on it (also the blocks beside, which
+   * read the shade and the neighbours above), so all their looks are worked out again
    */
   cutMoves(from: number | null, to: number | null): void {
     const layers = new Set([from, to].filter((v): v is number => v !== null));
-    for (const b of this.map.cells.values()) if (layers.has(b.y) && this.map.cells.has(cellKey(b.x, b.y + 1, b.z))) this.forget(b);
+    for (const b of this.map.cells.values()) if (layers.has(b.y)) this.forget(b);
   }
 
   /** neighbours may become hidden or visible: their meshes are rebuilt too */
@@ -132,7 +132,7 @@ export class BlockLooks {
     } else {
       const upKey = cellKey(b.x, b.y + 1, b.z);
       // a cutaway: the top layer shown looks as if nothing stood on it
-      const capped = this.cutaway.over(b.y + 1);
+      const capped = this.cutaway.y === b.y;
       const above = capped ? undefined : this.map.cells.get(upKey);
       const covered = !capped && (!!above || this.map.decor.has(upKey));
       // D162: roof pieces and stairs at a corner, and turf under a solid cap, are drawn by their own meshes (`form`)
@@ -184,7 +184,7 @@ export class BlockLooks {
     for (const [dx, dy, dz] of SIDES) {
       if (dy === -1 && b.y === 0) continue;
       // a cutaway: what stands above the cut covers nothing (the top of the layer is open to view)
-      if (dy === 1 && this.cutaway.over(b.y + 1)) return false;
+      if (dy === 1 && this.cutaway.y === b.y) return false;
       const n = this.map.cells.get(cellKey(b.x + dx, b.y + dy, b.z + dz));
       if (!n || !solid(n.type)) return false;
     }

@@ -1133,6 +1133,20 @@ describe("D151: administrators, bans, fair removals, the first view and bridges"
   });
 });
 
+describe("D151: the changes feed names the caller's own blocks", () => {
+  it("to its builder only, so another tab knows the price of removing them", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const a = await player(app, clock, "tab@example.test", 500);
+    const b = await player(app, clock, "else@example.test", 500);
+    const id = (await build(app, clock, a, 0, 0, 0)).body.change[7] as number;
+    const changes = (jar: Jar) => raw(app, "GET", "/api/v1/world/changes?since=0", { jar });
+    expect((await changes(a.jar)).body.mine).toEqual([id]);
+    expect((await changes(b.jar)).body.mine).toBeUndefined();
+    expect((await changes(new Jar())).body.mine).toBeUndefined();
+  });
+});
+
 describe("D243: a page closed with changes on their way", () => {
   it("applies them in order, all of them however many, and each once", async () => {
     const clock = start();
@@ -1189,6 +1203,23 @@ describe("D243: a page closed with changes on their way", () => {
     const more = Array.from({ length: 12 }, (_, x) => ({ kind: "build", body: { requestId: nextId(), x, y: 0, z: 1, type: "grass", rot: 0, price: blockType("grass")!.cost } }));
     await raw(stuck, "POST", "/api/v1/world/leave", { jar: p.jar, body: { changes: more } });
     expect(await count("world_blocks")).toBeLessThan(24);
+  });
+
+  it("goes on after a removal over the daily limit, which is a 429 too", async () => {
+    const clock = start();
+    const app = makeApp(clock, { pause: async (ms) => void (clock.ms += ms) });
+    const owner = await player(app, clock, "neighbour@example.test", 5000);
+    const p = await player(app, clock, "limited@example.test", 5000);
+    expect((await build(app, clock, owner, 0, 0, 0)).status).toBe(201);
+    const theirs = (await build(app, clock, owner, 0, 1, 0)).body.change[7] as number;
+    await db.prepare("UPDATE world_meta SET foreign_destroy_limit = 0 WHERE id = 1").run();
+    const changes = [
+      { kind: "destroy", body: { requestId: nextId(), blockId: theirs, x: 0, y: 1, z: 0, price: destroyPrice(blockType("red_brick")!, false) } },
+      { kind: "build", body: { requestId: nextId(), x: 1, y: 0, z: 0, type: "grass", rot: 0, price: blockType("grass")!.cost } },
+    ];
+    expect((await raw(app, "POST", "/api/v1/world/leave", { jar: p.jar, body: { changes } })).status).toBe(202);
+    expect(await blockAt(0, 1, 0)).not.toBeNull();
+    expect(await blockAt(1, 0, 0)).not.toBeNull();
   });
 
   it("does nothing for a visitor without an account or lessons, and refuses other shapes", async () => {

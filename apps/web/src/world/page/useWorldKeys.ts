@@ -74,6 +74,13 @@ export function useWorldKeys({ engineRef, live, soundRef, tryingRef, tryKeys, ke
         };
         window.addEventListener('keydown', onShift);
         window.addEventListener('keyup', onShift);
+        // released in another window (Win+Shift+S), its keyup never comes
+        const onBlur = () => {
+            if (!shiftRef.current) return;
+            shiftRef.current = false;
+            onHover.current(lastHover.current);
+        };
+        window.addEventListener('blur', onBlur);
         let opening = 0;
         const openPractice = () => {
             if (!typingRef.current && !document.querySelector('[aria-modal="true"], dialog[open]')) practiceRef.current();
@@ -135,6 +142,7 @@ export function useWorldKeys({ engineRef, live, soundRef, tryingRef, tryKeys, ke
             window.removeEventListener('keydown', onKey);
             window.removeEventListener('keydown', onShift);
             window.removeEventListener('keyup', onShift);
+            window.removeEventListener('blur', onBlur);
         };
     }, []);
 }

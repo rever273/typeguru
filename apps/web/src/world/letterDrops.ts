@@ -148,7 +148,7 @@ export class LetterDrops {
   }
 
   /** an own letter under the ray (its id), or null */
-  pick(ray: THREE.Ray): number | null {
+  pick(ray: THREE.Ray, limit = Infinity): number | null {
     let best: Shown | null = null;
     let near = Infinity;
     const c = new THREE.Vector3();
@@ -157,7 +157,7 @@ export class LetterDrops {
       c.set(s.x, s.y + 0.45, s.z);
       if (ray.distanceSqToPoint(c) > 0.12) continue;
       const d = ray.origin.distanceTo(c);
-      if (d < near) {
+      if (d < near && d <= limit) {
         near = d;
         best = s;
       }

@@ -132,6 +132,16 @@ textarea {
     margin: 0.75rem 0;
     border: 1px solid var(--border);
 }
+.notice-warning {
+    background: var(--warn-bg);
+    color: var(--warn-fg);
+    border-color: var(--warn);
+}
+.notice-info {
+    background: var(--info-bg);
+    color: var(--info-fg);
+    border-color: var(--info-fg);
+}
 .notice ul {
     margin: 0.25rem 0 0.25rem 1.25rem;
     padding: 0;

@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { lessonMarks } from "@typeguru/core";
 import { TYPING_LANGUAGES, TYPING_PROFILES } from "@typeguru/contracts";
 import { defaultAngleMod, digitKeyMarks, drawn, RENAMED_LAYOUTS, fingersFor, keyboardLayouts, keyboardViews, keyFor, readAngleMod, readKeyboardLayout, saveAngleMod, saveKeyZones, thumbFor, typedWithAltGraph, typedWithModifier, TypingKeyboard, typingKeyboardRows } from "../src/components/TypingKeyboard";
-import { readKeyboardView, saveKeyboardView, toggleKeyboardView } from "../src/components/keyboardGeometry";
+import { optionLetter, readKeyboardView, saveKeyboardView, toggleKeyboardView } from "../src/components/keyboardGeometry";
 
 describe("the shortcut that hides and shows the drawn keyboard", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -45,6 +45,11 @@ describe("thumb for the space bar", () => {
     expect(thumbFor("ф", "ru")).toBe("r");
     expect(thumbFor("о", "ru")).toBe("l");
     expect(thumbFor(null)).toBe("r");
+    // after a letter with a dead key the letter's own key counts, not the accent's
+    const accented = "\u00e1";
+    const stroke = keyFor(accented, "es")!;
+    expect(stroke.prefix).toBeDefined();
+    expect(thumbFor(accented, "es")).toBe(thumbFor("a", "es"));
   });
 });
 
@@ -239,5 +244,19 @@ describe("marks", () => {
       expect(typedWithModifier("Dead", "n", altGraph, "en")).toBe(false);
       expect(typedWithModifier("Dead", null, altGraph, "en")).toBe(false);
     }
+  });
+});
+
+describe("a letter typed with Option on a Mac", () => {
+  it("is a wrong key before its turn, and no shortcut of the menu; the rest stay shortcuts", () => {
+    const cedilla = "\u00e7";
+    expect(optionLetter(cedilla, true, false, "pt", true)).toBe(true);
+    // in a pause, without Option, on another computer, a plain letter, a letter the language does not have
+    expect(optionLetter(cedilla, true, true, "pt", true)).toBe(false);
+    expect(optionLetter(cedilla, false, false, "pt", true)).toBe(false);
+    expect(optionLetter(cedilla, true, false, "pt", false)).toBe(false);
+    expect(optionLetter("t", true, false, "pt", true)).toBe(false);
+    expect(optionLetter(cedilla, true, false, "de", true)).toBe(false);
+    expect(optionLetter("\u2020", true, false, "pt", true)).toBe(false);
   });
 });

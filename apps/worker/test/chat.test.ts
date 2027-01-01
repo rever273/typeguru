@@ -188,6 +188,18 @@ describe("history", () => {
     expect(await count("reports")).toBe(0);
   });
 
+  it("a new connection brings back the hourly alarm that an empty room had put far ahead", async () => {
+    const a = await track();
+    await a.ask({ t: "send", text: "kept" });
+    a.ws.close(1000, "done");
+    await new Promise((r) => setTimeout(r, 50));
+    await runDurableObjectAlarm(roomStub());
+    // nobody here: the next clean-up waits for the oldest message to age out
+    expect(await inRoom((room) => room["ctx"].storage.getAlarm())).toBeGreaterThan(Date.now() + 86_400_000);
+    await track();
+    expect(await inRoom((room) => room["ctx"].storage.getAlarm())).toBeLessThanOrEqual(Date.now() + 3_600_000);
+  });
+
   it("an empty room schedules no alarm after the clean-up", async () => {
     await runDurableObjectAlarm(roomStub());
     expect(await inRoom((room) => room["ctx"].storage.getAlarm())).toBeNull();

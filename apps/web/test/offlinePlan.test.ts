@@ -26,3 +26,9 @@ it("recovers the weakest open key from an older cached plan", async () => {
   expect(plan.tokens.filter((token) => token.text.includes("e")).length).toBeGreaterThanOrEqual(plan.tokens.length * 0.6);
   expect(plan.tokens.every((token) => [...token.text].every((ch) => open.includes(ch)))).toBe(true);
 });
+
+it("a first visit to a language page practises offline in that language", async () => {
+  vi.stubGlobal("localStorage", { getItem: () => null });
+  const plan = await makeOfflinePlan("de");
+  expect(plan.lang).toBe("de");
+});

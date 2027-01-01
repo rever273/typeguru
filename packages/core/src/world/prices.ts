@@ -26,11 +26,12 @@ export function removalKind(target: { id: number; x: number; y: number; z: numbe
   if (mine) return "own";
   if (target.y < 1) return "foreign";
   const older = (n: Neighbour | undefined): boolean => !!n && n.mine && n.id < target.id;
-  if (target.y >= 2 && older(at(target.x, target.y - 1, target.z))) return "restore";
+  // wall decor hangs on its wall and only the wall says whose addition it is (a sign on a neighbour's wall above my pavement is theirs)
   if (isWallDecor(target.type)) {
     const [dx, dz] = wallBehind(target.rot);
-    if (older(at(target.x + dx, target.y, target.z + dz))) return "restore";
+    return older(at(target.x + dx, target.y, target.z + dz)) ? "restore" : "foreign";
   }
+  if (target.y >= 2 && older(at(target.x, target.y - 1, target.z))) return "restore";
   let sides = 0;
   for (const [dx, dz] of SIDES4) if (older(at(target.x + dx, target.y, target.z + dz))) sides++;
   return sides >= 2 ? "restore" : "foreign";

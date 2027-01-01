@@ -29,10 +29,15 @@ export function leaveRoute(app: Hono<AppEnv>, deps: Deps): void {
       /* no execution context (tests) */
     }
     const all = (async () => {
-      const send = async (kind: string, body: unknown): Promise<number> => {
+      /**
+       * sends one change; true: it came too fast and may go in later. Any other refusal is that change's own and those after it still go: the daily
+       * limit of removals (DESTROY_LIMIT) is a 429 too
+       */
+      const tooFast = async (kind: string, body: unknown): Promise<boolean> => {
         const res = await app.fetch(new Request(new URL(`/api/v1/world/${kind}`, c.req.url), { method: "POST", headers, body: JSON.stringify(body) }), c.env, ctx);
+        if (res.status === 429) return !(await res.text()).includes('"DESTROY_LIMIT"');
         await res.body?.cancel();
-        return res.status;
+        return false;
       };
       for (const change of changes) {
         await deps.pause(LEAVE_GAP_MS);
@@ -43,10 +48,10 @@ export function leaveRoute(app: Hono<AppEnv>, deps: Deps): void {
           kind = "undo";
           body = { requestId: change.body.requestId, actionId: n(build.id) };
         }
-        if ((await send(kind, body)) !== 429) continue;
+        if (!(await tooFast(kind, body))) continue;
         // changes of another tab beside these: once more after the 2 s of the rate rule; still refused, the request limit is reached
         await deps.pause(LEAVE_RETRY_MS);
-        if ((await send(kind, body)) === 429) break;
+        if (await tooFast(kind, body)) break;
       }
     })().catch((e: unknown) => console.error(JSON.stringify({ world: "leave", error: String(e).slice(0, 200) })));
     if (ctx) ctx.waitUntil(all);

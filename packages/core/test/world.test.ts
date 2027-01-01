@@ -84,6 +84,13 @@ describe("TypeWorld floating and thin blocks (D129)", () => {
     // outside the part that was read counts as connected
     expect(wouldFloat(m, 0, 3, 0, (x) => x < 2)).toBe(false);
   });
+  it("a piece that reaches past the part that was read is not called floating: its support may be there (D129)", () => {
+    // what the Worker has read of a deck on two pillars: one pillar and the cells up to x = 3
+    const read = mapOf([[0, 0, 0], [0, 1, 0], [0, 2, 0], [0, 3, 0], [1, 3, 0], [2, 3, 0], [3, 3, 0]]);
+    expect(wouldFloat(read, 0, 3, 0, (x) => x <= 3)).toBe(false);
+    // the same arm held at one end, read to its end, is still refused
+    expect(wouldFloat(read, 0, 3, 0, (x) => x <= 8)).toBe(true);
+  });
   it("nothing on a road or slab, no road under a block", () => {
     const types = new Map([[cellKey(0, 1, 0), "asphalt"], [cellKey(1, 2, 0), "red_brick"]]);
     const map = { typeAt: (x: number, y: number, z: number) => types.get(cellKey(x, y, z)) };
@@ -199,6 +206,8 @@ describe("D151: fair prices around other people's buildings, bridges", () => {
     // wall decor on my wall
     const [dx, dz] = wallBehind(0);
     expect(removalKind({ ...target, type: "ivy" }, false, mapOf({ [`${dx},2,${dz}`]: { id: 5, mine: true } }))).toBe("restore");
+    // only the wall counts for decor: on somebody else's wall it is theirs, whatever of mine is below it or beside it
+    expect(removalKind({ ...target, type: "ivy" }, false, mapOf({ [`${dx},2,${dz}`]: { id: 60, mine: false }, "0,1,0": { id: 10, mine: true }, "1,2,0": { id: 11, mine: true }, "-1,2,0": { id: 12, mine: true } }))).toBe("foreign");
     // one's own block is always "own"
     expect(removalKind(target, true, mapOf({}))).toBe("own");
     expect(removalPrice(brick, "own")).toBe(Math.ceil(brick.cost / 2));
@@ -375,6 +384,17 @@ describe("D162: street furniture on a pavement", () => {
     expect(flatError(at({ "0,1,0": "asphalt", "1,2,0": "red_brick" }), "stairs_wood", 0, 2, 0)).toBe("ON_FLAT");
     expect(flatError(at({ "0,1,0": "slab_stone", "1,2,0": "red_brick" }), "stairs_wood", 0, 2, 0)).toBe("ON_FLAT");
     expect(restsOnFloor("stairs_wood", "sidewalk")).toBe(false);
+    // what rests on a floor takes its tile afterwards too: the same in either order
+    for (const piece of ["chair", "bench", "bicycle"]) {
+      expect(flatError(at({ "0,1,0": "oak_parquet" }), piece, 0, 2, 0)).toBeNull();
+      expect(flatError(at({ "0,2,0": piece }), "oak_parquet", 0, 1, 0, true)).toBeNull();
+      expect(flatError(at({ "0,2,0": piece }), "oak_parquet", 0, 1, 0)).toBe("FLAT_UNDER_BLOCK");
+    }
+    // but no roadway under traffic, in this order either
+    for (const vehicle of ["car", "taxi", "van"]) {
+      expect(flatError(at({ "0,2,0": vehicle }), "asphalt", 0, 1, 0, true), vehicle).toBe("FLAT_UNDER_BLOCK");
+      expect(flatError(at({ "0,2,0": vehicle }), "oak_parquet", 0, 1, 0, true), vehicle).toBeNull();
+    }
     // and the other way round: a floor tile goes under a block hanging on a wall, not under one standing alone
     expect(flatError(at({ "0,2,0": "stairs_wood", "1,2,0": "red_brick" }), "oak_parquet", 0, 1, 0)).toBeNull();
     expect(flatError(at({ "0,2,0": "stairs_wood" }), "oak_parquet", 0, 1, 0)).toBe("FLAT_UNDER_BLOCK");
@@ -470,7 +490,8 @@ describe("D172: achievement pieces", () => {
     expect(isUnlocked(blockType("keyboard_gold")!, { ...none, bestWpm: 50 })).toBe(false);
     expect(isUnlocked(blockType("crystal_quill")!, { ...none, bestAccuracy: 99.6 })).toBe(false);
     expect(isUnlocked(blockType("crystal_quill")!, { ...none, bestAccuracy: 99.99999999 })).toBe(true);
-    expect(isUnlocked(blockType("golden_trophy")!, { ...none, bestStreak: 300 })).toBe(true);
+    expect(isUnlocked(blockType("golden_trophy")!, { ...none, bestStreak: 149 })).toBe(false);
+    expect(isUnlocked(blockType("golden_trophy")!, { ...none, bestStreak: 150 })).toBe(true);
     expect(isUnlocked(blockType("typewriter")!, { ...none, lessons: 999 })).toBe(false);
     expect(isUnlocked(blockType("globe")!, { ...none, chars: 1_000_000 })).toBe(true);
     expect(isUnlocked(blockType("alphabet_tree")!, { letters: 26, lessons: 0 })).toBe(false);

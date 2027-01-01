@@ -36,6 +36,7 @@ function DrawnKeyboardSettings({ lang, progress }: { lang: TypingLanguage; progr
     const [, refreshKeyboardView] = useState(0);
     const layoutName = (id: string) => t(id === STANDARD_LAYOUT ? `settings.layout_standard_${lang}` : `settings.layout_${id.replace(/-/g, '_')}`);
     const [keyboardSize, setKeyboardSize] = useState(readKeyboardSize);
+    const [typedSize, setTypedSize] = useState<string | null>(null);
     const [keyboardHands, setKeyboardHands] = useState(readKeyboardHands);
     const [keyboardHighlight, setKeyboardHighlight] = useState(readKeyboardHighlight);
     const shown = readKeyboardView(lang) !== 'none';
@@ -187,10 +188,13 @@ function DrawnKeyboardSettings({ lang, progress }: { lang: TypingLanguage; progr
                     min={MIN_KEYBOARD_SIZE}
                     max={MAX_KEYBOARD_SIZE}
                     step={KEYBOARD_SIZE_STEP}
-                    value={keyboardSize}
+                    value={typedSize ?? keyboardSize}
+                    onBlur={() => setTypedSize(null)}
                     aria-label={t('settings.keyboardSize')}
                     title={t('settings.keyboardSize')}
                     onChange={(e) => {
+                        // what is being typed stays in the field: "1" of "120" is not a size yet
+                        setTypedSize(e.target.value);
                         const value = Math.round(Number(e.target.value) / KEYBOARD_SIZE_STEP) * KEYBOARD_SIZE_STEP;
                         if (value < MIN_KEYBOARD_SIZE || value > MAX_KEYBOARD_SIZE) return;
                         saveKeyboardSize(value);

@@ -65,6 +65,7 @@ function cancelRoute(app: Hono<AppEnv>, deps: Deps): void {
     limited(c, async () => {
       const { key } = await smallBody(c, WorldHomeCancelSchema, 256);
       const owner = await actor(c);
+      await gate(c);
       const s = c.get("store");
       // Chunk references cascade. A concurrent first build makes the deletion a no-op.
       await s.prepare("DELETE FROM world_homes WHERE owner_id = ?1 AND home_key = ?2 AND status = 'pending'", owner, key).run();

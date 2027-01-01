@@ -35,6 +35,14 @@ describe('home suggestions',()=>{
         expect(readSelection('{"theme":"garden","items":["stale"]}')).toBeNull();
         expect(readSelection('{')).toBeNull();
     });
+    it('goes on down the list when replacing again: it does not alternate between two', () => {
+        const first = chooseHomeTasks('a','entrance',spacious);
+        const second = chooseHomeTasks('a','entrance',spacious,first,first[0]);
+        const added = second.find(id => !first.includes(id))!;
+        const third = chooseHomeTasks('a','entrance',spacious,second,added);
+        expect(third).not.toContain(first[0]);
+        expect(third).not.toContain(added);
+    });
     it('uses wall fittings when ground is full and keeps existing objects',()=>{
         const tight = { ...spacious,space:0,done:new Set<Suggestion>(['seat']) };
         const items = chooseHomeTasks('a','garden',tight,['seat']);

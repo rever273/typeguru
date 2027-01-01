@@ -1,5 +1,5 @@
 /** Asks the server for the next lesson: the same way for the practice page and for the lesson over TypeWorld. */
-import { startTypingKeys, type TypingKeysStartResponse } from '../../api';
+import { personCount, startTypingKeys, type TypingKeysStartResponse } from '../../api';
 import { flushPending } from '../../queue/queueRuntime';
 
 /** a start already on its way: Enter pressed again meanwhile joins it instead of starting (and interrupting) another lesson */
@@ -12,7 +12,10 @@ export function requestLesson(before?: () => Promise<unknown>): Promise<TypingKe
         try {
             await flushPending().catch(() => undefined);
             await before?.().catch(() => undefined);
-            return await startTypingKeys();
+            const person = personCount();
+            const plan = await startTypingKeys();
+            // somebody else came while it was on its way: that plan is the previous person's, ask once more
+            return person === personCount() ? plan : await startTypingKeys();
         } finally {
             starting = null;
         }

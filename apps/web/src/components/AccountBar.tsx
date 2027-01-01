@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as api from '../api';
+import { BACKOFF_MS } from '../queue/resultQueue';
 import type { Me } from '../api';
 import { Avatar } from './Avatar';
 import { usePopover } from './usePopover';
@@ -20,18 +21,30 @@ export function AccountBar({ onNavigate }: { onNavigate: (path: string) => void 
 
     useEffect(() => {
         let off = false;
-        const load = () =>
-            api
-                .fetchMe()
+        // without an answer the header would keep its loading ring for the whole visit: ask again, each time later
+        let tries = 0;
+        let timer: number | undefined;
+        const load = () => {
+            window.clearTimeout(timer);
+            api.fetchMe()
                 .then((r) => {
+                    tries = 0;
                     if (!off) setMe(r);
                 })
-                .catch(() => undefined);
-        void load();
-        window.addEventListener('tg:auth', load);
+                .catch(() => {
+                    if (!off && tries < BACKOFF_MS.length) timer = window.setTimeout(load, BACKOFF_MS[tries++]);
+                });
+        };
+        const renew = () => {
+            tries = 0;
+            load();
+        };
+        load();
+        window.addEventListener('tg:auth', renew);
         return () => {
             off = true;
-            window.removeEventListener('tg:auth', load);
+            window.clearTimeout(timer);
+            window.removeEventListener('tg:auth', renew);
         };
     }, []);
 

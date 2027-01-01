@@ -132,6 +132,8 @@ export function openFirstView({ engine, sync, run, progress, host, offer, direct
             // D151: a builder's first view opens at their newest block, wherever the world has grown since
             else if (s.home) await goHome(engine, sync, s.home);
             else await goCoast(engine, sync, s, seedOf());
+            // left while the ground was loading: the cleanup has been, nothing may start after it
+            if (run.closed) return;
             run.placed = true;
             sync.start();
         } catch {

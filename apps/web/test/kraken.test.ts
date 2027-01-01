@@ -65,3 +65,23 @@ describe("D230: the kraken", () => {
     k.dispose();
   });
 });
+
+describe("D27f: a click does not make the arms jump", () => {
+  it("their wave goes on from where it was, long after the page opened", () => {
+    const k = new Kraken(-0.2);
+    let time = 900;
+    const step = () => k.update(0.016, (time += 0.016), () => new Vector3(10, -0.2, -4), 0.8);
+    k["wait"] = 0;
+    for (let i = 0; i < 500; i++) step();
+    expect(k.poke(new Ray(new Vector3(10, 20, -4), new Vector3(0, -1, 0)), Infinity)).toBe(true);
+    const arms = k.group.children[0] as InstancedMesh;
+    let last: Float32Array | undefined;
+    for (let i = 0; i < 80; i++) {
+      step();
+      const now = Float32Array.from(arms.instanceMatrix.array);
+      if (last) for (let n = 0; n < arms.count; n++) expect(Math.abs(now[n * 16 + 13]! - last[n * 16 + 13]!)).toBeLessThan(0.3);
+      last = now;
+    }
+    k.dispose();
+  });
+});

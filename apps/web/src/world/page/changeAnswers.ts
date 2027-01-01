@@ -10,12 +10,12 @@ import type { Notice, Target } from '../worldPageConfig';
 
 /** a change as the server is asked for it, and what the page says and shows when it is refused */
 
-/** the request of a build or a removal at the price shown (quotedPrice: a removal's newer one) */
-export function changeRequest(target: Target, { requestId, type, rot, price, admin }: { requestId: string; type: string | null; rot: number; price: number; admin: boolean }, quotedPrice: number): Extract<WorldChangeRequest, { kind: 'build' | 'destroy' }> {
+/** the request of a build or a removal at the price shown, or at the lower one the server named since */
+export function changeRequest(target: Target, { requestId, type, rot, admin }: { requestId: string; type: string | null; rot: number; admin: boolean }, quotedPrice: number): Extract<WorldChangeRequest, { kind: 'build' | 'destroy' }> {
     if (target.kind === 'build') {
         const { x, y, z } = target;
         // D151: an admin change names the plain price (the server charges nothing for it)
-        return { kind: 'build', body: { requestId, x, y, z, type: type!, rot, price: admin ? buildPrice(blockType(type!)!) : price, ...(admin ? { admin: true } : {}) } };
+        return { kind: 'build', body: { requestId, x, y, z, type: type!, rot, price: admin ? buildPrice(blockType(type!)!) : quotedPrice, ...(admin ? { admin: true } : {}) } };
     }
     const { id: blockId, x, y, z } = target.block;
     const bt = blockType(target.block.type);

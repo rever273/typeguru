@@ -127,7 +127,7 @@ export function WorldCommunityPanel({ community, engine, onPick, onMaterial }: {
     const { idea, view, settings, setSettings } = community;
     const { chosen: next, at, another } = useNextChoice(view?.choices ?? []);
     if (!idea || !view) return null;
-    const n = (v: number) => v.toLocaleString();
+    const n = (v: number) => v.toLocaleString(currentLocale());
     const name = t(`world.community.items.${idea.id}.name`);
     const total = idea.total || view.total;
     const placed = Math.min(total, Math.max(idea.placed, view.have));

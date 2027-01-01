@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useHotkeys } from '../hotkeys';
 import type { FitReport, TryPlan } from './homeFit';
+import { currentLocale } from '../i18n';
 
 const SYMBOL = { ok: '✓', warn: '!', bad: '✕', unknown: '?' } as const;
 
@@ -43,7 +44,7 @@ export function WorldTryPanel({
 }) {
     const { t } = useTranslation();
     const { name: keyName } = useHotkeys();
-    const n = (v: number) => v.toLocaleString();
+    const n = (v: number) => v.toLocaleString(currentLocale());
     const tone = report?.tone ?? 'unknown';
     return (
         <div className={`world-try ${report?.missingLand ? 'bad' : tone}`} role="region" aria-label={t('world.try.label')}>
@@ -62,7 +63,7 @@ export function WorldTryPanel({
                     {report.tone === 'unknown' && <li>{t('world.try.unknownText')}</li>}
                     {report.obstructions.map((o, i) => (
                         <li key={i} className="bad">
-                            {t(o.kind === 'plot' ? 'world.home.errors.plot' : `world.try.in.${o.kind}`, { name: o.type ? name(o.type) : '', x: o.x, y: o.y, z: o.z })}
+                            {t(o.kind === 'plot' ? 'world.home.errors.plot' : o.kind === 'ground' ? 'world.errors.ON_GROUND_ONLY' : `world.try.in.${o.kind}`, { name: o.type ? name(o.type) : '', x: o.x, y: o.y, z: o.z })}
                         </li>
                     ))}
                     {report.missingLand > 0 && <li>{t('world.try.land', { n: report.missingLand, cost: n(report.cost.land) })}</li>}

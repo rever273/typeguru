@@ -56,7 +56,7 @@ export function HomeSuggestions({ identity, plot, find, preview = false }: {
                         <i className="pi pi-search" aria-hidden="true" /> {name}
                     </button>
                     {swap && <button type="button" className="yard-swap" title={t('world.yard.swap')}
-                        aria-label={t('world.yard.swap') + ' ? ' + name}
+                        aria-label={t('world.yard.swap') + ': ' + name}
                         onClick={() => setSelection({theme, items: items.map(k => k === id ? swap : k)})}>
                         <i className="pi pi-refresh" aria-hidden="true" />
                     </button>}

@@ -9,6 +9,12 @@ const EVERY_MS = 250;
 const STILL_MS = 250;
 /** and for this long is at rest: what lies around it is read ahead */
 const REST_MS = 500;
+/**
+ * ground that did not come is let alone for 15 s (sync.ts): then it is asked for again, though the view may not move any more. While it keeps
+ * failing the pause doubles up to about two minutes, and a hidden page does not ask
+ */
+const RETRY_MS = 15_500;
+const RETRY_MAX_MS = 124_000;
 /** requests of a moving view under way at once: a slow network gets no pile of them (the last place is asked for in any case) */
 const AT_ONCE = 2;
 
@@ -16,6 +22,8 @@ export class ViewLoader {
   private tick: ReturnType<typeof setTimeout> | null = null;
   private quiet: ReturnType<typeof setTimeout> | null = null;
   private rest: ReturnType<typeof setTimeout> | null = null;
+  private retry: ReturnType<typeof setTimeout> | null = null;
+  private pause = RETRY_MS;
   private running = 0;
   private again = false;
   private stopped = false;
@@ -24,7 +32,7 @@ export class ViewLoader {
     private readonly to: {
       /** the chunks of the view now */
       view(): Chunks;
-      /** loads them */
+      /** loads them; false (or an error): some did not come */
       load(chunks: Chunks): Promise<unknown>;
       /** the view and what to read ahead round it; null: nothing (a small device, data being saved, too much loaded already) */
       ahead(): Chunks | null;
@@ -37,6 +45,11 @@ export class ViewLoader {
 
   /** the view moved (or its chunks are wanted again) */
   moved(): void {
+    this.pause = RETRY_MS;
+    this.wake();
+  }
+
+  private wake(): void {
     if (this.stopped) return;
     if (this.quiet) clearTimeout(this.quiet);
     if (this.rest) clearTimeout(this.rest);
@@ -56,18 +69,38 @@ export class ViewLoader {
 
   private async run(chunks: Chunks): Promise<void> {
     this.running++;
+    let whole = false;
     try {
-      await this.to.load(chunks);
+      whole = (await this.to.load(chunks)) !== false;
       if (!this.stopped) this.to.loaded();
     } catch {
-      // the chunks that failed are asked for again after their pause (sync.ts)
+      // what came is drawn
     }
     this.running--;
+    if (whole) this.pause = RETRY_MS;
+    else if (!this.stopped) {
+      // counted from the latest failure: what failed after the first one is still left alone when the first one's pause is over
+      if (this.retry) clearTimeout(this.retry);
+      this.retry = setTimeout(this.askAgain, this.pause);
+    }
     if (this.again && !this.stopped) {
       this.again = false;
       this.ask();
     }
   }
+
+  private askAgain = (): void => {
+    this.retry = null;
+    if (typeof document !== "undefined" && document.hidden) return document.addEventListener("visibilitychange", this.onShown);
+    this.pause = Math.min(this.pause * 2, RETRY_MAX_MS);
+    this.wake();
+  };
+
+  private onShown = (): void => {
+    if (document.hidden) return;
+    document.removeEventListener("visibilitychange", this.onShown);
+    this.askAgain();
+  };
 
   private atRest = (): void => {
     this.rest = null;
@@ -82,6 +115,7 @@ export class ViewLoader {
 
   stop(): void {
     this.stopped = true;
-    for (const timer of [this.tick, this.quiet, this.rest]) if (timer) clearTimeout(timer);
+    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.onShown);
+    for (const timer of [this.tick, this.quiet, this.rest, this.retry]) if (timer) clearTimeout(timer);
   }
 }

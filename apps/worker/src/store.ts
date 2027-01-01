@@ -1,5 +1,5 @@
 import { KEY_FACTS_VERSION, PRACTICE_MIN_LESSONS, TEST_TOP_MIN_ACCURACY, TOP_MIN_LESSONS, TYPING_KEYS_RULES_VERSION, stateRulesVersion, TypingSettingsSchema, type TypingLanguage, type TypingSettings } from "@typeguru/contracts";
-import { deserializeState, emptyState, scalarsOf, serializeState, STATE_FORMAT_VERSION, type ActiveLesson, type DailyRow, type LessonRecord, type LetterFact, type OwnerState, type PairFact } from "@typeguru/core";
+import { deserializeState, emptyState, scalarsOf, serializeState, STATE_FORMAT_VERSION, TOP_MAX_WPM, type ActiveLesson, type DailyRow, type LessonRecord, type LetterFact, type OwnerState, type PairFact } from "@typeguru/core";
 import type { Env } from "./env.js";
 import { decodeKeys, decodeLetters, decodePairs, encodeKeys, encodeLetters, encodePairs } from "./factsCodec.js";
 import { publicSeed } from "./seed.js";
@@ -407,8 +407,11 @@ export function rebuildWriteStatements(s: Store, owner: string, lang: TypingLang
   return out;
 }
 
-/** the rebuild may only finish when no lesson of the owner is active (an active one may complete without being folded) and none ended after the cursor */
-export const REBUILD_FINISH_SQL = "UPDATE owner_state SET rebuild_cursor = NULL WHERE owner_id = ?1 AND lang = ?5 AND rebuild_cursor IS ?2 AND NOT EXISTS (SELECT 1 FROM key_lessons WHERE owner_id = ?1 AND lang = ?5 AND (status = 'active' OR (status <> 'active' AND (ended_at, id) > (?3, ?4))))";
+/**
+ * the rebuild may only finish when no finished lesson of the layout ended after the cursor. An active lesson does not hold it (D277): it is folded by
+ * its own `complete`, and a `complete` prepared before the rebuild finished is refused by a trigger and tried again
+ */
+export const REBUILD_FINISH_SQL = "UPDATE owner_state SET rebuild_cursor = NULL WHERE owner_id = ?1 AND lang = ?5 AND rebuild_cursor IS ?2 AND NOT EXISTS (SELECT 1 FROM key_lessons WHERE owner_id = ?1 AND lang = ?5 AND status <> 'active' AND (ended_at, id) > (?3, ?4))";
 
 /** the id of the owner's latest completed lesson: what the state's last_lesson_id must be */
 export const latestCompletedSql = (lang: string): string => `SELECT id FROM key_lessons WHERE owner_id = ?1 AND lang = ${lang} AND status <> 'active' AND status = 'completed' ORDER BY ended_at DESC, id DESC LIMIT 1`;
@@ -641,7 +644,8 @@ export const boardPeopleStatement = (s: Store, users: readonly string[]): D1Prep
 
 // The figures of everybody on a board (topBoards.ts makes all orders and places from one reading), or of one person.
 
-const PRACTICE_SHOWN = `lang = ?1 AND hidden = 0 AND xp > 0 AND lessons >= ${TOP_MIN_LESSONS}`;
+/** an average faster than a person (D72) is not listed, not even to its owner */
+const PRACTICE_SHOWN = `lang = ?1 AND hidden = 0 AND xp > 0 AND lessons >= ${TOP_MIN_LESSONS} AND COALESCE(wpm, 0) <= ${TOP_MAX_WPM}`;
 const PRACTICE_FIGURES = "SELECT user_id, seed, lang, xp, at, active_ms, lessons, wpm, acc FROM leaderboard_practice";
 /** about two rows read a person, those with the most XP first; `lang` is '' for all layouts together. Guests have a seed that begins with g */
 export const practiceFiguresSql = (hideGuests: boolean): string =>

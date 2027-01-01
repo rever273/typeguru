@@ -123,7 +123,7 @@ describe("query plans of the hot queries", () => {
     const queries: Array<[string, string, unknown[]]> = [
       ["latest finished lessons (statistics)", latestFinishedSql("'en'"), ["o", 300]],
       ["rebuild page", REBUILD_PAGE_SQL, ["o", "", "", 200, "en"]],
-      ["rebuild finish (no active lesson, none after the cursor)", REBUILD_FINISH_SQL, ["o", "c", "2026-01-01T00:00:00.000Z", "x", "en"]],
+      ["rebuild finish (no finished lesson after the cursor)", REBUILD_FINISH_SQL, ["o", "c", "2026-01-01T00:00:00.000Z", "x", "en"]],
       ["latest completed lesson (consistency check)", latestCompletedSql("'en'"), ["o"]],
       ["rebuild page after a cursor", REBUILD_PAGE_SQL, ["o", "2026-01-01T00:00:00.000Z", "x", 200, "en"]],
       ["daily rows of the window", dailyWindowSql("'en'"), ["o", "2026-01-01", 300]],

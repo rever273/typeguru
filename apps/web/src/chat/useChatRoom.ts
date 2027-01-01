@@ -11,6 +11,8 @@ type Status = "connecting" | "connected" | "reconnecting" | "offline" | "full" |
 export type You = Extract<ChatServerEvent, { t: "hello" }>["you"];
 
 const PING_MS = 50_000;
+/** a refused event older than this is not repeated */
+const REPEAT_MS = 60_000;
 
 /** a refusal of the room in the interface language; in English its own, more precise words */
 function chatError(ev: Extract<ChatServerEvent, { t: "error" }>): Note {
@@ -46,7 +48,8 @@ function useChatSound() {
   return { soundEnabled, soundEnabledRef, sound, change };
 }
 
-export function useChatRoom() {
+/** `editDraft` changes what is written in the field */
+export function useChatRoom(editDraft: (edit: (draft: string) => string) => void) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [photos, setPhotos] = useState<Record<string, boolean>>({});
   const lookedUp = useRef(new Set<string>());
@@ -67,7 +70,13 @@ export function useChatRoom() {
   const gone = useRef(false);
   const timers = useRef<{ retry?: number; ping?: number }>({});
   const openedAt = useRef(0);
-  const helloSeen = useRef(false);
+  // the last event sent, and the one the room refused only because the sign-in had to be checked again
+  const lastSent = useRef<object | null>(null);
+  const refused = useRef<{ event: object; at: number } | null>(null);
+  // a refused message put back into the field, and whose it was
+  const givenBack = useRef<{ text: string; seed: string | null } | null>(null);
+  // how often a hello started the list over
+  const resets = useRef(0);
 
   const add = useCallback((incoming: ChatMessage[]) => {
     incoming.forEach((m) => seen.current.add(m.id));
@@ -115,14 +124,38 @@ export function useChatRoom() {
       }
       if (ev.t === "hello") {
         attempt.current = 0;
+        // nothing was done with a refused event, so it goes once more, but only as the same person and while it is fresh
+        const held = refused.current;
+        refused.current = null;
+        const was = mySeed.current;
+        const same = ev.you.seed !== null && ev.you.seed === was;
+        const again = held && same && Date.now() - held.at <= REPEAT_MS ? held.event : null;
+        const back = givenBack.current;
+        if (back && ev.you.seed && ev.you.seed !== back.seed) {
+          givenBack.current = null;
+          editDraft((draft) => (draft === back.text ? "" : draft));
+        }
+        // a message that does not go again returns to an empty field, unless somebody else is signed in now
+        if (held && !again && (same || !ev.you.seed) && "text" in held.event) {
+          const text = String(held.event.text);
+          givenBack.current = { text, seed: was };
+          editDraft((draft) => draft || text);
+        }
         mySeed.current = ev.you.seed;
         setYou(ev.you);
         setSanction(ev.you.sanction);
+        // older pages stay only when the newest one joins them; within it the room decides (a message deleted meanwhile goes)
+        const joins = ev.more && ev.messages.some((m) => seen.current.has(m.id));
+        const first = ev.messages[0]?.id ?? 0;
+        setMessages((prev) => (joins ? prev.filter((m) => m.id < first) : []));
         add(ev.messages);
-        // the first hello says whether older messages exist; later ones (after a reconnect) must not undo pages already loaded
-        setMore((m) => (helloSeen.current ? m : ev.more));
-        helloSeen.current = true;
+        if (!joins) {
+          resets.current += 1;
+          setMore(ev.more);
+        }
         setNotice(null);
+        // not kept as the last sent: a second refusal cannot loop
+        if (again) ws.send(JSON.stringify(again));
       } else if (ev.t === "msg") {
         const notify = shouldNotifyMessage(ev.m, soundEnabledRef.current, mySeed.current, seen.current, deleted.current);
         add([ev.m]);
@@ -133,7 +166,13 @@ export function useChatRoom() {
         setMessages((prev) => prev.filter((m) => m.id !== ev.id));
         setReports((r) => r && r.filter((x) => x.id !== ev.id));
       } else if (ev.t === "avatarRemoved") setPhotos((p) => ({ ...p, [ev.seed]: false }));
-      else if (ev.t === "error") setNotice(chatError(ev));
+      else if (ev.t === "error") {
+        if (ev.code === "SESSION_EXPIRED") {
+          refused.current = lastSent.current && { event: lastSent.current, at: Date.now() };
+          lastSent.current = null;
+        }
+        setNotice(chatError(ev));
+      }
       else if (ev.t === "sanction") {
         // only the sanction changes; whether the identity may write at all (signed in, confirmed address) stays what the server said in hello
         setSanction(ev.sanction);
@@ -144,8 +183,10 @@ export function useChatRoom() {
       else if (ev.t === "sanctions") setSanctions(ev.items);
     };
     ws.onclose = (e) => {
+      // a replaced socket that closes late must not stop the heartbeat of the new one
+      if (socket.current !== ws) return;
       window.clearInterval(timers.current.ping);
-      if (gone.current || socket.current !== ws) return;
+      if (gone.current) return;
       const action = actionForClose(e.code);
       if (action === "stop-full") return setStatus("full");
       if (action === "stop") return setStatus("elsewhere");
@@ -192,15 +233,23 @@ export function useChatRoom() {
     }
   }, [status, messages.length, add]);
 
-  const send = (event: object) => {
+  /** false: not connected, nothing went out (the notice says so) */
+  const send = (event: object): boolean => {
     const ws = socket.current;
-    if (!ws || ws.readyState !== WebSocket.OPEN) return setNotice(note("chat.notConnected"));
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      setNotice(note("chat.notConnected"));
+      return false;
+    }
+    lastSent.current = event;
     ws.send(JSON.stringify(event));
+    return true;
   };
   const older = () => {
     const first = messages[0];
     if (!first) return;
-    api.fetchChatHistory(first.id).then((h) => { add(h.messages); setMore(h.more); }).catch(() => setNotice(note("chat.olderFailed")));
+    const asked = resets.current;
+    // an answer for a list that was started over meanwhile would leave a hole in the new one
+    api.fetchChatHistory(first.id).then((h) => { if (resets.current !== asked) return; add(h.messages); setMore(h.more); }).catch(() => setNotice(note("chat.olderFailed")));
   };
   const reconnect = () => {
     attempt.current = 0;

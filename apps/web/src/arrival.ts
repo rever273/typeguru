@@ -57,18 +57,33 @@ function save(stored: Stored): void {
 }
 
 let inFlight: Promise<void> | null = null;
+/** gives up the request on its way */
+let cancel: (() => void) | null = null;
 /** the first touch of this browser, when the browser has it but the server does not (a failed request is simply tried again at the next call) */
 let memory: Stored | null = null;
 
 async function post(body: Arrival): Promise<boolean> {
+  const stop = new AbortController();
+  cancel = () => stop.abort();
+  const timer = setTimeout(cancel, 5000);
   try {
-    const res = await fetch("/api/v1/arrival", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), credentials: "same-origin", keepalive: true, signal: AbortSignal.timeout(5000) });
+    const res = await fetch("/api/v1/arrival", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), credentials: "same-origin", keepalive: true, signal: stop.signal });
     // an answer left unread keeps its request open until the time limit above
     await res.text();
     return res.ok;
   } catch {
     return false;
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+/** before a request that may create a guest: after two seconds the arrival is given up, so its late cookie cannot replace that guest */
+export async function arrivalSettled(): Promise<void> {
+  if (!inFlight) return;
+  const timer = setTimeout(() => cancel?.(), 2000);
+  await inFlight.catch(() => undefined);
+  clearTimeout(timer);
 }
 
 /**
@@ -106,7 +121,7 @@ async function send(stored: Stored, last: ArrivalTouch | undefined): Promise<voi
   save(stored);
 }
 
-/** before the first lesson: the server must know how this person arrived before the lesson starts (waits at most two seconds, never fails) */
+/** before the first lesson: the server must know how this person arrived before the lesson starts (gives it up after two seconds, never fails) */
 export async function sendFirstArrival(): Promise<void> {
   if (readChoice() === "denied") return;
   const stored = load() ?? memory;
@@ -114,7 +129,10 @@ export async function sendFirstArrival(): Promise<void> {
   if (!stored) await captureArrival();
   const pending = load() ?? memory;
   if (!pending || pending.sent) return;
-  await Promise.race([inFlight ?? send(pending, isMarked(pending.first) ? pending.first : undefined), new Promise<void>((resolve) => setTimeout(resolve, 2000))]).catch(() => undefined);
+  inFlight ??= send(pending, isMarked(pending.first) ? pending.first : undefined).finally(() => {
+    inFlight = null;
+  });
+  await arrivalSettled();
 }
 
 /** the visitor turned statistics off: what this browser kept and what the server holds about how they arrived is deleted */

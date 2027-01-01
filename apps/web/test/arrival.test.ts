@@ -158,4 +158,41 @@ describe("captureArrival", () => {
     await expect(captureArrival("?campaign=c1", "", HOST)).resolves.toBeUndefined();
     await expect(sendFirstArrival()).resolves.toBeUndefined();
   });
+
+  it("holds a request that may create a guest until the arrival has its answer", async () => {
+    let release: () => void = () => undefined;
+    vi.stubGlobal("fetch", async () => {
+      await new Promise<void>((resolve) => (release = resolve));
+      return new Response("{}", { status: 200 });
+    });
+    const { captureArrival, arrivalSettled } = await load();
+    void captureArrival("?campaign=c1", "", HOST);
+    let started = false;
+    const start = arrivalSettled().then(() => (started = true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(started).toBe(false);
+    release();
+    await start;
+    expect(started).toBe(true);
+  });
+
+  it("gives up a hanging arrival after two seconds, so its late cookie cannot arrive", async () => {
+    vi.useFakeTimers();
+    let aborted = false;
+    vi.stubGlobal("fetch", (_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init.signal!.addEventListener("abort", () => {
+        aborted = true;
+        reject(new Error("aborted"));
+      });
+    }));
+    const { captureArrival, arrivalSettled } = await load();
+    void captureArrival("?campaign=c1", "", HOST);
+    const settled = arrivalSettled();
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await settled;
+    expect(aborted).toBe(true);
+    vi.useRealTimers();
+  });
 });

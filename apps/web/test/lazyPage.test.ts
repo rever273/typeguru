@@ -25,6 +25,12 @@ describe("a page in its own file", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it("does not reload when it is no longer wanted by the time the site has answered", async () => {
+    const reload = browser(() => Promise.resolve({ ok: true }));
+    expect(await reloadForNewVersion(() => true)).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it("does not reload when the session store cannot keep the stamp", async () => {
     const reload = browser(() => Promise.resolve({ ok: true }));
     vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => { throw new Error("no"); } });

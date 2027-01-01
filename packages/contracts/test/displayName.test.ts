@@ -36,8 +36,20 @@ describe("display name rules", () => {
     for (const bad of ["<b>Ada</b>", "Ada<script>", "a&b", "a\"b", "a/b", "a\b", "a;b", "😀😀", "Ada 😀", "-Ada", "Ada-", "@ada"]) expect(name(bad), bad).toBeNull();
   });
 
+  it("accepts vowel signs and accents of Hindi, Thai, Tamil and Burmese names", () => {
+    // Priya Sharma, Somchai, Tamizh, Kyaw
+    for (const ok of ["\u092a\u094d\u0930\u093f\u092f\u093e \u0936\u0930\u094d\u092e\u093e", "\u0e2a\u0e21\u0e0a\u0e32\u0e22 \u0e1c\u0e39\u0e49\u0e14\u0e35", "\u0ba4\u0bae\u0bbf\u0bb4\u0bcd", "\u1000\u103b\u1031\u102c\u103a"]) expect(name(ok), ok).toBe(ok);
+  });
+
+  it("refuses piles of marks, a mark without a letter, invisible marks, and a reserved name under marks", () => {
+    const piles = ["Ad" + "\u0301".repeat(6) + "a", "A" + "\u0301".repeat(23), "Ad \u0301a", "A\u20dd b", "admin\ufe0f", "Ada\u3164", "a\u0332d\u0332m\u0332i\u0332n\u0332"];
+    for (const bad of piles) expect(name(bad), JSON.stringify(bad)).toBeNull();
+  });
+
   it("refuses reserved names in any case and spacing", () => {
     for (const bad of ["admin", "Admin", "MODERATOR", "TypeGuru", "Type Guru", "type-guru", "System", "support", "Ad.min"]) expect(name(bad), bad).toBeNull();
+    // an accent, a dot or full-width letters do not make it another name
+    for (const bad of ["\u00e1dmin", "a\u1e0dmin", "Typegur\u00fa", "\uff41\uff44\uff4d\uff49\uff4e"]) expect(name(bad), bad).toBeNull();
     expect(name("Administrator Ada")).toBe("Administrator Ada");
   });
 });

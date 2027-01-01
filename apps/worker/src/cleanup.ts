@@ -28,9 +28,6 @@ export const CLEANUP = {
   /** expired rate_limits / verification rows removed per statement, statements per table and run */
   sweepChunk: 200,
   sweepRounds: 2,
-  /** a lesson still 'active' this long after its start was left: it is interrupted, as the owner's next start would do (D169) */
-  staleLessonHours: 24,
-  staleLessons: 500,
   /** a rebuild of a derived state that stopped this long ago (its owner never came back) is folded to its end; states per run, steps each */
   stuckMinutes: 60,
   stuckStates: 10,
@@ -57,8 +54,7 @@ interface CleanupReport {
   perfReports: number;
   /** guests' loose blocks taken off the world map (D226) */
   guestBlocks: number;
-  /** lessons left 'active' that were interrupted, and stuck state rebuilds brought to their end (D169) */
-  staleLessons: number;
+  /** stuck state rebuilds brought to their end (D169) */
   statesFinished: number;
   rowsWritten: number;
   rowsRead: number;
@@ -72,14 +68,9 @@ interface CleanupReport {
 
 /** pending merges keep their lessons and states to themselves (the merge moves and rebuilds them) */
 const NO_MERGE = (col: string) => `NOT EXISTS (SELECT 1 FROM merges m WHERE (m.guest_id = ${col} OR m.user_id = ${col}) AND m.status <> 'done')`;
-/** D169: a lesson left 'active' since before ?1 becomes interrupted at ?2, as a new start would leave it (a trigger counts it in the state and the day) */
-const STALE_ACTIVE_SQL = `UPDATE key_lessons SET status = 'interrupted', ended_at = ?2, local_day = substr(?2, 1, 10), text_json = '[]'
-  WHERE id IN (SELECT k.id FROM key_lessons k JOIN owners o ON o.id = k.owner_id WHERE k.status = 'active' AND k.started_at < ?1
-    AND o.deleting_at IS NULL AND o.merged_into IS NULL AND (o.kind = 'user' OR o.last_seen_at >= ?4) AND ${NO_MERGE("k.owner_id")} LIMIT ?3) AND status = 'active'`;
-/** D169: derived states whose rebuild stopped before ?1 and can finish now (no lesson of the owner is running) */
+/** D169: derived states whose rebuild stopped before ?1; a lesson left running does not hold them and is left alone (D277) */
 const STUCK_SQL = `SELECT s.owner_id, s.lang FROM owner_state s JOIN owners o ON o.id = s.owner_id WHERE s.rebuild_cursor IS NOT NULL AND s.updated_at < ?1
-  AND o.deleting_at IS NULL AND o.merged_into IS NULL AND (o.kind = 'user' OR o.last_seen_at >= ?3) AND ${NO_MERGE("s.owner_id")}
-  AND NOT EXISTS (SELECT 1 FROM key_lessons k WHERE k.owner_id = s.owner_id AND k.status = 'active') LIMIT ?2`;
+  AND o.deleting_at IS NULL AND o.merged_into IS NULL AND (o.kind = 'user' OR o.last_seen_at >= ?3) AND ${NO_MERGE("s.owner_id")} LIMIT ?2`;
 
 /** guests that are idle (or already marked: a half-erased guest is finished whatever its last_seen_at says), not merged and without a pending merge (a merge tombstone has merged_into; an account is kind 'user') */
 const CANDIDATES_SQL = `SELECT id FROM owners WHERE kind = 'guest' AND merged_into IS NULL AND (last_seen_at < ?1 OR deleting_at IS NOT NULL)
@@ -110,7 +101,7 @@ const FINISH_SQL = [
 
 export async function runCleanup(env: Env, now: Date, tuning: CleanupTuning = CLEANUP): Promise<CleanupReport> {
   const s = new Store(env.DB, env);
-  const report: CleanupReport = { owners: 0, lessons: 0, rateLimits: 0, verification: 0, sessions: 0, perfReports: 0, guestBlocks: 0, staleLessons: 0, statesFinished: 0, rowsWritten: 0, rowsRead: 0, queries: 0, dbBytes: null, stop: "done", more: false };
+  const report: CleanupReport = { owners: 0, lessons: 0, rateLimits: 0, verification: 0, sessions: 0, perfReports: 0, guestBlocks: 0, statesFinished: 0, rowsWritten: 0, rowsRead: 0, queries: 0, dbBytes: null, stop: "done", more: false };
   const full = (): boolean => s.rowsWritten >= tuning.writeBudget || s.queries >= tuning.maxQueries;
   const stopFor = (): CleanupReport["stop"] => (s.rowsWritten >= tuning.writeBudget ? "budget" : "queries");
   try {
@@ -166,14 +157,8 @@ export async function runCleanup(env: Env, now: Date, tuning: CleanupTuning = CL
       }
     }
 
-    // D169 (after the guests, so a long rebuild never starves their removal): a lesson left running, and a state rebuild waiting for it,
-    // would otherwise wait for the owner's return (an empty Top card). Guests idle past the cutoff are left alone: they are being removed.
-    if (!full()) {
-      const stale = new Date(now.getTime() - tuning.staleLessonHours * 3_600_000).toISOString();
-      const [res] = await s.batch([s.prepare(STALE_ACTIVE_SQL, stale, now.toISOString(), tuning.staleLessons, cutoff)]);
-      report.staleLessons = res!.meta.changes ?? 0;
-      if (report.staleLessons >= tuning.staleLessons) report.more = true;
-    }
+    // D169 (after the guests, so a long rebuild never starves their removal): a state rebuild that stopped would otherwise wait for the
+    // owner's return (an empty Top card). Guests idle past the cutoff are left alone: they are being removed.
     if (!full()) {
       const before = new Date(now.getTime() - tuning.stuckMinutes * 60_000).toISOString();
       const stuck = (await s.batch([s.prepare(STUCK_SQL, before, tuning.stuckStates, cutoff)]))[0]!.results;

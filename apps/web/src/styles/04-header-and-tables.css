@@ -43,6 +43,10 @@ h2 .pi {
 .data-table tbody tr:hover td {
     background: color-mix(in srgb, var(--accent) 7%, var(--surface));
 }
+/* the own row of a board keeps its colour over the stripes */
+.data-table tbody tr.top-me:not(:hover) td {
+    background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
 .data-table td.c {
     text-align: center;
 }

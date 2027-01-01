@@ -101,7 +101,7 @@ export function WorldSignPanel({ id, unsaved, onSaved, onClose }: { id: number; 
                             </span>
                             <p className="muted">{sign.text === null ? t('world.sign.firstNote') : t('world.sign.ownNote')}</p>
                             <div className="world-try-actions">
-                                <button type="submit" className="btn primary" disabled={busy || !draft.trim() || length > SIGN_TEXT_MAX || draft.trim() === sign.text}>
+                                <button type="submit" className="btn btn-primary" disabled={busy || !draft.trim() || length > SIGN_TEXT_MAX || draft.trim() === sign.text}>
                                     <i className="pi pi-pencil" aria-hidden="true" /> {t('world.sign.save')}
                                 </button>
                                 {sign.canErase && (

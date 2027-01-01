@@ -5,6 +5,7 @@ import type { WorldEngine } from './engine';
 import { GoalButton, type GoalControl } from './goals/GoalButton';
 import { WorldHome } from './WorldHome';
 import { INITIAL_IDEA_COUNT, ideaCost, ideaSize, ideasOfTab, type IdeaTab } from './ideas';
+import { currentLocale } from '../i18n';
 
 const TABS: IdeaTab[] = ['home', 'simple', 'complex'];
 
@@ -116,18 +117,18 @@ export function WorldIdeas({ featured, goal, engine, initialTab = 'home', recipe
                                                 <strong>{t(`world.ideas.items.${idea.id}.name`)}</strong>
                                                 <span>{t(`world.ideas.items.${idea.id}.desc`)}</span>
                                                 <button type="button" className="world-idea-try" onClick={() => onTry({ kind: 'idea', id: idea.id })}
-                                                    aria-label={t('world.ideas.stats.try') + ' ? ' + t('world.ideas.items.' + idea.id + '.name')}>
+                                                    aria-label={t('world.ideas.stats.try') + ': ' + t('world.ideas.items.' + idea.id + '.name')}>
                                                     <i className="pi pi-map" aria-hidden="true" /> {t('world.ideas.stats.try')}
                                                 </button>
                                             </span>
                                             <span className="world-idea-stats">
                                                 <span>
                                                     <small>{t('world.ideas.stats.points')}</small>
-                                                    <b title={t('world.goal.basePrice')}>{cost.points.toLocaleString()}</b>
+                                                    <b title={t('world.goal.basePrice')}>{cost.points.toLocaleString(currentLocale())}</b>
                                                 </span>
                                                 <span>
                                                     <small>{t('world.ideas.stats.blocks')}</small>
-                                                    <b>{cost.blocks.toLocaleString()}</b>
+                                                    <b>{cost.blocks.toLocaleString(currentLocale())}</b>
                                                 </span>
                                                 <span>
                                                     <small>{t('world.ideas.stats.size')}</small>

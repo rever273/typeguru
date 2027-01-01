@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { blockType, CARE } from "@typeguru/core";
+import { BLOCK_TYPES, blockType, CARE } from "@typeguru/core";
 import { runCleanup } from "../src/cleanup.js";
 import type { Env } from "../src/env.js";
 import { guestOwnerId } from "../src/guest.js";
@@ -106,6 +106,20 @@ describe("removing other people's blocks (D226)", () => {
     expect(taken).toEqual([201, 201, 201, 201, 201, 201, 201, 429]);
   });
 
+  it("a rare piece of an open building costs its plain price to remove, not the one point it is built for", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const small = await player(app, clock, "small@example.test");
+    const c = await player(app, clock, "c@example.test");
+    await wall(app, clock, small, -4, 5, 5, 3);
+    const rare = BLOCK_TYPES.find((t) => t.letters && t.cost > 1)!;
+    await db.prepare("UPDATE world_blocks SET type = ?1 WHERE x = -4 AND y = 3 AND z = 5").bind(rare.id).run();
+    clock.ms += 4 * DAY;
+    const before = (await wallet(c.id))!.balance;
+    expect((await destroy(app, clock, c, -4, 3, 5)).status).toBe(201);
+    expect((await wallet(c.id))!.balance).toBe(before - rare.cost);
+  });
+
   it("an administrator's buildings are never abandoned", async () => {
     const clock = start();
     const app = makeApp(clock);
@@ -143,9 +157,13 @@ describe("putting blocks back (D226)", () => {
     expect((await raw(app, "POST", "/api/v1/world/lost/restore", { jar: b.jar, body: {} })).body).toEqual({ restored: 0, left: 0 });
     expect((await raw(app, "GET", "/api/v1/world/lost", { jar: a.jar })).body).toMatchObject({ count: 1, x: -2, z: 0 });
     const purse = await wallet(a.id);
+    const since = (await raw(app, "GET", "/api/v1/world/changes?since=0")).body.revision as number;
     const meta = await db.prepare("SELECT blocks FROM world_meta").first<{ blocks: number }>();
     expect((await raw(app, "POST", "/api/v1/world/lost/restore", { jar: a.jar, body: {} })).body).toEqual({ restored: 1, left: 0 });
     expect(await blockAt(-2, 4, 0)).toMatchObject({ id: old.id, type: "red_brick", rot: old.rot, creator_id: a.id, created_at: old.created_at });
+    // the feed tells the author, and nobody else, that the block put back is theirs: the price of removing it depends on that
+    expect((await raw(app, "GET", `/api/v1/world/changes?since=${since}`, { jar: a.jar })).body.mine).toEqual([old.id]);
+    expect((await raw(app, "GET", `/api/v1/world/changes?since=${since}`, { jar: v.jar })).body.mine).toBeUndefined();
     expect(await wallet(a.id)).toEqual(purse);
     expect((await db.prepare("SELECT blocks FROM world_meta").first<{ blocks: number }>())!.blocks).toBe(meta!.blocks + 1);
     // signed as the author's, not as a monument's

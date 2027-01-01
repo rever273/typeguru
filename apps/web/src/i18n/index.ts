@@ -5,7 +5,7 @@ import { HTML_LANG, LANGUAGE_PREFIXES, pathLanguage } from "../seo/site";
 
 /**
  * The interface language. English is the default (the browser's language is not guessed); the choice is kept in this browser, and the
- * addresses such as /hi/ and /ru/ name their language (they are what a search engine shows). The text to
+ * addresses such as /hi/ and /ru/ name their language (they are what a search engine shows; it is kept when nothing was chosen). The text to
  * type is not translated. `locale` is used for dates and numbers, `flag` is a flag-icons country code.
  */
 export const LANGUAGES = [
@@ -46,13 +46,15 @@ const WORLD_LOADERS: Record<Language, () => Promise<{ default: object }>> = {
 const STORAGE_KEY = "tg_lang";
 const BLOG = new RegExp(`^/(${LANGUAGE_PREFIXES})/blog(?:/|$)`);
 const readLanguage = (): Language => {
-  const named = typeof window === "undefined" ? null : pathLanguage(window.location.pathname) ?? (BLOG.exec(window.location.pathname)?.[1] as Language | undefined) ?? (window.location.pathname.startsWith("/blog") ? "en" : null);
-  if (named) return named;
+  const path = typeof window === "undefined" ? "" : window.location.pathname;
+  const named = pathLanguage(path) ?? (BLOG.exec(path)?.[1] as Language | undefined) ?? null;
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    return LANGUAGES.find((l) => l.code === saved)?.code ?? "en";
+    const saved = LANGUAGES.find((l) => l.code === localStorage.getItem(STORAGE_KEY))?.code;
+    // kept for the pages without a language in their address; a choice made earlier stays (D281)
+    if (named && !saved) localStorage.setItem(STORAGE_KEY, named);
+    return named ?? (path.startsWith("/blog") ? "en" : (saved ?? "en"));
   } catch {
-    return "en";
+    return named ?? "en";
   }
 };
 

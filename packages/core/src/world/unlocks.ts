@@ -47,7 +47,8 @@ export const ACHIEVEMENTS: Readonly<Record<Achievement, { stat: AchievementStat;
   speed70: { stat: "bestWpm", need: 70 },
   speed100: { stat: "bestWpm", need: 100 },
   flawless: { stat: "bestAccuracy", need: 100 },
-  streak300: { stat: "bestStreak", need: 300 },
+  // D288: 150 is one whole lesson at default settings; the id keeps its first number, as it is part of the catalogue fingerprint
+  streak300: { stat: "bestStreak", need: 150 },
   lessons100: { stat: "lessons", need: 100 },
   lessons1000: { stat: "lessons", need: 1000 },
   chars1m: { stat: "chars", need: 1_000_000 },

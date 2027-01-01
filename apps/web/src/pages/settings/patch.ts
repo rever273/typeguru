@@ -1,4 +1,4 @@
-import { TRAINING_TARGET_FIELDS, TYPING_LANGUAGES, type TypingSettings } from '@typeguru/contracts';
+import { layoutRecord, TRAINING_TARGET_FIELDS, TYPING_LANGUAGES, type TypingSettings } from '@typeguru/contracts';
 import type { Draft } from './controls';
 
 /** the fields to send so that `saved` becomes `draft` */
@@ -10,6 +10,12 @@ export const differences = (saved: Draft, draft: Draft): TypingSettings => {
         if (changed.length) (out.trainingTargets ??= {})[lang] = Object.fromEntries(changed.map((field) => [field, trainingTargets[lang][field]]));
     }
     return out;
+};
+
+/** the server's answer with what was changed since `sent` on top: changes of another tab or device stay */
+export const rebased = (values: Draft, sent: Draft, now: Draft): Draft => {
+    const { trainingTargets, ...common } = differences(sent, now);
+    return { ...values, ...(common as Partial<Draft>), trainingTargets: layoutRecord((lang) => ({ ...values.trainingTargets[lang], ...trainingTargets?.[lang] })) };
 };
 
 /**

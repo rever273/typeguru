@@ -18,6 +18,8 @@ export interface CameraView {
 export const VIEW_HEIGHT = 30;
 /** cells round the screen that are loaded with it: more than the edges of loaded ground draw back (growth.ts) */
 const VIEW_MARGIN = STRAY + 1;
+/** how far the camera stands from the point it looks at: with orthographic projection it changes no picture, only what is clipped */
+const DISTANCE = 400;
 /** the most chunks loaded for a view (within the sync's MAX_CHUNKS) */
 const MAX_VIEW_CHUNKS = 2_300;
 /** the ground read ahead round a view at rest: as wide as the view so many times farther out, up to so many chunks with the view's own */
@@ -43,6 +45,11 @@ export class ViewCamera {
     this.controls.minPolarAngle = 0.25;
     this.controls.maxPolarAngle = 1.22;
     this.controls.zoomToCursor = true;
+    // zooming to the cursor moves the camera and its target unevenly, so the distance shrank trip by trip until the near plane cut the ground
+    this.controls.addEventListener("change", () => {
+      const off = new THREE.Vector3().subVectors(this.camera.position, this.controls.target);
+      if (Math.abs(off.length() - DISTANCE) > 0.01) this.camera.position.copy(this.controls.target).add(off.setLength(DISTANCE));
+    });
     // D158: moving the view along the ground: OrbitControls moves the target by the dragged screen distance, but a step on the tilted ground
     // looks shorter on screen (by the cosine of the tilt), so a drag up or down lagged behind the pointer (a third of its speed at the
     // flattest tilt). Stretched back, the ground under the pointer stays under it.
@@ -88,7 +95,7 @@ export class ViewCamera {
     const cur = this.current;
     const next = { ...cur, ...v };
     this.controls.target.set(next.x, 1, next.z);
-    const off = new THREE.Vector3().setFromSpherical(new THREE.Spherical(400, Math.min(this.controls.maxPolarAngle, Math.max(this.controls.minPolarAngle, next.polar)), next.azimuth));
+    const off = new THREE.Vector3().setFromSpherical(new THREE.Spherical(DISTANCE, Math.min(this.controls.maxPolarAngle, Math.max(this.controls.minPolarAngle, next.polar)), next.azimuth));
     this.camera.position.copy(this.controls.target).add(off);
     this.camera.zoom = Math.min(this.controls.maxZoom, Math.max(this.controls.minZoom, next.zoom));
     this.camera.updateProjectionMatrix();

@@ -6,6 +6,7 @@ import { GuideFold, GuideModes, GuideProgress } from './page/guideParts';
 import { blockType } from '@typeguru/core';
 import { blockColor } from '../components/blockColor';
 import { NextStepLine } from './nextBlocks';
+import { currentLocale } from '../i18n';
 
 /**
  * TG_013 stage 5: the building guide's panel. One collapsible, dismissible box: progress by phase, what to place next and why something
@@ -69,7 +70,7 @@ export function WorldGuidePanel({
     extra?: ReactNode;
 }) {
     const { t } = useTranslation();
-    const n = (v: number) => v.toLocaleString();
+    const n = (v: number) => v.toLocaleString(currentLocale());
     const { phases, report } = view;
     /** a material name that searches the palette for itself on a click */
     const copyMaterial = (label: string, type: string) => <button type="button" className="world-guide-material block-name" style={blockColor(blockType(type)?.color)} title={t('world.guide.findMaterial')} onClick={() => onMaterial(label)} />;

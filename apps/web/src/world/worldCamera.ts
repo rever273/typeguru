@@ -74,7 +74,7 @@ export async function goCoast(engine: WorldEngine, sync: WorldSync, s: WorldStat
         return;
     }
     const around = chunksAround(pick.cx, pick.cz);
-    await sync.ensure(around, [pick.cx, pick.cz]);
+    await sync.ensure(around, [pick.cx, pick.cz]).catch(() => {});
     const shore = findShore(engine, pick.cx, pick.cz, pick.dir);
     const x = shore ? shore.x + pick.dir[0] * 5 : pick.cx * WORLD.chunk + 8;
     const z = shore ? shore.z + pick.dir[1] * 5 : pick.cz * WORLD.chunk + 8;

@@ -35,5 +35,5 @@ export function forgetLastReport(): void {
   }
 }
 
-// registered once for the whole app: the practice page is not on screen while somebody logs in or out
+// registered once for the whole app, before any page listens: the practice page reads the report again when it is mounted for another person
 if (typeof window !== "undefined") window.addEventListener("tg:auth", forgetLastReport);

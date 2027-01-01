@@ -261,6 +261,8 @@
     padding: 0.45rem 0.7rem;
     border-bottom: 1px solid var(--border);
     text-align: left;
+    /* the page breaks anywhere for long addresses; in a cell that splits words to narrow the columns */
+    overflow-wrap: break-word;
 }
 .blog-practice {
     margin: 2rem 0 1.5rem;

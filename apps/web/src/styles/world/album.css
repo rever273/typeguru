@@ -146,7 +146,8 @@
     color: #e6d2ad;
     text-shadow: none;
 }
-.world-album-hint {
+/* the album's button has the class world-album-hint too: only the line under the album */
+.world-album-foot .world-album-hint {
     font-size: 0.92rem;
     color: #f1e2c3;
 }

@@ -25,6 +25,20 @@ const INK = "#3a2414";
 
 const plane = new THREE.PlaneGeometry(W, H);
 
+/** the two lines of a text too long for one: split at the space that makes the longer line shortest, else (Chinese has none) in the middle */
+export function signLines(text: string, width: (line: string) => number): string[] {
+  const words = text.split(" ");
+  if (words.length < 2) {
+    const chars = [...text];
+    const half = Math.ceil(chars.length / 2);
+    return chars.length < 2 ? [text] : [chars.slice(0, half).join(""), chars.slice(half).join("")];
+  }
+  const longer = (k: number) => Math.max(width(words.slice(0, k).join(" ")), width(words.slice(k).join(" ")));
+  let best = 1;
+  for (let i = 2; i < words.length; i++) if (longer(i) < longer(best)) best = i;
+  return [words.slice(0, best).join(" "), words.slice(best).join(" ")];
+}
+
 /** a canvas with the text, as large as the board allows (one or two lines) */
 function paint(text: string): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
@@ -45,15 +59,9 @@ function paint(text: string): THREE.CanvasTexture {
   };
   let lines = [text];
   let px = fit(lines, 120);
-  const words = text.split(" ");
-  if (px < 64 && words.length > 1) {
-    // too small on one line: two lines, split where the longer line is shortest
-    let best = 1;
-    for (let i = 2; i < words.length; i++) {
-      const width = (k: number) => Math.max(g.measureText(words.slice(0, k).join(" ")).width, g.measureText(words.slice(k).join(" ")).width);
-      if (width(i) < width(best)) best = i;
-    }
-    lines = [words.slice(0, best).join(" "), words.slice(best).join(" ")];
+  if (px < 64) {
+    // too small on one line: two lines
+    lines = signLines(text, (l) => g.measureText(l).width);
     px = fit(lines, 84);
   }
   const step = px * 1.05;

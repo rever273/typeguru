@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../src/arrival", () => ({ sendFirstArrival: async () => undefined }));
+vi.mock("../src/arrival", () => ({ sendFirstArrival: async () => undefined, arrivalSettled: async () => undefined }));
 
 /** the server's settings row, answered as the worker does: a change with an old revision is refused */
 let row: { revision: number; values: Record<string, unknown> };

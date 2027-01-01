@@ -38,6 +38,8 @@ export function floatingAfter(
       if (b <= 1 || !inside(a, c) || seen.size > limit) return null;
       for (const [dx, dy, dz] of [[0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]] as const) {
         const n: [number, number, number] = [a + dx, b + dy, c + dz];
+        // what stands beside the part that was read is not known: it may hold the piece
+        if (!inside(n[0], n[2])) return null;
         const key = cellKey(...n);
         if (seen.has(key) || !occupied(...n)) continue;
         seen.add(key);

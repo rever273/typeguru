@@ -150,6 +150,16 @@ describe("TG_013 stage 6: the tree completes the home", () => {
     expect(await count("world_build_celebrations")).toBe(1);
   });
 
+  it("plants no tree on a boat: it lies at sea level but carries nothing", async () => {
+    const { clock, app, a } = await setup();
+    const h = await finishedHome(app, clock, a, recipe(), 20, 20);
+    const spot = h.tree[0]!;
+    await db.prepare("UPDATE world_blocks SET type = 'rowboat', creator_id = ?1 WHERE x = ?2 AND y = 0 AND z = ?3").bind(a.id, spot.x, spot.z).run();
+    const { revision: expectedRevision } = (await home(app, a)).body;
+    const done = await plant(app, clock, a, { ...spot, expectedRevision });
+    expect(done.body.error).toMatchObject({ code: "TREE_BLOCKED", details: { kind: "ground" } });
+  });
+
   it("refuses an unfinished home, a foreign or missing block, a stale revision and a cell outside the yard, at no cost", async () => {
     const { clock, app, a } = await setup();
     const b = await player(app, clock, "b@example.test", 100);

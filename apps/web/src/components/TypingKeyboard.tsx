@@ -151,6 +151,10 @@ export function TypingKeyboard({
     const labelOf = (k: KeyDef) => (shown && (isMark(shown) || /^\d$/.test(shown)) && k.id === (hit?.prefix ?? hit)?.key ? shown : (digitMarks?.get(k.id) ?? k.label));
     const fingers = peek || !highlight ? [] : fingersFor(next, lang, layoutId, actualGeometry, zones, angle);
     const thumb = thumbFor(prev, lang, layoutId);
+    // AltGr is under the right thumb whatever the space bar takes; the space bar takes the thumb chosen above
+    const strokes = hit ? [hit, ...(hit.prefix ? [hit.prefix] : [])] : [];
+    const altGr = strokes.some((s) => s.altGraph);
+    const space = strokes.some((s) => s.key === ' ');
     // the ergonomic view has a space key under each thumb: both light, as one key
     if (lit.has(' ') && flat) lit.add(SPACE_RIGHT);
     const [savedSize] = useState(readKeyboardSize);
@@ -173,7 +177,7 @@ export function TypingKeyboard({
             <svg viewBox={`0 0 ${totalW} ${KEYBOARD_H}`} className="tk-svg">
                 {hands && (
                     <g transform={`translate(0 ${KEYBOARD_H - HAND_H})`}>
-                        <Hand side="l" position={position} color={heat ? HEAT_NEXT : undefined} active={fingers.filter((f) => f.startsWith('l') || (f === 'th' && thumb === 'l'))} />
+                        <Hand side="l" position={position} color={heat ? HEAT_NEXT : undefined} active={fingers.filter((f) => f.startsWith('l') || (f === 'th' && thumb === 'l' && (space || !altGr)))} />
                     </g>
                 )}
                 <g transform={`translate(${handW} 0)`}>
@@ -229,7 +233,7 @@ export function TypingKeyboard({
                 </g>
                 {hands && (
                     <g transform={`translate(${handW + KEYBOARD_W + gap} ${KEYBOARD_H - HAND_H})`}>
-                        <Hand side="r" position={position} color={heat ? HEAT_NEXT : undefined} active={fingers.filter((f) => f.startsWith('r') || (f === 'th' && thumb === 'r'))} />
+                        <Hand side="r" position={position} color={heat ? HEAT_NEXT : undefined} active={fingers.filter((f) => f.startsWith('r') || (f === 'th' && (altGr || thumb === 'r')))} />
                     </g>
                 )}
                 {/* the split keyboard is lower, with no room over the hand: there it stands in the free corner beside the right space key */}

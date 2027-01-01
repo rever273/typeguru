@@ -46,6 +46,8 @@ export const SIGN_TEXT_MAX = 32;
 export const isBridge = (typeId: string | undefined): boolean => blockType(typeId ?? "")?.shape === "bridge";
 /** D161: a piece built on the water at sea level (a bridge, a boat, a buoy): it stands where land would and carries nothing but a bridge's flat deck */
 export const isSeaLevel = (typeId: string | undefined): boolean => SEA_LEVEL.has(blockType(typeId ?? "")?.shape as BlockShape);
+/** a block of land, which carries a building and a tree: a bridge, a boat or a buoy is `terrain` too (it lies at sea level), but carries nothing */
+export const isGround = (typeId: string | undefined): boolean => !!blockType(typeId ?? "")?.terrain && !isSeaLevel(typeId);
 /** 2026-12-17 (owner): a boat or a buoy floats at most this many cells from land (a square around it, no neighbour needed; a bridge counts as land, another boat does not) */
 export const SEA_PIECE_REACH = 4;
 /** the pieces that float (boats and buoys, not a bridge): they are limited by the reach above and do not count as land for it */

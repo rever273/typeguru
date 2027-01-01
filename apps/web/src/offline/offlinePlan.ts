@@ -14,11 +14,12 @@ const loadData = {
 
 /**
  * A practice lesson made in the browser from the last known open keys (packages/core, loaded lazily). Without known keys it is the first
- * lesson of a new learner. It is marked offline: not saved, no XP, never enters the unsaved-results queue.
+ * lesson of a new learner, in the language of the page it began on (/ru/). It is marked offline: not saved, no XP, never enters the
+ * unsaved-results queue.
  */
-export async function makeOfflinePlan(): Promise<TypingKeysStartResponse> {
+export async function makeOfflinePlan(pageLang: TypingLanguage | null = null): Promise<TypingKeysStartResponse> {
   const last = lastKeys();
-  const lang = last?.lang ?? "en";
+  const lang = last?.lang ?? pageLang ?? "en";
   const [{ default: data }, { offlineLessonTokens, emptyState, minKeyLessons, planLessonFrom }] = await Promise.all([(loadData[lang] ?? loadData.en)(), import("./offlineCore")]);
   const id = `${OFFLINE_PREFIX}${Date.now().toString(36)}`;
   if (!last) {

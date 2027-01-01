@@ -279,7 +279,7 @@ export class Ufo {
     // it darts aside and up, and comes back at once, wobbling
     this.craft.position.y += bump * bump * 1.2;
     this.craft.position.x += this.zipSide * Math.sin(Math.PI * Math.min(1, u * 1.6)) * 2.4 * (this.zip > 0 ? 1 : 0);
-    this.craft.rotation.y = time * 1.8 * (1 + bump * 4);
+    this.craft.rotation.y += dt * 1.8 * (1 + bump * 4);
     this.craft.rotation.z = (v.t < UFO_IN ? 0.12 * (1 - v.t / UFO_IN) : 0) + bump * Math.sin(u * 30) * 0.35;
     this.lights.forEach((l, i) => (l.material as THREE.MeshBasicMaterial).color.setHSL(((i / 8) + time * 0.6) % 1, 1, Math.sin(time * 8 + i) > 0 ? 0.65 : 0.4));
     // a click flashes the beam, even when it is not on

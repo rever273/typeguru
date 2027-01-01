@@ -1,4 +1,4 @@
-import { WORLD, blockType, isFlat, isTopless, isWallDecor, planHome, roleOfType, satisfies, turnElements, type HomeRecipe, type PlanElement } from "@typeguru/core";
+import { WORLD, blockType, isFlat, isGroundOnly, isTopless, isWallDecor, planHome, roleOfType, satisfies, turnElements, type HomeRecipe, type PlanElement } from "@typeguru/core";
 import type { Idea } from "./ideas";
 
 /**
@@ -65,7 +65,7 @@ export interface FitWorld {
 type FitTone = "ok" | "warn" | "bad" | "unknown";
 
 interface Obstruction {
-  kind: "plot" | "occupied" | "foreign" | "monument" | "yard" | "support";
+  kind: "plot" | "occupied" | "foreign" | "monument" | "yard" | "support" | "ground";
   x: number;
   y: number;
   z: number;
@@ -207,7 +207,8 @@ export function evaluateFit(plan: TryPlan, anchor: PlanAnchor, world: FitWorld, 
     }
     if (world.protectedPlot?.(wx, wz)) note({ kind: "plot", x: wx, y: 0, z: wz }, col);
     if (world.reserved(wx, wz)) note({ kind: "monument", x: wx, y: 1, z: wz }, col);
-    if (!world.ground(wx, wz)) (requiredLand ? missing : missingYard).add(col);
+    // on a raised surface a bridge or a boat below will do: the server asks only for some block at sea level under what is built higher
+    if (!world.ground(wx, wz) && !(lift > 0 && world.at(wx, 0, wz))) (requiredLand ? missing : missingYard).add(col);
     if (yard) {
       // the yard must be bare: nothing standing in the column above the ground (the bare ground itself may be anyone's)
       for (let y = 1; y <= WORLD.maxY; y++) {
@@ -234,6 +235,8 @@ export function evaluateFit(plan: TryPlan, anchor: PlanAnchor, world: FitWorld, 
       under.add(col);
       const b = world.at(wx, lift, wz);
       if (!b || !carries(b.type)) note({ kind: "support", x: wx, y: lift, z: wz, ...(b ? { type: b.type } : {}) }, col);
+      // D158: a plant or a street piece stands on land only: on a platform of anything else it can never be placed
+      else if (isGroundOnly(e.type) && blockType(b.type)?.cat !== "terrain") note({ kind: "ground", x: wx, y: lift, z: wz, type: b.type }, col);
     }
   }
 

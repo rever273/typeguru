@@ -381,7 +381,9 @@ export class ChatRoom extends DurableObject<Env> {
   // ---------- clean-up (one alarm at most once an hour) ----------
 
   private async ensureAlarm(now: number): Promise<void> {
-    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(now + HOUR);
+    const next = await this.ctx.storage.getAlarm();
+    // an empty room set its alarm for when the oldest message ages out; with somebody here it is hourly again
+    if (next === null || next > now + HOUR) await this.ctx.storage.setAlarm(now + HOUR);
   }
 
   async alarm(): Promise<void> {

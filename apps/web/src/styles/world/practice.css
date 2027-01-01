@@ -97,6 +97,15 @@
 .world-practice-failed {
     flex-direction: column;
 }
+/* a warning and a note look like what they are, not like a plain box */
+.world-practice .notice-warning {
+    background: var(--warn-bg);
+    color: var(--warn-fg);
+}
+.world-practice .notice-info {
+    background: var(--info-bg);
+    color: var(--info-fg);
+}
 /* phones and tablets (phone.ts): at the top, so their own keyboard covers the dimmed map and not the words */
 @media (max-width: 900px) and (pointer: coarse), (max-height: 500px) and (pointer: coarse), (max-width: 480px) {
     .world-practice-box {

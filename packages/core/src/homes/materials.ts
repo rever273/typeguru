@@ -1,5 +1,5 @@
 /** What a home is made of: the roles of planned elements and the compatible material sets of each role. */
-import { blockType, isSpecial } from '../world.js';
+import { blockType, isFlat, isSpecial } from '../world.js';
 
 /** v3: the ground storey has a floor (indoor tiles) inside its walls; saved v1/v2 homes keep their plans */
 export const HOME_RECIPE_VERSION = 3;
@@ -123,7 +123,8 @@ export function compatibleTypes(el: Pick<PlanElement, 'type' | 'role'>): string[
     if (!set || !set.includes(el.type)) return [el.type];
     return set.filter((id) => {
         const t = blockType(id);
-        return !!t && t.sale !== false && !isSpecial(t);
+        // a thin piece only where a thin one is planned: on a slab in place of a plank deck nothing of the level above could stand
+        return !!t && t.sale !== false && !isSpecial(t) && (isFlat(el.type) || !isFlat(id));
     });
 }
 

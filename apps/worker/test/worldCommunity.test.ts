@@ -226,6 +226,43 @@ describe("what a bulk removal leaves alone (D209)", () => {
     expect((await db.prepare("SELECT COUNT(*) AS c FROM world_blocks WHERE x BETWEEN 1000 AND 1029 AND z BETWEEN 1000 AND 1019").first<{ c: number }>())!.c).toBe(603);
   });
 
+  it("keeps what a piece of somebody else hangs from further out: it leans on the removed block and reaches past the columns read first", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const boss = await player(app, clock, "boss@example.test");
+    await makeAdmin(boss.id);
+    const g = await guest(app, clock, 5000);
+    const other = await player(app, clock, "other@example.test", 5000);
+    // the guest's pillar with an arm at its top; somebody else's block leans on the arm, one hangs under it and one more reaches out from that
+    for (const y of [1, 2, 3, 4, 5]) expect((await build(app, clock, g, 0, y, 2, "red_brick")).status).toBe(201);
+    expect((await build(app, clock, g, 1, 5, 2, "red_brick")).status).toBe(201);
+    expect((await build(app, clock, other, 2, 5, 2, "red_brick")).status).toBe(201);
+    expect((await build(app, clock, other, 2, 4, 2, "red_brick")).status).toBe(201);
+    expect((await build(app, clock, other, 3, 4, 2, "red_brick")).status).toBe(201);
+    expect((await raw(app, "POST", "/api/v1/world/admin/clear-blocks", { jar: boss.jar, body: { userId: g.id } })).body).toMatchObject({ removed: 0, kept: 6 });
+    // a support of their own: nothing of the guest's is needed any more
+    await db.prepare("INSERT INTO world_blocks(id, x, y, z, cx, cz, type, rot, creator_id, created_at) VALUES (900001, 3, 1, 2, 0, 0, 'red_brick', 0, ?1, 'x'), (900002, 3, 2, 2, 0, 0, 'red_brick', 0, ?1, 'x'), (900003, 3, 3, 2, 0, 0, 'red_brick', 0, ?1, 'x')").bind(other.id).run();
+    expect((await raw(app, "POST", "/api/v1/world/admin/clear-blocks", { jar: boss.jar, body: { userId: g.id } })).body).toMatchObject({ removed: 6, kept: 0 });
+  });
+
+  it("a cell with two wall pieces: the person's own goes, the wall somebody else's hangs on stays", async () => {
+    const clock = start();
+    const app = makeApp(clock);
+    const boss = await player(app, clock, "boss@example.test");
+    await makeAdmin(boss.id);
+    const g = await guest(app, clock);
+    const other = await player(app, clock, "other@example.test");
+    // two walls of the person meet at a corner cell: their ivy (turn 2) hangs on one, somebody else's lantern (turn 3) on the other
+    const put = (id: number, x: number, z: number, type: string, rot: number, by: string, slot = 0) =>
+      db.prepare("INSERT INTO world_blocks(id, x, y, z, cx, cz, type, rot, creator_id, created_at, slot) VALUES (?1, ?2, 1, ?3, 0, 0, ?4, ?5, ?6, 'x', ?7)").bind(id, x, z, type, rot, by, slot).run();
+    await put(900001, 10, 11, "red_brick", 0, g.id);
+    await put(900002, 11, 10, "red_brick", 0, g.id);
+    await put(900003, 10, 10, "ivy", 2, g.id, 3);
+    await put(900004, 10, 10, "wall_lantern", 3, other.id, 4);
+    expect((await raw(app, "POST", "/api/v1/world/admin/clear-blocks", { jar: boss.jar, body: { userId: g.id } })).body).toMatchObject({ removed: 2, kept: 1 });
+    expect((await db.prepare("SELECT id FROM world_blocks WHERE id > 900000 ORDER BY id").all()).results.map((r: any) => r.id)).toEqual([900002, 900004]);
+  });
+
   it("keeps the whole beam and pillar a block of somebody else stands on at the far end, so nothing is left floating", async () => {
     const clock = start();
     const app = makeApp(clock);

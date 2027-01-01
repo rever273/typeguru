@@ -24,8 +24,8 @@ function parse(file) {
 
 const values = {};
 for (const file of [".env", ".dev.vars"]) for (const [k, v] of Object.entries(parse(path.join(root, file)))) if (v) (values[k] ??= new Set()).add(v);
-const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\n").filter(Boolean);
-const files = new Set([...git("ls-files", "-co", "--exclude-standard"), ...git("ls-files", "-o", "--", "docs/internal")]);
+const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\0").filter(Boolean);
+const files = new Set([...git("ls-files", "-z", "-co", "--exclude-standard"), ...git("ls-files", "-z", "-o", "--", "docs/internal")]);
 const SKIP = /\.(png|jpe?g|gif|ico|woff2?|ttf|eot|wav|mp3|data|pdf|zip|gz)$/i;
 
 const texts = [];
@@ -36,7 +36,8 @@ for (const f of files) {
 }
 
 let any = false;
-for (const name of SECRET_NAMES) {
+// also whatever else the files hold under the name of a secret (the scripts' own API keys and tokens)
+for (const name of new Set([...SECRET_NAMES, ...Object.keys(values).filter((n) => /(SECRET|TOKEN|KEY|PASSWORD|CLIENT_ID)$/.test(n))])) {
   const candidates = [...(values[name] ?? [])].filter((v) => !PUBLIC_TEST.has(v) && v.length >= 8);
   if (!candidates.length) {
     console.log(`${name}: not set (nothing to look for)`);

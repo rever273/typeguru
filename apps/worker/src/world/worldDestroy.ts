@@ -101,7 +101,7 @@ export function destroyRoute(app: Hono<AppEnv>, deps: Deps): void {
       const foreign = !admin && kind === "foreign";
       // D226: how many of others' blocks a person may remove a day depends on what the block is part of, and on what the person built
       const right = foreign && target ? await removalRight(s, owner, { x: body.x, y: body.y, z: body.z, author: creator, createdAt: target.created_at }, now.getTime()) : null;
-      const price = admin ? (type ? buildPrice(type) : body.price) : type ? (right?.open ? buildPrice(type) : removalPrice(type, kind)) : body.price;
+      const price = admin ? (type ? buildPrice(type) : body.price) : type ? (right?.open ? type.cost : removalPrice(type, kind)) : body.price;
       const dayAgo = now.getTime() - 86_400_000;
       const result = await act(c, {
         owner,

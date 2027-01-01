@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { WorldHomeState, WorldState } from '@typeguru/contracts';
 import { planHome, plotOf, type HomeRecipe } from '@typeguru/core';
 import { applyPalette, type GuideMode, type GuideProject } from '../guide';
@@ -9,25 +9,47 @@ import { GUIDE_HOME_KEY, GUIDE_KEY, store } from '../worldPageConfig';
 type Projects = { items: GuideProject[]; active: number | null };
 export type GuideProjects = ReturnType<typeof useGuideProjects>;
 
+const NONE: Projects = { items: [], active: null };
+
+/**
+ * The list kept for one account (`viewer`: its opaque tag), so another account of the same browser neither sees nor removes it. A list kept
+ * before that, for whoever was signed in, goes to the first account that reads it.
+ */
+export function readProjects(viewer: string): Projects {
+    const key = GUIDE_KEY + '_acct.' + viewer;
+    let saved = store.get<Projects | null>(key, null);
+    if (!saved) {
+        const old = store.get<(GuideProject & { ctx: string }) | null>(GUIDE_KEY, null);
+        const items = old?.ctx === 'acct' ? [old] : [];
+        const shared = store.get<Projects | null>(GUIDE_KEY + '_acct', null);
+        saved = shared ?? { items, active: items.length ? 0 : null };
+        if (shared || items.length) {
+            store.set(key, saved);
+            store.remove(GUIDE_KEY + '_acct');
+            store.remove(GUIDE_KEY);
+        }
+    }
+    return { ...saved, items: saved.items.filter(g => IDEAS.some(i => i.id === g.id)) };
+}
+
 /**
  * TG_013 stage 5: the buildings a person follows, two at the most with an unfinished home. An ordinary one is kept here (never a protection);
  * the home's is rebuilt from the server recipe. The guide shown is the active one of them, or the home's.
  */
-export function useGuideProjects(state: WorldState | null, home: WorldHomeState | null) {
-    const [accountProjects, setAccountProjects] = useState<Projects>(() => {
-        const old = store.get<(GuideProject & { ctx: string }) | null>(GUIDE_KEY, null);
-        const items = old?.ctx === 'acct' ? [old] : [];
-        const saved = store.get<Projects>(GUIDE_KEY + '_acct', { items, active: items.length ? 0 : null });
-        return { ...saved, items: saved.items.filter(g => IDEAS.some(i => i.id === g.id)) };
-    });
-    const projects = state?.signedIn ? accountProjects : { items: [], active: null };
+export function useGuideProjects(state: WorldState | null, home: WorldHomeState | null, viewer: string | null | undefined) {
+    const account = state?.signedIn && viewer ? viewer : null;
+    const [loaded, setLoaded] = useState<{ account: string | null; projects: Projects }>({ account: null, projects: NONE });
+    useEffect(() => setLoaded({ account, projects: account ? readProjects(account) : NONE }), [account]);
+    const projects = account && loaded.account === account ? loaded.projects : NONE;
     const projectsNow = useRef(projects);
     projectsNow.current = projects;
-    const saveProjects = (next: Projects) => {
-        if (!state?.signedIn) return;
+    /** false: not saved, the account is not known (yet) */
+    const saveProjects = (next: Projects): boolean => {
+        if (!account) return false;
         projectsNow.current = next;
-        store.set(GUIDE_KEY + '_acct', next);
-        setAccountProjects(next);
+        store.set(GUIDE_KEY + '_acct.' + account, next);
+        setLoaded({ account, projects: next });
+        return true;
     };
     const unfinishedHome = !!home && !home.expired && (home.status === 'pending' || home.status === 'building');
     const full = projects.items.length + Number(unfinishedHome) >= 2;

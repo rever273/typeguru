@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { blockType, chunkOf, TREE_CLEAR_HEIGHT, WORLD } from '@typeguru/core';
+import { chunkOf, isGround, TREE_CLEAR_HEIGHT, WORLD } from '@typeguru/core';
 import { worldBuildCelebration } from '../../api';
 import { inShared } from '../communityView';
 import type { WorldEngine } from '../engine';
@@ -61,7 +61,7 @@ export function useGuideReading({ engineRef, syncRef, guides, signedIn, balanceN
             return b ? { type: b.type, mine: isPendingId(b.id) || isMine(b.id) } : undefined;
         },
         decorRots: engine.decorRots,
-        ground: (x, z) => Boolean(blockType(engine.blockAt(x, 0, z)?.type ?? '')?.terrain),
+        ground: (x, z) => isGround(engine.blockAt(x, 0, z)?.type),
         reserved: inShared,
         known: (x, z) => syncRef.current?.isLoaded(chunkOf(x), chunkOf(z)) ?? false,
     });

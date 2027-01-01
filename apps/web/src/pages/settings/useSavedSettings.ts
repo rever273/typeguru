@@ -5,7 +5,7 @@ import { errorNote, note as message, type Note } from '../../i18n/errors';
 import type { TypingSettings } from '../../api';
 import { DEFAULT_DAILY_GOAL_MINUTES, DEFAULT_GOAL_WPM, layoutRecord, settingsForLayout, type TrainingTargets, type TypingLanguage } from '@typeguru/contracts';
 import type { Draft } from './controls';
-import { closingPatch, differences } from './patch';
+import { closingPatch, differences, rebased } from './patch';
 
 const targetsOf = (v: TypingSettings): Required<TrainingTargets> => ({
     typingKeysTargetWpm: v.typingKeysTargetWpm ?? 40,
@@ -36,6 +36,12 @@ export function useSavedSettings() {
     const [progress, setProgress] = useState<NonNullable<api.SettingsView['progress']>>({});
     const [saving, setSaving] = useState(false);
     const [msg, setMsg] = useState<Note | null>(null);
+    /** raised by "Try again" after a failed first read */
+    const [attempt, setAttempt] = useState(0);
+    const retry = () => {
+        setMsg(null);
+        setAttempt((n) => n + 1);
+    };
 
     useEffect(() => {
         api.fetchPracticeSettings()
@@ -48,7 +54,7 @@ export function useSavedSettings() {
                 if (s.progress) setProgress(s.progress);
             })
             .catch((e) => setMsg(errorNote(e)));
-    }, []);
+    }, [attempt]);
 
     // leaving the page (or closing the tab) within the pause below, or while the last change is being saved, must not lose the newest one
     const sent = useRef<Draft | null>(null);
@@ -68,7 +74,7 @@ export function useSavedSettings() {
         };
         const close = () => {
             const now = latest.current;
-            const patch = now.saved && now.draft ? closingPatch(now.saved, sent.current, now.draft) : {};
+            const patch = now.saved && now.draft ? closingPatch(now.saved, now.saving ? sent.current : null, now.draft) : {};
             if (Object.keys(patch).length) api.saveLastPracticeSettings(patch).catch(() => undefined);
         };
         window.addEventListener('pagehide', close);
@@ -92,7 +98,7 @@ export function useSavedSettings() {
                     const values = pick(s.values);
                     setRevision(s.revision ?? null);
                     setSaved(values);
-                    setDraft((now) => (now === draft ? values : now));
+                    setDraft((now) => (!now || now === draft ? values : rebased(values, draft, now)));
                     setMsg(message('settings.saved'));
                 })
                 .catch(async (e) => {
@@ -111,5 +117,5 @@ export function useSavedSettings() {
         }, 500);
         return () => window.clearTimeout(timer);
     }, [draft, saved, revision, saving]);
-    return { draft, setDraft, alphabet, progress, msg, setMsg };
+    return { draft, setDraft, alphabet, progress, msg, setMsg, retry };
 }

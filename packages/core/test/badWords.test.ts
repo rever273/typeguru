@@ -24,6 +24,13 @@ describe("D197: rude words in practice text", () => {
     expect(words.filter((w) => !allowed.has(w) && (hasBadWords(w) || isUnfitWord(w, lang)))).toEqual([]);
   }, 30_000); // 50,000 words: over five seconds on a busy machine
 
+  it("refuses stretched letters and German, French and Portuguese words, but not plain numbers or ordinary look-alikes", () => {
+    const refused = ["niggger", "assshole", "fagggot", "booobs", "n 1 g g 3 r", "arsch", "Schei\u00dfe", "du Fotze", "merde", "fils de pute", "encul\u00e9", "caralho", "foda-se", "meeerda", "f.o.t.z.e", "m e r d e", "nique ta m\u00e8re", "emmerdant"];
+    for (const w of refused) expect(hasBadWords(w), w).toBe(true);
+    const kept = ["Route 455", "7175", "455", "fodder", "putto", "saloppe", "pute", "pique-nique", "porra", "Fod\u00e9", "computer", "Hurra", "pique-nique ta famille", "Emmerdale"];
+    for (const w of kept) expect(hasBadWords(w), w).toBe(false);
+  });
+
   it("finds rude roots in generated words and leaves ordinary ones", () => {
     for (const w of ["fucked", "ashite", "пиздок", "наблядь", "ёбик", "ебарь", "culote", "putas"]) expect(isRudeWord(w), w).toBe(true);
     for (const w of ["художе", "небо", "артículo", "class", "shed", "потом", "hebra"]) expect(isRudeWord(w), w).toBe(false);

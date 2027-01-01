@@ -5,6 +5,7 @@ import { isNameBoard, TREE_STAGE_CHARS, treeStage, wallBehind } from '@typeguru/
 import { playBlockSound } from '../blockSounds';
 import type { Hover, WorldEngine } from '../engine';
 import { interactionOf } from '../interactions';
+import { isPendingId } from '../sync';
 import { mailboxFactFor, mailboxFacts } from '../mailboxFacts';
 import { towerSnapshot } from '../towerFeed';
 import type { BlockTip } from './useBlockTip';
@@ -15,6 +16,7 @@ import type { WorldListeners } from './useWorldEngine';
 import type { WorldPlots } from './useWorldPlots';
 import { sameValue, type HoverLine, type LiveView, type Notice, type Target } from '../worldPageConfig';
 import { playClickSound } from '../worldSounds';
+import { currentLocale } from '../../i18n';
 
 /**
  * What the pointer over the map does: the line, the tip and the price of the place under it, and what a click or a tap there means (asked in
@@ -57,6 +59,8 @@ export function useWorldPointer({ engineRef, host, stage, state, live, soundRef,
     const { act, placeTag, preview, targetOf } = changes;
     /** where the last press on the map was (a tap's details are shown there) */
     const tapAt = useRef({ x: 0, y: 0 });
+    /** what the last tap chose its cell by: looked at again when the block or its turn is changed after the tap */
+    const tapped = useRef<Hover>(null);
     const [treeTip, setTreeTip] = useState<Notice | null>(null);
     const hoverTree = useRef<{x: number; z: number} | undefined>(undefined);
     const treeInfo = (cell?: {x:number;z:number}): Notice | undefined => {
@@ -72,7 +76,7 @@ export function useWorldPointer({ engineRef, host, stage, state, live, soundRef,
                     key: next === undefined ? 'world.plant.full' : remaining === undefined ? 'world.plant.threshold' : 'world.plant.remaining',
                     values: {
                         species: t(`world.plant.sp.${tree.species}`), stage: stage + 1, total: TREE_STAGE_CHARS.length,
-                        next: next?.toLocaleString(), left: remaining?.toLocaleString(),
+                        next: next?.toLocaleString(currentLocale()), left: remaining?.toLocaleString(currentLocale()),
                     },
                     tone: 'info',
                 };
@@ -155,7 +159,7 @@ export function useWorldPointer({ engineRef, host, stage, state, live, soundRef,
             }
         }
         // D196: looking around (nothing chosen), a click on a name board opens its text (read by anybody, written by the first account)
-        if (h?.kind === 'block' && live.current.mode === 'build' && !live.current.typeId && !tryingRef.current && !plantOpen && isNameBoard(h.block.type) && h.block.id > 0) {
+        if (h?.kind === 'block' && live.current.mode === 'build' && !live.current.typeId && !tryingRef.current && !plantOpen && isNameBoard(h.block.type) && !isPendingId(h.block.id)) {
             setSignId(h.block.id);
             return;
         }
@@ -166,7 +170,7 @@ export function useWorldPointer({ engineRef, host, stage, state, live, soundRef,
             if (played && soundRef.current && !playClickSound(interactionOf(h.block.type)!)) playBlockSound('special');
             if (h.block.type === 'mailbox') {
                 const fact = mailboxFactFor(h.block.id, mailboxFacts(towerSnapshot(), state?.figures));
-                if (fact) show({ key: 'world.mailbox.fact', values: { label: t(`world.mailbox.${fact.key}`), value: fact.value.toLocaleString() }, tone: 'info' });
+                if (fact) show({ key: 'world.mailbox.fact', values: { label: t(`world.mailbox.${fact.key}`), value: fact.value.toLocaleString(currentLocale()) }, tone: 'info' });
             }
             if (touch) tapTip(h);
             return;
@@ -193,11 +197,12 @@ export function useWorldPointer({ engineRef, host, stage, state, live, soundRef,
         if (!target) return;
         if (touch) {
             // a tap only chooses; the button below confirms (no accidental change while moving the view)
+            tapped.current = h;
             setPending(target);
             preview(target);
             return;
         }
         void act(target);
     };
-    return { tapAt, treeTip };
+    return { tapAt, tapped, treeTip };
 }

@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { TREE_SPECIES, TREE_STAGE_CHARS, type TreeSpecies } from '@typeguru/core';
+import { currentLocale } from '../i18n';
 
 export type PlantSpot = { x: number; z: number };
 
@@ -60,7 +61,7 @@ export function WorldPlantPicker({
                     </select>
                 </label>
             )}
-            <p className="muted">{t('world.plant.growth', { first: TREE_STAGE_CHARS[1].toLocaleString(), last: TREE_STAGE_CHARS[4].toLocaleString() })}</p>
+            <p className="muted">{t('world.plant.growth', { first: TREE_STAGE_CHARS[1].toLocaleString(currentLocale()), last: TREE_STAGE_CHARS[4].toLocaleString(currentLocale()) })}</p>
             <p className="muted">{t('world.plant.final')}</p>
             <div className="world-try-actions">
                 <button type="button" className="btn btn-primary" disabled={pending || busy || !species || !cell || !spots.some(p => p.x === cell.x && p.z === cell.z)} onClick={onPlant}>

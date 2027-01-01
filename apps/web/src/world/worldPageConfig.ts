@@ -91,6 +91,13 @@ export const store = {
             /* unavailable */
         }
     },
+    remove(key: string): void {
+        try {
+            localStorage.removeItem(key);
+        } catch {
+            /* unavailable */
+        }
+    },
 };
 export const requestId = (): string => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`);
 export const seedOf = (): number => {

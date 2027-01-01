@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WORLD } from "@typeguru/core";
+import { WorldSync, type SyncBlock } from "../src/world/sync";
 import { chunksWithin, nearestFirst } from "../src/world/viewChunks";
 import { ViewLoader } from "../src/world/viewLoader";
 import { EDGE_S, Growth, GROW_S, growing } from "../src/world/growth";
@@ -142,5 +143,94 @@ describe("TypeWorld: a loaded chunk builds itself", () => {
     growth.settleAll();
     expect(growth.step(14, () => false)).toBe(false);
     growth.dispose();
+  });
+});
+
+describe("TypeWorld: ground that did not come (D7)", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it("is asked for again after its pause though the view does not move, and no more once the page is closed", async () => {
+    let failing = true;
+    const load = vi.fn(() => (failing ? Promise.reject(new Error("offline")) : Promise.resolve()));
+    const loader = new ViewLoader({ view: () => [[0, 0]], load, ahead: () => null, still: () => {}, loaded: () => {} });
+    loader.moved();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(load).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(16_000);
+    expect(load).toHaveBeenCalledTimes(2);
+    failing = false;
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(load).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(load).toHaveBeenCalledTimes(3);
+    failing = true;
+    loader.moved();
+    await vi.advanceTimersByTimeAsync(1_000);
+    loader.stop();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(load).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("TypeWorld: asking again after failures", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("counts the pause from the latest failure: a view that failed 10 s after another one is not left with a hole", async () => {
+    let failing = true;
+    const sink = { add: (_b: SyncBlock) => {}, remove: () => {}, blocksInChunk: () => [] };
+    const sync = new WorldSync(sink, {
+      chunks: async (keys) => {
+        if (failing) throw new Error("offline");
+        return { revision: 1, chunks: keys.map(([cx, cz]) => ({ cx, cz, revision: 1, types: [], data: [] })) };
+      },
+      changes: () => Promise.reject(new Error("not asked")),
+    });
+    let view: Array<[number, number]> = [[0, 0]];
+    const loader = new ViewLoader({ view: () => view, load: (c) => sync.ensure(c), ahead: () => null, still: () => {}, loaded: () => {} });
+    loader.moved();
+    await vi.advanceTimersByTimeAsync(10_000);
+    view = [[9, 9]];
+    loader.moved();
+    await vi.advanceTimersByTimeAsync(1_000);
+    failing = false;
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(sync.isLoaded(9, 9)).toBe(true);
+    loader.stop();
+  });
+
+  it("doubles the pause up to two minutes, and starts again from the short one when the view moves", async () => {
+    const at: number[] = [];
+    const from = Date.now();
+    const loader = new ViewLoader({ view: () => [[0, 0]], load: () => (at.push(Date.now() - from), Promise.resolve(false)), ahead: () => null, still: () => {}, loaded: () => {} });
+    loader.moved();
+    await vi.advanceTimersByTimeAsync(500_000);
+    expect(at.slice(1).map((t, i) => Math.round((t - at[i]!) / 1000))).toEqual([16, 31, 62, 124, 124, 124]);
+    loader.moved();
+    at.length = 0;
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(at).toHaveLength(2);
+    loader.stop();
+  });
+
+  it("does not ask from a hidden page, and asks once it is looked at again", async () => {
+    const page = Object.assign(new EventTarget(), { hidden: false });
+    vi.stubGlobal("document", page);
+    const load = vi.fn(() => Promise.resolve(false));
+    const loader = new ViewLoader({ view: () => [[0, 0]], load, ahead: () => null, still: () => {}, loaded: () => {} });
+    loader.moved();
+    await vi.advanceTimersByTimeAsync(1_000);
+    page.hidden = true;
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(load).toHaveBeenCalledTimes(1);
+    page.hidden = false;
+    page.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(load).toHaveBeenCalledTimes(2);
+    loader.stop();
   });
 });

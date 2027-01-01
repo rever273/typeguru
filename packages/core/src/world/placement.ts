@@ -84,7 +84,7 @@ export function placementError(map: MapView, typeId: string, x: number, y: numbe
   if (!map.has(x, 0, z)) return "NO_FOUNDATION";
   const touches = map.has(x, y - 1, z) || map.has(x, y + 1, z) || map.has(x + 1, y, z) || map.has(x - 1, y, z) || map.has(x, y, z + 1) || map.has(x, y, z - 1);
   if (!touches) return "NO_SUPPORT";
-  return wallError(map, typeId, x, y, z, rot) ?? flatError(map, typeId, x, y, z);
+  return wallError(map, typeId, x, y, z, rot) ?? flatError(map, typeId, x, y, z, true);
 }
 
 /** D206: a full block, an arch or stairs (something that holds a neighbour by its side) stands next to (x, y, z) */
@@ -94,8 +94,10 @@ const besideWall = (map: Pick<MapView, "typeAt">, x: number, y: number, z: numbe
     return isWallSurface(t) || blockType(t ?? "")?.shape === "stairs";
   });
 
+const isTraffic = (typeId: string): boolean => typeId === "car" || typeId === "taxi" || typeId === "van";
+
 /** D129: nothing stands on a road, a floor or a slab, and those are not put under a block (either would leave a gap in the air); D148: the same for shapes without a flat top */
-export function flatError(map: Pick<MapView, "typeAt">, typeId: string, x: number, y: number, z: number): WorldRuleCode | null {
+export function flatError(map: Pick<MapView, "typeAt">, typeId: string, x: number, y: number, z: number, byHand = false): WorldRuleCode | null {
   if (!map.typeAt || y < 1) return null;
   // D143: a decoration hangs on its wall, so a floor below it or under it leaves no gap
   const under = isWallDecor(typeId) ? undefined : map.typeAt(x, y - 1, z);
@@ -104,7 +106,7 @@ export function flatError(map: Pick<MapView, "typeAt">, typeId: string, x: numbe
   // D162: street furniture stands on a road, a pavement or a floor (drawn resting on its top)
   const onFloor = restsOnFloor(typeId, below);
   // Existing parked vehicles retain their original support and height. Reserve new road space for traffic.
-  if (isRoadway(below) && (typeId === "car" || typeId === "taxi" || typeId === "van")) return "ON_FLAT";
+  if (isRoadway(below) && isTraffic(typeId)) return "ON_FLAT";
   // D206: above a pavement or a floor tile a block may hang on a wall beside it (stairs up a wall indoors), as it may over empty air
   if (isFlat(below) && !onFloor && !(isFloorShape(below) && !isRoadway(below) && besideWall(map, x, y, z))) return "ON_FLAT";
   if (isTopless(below) && !onSlope(typeId, below)) return "NOTHING_ON_TOP";
@@ -113,7 +115,9 @@ export function flatError(map: Pick<MapView, "typeAt">, typeId: string, x: numbe
   const above = map.typeAt(x, y + 1, z);
   if (above === undefined || isWallDecor(above)) return null;
   // D206: the same both ways: a floor tile goes under a block that hangs on a wall beside it
-  if (isFlat(typeId) && !(isFloorShape(typeId) && !isRoadway(typeId) && besideWall(map, x, y + 1, z))) return "FLAT_UNDER_BLOCK";
+  // a hand build may also lay the tile under what rests on floors, the same in either order. Not the monuments' drawings, which ask without
+  // `byHand`: their kept lists number every cell, and one cell more would shift all later ones. No roadway under traffic, as above
+  if (isFlat(typeId) && !(byHand && restsOnFloor(above, typeId) && !(isRoadway(typeId) && isTraffic(above))) && !(isFloorShape(typeId) && !isRoadway(typeId) && besideWall(map, x, y + 1, z))) return "FLAT_UNDER_BLOCK";
   if (isTopless(typeId) && !onSlope(above, typeId)) return "TOPLESS_UNDER_BLOCK";
   return null;
 }

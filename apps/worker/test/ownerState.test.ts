@@ -230,8 +230,8 @@ describe("lessons completed while the state is being rebuilt", () => {
       const app = makeApp(clock, { rebuild: { pageSize: 7, pagesPerRequest: 1 } });
       const cookie = await seedLessons(30);
       const s = await call<TypingKeysStartResponse>(app, "POST", "/api/v1/keys/start", { cookie, body: {} });
-      // fold the seeded lessons; the rebuild cannot finish while the new lesson is active
-      for (let i = 0; i < 8; i++) await call(app, "GET", "/api/v1/keys/overview", { cookie });
+      // fold all but the last page of the seeded lessons: the rebuild is still open when the complete and the other requests arrive
+      for (let i = 0; i < 3; i++) await call(app, "GET", "/api/v1/keys/overview", { cookie });
       const owner = await guestOwnerId(cookie);
       expect((await env.DB.prepare("SELECT rebuild_cursor FROM owner_state WHERE owner_id = ?1").bind(owner).first<{ rebuild_cursor: string | null }>())!.rebuild_cursor).not.toBeNull();
       const body = typed(clock, s.body, 200);

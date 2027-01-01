@@ -96,6 +96,11 @@ export class ResultQueue {
     return (await this.storage.all()).filter((i) => active.has(i.ownerTag)).sort((a, b) => a.createdAt - b.createdAt);
   }
 
+  /** whether any result is still to be sent, whoever it belongs to (asked before the identity is known) */
+  async waiting(): Promise<boolean> {
+    return (await this.storage.all()).some((i) => i.status === "pending");
+  }
+
   /** pending items of the current identity that are due now; `pageLoad` also takes the ones that wait for the next page load */
   async due(active: ReadonlySet<string>, pageLoad: boolean): Promise<QueueItem[]> {
     const now = this.now();

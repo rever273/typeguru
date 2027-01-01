@@ -6,6 +6,17 @@ import { LETTER_ALPHABETS, type LetterLang } from '@typeguru/core';
 import { fetchWorldLetters } from '../api';
 import { typingLanguageOf } from '../typingLanguageDefault';
 import { AlbumBook } from './albumBook';
+import { currentLocale } from '../i18n';
+
+/** Tab and Shift+Tab go round the buttons of `box` instead of walking on to the page behind it */
+export function keepTabInside(e: Pick<KeyboardEvent, 'shiftKey' | 'preventDefault'>, box: Pick<HTMLElement, 'querySelectorAll'> | null, active: Element | null): void {
+    const stops = [...(box?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? [])];
+    if (!stops.length) return;
+    const at = stops.indexOf(active as HTMLElement);
+    const next = e.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : (at + 1) % stops.length;
+    e.preventDefault();
+    stops[next]!.focus();
+}
 
 /**
  * TG_014: the letter album. A voxel book with one spread per typing language; the pages a person never practised are not offered, so with
@@ -86,10 +97,20 @@ export function LetterAlbum({ onClose, onBuildHome, onRare }: { onClose: () => v
     };
     const goRef = useRef(go);
     goRef.current = go;
+    const box = useRef<HTMLDivElement>(null);
+    // a modal window: the focus goes in, stays in (Tab below) and returns to where it was
+    useEffect(() => {
+        const before = document.activeElement as HTMLElement | null;
+        box.current?.focus({ preventScroll: true });
+        return () => before?.focus({ preventScroll: true });
+    }, []);
     useEffect(() => {
         // a modal book: the world's own keys (build, destroy, rotate, the camera) wait while it is open
         const onKey = (e: KeyboardEvent) => {
-            if (e.key === 'Tab') return;
+            if (e.key === 'Tab') {
+                keepTabInside(e, box.current, document.activeElement);
+                return;
+            }
             e.stopPropagation();
             if (e.key === 'Escape') onClose();
             else if (e.key === 'ArrowRight') goRef.current(1);
@@ -107,7 +128,7 @@ export function LetterAlbum({ onClose, onBuildHome, onRare }: { onClose: () => v
     const swipe = useRef<number | null>(null);
 
     return (
-        <div className="world-album" role="dialog" aria-modal="true" aria-label={t('world.album.title')} onClick={(e) => e.target === e.currentTarget && onClose()}>
+        <div ref={box} tabIndex={-1} className="world-album" role="dialog" aria-modal="true" aria-label={t('world.album.title')} onClick={(e) => e.target === e.currentTarget && onClose()}>
             <div className="world-album-head">
                 <span className="world-album-title">{t('world.album.title')}</span>
                 <span className="world-album-lang">{TYPING_PROFILES[lang].name}</span>
@@ -159,8 +180,8 @@ export function LetterAlbum({ onClose, onBuildHome, onRare }: { onClose: () => v
                 ) : (
                     <>
                         <p className="world-album-total">
-                            {t('world.album.collected', { n: album.total.toLocaleString() })}
-                            <span className="muted"> · {t('world.album.kinds', { n: kinds, of: LETTER_ALPHABETS[lang].length, page: pageTotal.toLocaleString() })}</span>
+                            {t('world.album.collected', { n: album.total.toLocaleString(currentLocale()) })}
+                            <span className="muted"> · {t('world.album.kinds', { n: kinds, of: LETTER_ALPHABETS[lang].length, page: pageTotal.toLocaleString(currentLocale()) })}</span>
                         </p>
                         <p className="world-album-hint">{album.waiting.length ? t('world.album.waiting', { n: album.waiting.length }) : t('world.album.hint')}</p>
                         {/* D191: letters buy rare pieces, one placement at a time */}

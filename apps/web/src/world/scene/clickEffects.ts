@@ -3,7 +3,7 @@ import type { WorldBuildCelebration } from "@typeguru/contracts";
 import { explorer } from "../explorer";
 import type { Interactions } from "../interactions";
 
-type Piece = { x: number; y: number; z: number; rot: number; type: string };
+type Piece = { x: number; y: number; z: number; rot: number; type: string; drop?: number };
 
 /**
  * TG_013 stage 10: a looked-at piece's small reaction to a click, the glow of a typed word and the celebrations of finished builds (drawn by
