@@ -16,7 +16,8 @@ function openPage({ kept = new Map<string, string>(), blocked = false, offline =
   const files = [{ src: `${ORIGIN}/assets/index-1.js` }, { href: `${ORIGIN}/assets/index-1.css` }];
   runInNewContext(SCRIPT, {
     addEventListener: page.addEventListener.bind(page),
-    removeEventListener: page.removeEventListener.bind(page),
+    // Node 22 does not take a bare `true` as "capture" when it removes a listener; browsers do
+    removeEventListener: (type: string, listener: EventListener, capture?: boolean) => page.removeEventListener(type, listener, { capture: capture === true }),
     document: { documentElement: { dataset: {} }, querySelectorAll: () => files },
     location: { origin: ORIGIN, reload },
     localStorage: { getItem: () => (refuse(), null) },
