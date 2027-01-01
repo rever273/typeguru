@@ -7,7 +7,9 @@ export function usePracticeFrame(screen: unknown, error: unknown) {
     useLayoutEffect(() => {
         const frame = gameFrame.current;
         if (!frame || typeof ResizeObserver === 'undefined') return;
-        const content = frame.firstElementChild;
+        const first = frame.firstElementChild;
+        // the lesson stands in a wrapper without a box of its own (display: contents), whose height is always 0
+        const content = first && getComputedStyle(first).display === 'contents' ? first.firstElementChild : first;
         if (!content) return;
         const oldHeight = previousHeight.current;
         const height = content.getBoundingClientRect().height;

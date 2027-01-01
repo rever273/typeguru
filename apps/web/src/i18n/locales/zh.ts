@@ -37,6 +37,15 @@ const zh = {
     open: "打开 TypeWorld",
     later: "稍后",
   },
+  gameBanner: {
+    title: "重金属配乐的塔防游戏",
+    text: "建造炮塔，守住方尖碑。我的第一款完整游戏已登陆 Steam！",
+    open: "在 Steam 上查看",
+    hide: "不再显示",
+    admin: "网站管理",
+    switch: "显示我的游戏横幅",
+    switchHelp: "完成至少 3 课的用户会在练习页面的社区建筑下方看到它，直到他们将其隐藏。更改会在几分钟内生效。",
+  },
   community: {
     strip: "社区建筑第 {{n}} 号",
     done: "已完成",

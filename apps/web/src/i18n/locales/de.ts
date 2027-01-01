@@ -62,6 +62,15 @@ const de = {
         open: 'TypeWorld öffnen',
         later: 'Später',
     },
+    gameBanner: {
+        title: "Tower Defense zu hartem Metal",
+        text: "Baue Geschütztürme und verteidige den Obelisken. Mein erstes richtiges Spiel ist auf Steam!",
+        open: "Auf Steam ansehen",
+        hide: "Nicht mehr anzeigen",
+        admin: "Website-Verwaltung",
+        switch: "Das Banner meines Spiels zeigen",
+        switchHelp: "Es steht auf der Übungsseite unter dem Gemeinschaftsbau, für alle mit mindestens 3 beendeten Lektionen, bis sie es ausblenden. Eine Änderung kommt nach wenigen Minuten an.",
+    },
     community: {
         strip: 'Gemeinschaftsbau Nr. {{n}}',
         done: 'Gebaut',

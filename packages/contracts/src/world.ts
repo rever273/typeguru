@@ -522,6 +522,8 @@ export interface CommunityLand {
 }
 
 export interface CommunityStatus {
+  /** this person gets the banner of the owner's game: it is switched on and they have finished three lessons (D276). It travels with these figures because it stands under them */
+  gameBanner?: true;
   active: {
     slug: string;
     /** its place in the campaign (1-based) and how many monuments the campaign has */

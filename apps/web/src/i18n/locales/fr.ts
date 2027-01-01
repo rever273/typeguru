@@ -61,6 +61,15 @@ const fr = {
         open: "Ouvrir TypeWorld",
         later: "Plus tard",
     },
+    gameBanner: {
+        title: "Du tower defense sur un metal puissant",
+        text: "Construisez des tourelles et défendez l’obélisque. Mon premier vrai jeu est sur Steam\u00a0!",
+        open: "Voir sur Steam",
+        hide: "Ne plus afficher",
+        admin: "Administration du site",
+        switch: "Afficher la bannière de mon jeu",
+        switchHelp: "Elle apparaît sur la page d’exercice, sous l’ouvrage commun, pour ceux qui ont terminé au moins 3 leçons, tant qu’ils ne la masquent pas. Un changement leur parvient en quelques minutes.",
+    },
     community: {
         strip: "Ouvrage commun n°\u00a0{{n}}",
         done: "Construit",

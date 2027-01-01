@@ -5,6 +5,7 @@ import { blockType, chunkOf, columnsOf, communityBuilding, runsOf, type Runs, ty
 import { KEPT_BUILDS, WONDER_PARTS, monument, monumentCells, monumentFootprint, monumentOpening, monumentPrice, monumentTypeAt, MONUMENTS, type Monument } from "@typeguru/core/community";
 import { readBatch } from "./owner.js";
 import { n, type Row } from "./routes/rows.js";
+import { gameBannerStatement } from "./siteSwitches.js";
 import type { Store } from "./store.js";
 import { ideasOf } from "./worldCommunityIdeas.js";
 import type { AppEnv } from "./types.js";
@@ -359,9 +360,12 @@ export function communityRoutes(app: Hono<AppEnv>): void {
       s.prepare("SELECT blocks, carry, last_x, last_y, last_z FROM community_shares WHERE owner_id = ?1 AND slug = (SELECT slug FROM community_builds WHERE started_at IS NOT NULL AND finished_at IS NULL ORDER BY ord LIMIT 1)", o),
       s.prepare("SELECT SUM(chars) AS chars FROM community_queue WHERE owner_id = ?1", o),
       s.prepare("SELECT balance, built FROM world_wallet WHERE owner_id = ?1", o),
+      gameBannerStatement(s, o),
     ]);
     const row = owner ? results[0]!.results[0] : (await s.prepare(active).first<Row>()) ?? undefined;
-    if (!row) return c.json({ active: null } satisfies CommunityStatus);
+    // nobody without a cookie has finished a lesson yet
+    const game: Pick<CommunityStatus, "gameBanner"> = owner && results[4]!.results.length ? { gameBanner: true } : {};
+    if (!row) return c.json({ active: null, ...game } satisfies CommunityStatus);
     const def = monument(String(row.slug));
     const total = Math.max(1, n(row.total));
     const centre: [number, number] = def ? [Math.round((def.zone.x0 + def.zone.x1) / 2), Math.round((def.zone.z0 + def.zone.z1) / 2)] : [0, 0];
@@ -375,6 +379,6 @@ export function communityRoutes(app: Hono<AppEnv>): void {
     const next = Array.from({ length: Math.floor(paid / price) + NEXT_TYPES }, (_, i) => monumentTypeAt(String(row.slug), n(row.placed) + i)).flatMap((type) => (type === undefined ? [] : [{ type, color: blockType(type)?.color ?? "" }]));
     const wallet = owner ? results[3]!.results[0] : undefined;
     const unspent = wallet && n(wallet.built) === 0 ? n(wallet.balance) : null;
-    return c.json({ active: { slug: String(row.slug), ord: n(row.ord), count: MONUMENTS.length, placed: n(row.placed), total, mine, charsToNext, price, paid, next, unspent, centre, zone: def ? { ...def.zone } : undefined, last } } satisfies CommunityStatus);
+    return c.json({ ...game, active: { slug: String(row.slug), ord: n(row.ord), count: MONUMENTS.length, placed: n(row.placed), total, mine, charsToNext, price, paid, next, unspent, centre, zone: def ? { ...def.zone } : undefined, last } } satisfies CommunityStatus);
   });
 }

@@ -22,7 +22,9 @@ import { BookmarkHint, bookmarkHintDue, markBookmarkHintShown } from '../compone
 import { inviteAfterLesson } from '../components/WorldInvite';
 import { WorldGoalStrip, usePracticeGoal } from '../components/WorldGoalStrip';
 import { goalViewer } from '../components/worldGoal';
+import { askCommunityAhead, dropCommunityAhead } from '../components/communityAhead';
 import { CommunityStrip } from '../components/CommunityStrip';
+import { GameBanner } from '../components/GameBanner';
 import { followInterfaceLanguage, typingLanguageOf, hasStartedTyping, setLayoutSwitching } from '../typingLanguageDefault';
 import i18n from '../i18n';
 import { shouldWarnGuest } from './practice/guestRisk';
@@ -143,6 +145,11 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
         setShowStats(on);
     }, []);
 
+    // before the lesson is asked for: the strip under the keyboard then has its figures as soon as the keyboard stands
+    useEffect(() => {
+        askCommunityAhead();
+        return dropCommunityAhead;
+    }, []);
     useEffect(() => {
         void start();
     }, [start]);
@@ -352,6 +359,7 @@ export function Practice({ onNavigate }: { onNavigate: (path: string) => void })
             {showWorldStrips && <>
                 <CommunityStrip lessonId={screen.kind === 'keys' ? screen.plan.lessonId : undefined} goalTag={goalOwner} onNavigate={onNavigate} />
                 <WorldGoalStrip model={worldGoal} onNavigate={onNavigate} />
+                <GameBanner />
             </>}
         </section>
     );

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWorldState } from '../api';
 import { currentLocale } from '../i18n';
+import { movesByHand } from './useSteady';
 import { goalKey, goalProgress, readGoal, saveGoal, type GoalQuote } from './worldGoal';
 
 const scenario = import.meta.env.DEV ? new URLSearchParams(location.search).get('goalPreview') : null;
@@ -63,7 +64,7 @@ export function WorldGoalStrip({ model, onNavigate }: {
         <span title={t(project.kind === 'idea' ? 'world.goal.basePrice' : 'world.goal.estimate')}>{fmt(balance)} / {fmt(goal.points)}</span>
         <progress value={percent} max={100} aria-label={name} />
         {remaining > 0 && <span>{t('world.goal.remaining', { n: fmt(remaining) })}</span>}
-        <button type="button" className="world-goal-remove" aria-label={t('world.goal.remove')} title={t('world.goal.remove')} onClick={model.remove}>
+        <button type="button" className="world-goal-remove" aria-label={t('world.goal.remove')} title={t('world.goal.remove')} onClick={() => { movesByHand(); model.remove(); }}>
             <i className="pi pi-times" aria-hidden="true" />
         </button>
     </div>;

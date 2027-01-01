@@ -1,9 +1,12 @@
 import type { Context, Hono } from "hono";
+import { GameBannerSwitchSchema } from "@typeguru/contracts";
 import { isValidTimeZone } from "@typeguru/core";
 import { isAdmin } from "../admin.js";
 import { ApiError } from "../errors.js";
 import { accountOf } from "../owner.js";
+import { switchStatement, turnSwitchStatement } from "../siteSwitches.js";
 import type { AppEnv, Deps } from "../types.js";
+import { bodyOf } from "./appRequest.js";
 
 /** The pages of administrators outside the world and the chat: the events service (D204) and the activity of the site. */
 export function adminRoutes(app: Hono<AppEnv>, deps: Deps): void {
@@ -28,6 +31,23 @@ export function adminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const admin = !!account && await isAdmin(c.get("store"), account.id);
     c.header("Cache-Control", "no-store");
     return c.json({ admin });
+  });
+
+  // D276: the switch of the banner of the owner's game. The settings page asks for every account, so somebody else gets a plain "no", not an error
+  app.get("/api/v1/admin/game-banner", async (c) => {
+    const s = c.get("store");
+    const account = await accountOf(c);
+    c.header("Cache-Control", "no-store");
+    if (!account || !(await isAdmin(s, account.id))) return c.json({ admin: false, on: false });
+    return c.json({ admin: true, on: (await switchStatement(s, "game_banner").first()) !== null });
+  });
+  app.put("/api/v1/admin/game-banner", async (c) => {
+    const s = c.get("store");
+    const account = await accountOf(c);
+    if (!account || !(await isAdmin(s, account.id))) throw new ApiError(404, "NOT_FOUND", "Unknown API route");
+    const { on } = await bodyOf(c, GameBannerSwitchSchema);
+    await turnSwitchStatement(s, "game_banner", on, deps.now().toISOString()).run();
+    return c.json({ on });
   });
 
   // Private aggregate dashboard: only the existing administrator role can read it.

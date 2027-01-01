@@ -91,7 +91,8 @@ export function buildTower(site: { x0: number; z0: number }): TowerHandle {
   for (const [id, list] of cells) {
     const t = blockType(id);
     if (!t) continue;
-    const materials = t.faces.map((f, i) => faceMaterial(f, false, motionOf(t.shape, i, f.p)));
+    // the far view has no columns of the tower: it stays whole at every zoom while the blocks round it dissolve into theirs
+    const materials = t.faces.map((f, i) => faceMaterial(f, false, motionOf(t.shape, i, f.p), true));
     const mesh = new THREE.InstancedMesh(shapeGeometry(t), materials, list.length);
     list.forEach(([x, y, z, rot], i) => {
       pose.position.set(x, y, z);

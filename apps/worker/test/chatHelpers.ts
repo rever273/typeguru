@@ -53,11 +53,12 @@ export class Tab {
     }
     return this.closed;
   }
-  /** sends and returns the first event that arrives after it (an error or the message itself) */
+  /** sends and returns the answer: the first event after it (an error or the message itself), except somebody else's message, which may still be on its way */
   async ask(event: unknown): Promise<ChatServerEvent> {
     const from = this.events.length;
+    const own = (await this.next("hello")).you.seed;
     this.say(event);
-    return this.until((_e): _e is ChatServerEvent => true, from);
+    return this.until((e): e is ChatServerEvent => e.t !== "msg" || e.m.seed === own, from);
   }
 }
 

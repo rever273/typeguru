@@ -2,7 +2,7 @@ import { rememberKeys } from "./offline/lastKeys";
 import type { ChatSurveyQuestion, ChatSurveySummary } from "@typeguru/contracts";
 import { sendFirstArrival } from "./arrival";
 import type { RecommendationAction, SocialProvider } from "@typeguru/contracts";
-import type { BuildersResponse, CommunityLand, CommunityStatus, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldHomePlots, WorldHomePlant, WorldHomePlaque, WorldTower, WorldRecap, WorldLastBuild, WorldHomeSettings, WorldHomeStart, WorldHomeState, WorldChunks, WorldDestroyRequest, WorldTile, WorldTileIndex, WorldState, WorldUndoRequest, WorldLeaveRequest, WorldAdminRemover, WorldAdminUser, WorldLost, WorldPlaceRestoreRequest, WorldRestoreResult, WorldClearBlocksResult, CommunityIdeaState, WorldPerfReport, WorldPerfReportRow, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, PracticeBoard, Standing, TestBoard, TopProfile, TypingLanguage, TypingTestResult, TypingTestCompleteRequest, TypingTestStartResponse } from "@typeguru/contracts";
+import type { BuildersResponse, CommunityLand, CommunityStatus, GameBannerSwitch, WorldActionResult, WorldBlockInfo, WorldBuildRequest, WorldChanges, WorldHomePlots, WorldHomePlant, WorldHomePlaque, WorldTower, WorldRecap, WorldLastBuild, WorldHomeSettings, WorldHomeStart, WorldHomeState, WorldChunks, WorldDestroyRequest, WorldTile, WorldTileIndex, WorldState, WorldUndoRequest, WorldLeaveRequest, WorldAdminRemover, WorldAdminUser, WorldLost, WorldPlaceRestoreRequest, WorldRestoreResult, WorldClearBlocksResult, CommunityIdeaState, WorldPerfReport, WorldPerfReportRow, ChatHistory, AuthConfig, Me, SettingsView, Stats, StatsDays, TypingKeysCompleteRequest, TypingKeysResult, TypingKeysStartResponse, TypingSettings, PracticeBoard, Standing, TestBoard, TopProfile, TypingLanguage, TypingTestResult, TypingTestCompleteRequest, TypingTestStartResponse } from "@typeguru/contracts";
 
 /** The API client: same-origin JSON calls; the guest cookie is sent by the browser and never touched here. */
 
@@ -229,4 +229,7 @@ export const worldAdminReports = () => send<{ reports: WorldPerfReportRow[] }>("
 
 export type AdminActivityReport = { summary: { total: number; guests: number | null; guestsCompleted: number | null; users: number | null; activeNow: number | null; activeHour: number | null; active1: number | null; active7: number | null; active30: number | null; lastSeen: string | null }; daily: Array<{ day: string; people: number; lessons: number; activeMs: number }>; generatedAt: string; today: string };
 export const fetchAdminActivity = () => send<AdminActivityReport>("GET", `/api/v1/admin/activity?tz=${encodeURIComponent(browserTimeZone())}`);
+/** D276: the banner of the owner's game, switched for everybody by an administrator */
+export const fetchGameBannerSwitch = () => send<{ admin: boolean; on: boolean }>("GET", "/api/v1/admin/game-banner");
+export const turnGameBanner = (on: boolean) => send<GameBannerSwitch>("PUT", "/api/v1/admin/game-banner", { on } satisfies GameBannerSwitch);
 export const fetchActivityAccess = () => send<{ admin: boolean }>("GET", "/api/v1/admin/activity-access");

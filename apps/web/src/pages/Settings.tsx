@@ -5,6 +5,7 @@ import { SettingsDisplay } from './settings/SettingsDisplay';
 import type { Draft } from './settings/controls';
 import { GoalSettings } from './settings/GoalSettings';
 import { MainSettings } from './settings/MainSettings';
+import { SiteAdmin } from './settings/SiteAdmin';
 import { TextSettings } from './settings/TextSettings';
 import { useSavedSettings } from './settings/useSavedSettings';
 
@@ -25,6 +26,7 @@ export function Settings({ onNavigate }: { onNavigate: (path: string) => void })
             <TextSettings draft={draft} set={set} setMsg={setMsg} />
             <SettingsDisplay draft={draft} set={set} theme={theme} progress={progress[draft.typingLanguage]} />
             <AccountCard onNavigate={onNavigate} />
+            <SiteAdmin />
             {msg && (
                 <p className="muted small" role="status">
                     {msg.text()}

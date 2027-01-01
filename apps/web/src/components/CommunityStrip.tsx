@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import type { CommunityStatus } from '@typeguru/contracts';
-import { fetchCommunity } from '../api';
 import { currentLocale } from '../i18n';
 import { BENCH, benchDue, latestMark, markBenchOffered, nextBlock, type Mark } from './communityMoment';
 import { blockColor } from './blockColor';
+import { takeCommunity } from './communityAhead';
 import { lessonMeter } from './lessonMeter';
+import { movesByHand, useSteady } from './useSteady';
 import { saveGoal } from './worldGoal';
 
 /** the person folded the strip into the small button in the corner (D168): it stays folded in this browser until opened again */
@@ -17,54 +18,6 @@ const hiddenNow = (): boolean => {
         return false;
     }
 };
-
-/** how long the strip's place has to hold still before it shows again */
-const SETTLE_MS = 300;
-
-/**
- * The strip stands in the page under the keyboard, whose size changes: a lesson loads, the person signs out, the layout, the keyboard or
- * the text changes size. Instead of guessing every such moment, the strip watches its own place on the page: whenever that place moves
- * it is hidden at once, and it fades in again once the place has held still for SETTLE_MS. So it may move, but it never visibly jumps.
- * It also starts hidden, so a page load shows it only where it stays.
- * `inBox`: its place in the box around it counts, not the one on the page: a card beside the words may move together with them.
- */
-function useSteady(el: HTMLElement | null, inBox: boolean): boolean {
-    const [steady, setSteady] = useState(false);
-    useLayoutEffect(() => {
-        if (!el) return;
-        let last = Number.NaN;
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        // focus mode lays the page out anew and hides the strip: its place there says nothing, so it is neither measured nor re-settled; the
-        // strip comes back exactly as it left, unless its place really moved meanwhile
-        const focused = () => document.body.classList.contains('typing-focus');
-        const check = () => {
-            if (focused()) return;
-            // the place on the page, not in the window: scrolling does not move it
-            const from = inBox ? el.parentElement?.getBoundingClientRect().top : undefined;
-            const top = el.getBoundingClientRect().top - (from ?? -window.scrollY);
-            if (Math.abs(top - last) < 1) return;
-            last = top;
-            setSteady(false);
-            clearTimeout(timer);
-            timer = setTimeout(() => setSteady(true), SETTLE_MS);
-        };
-        check();
-        // anything above the strip that changes size changes the size of its section and of the page
-        const watch = new ResizeObserver(check);
-        watch.observe(document.documentElement);
-        if (el.parentElement) watch.observe(el.parentElement);
-        window.addEventListener('resize', check);
-        const mode = new MutationObserver(() => !focused() && requestAnimationFrame(check));
-        mode.observe(document.body, { attributes: true, attributeFilter: ['class'] });
-        return () => {
-            mode.disconnect();
-            clearTimeout(timer);
-            watch.disconnect();
-            window.removeEventListener('resize', check);
-        };
-    }, [el, inBox]);
-    return steady;
-}
 
 /** a share of the monument in percent; one lesson is a few thousandths of one, so a person's share shows three decimals */
 const pct = (part: number, total: number, digits = 2): string => ((Math.min(part, total) / Math.max(1, total)) * 100).toFixed(digits);
@@ -142,7 +95,7 @@ export function CommunityStrip({ lessonId, goalTag, onNavigate, onLook }: {
             if (!lessonMeter.settled()) return;
             const mine = ++turn;
             const before = lessonMeter.get().finished;
-            void fetchCommunity()
+            void takeCommunity()
                 .then(({ active }) => {
                     // another lesson ended meanwhile: the next reading has both
                     if (mine !== turn || lessonMeter.get().finished !== before) return;
@@ -213,6 +166,7 @@ export function CommunityStrip({ lessonId, goalTag, onNavigate, onLook }: {
     useEffect(() => {
         if (!leaving) return;
         const timer = setTimeout(() => {
+            movesByHand();
             setLeaving(false);
             setFolded(true);
         }, 320);
@@ -230,11 +184,14 @@ export function CommunityStrip({ lessonId, goalTag, onNavigate, onLook }: {
     const fold = () => {
         remember(true);
         // without motion the button takes the strip's place at once
-        if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) setFolded(true);
-        else setLeaving(true);
+        if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+            movesByHand();
+            setFolded(true);
+        } else setLeaving(true);
     };
     const open = () => {
         remember(false);
+        movesByHand();
         setOpened(true);
         setFolded(false);
     };

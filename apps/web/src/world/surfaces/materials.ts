@@ -29,12 +29,14 @@ export function skyCornersShader(shader: THREE.WebGLProgramParametersWithUniform
  * is left out in a fine fixed pattern, the columns beneath show through. Shared by every block material.
  */
 export const worldFade = { value: 0 };
+/** what never dissolves: a landmark that is no block of the map has no columns beneath it (tower.ts) */
+const noFade = { value: 0 };
 /** materials that had no shader of their own before the dissolve was added (see layeredSurface) */
 export const plainShader = new WeakSet<THREE.Material>();
-export function fadeShader(shader: THREE.WebGLProgramParametersWithUniforms, site?: "place"): void {
+export function fadeShader(shader: THREE.WebGLProgramParametersWithUniforms, site?: "place", fade = worldFade): void {
   // a chunk just loaded builds itself block by block (growth.ts)
   growBlocks(shader, site);
-  shader.uniforms.worldFade = worldFade;
+  shader.uniforms.worldFade = fade;
   shader.fragmentShader = "uniform float worldFade;\n" + shader.fragmentShader.replace(
     "#include <clipping_planes_fragment>",
     `#include <clipping_planes_fragment>
@@ -47,13 +49,13 @@ export function fadeShader(shader: THREE.WebGLProgramParametersWithUniforms, sit
   // 2026-12-14: the drifting cloud shadows (sky.ts) on every block material too
   cloudShader(shader);
 }
-function fadeable(m: THREE.Material): void {
+function fadeable(m: THREE.Material, fade: typeof worldFade): void {
   const prepare = m.onBeforeCompile;
   const key = m.customProgramCacheKey();
   m.customProgramCacheKey = () => key + "|fade|clouds";
   m.onBeforeCompile = function (shader, renderer) {
     prepare.call(this, shader, renderer);
-    fadeShader(shader);
+    fadeShader(shader, undefined, fade);
   };
 }
 
@@ -86,10 +88,10 @@ function rockFieldShader(shader: THREE.WebGLProgramParametersWithUniforms): void
 
 /**
  * one shared material per surface (never disposed while the page is open: chunks come and go, materials stay); `motion`: the variant of
- * the plants that sway and the boats that rock (sky.ts)
+ * the plants that sway and the boats that rock (sky.ts); `steady`: the variant that does not dissolve into the far view
  */
-export function faceMaterial(face: Face, corners = false, motion?: Motion): THREE.Material {
-  const key = faceKey(face) + (corners ? "|corners" : "") + (motion ? `|${motion}` : "");
+export function faceMaterial(face: Face, corners = false, motion?: Motion, steady = false): THREE.Material {
+  const key = faceKey(face) + (corners ? "|corners" : "") + (motion ? `|${motion}` : "") + (steady ? "|steady" : "");
   let m = materials.get(key);
   if (!m) {
     const map = faceTexture(face);
@@ -121,7 +123,7 @@ export function faceMaterial(face: Face, corners = false, motion?: Motion): THRE
     m.shadowSide = THREE.FrontSide;
     reliefs.set(m, face);
     if (m.onBeforeCompile === THREE.Material.prototype.onBeforeCompile) plainShader.add(m);
-    fadeable(m);
+    fadeable(m, steady ? noFade : worldFade);
     applyDetail(m);
     materials.set(key, m);
   }

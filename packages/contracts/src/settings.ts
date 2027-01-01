@@ -54,6 +54,9 @@ export const RecommendationActionSchema = z.object({
   fields: z.array(z.enum(TRAINING_TARGET_FIELDS)).max(3).optional(),
   goalWpm: TrainingTargetsSchema.shape.typingKeysGoalWpm,
 }).strict();
+/** D276: an administrator switches the banner of the owner's game for everybody */
+export const GameBannerSwitchSchema = z.object({ on: z.boolean() }).strict();
+export type GameBannerSwitch = z.infer<typeof GameBannerSwitchSchema>;
 export type RecommendationAction = z.infer<typeof RecommendationActionSchema>;
 export interface TrainingRecommendation {
   lang: TypingLanguage;

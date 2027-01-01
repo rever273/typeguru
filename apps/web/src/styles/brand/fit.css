@@ -156,7 +156,7 @@ body.typing-focus:has(.keys-game) .typing-keyboard .tk-svg {
     body:has(.keys-touch-input:focus) :is(.topbar, .site-footer, .about, .typing-game-bar, .typing-game > p, .sign-in-reminder) {
         display: none;
     }
-    body:has(.keys-touch-input:focus) :is(.typing-game .keys-chips, .kbar-below, .community-strip, .community-pin, .world-goal-strip) {
+    body:has(.keys-touch-input:focus) :is(.typing-game .keys-chips, .kbar-below, .community-strip, .community-pin, .world-goal-strip, .game-banner) {
         display: none !important;
     }
     body:has(.keys-touch-input:focus) .shell {
@@ -221,6 +221,13 @@ body.typing-focus:has(.keys-game) .typing-keyboard .tk-svg {
     .typing-daily-goal {
         flex-direction: column;
         align-items: flex-start;
+    }
+    /* its place while the lesson loads: without it the page grows when the lesson comes */
+    .practice-loading .kbar-head::after {
+        content: '';
+        order: 2;
+        flex-basis: 100%;
+        height: 2.5rem;
     }
 }
 /* a large touch screen (a tablet, a touch laptop) shows the drawn keyboard and has room for everything: like focus mode on a computer,

@@ -1,0 +1,230 @@
+/* D276: the banner of the owner's game (components/GameBanner.tsx). A card like the strip of the community build above it: the same border, corners
+   and surface; the picture gives it its colour. */
+.game-banner {
+    --game: #a35cff;
+    position: relative;
+    display: flex;
+    align-items: center;
+    max-width: 58rem;
+    min-height: 11rem;
+    margin: 0.8rem auto 0;
+    border: 1px solid var(--border);
+    border-radius: 0.8rem;
+    overflow: hidden;
+    /* the light of the portal reaches the text */
+    background: radial-gradient(ellipse 60% 130% at 62% 50%, color-mix(in srgb, var(--game) 15%, transparent), transparent);
+    transition:
+        opacity 0.3s ease-out,
+        border-color 0.3s ease-out;
+}
+/* hidden while its place under the keyboard moves (useSteady) */
+.game-banner-settling {
+    visibility: hidden;
+    opacity: 0;
+    transition: none;
+}
+/* 3:1, both files of one size: the wall of cubes and the loose ones, which close up to it under the pointer */
+.game-banner-art {
+    position: absolute;
+    inset: 0 0 0 auto;
+    aspect-ratio: 3;
+}
+.game-banner-art img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+.game-banner-loose {
+    transition: transform 0.9s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.game-banner:not(.game-banner-settling) .game-banner-loose {
+    animation: game-banner-loose 1.1s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+@keyframes game-banner-loose {
+    from {
+        opacity: 0;
+        transform: translateX(-2.5rem);
+    }
+}
+/* the portal of the obelisk, where it stands in the picture */
+.game-banner-glow {
+    position: absolute;
+    left: 55.5%;
+    top: 47%;
+    width: 24%;
+    aspect-ratio: 1;
+    translate: -50% -50%;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgb(214 150 255 / 75%), rgb(150 60 255 / 35%) 45%, transparent);
+    mix-blend-mode: screen;
+    opacity: 0;
+    transition: opacity 0.6s ease-out;
+}
+.game-banner-text {
+    position: relative;
+    display: grid;
+    gap: 0.35rem;
+    /* up to the wall of cubes; the loose ones may come near the text */
+    width: calc(100% - 26rem);
+    padding: 1.1rem 0 1.1rem 1.25rem;
+    line-height: 1.4;
+    box-sizing: border-box;
+}
+.game-banner-plain .game-banner-text {
+    width: auto;
+}
+.game-banner-text > strong {
+    font-size: 1.15rem;
+    line-height: 1.3;
+    text-wrap: balance;
+}
+.game-banner-text > p {
+    /* ends before the loose cubes */
+    max-width: 25.5rem;
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+    text-wrap: pretty;
+}
+.game-banner-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.9rem;
+    margin-top: 0.5rem;
+}
+.btn.game-banner-open {
+    position: static;
+    border-color: color-mix(in srgb, var(--game) 60%, var(--border));
+    background: color-mix(in srgb, var(--game) 20%, var(--surface));
+    color: var(--text);
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+}
+.game-banner-open > .pi {
+    font-size: 0.8em;
+    transition: transform 0.3s ease-out;
+}
+/* the whole card opens the store, except the button beside the link */
+.game-banner-open::after {
+    content: '';
+    position: absolute;
+    inset: -20rem -60rem;
+}
+.game-banner-open:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+}
+.game-banner-hide {
+    position: relative;
+    z-index: 1;
+    padding: 0.35rem 0.1rem;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+.game-banner-hide:is(:hover, :focus-visible) {
+    color: var(--text);
+    text-decoration: underline;
+}
+@media (hover: hover) {
+    .game-banner:hover {
+        border-color: color-mix(in srgb, var(--game) 55%, var(--border));
+    }
+    .game-banner:hover .game-banner-loose {
+        transform: translateX(1.4rem);
+    }
+    .game-banner:hover .game-banner-glow {
+        opacity: 1;
+    }
+    .game-banner:hover .btn.game-banner-open {
+        background: color-mix(in srgb, var(--game) 34%, var(--surface));
+    }
+    .game-banner:hover .game-banner-open > .pi {
+        transform: translate(0.12rem, -0.12rem);
+    }
+}
+/* a small tablet, a phone turned sideways: the loose cubes give their room to the words */
+@media (max-width: 980px) {
+    .game-banner-art {
+        aspect-ratio: auto;
+        width: 27.5rem;
+        mask-image: linear-gradient(90deg, transparent, #000 4rem);
+    }
+    .game-banner-art img {
+        object-fit: cover;
+        object-position: right;
+    }
+    .game-banner-glow {
+        display: none;
+    }
+    .game-banner-text {
+        width: calc(100% - 25.5rem);
+    }
+    .game-banner-text > p {
+        padding-right: 1rem;
+    }
+    .game-banner-actions {
+        flex-wrap: nowrap;
+        column-gap: 0.6rem;
+    }
+}
+/* a narrow card: the picture above, the words under it */
+@media (max-width: 760px) {
+    .game-banner {
+        display: block;
+        background: radial-gradient(ellipse 110% 70% at 60% 25%, color-mix(in srgb, var(--game) 15%, transparent), transparent);
+    }
+    /* a little wider than the card: the loose cubes are cut, the names in the picture stay readable */
+    .game-banner-art {
+        position: relative;
+        inset: auto;
+        aspect-ratio: 3;
+        mask-image: none;
+        width: min(118%, 34rem);
+        margin-left: calc(100% - min(118%, 34rem));
+    }
+    .game-banner-text {
+        width: auto;
+        padding: 0.8rem 0.9rem 0.9rem;
+    }
+    .game-banner-text > p {
+        max-width: none;
+        padding-right: 0;
+    }
+    .game-banner-actions {
+        flex-wrap: wrap;
+    }
+    .game-banner-text > strong {
+        font-size: 1.05rem;
+    }
+}
+@media (pointer: coarse) {
+    .btn.game-banner-open,
+    .game-banner-hide {
+        min-height: 2.5rem;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .game-banner,
+    .game-banner-loose,
+    .game-banner-glow,
+    .game-banner-open > .pi {
+        transition: none;
+    }
+    .game-banner:not(.game-banner-settling) .game-banner-loose {
+        animation: none;
+    }
+    .game-banner:hover :is(.game-banner-loose, .game-banner-open > .pi) {
+        transform: none;
+    }
+}
+/* the lesson opened to the whole screen: nothing under it (as the strips of world-lines.css) */
+body.typing-focus .game-banner {
+    display: none;
+}

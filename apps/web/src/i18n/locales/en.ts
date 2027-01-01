@@ -62,6 +62,15 @@ const en = {
         open: 'Open TypeWorld',
         later: 'Later',
     },
+    gameBanner: {
+        title: "Tower defense to crushing metal",
+        text: "Build turrets and hold the line at the obelisk. My first full game is on Steam!",
+        open: "View on Steam",
+        hide: "Don't show again",
+        admin: "Site administration",
+        switch: "Show the banner of my game",
+        switchHelp: "People who have finished at least 3 lessons see it on the practice page, under the community building, until they hide it. A change reaches them within a couple of minutes.",
+    },
     community: {
         strip: "Community building #{{n}}",
         done: "Built",

@@ -161,6 +161,8 @@ export function App() {
     const link = (path: string) => (e: React.MouseEvent) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
         e.preventDefault();
+        // a clicked link keeps the focus, and the first key typed after it would draw the focus ring around it; a link opened with Enter keeps both
+        if (e.detail > 0 && e.currentTarget instanceof HTMLElement) e.currentTarget.blur();
         go(path);
     };
     return (

@@ -62,6 +62,15 @@ const pt = {
         open: 'Abrir TypeWorld',
         later: 'Depois',
     },
+    gameBanner: {
+        title: "Tower defense ao som de metal pesado",
+        text: "Construa torretas e defenda o obelisco. Meu primeiro jogo completo já está na Steam!",
+        open: "Ver na Steam",
+        hide: "Não mostrar mais",
+        admin: "Administração do site",
+        switch: "Mostrar o banner do meu jogo",
+        switchHelp: "Ele aparece na página de prática, abaixo da obra coletiva, para quem concluiu pelo menos 3 lições, até que a pessoa o oculte. Uma mudança chega em alguns minutos.",
+    },
     community: {
         strip: 'Obra coletiva nº {{n}}',
         done: 'Construído',
